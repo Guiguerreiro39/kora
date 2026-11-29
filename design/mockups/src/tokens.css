@@ -1,0 +1,88 @@
+/* Security Path design tokens. Source of truth: DESIGN.md. Keep in sync. */
+:root {
+  color-scheme: light;
+  /* color */
+  --bg: #FAFAFA;
+  --surface: #FFFFFF;
+  --surface-2: #F4F4F5;
+  --border: #E4E4E7;
+  --border-strong: #D4D4D8;
+  --control-border: #8A8A93;
+  --text: #18181B;
+  --text-muted: #52525B;
+  --text-subtle: #6B6B74;
+  --accent: #4F46E5;
+  --accent-hover: #4338CA;
+  --accent-fg: #FFFFFF;
+  --accent-subtle: #EEF2FF;
+  --accent-subtle-fg: #4338CA;
+  --success: #15803D;
+  --success-subtle: #F0FDF4;
+  --danger: #B91C1C;
+  --danger-subtle: #FEF2F2;
+  --warning: #A16207;
+  --warning-subtle: #FEFCE8;
+  --track: #E4E4E7;
+  --overlay: rgb(9 9 11 / 0.40);
+  --focus-ring: 0 0 0 2px var(--bg), 0 0 0 4px var(--accent);
+
+  /* type */
+  --font-sans: "Geist", "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "Geist Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+  --text-xs: 12px;   --lh-xs: 16px;
+  --text-sm: 13px;   --lh-sm: 18px;
+  --text-base: 15px; --lh-base: 22px;
+  --text-lg: 17px;   --lh-lg: 24px;
+  --text-xl: 20px;   --lh-xl: 28px;
+  --text-2xl: 24px;  --lh-2xl: 32px;
+  --text-3xl: 32px;  --lh-3xl: 40px;
+
+  /* spacing (4px base) */
+  --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px; --space-5: 20px;
+  --space-6: 24px; --space-8: 32px; --space-10: 40px; --space-12: 48px; --space-16: 64px;
+
+  /* radius */
+  --radius-sm: 4px; --radius-md: 6px; --radius-lg: 8px; --radius-xl: 12px; --radius-full: 9999px;
+
+  /* shadow */
+  --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.04);
+  --shadow-md: 0 1px 2px rgb(0 0 0 / 0.04), 0 4px 12px -2px rgb(0 0 0 / 0.08);
+  --shadow-lg: 0 16px 40px -8px rgb(0 0 0 / 0.18), 0 2px 6px rgb(0 0 0 / 0.06);
+
+  /* motion */
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --dur-fast: 120ms; --dur-base: 200ms; --dur-slow: 400ms; --dur-celebrate: 600ms;
+
+  /* layout */
+  --sidebar-w: 240px; --bottomnav-h: 64px; --content-max: 1040px; --hit: 44px;
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #09090B;
+  --surface: #111113;
+  --surface-2: #18181B;
+  --border: #27272A;
+  --border-strong: #3F3F46;
+  --control-border: #71717A;
+  --text: #FAFAFA;
+  --text-muted: #A1A1AA;
+  --text-subtle: #8E8E98;
+  --accent: #818CF8;
+  --accent-hover: #A5B4FC;
+  --accent-fg: #09090B;
+  --accent-subtle: #1E1B4B;
+  --accent-subtle-fg: #A5B4FC;
+  --success: #4ADE80;
+  --success-subtle: #052E16;
+  --danger: #F87171;
+  --danger-subtle: #2A1215;
+  --warning: #FACC15;
+  --warning-subtle: #2A2208;
+  --track: #27272A;
+  --overlay: rgb(0 0 0 / 0.60);
+  --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.4);
+  --shadow-md: 0 4px 12px -2px rgb(0 0 0 / 0.5);
+  --shadow-lg: 0 16px 40px -8px rgb(0 0 0 / 0.7);
+}
