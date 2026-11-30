@@ -3,97 +3,57 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Home · Security Path (mockup)</title>
+<title>Home – Security Path mockup</title>
+<link rel="stylesheet" href="https://api.fontshare.com/v2/css?f[]=switzer@400,500,600&amp;display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500&amp;display=swap">
 <link rel="stylesheet" href="tokens.css">
 <link rel="stylesheet" href="ui.css">
 </head>
 <body>
 <div class="app">
-<aside class="sidebar" aria-label="Primary">
-  <div class="brand"><span class="brand-mark"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6z"/></svg></span>Security Path</div>
-  <nav class="side-nav">
-    <a href="01-home.html" aria-current="page"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5V21h-6v-6H9v6H3z"/></svg>Home</a>
-    <a href="02-roadmap.html"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2z"/><path d="M9 4v14M15 6v14"/></svg>Roadmap</a>
-    <a href="05-badges.html"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="9" r="6"/><path d="m8.5 14-1.5 7 5-3 5 3-1.5-7"/></svg>Badges</a>
+<aside class="side" aria-label="Primary">
+  <div class="mark"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 18 9 12l4 3 7-9"/><circle cx="20" cy="6" r="1.6" fill="currentColor"/></svg>Security Path</div>
+  <nav class="nav">
+    <a href="01-home.html" aria-current="page"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11 12 4l8 7v9h-5v-5H9v5H4z"/></svg>Home</a>
+    <a href="02-roadmap.html"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h14M5 12h14M5 19h9"/><circle cx="19" cy="19" r="1.2"/></svg>Roadmap<span class="count n">6/35</span></a>
+    <a href="05-badges.html"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 8 8"/></svg>Badges<span class="count n">1/8</span></a>
   </nav>
-  <div class="side-foot">
-    <div class="row"><span class="muted">XP</span><span class="num" style="font-weight:600">350</span></div>
-    <div class="row"><span class="muted">Streak</span><span class="num" style="font-weight:600">4 weeks</span></div>
-    <div class="row"><span class="muted">Longest</span><span class="num">4 weeks</span></div>
-    <hr class="divider">
-    <div class="progress-meta"><span>Roadmap</span><span>6 of 35 · 17%</span></div>
-    <div class="progress progress-sm" role="progressbar" aria-label="Roadmap progress" aria-valuenow="17" aria-valuemin="0" aria-valuemax="100"><span style="width:17%"></span></div>
-  </div>
 </aside>
 <div class="main">
-<header class="topbar">
-  <div class="brand"><span class="brand-mark"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6z"/></svg></span>Security Path</div>
-  <div class="chips">
-    <span class="chip chip-xp" aria-label="350 XP"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg>350 XP</span>
-    <span class="chip chip-streak" aria-label="Streak 4 weeks"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3c1 3 5 5 5 10a5 5 0 0 1-10 0c0-2 1-3.5 2-4.5 0 2 1 3 2 3 0-3-1-5 1-8.5z"/></svg>4 wk</span>
-  </div>
-</header>
-<main class="page">
-<div class="page-head"><span class="eyebrow">Phase 1 of 4 · Months 0 to 3</span><h1 class="page-title">Learn the attacks</h1></div>
-<div class="grid-home">
-  <div class="stack">
-    <section class="card card-pad stack" aria-label="Phase progress" style="gap:10px">
-      <div class="progress-meta"><span><strong style="color:var(--text);font-weight:600">6 of 15</strong> Steps</span><span>40%</span></div>
-      <div class="progress progress-lg" role="progressbar" aria-label="Phase 1 progress" aria-valuenow="40" aria-valuemin="0" aria-valuemax="100"><span style="width:40%"></span></div>
-    </section>
-    
-    <section class="card card-pad stack" aria-labelledby="next-h" style="gap:var(--space-3)">
-      <div class="card-head"><h2 id="next-h" class="eyebrow">Next Step</h2><span class="xp-tag">50 XP</span></div>
-      <div style="font-size:var(--text-xl);line-height:var(--lh-xl);font-weight:600;letter-spacing:-0.01em">Practitioner labs: JWT</div>
-      <ul class="resources"><li><a class="resource" href="#" target="_blank" rel="noopener"><span class="favicon">PS</span><span class="r-text"><span class="r-title">JWT attacks</span><br><span class="r-site">portswigger.net</span></span><svg class="icon icon-sm ext" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg><span class="sr-only">(opens in a new tab)</span></a></li><li><a class="resource" href="#" target="_blank" rel="noopener"><span class="favicon">OW</span><span class="r-text"><span class="r-title">JSON Web Token Cheat Sheet</span><br><span class="r-site">cheatsheetseries.owasp.org</span></span><svg class="icon icon-sm ext" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg><span class="sr-only">(opens in a new tab)</span></a></li></ul>
-      <button class="btn btn-primary btn-lg btn-block" style="margin-top:var(--space-2)"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 5 5 9-10"/></svg>Mark Step complete</button>
-    </section>
-    <section class="card" aria-labelledby="up-h">
-      <div class="card-head" style="padding:var(--space-2) var(--space-4) 0"><h2 id="up-h" class="card-title">Up next in Phase 1</h2><a class="card-link" href="02-roadmap.html">Roadmap<svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></a></div>
-      <ul class="steps" style="padding:0 var(--space-2) var(--space-1)"><li class="step">
-  <button class="check" role="checkbox" aria-checked="false" aria-label="Tick off “Practitioner labs: OAuth”"><span class="box"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 5 5 9-10"/></svg></span></button>
-  <div class="step-body"><span class="step-title">Practitioner labs: OAuth</span><span class="step-sub">1 Resource</span></div>
-  <div class="step-side"><span class="xp-tag">50 XP</span></div>
-</li><li class="step">
-  <button class="check" role="checkbox" aria-checked="false" aria-label="Tick off “Practitioner labs: Prototype pollution”"><span class="box"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 5 5 9-10"/></svg></span></button>
-  <div class="step-body"><span class="step-title">Practitioner labs: Prototype pollution</span><span class="step-sub">1 Resource</span></div>
-  <div class="step-side"><span class="xp-tag">50 XP</span></div>
-</li><li class="step">
-  <button class="check" role="checkbox" aria-checked="false" aria-label="Tick off “Practitioner labs: Access control”"><span class="box"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 5 5 9-10"/></svg></span></button>
-  <div class="step-body"><span class="step-title">Practitioner labs: Access control</span><span class="step-sub">1 Resource</span></div>
-  <div class="step-side"><span class="xp-tag">50 XP</span></div>
-</li></ul>
-    </section>
-  </div>
-  <div class="stack">
-    <div class="stat-grid">
-      <div class="card stat"><span class="stat-label"><svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg>XP</span><span class="stat-value">350</span><span class="stat-note">from 6 Completions</span></div>
-      <div class="card stat"><span class="stat-label"><svg class="icon icon-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3c1 3 5 5 5 10a5 5 0 0 1-10 0c0-2 1-3.5 2-4.5 0 2 1 3 2 3 0-3-1-5 1-8.5z"/></svg>Streak</span><span class="stat-value">4 <small>weeks</small></span><span class="stat-note">Longest 4 weeks</span></div>
-    </div>
-    <div class="card card-pad stack" style="gap:10px">
-      <span class="chip chip-warn"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3c1 3 5 5 5 10a5 5 0 0 1-10 0c0-2 1-3.5 2-4.5 0 2 1 3 2 3 0-3-1-5 1-8.5z"/></svg>No Completion this week yet</span>
-      <p class="step-sub" style="margin:0">Complete one Step by Sunday, 23:59 Lisbon time, to keep your 4-week Streak.</p>
-    </div>
-    <section class="card card-pad stack" aria-label="Roadmap progress" style="gap:10px">
-      <div class="progress-meta"><span><strong style="color:var(--text);font-weight:600">Roadmap</strong></span><span>6 of 35 Steps · 17%</span></div>
-      <div class="progress" role="progressbar" aria-label="Roadmap progress" aria-valuenow="17" aria-valuemin="0" aria-valuemax="100"><span style="width:17%"></span></div>
-      <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:4px">
-        <div title="Phase 1"><div class="progress progress-sm" role="progressbar" aria-label="Phase 1" aria-valuenow="40" aria-valuemin="0" aria-valuemax="100"><span style="width:40%"></span></div><div class="xp-tag" style="margin-top:4px">P1</div></div><div title="Phase 2"><div class="progress progress-sm" role="progressbar" aria-label="Phase 2" aria-valuenow="0" aria-valuemin="0" aria-valuemax="100"><span style="width:0%"></span></div><div class="xp-tag" style="margin-top:4px">P2</div></div><div title="Phase 3"><div class="progress progress-sm" role="progressbar" aria-label="Phase 3" aria-valuenow="0" aria-valuemin="0" aria-valuemax="100"><span style="width:0%"></span></div><div class="xp-tag" style="margin-top:4px">P3</div></div><div title="Phase 4"><div class="progress progress-sm" role="progressbar" aria-label="Phase 4" aria-valuenow="0" aria-valuemin="0" aria-valuemax="100"><span style="width:0%"></span></div><div class="xp-tag" style="margin-top:4px">P4</div></div>
-      </div>
-    </section>
-    <a class="card card-pad" href="05-badges.html" style="display:flex;align-items:center;gap:var(--space-3)">
-      <span class="badge-glyph" style="width:40px;height:40px"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V4h11l-2 4 2 4H5"/></svg></span>
-      <span style="flex:1;min-width:0"><span class="card-title">First Step</span><br><span class="step-sub">Latest Badge · 1 of 8 earned</span></span><svg class="icon subtle" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>
-    </a>
-  </div>
-</div>
+  <header class="top"><div class="mark"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 18 9 12l4 3 7-9"/><circle cx="20" cy="6" r="1.6" fill="currentColor"/></svg>Security Path</div><span class="xp n">350 XP</span></header>
+  <div class="wrap">
+<main class="col">
+  <h1 class="title">Learn the attacks</h1>
+  <p class="lede">Phase 1 of 4, months 0 to 3</p>
+  <div class="seg-line"><div class="seg" role="progressbar" aria-label="Phase 1 progress" aria-valuemin="0" aria-valuemax="15" aria-valuenow="6"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div><span class="n">6/15</span></div>
+  
+  <section class="next" aria-labelledby="next-t" style="">
+    <h2 id="next-t" class="next-title" style="margin-top:0">Practitioner labs: JWT</h2>
+    <p class="next-meta"><span>Step <span class="n">7</span> of <span class="n">15</span></span><span class="n">50 XP</span></p>
+    <ul class="res"><li><a href="#" target="_blank" rel="noopener"><span class="res-t">JWT attacks</span><span class="res-d">portswigger.net</span><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5h10v10M19 5 6 18"/></svg><span class="sr">(opens in a new tab)</span></a></li><li><a href="#" target="_blank" rel="noopener"><span class="res-t">JSON Web Token Cheat Sheet</span><span class="res-d">cheatsheetseries.owasp.org</span><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5h10v10M19 5 6 18"/></svg><span class="sr">(opens in a new tab)</span></a></li></ul>
+    <div class="actions"><button class="btn btn-go btn-wide"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>Mark complete</button></div>
+  </section>
+  <section class="section" aria-labelledby="then-h"><h2 id="then-h" class="h2">Then <span class="c"><span class="n">8</span> left in phase 1</span></h2>
+    <ul class="steps"><li class=""><button class="box" role="checkbox" aria-checked="false" aria-label="Tick off “Practitioner labs: OAuth”"><span><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></span></button><span class="num n">08</span><div class="t"><b>Practitioner labs: OAuth</b></div><span class="x n">50 XP</span></li><li class=""><button class="box" role="checkbox" aria-checked="false" aria-label="Tick off “Practitioner labs: Prototype pollution”"><span><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></span></button><span class="num n">09</span><div class="t"><b>Practitioner labs: Prototype pollution</b></div><span class="x n">50 XP</span></li><li class=""><button class="box" role="checkbox" aria-checked="false" aria-label="Tick off “Practitioner labs: Access control”"><span><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></span></button><span class="num n">10</span><div class="t"><b>Practitioner labs: Access control</b></div><span class="x n">50 XP</span></li></ul>
+  </section>
+  <section class="section only-narrow" aria-labelledby="st-h"><h2 id="st-h" class="h2">Streak <span class="c"><span class="n">4</span> weeks</span></h2>
+<div style="margin-top:var(--s-3)"><div class="weeks" role="img" aria-label="Last 12 weeks; 4 in a row, this week not yet"><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class="on"></i><i class=""></i><i class=""></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="this" title="This week"></i></div><div class="weeks-legend"><span>12 weeks ago</span><span>This week</span></div></div><p class="streak-note">Nothing ticked this week yet. It closes Sunday at 23:59, Lisbon time. Longest Streak: 4 weeks.</p></section>
+  <section class="section only-narrow" aria-labelledby="rm-h"><h2 id="rm-h" class="h2">Roadmap <span class="c"><span class="n">6/35</span> Steps</span></h2>
+    <div class="bar" style="margin-top:var(--s-3)" role="progressbar" aria-label="Roadmap progress" aria-valuenow="17" aria-valuemin="0" aria-valuemax="100"><span style="width:17%"></span></div>
+    <p class="streak-note"><span class="n">350</span> XP so far.</p>
+  </section>
 </main>
+<aside class="ledger" aria-label="Totals">
+  <dl class="kv"><dt>XP</dt><dd class="n">350</dd><dt>Streak</dt><dd><span class="n">4</span> weeks</dd><dt>Longest Streak</dt><dd><span class="n">4</span> weeks</dd><dt>Roadmap</dt><dd class="n">6/35</dd><dt>Badges</dt><dd class="n">1/8</dd></dl>
+  <div class="weeks-block"><h2 class="h3">Last 12 weeks</h2><div class="weeks" role="img" aria-label="Last 12 weeks; 4 in a row, this week not yet"><i class=""></i><i class=""></i><i class=""></i><i class=""></i><i class="on"></i><i class=""></i><i class=""></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="this" title="This week"></i></div><div class="weeks-legend"><span>12 weeks ago</span><span>This week</span></div><p class="streak-note">Nothing ticked this week yet. Closes Sunday 23:59.</p></div>
+</aside>
+  </div>
 </div>
 </div>
-<nav class="bottom-nav" aria-label="Primary">
-  <a href="01-home.html" aria-current="page"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5V21h-6v-6H9v6H3z"/></svg><span>Home</span></a>
-  <a href="02-roadmap.html"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2z"/><path d="M9 4v14M15 6v14"/></svg><span>Roadmap</span></a>
-  <a href="05-badges.html"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="9" r="6"/><path d="m8.5 14-1.5 7 5-3 5 3-1.5-7"/></svg><span>Badges</span></a>
+<nav class="tabs" aria-label="Primary">
+  <a href="01-home.html" aria-current="page"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11 12 4l8 7v9h-5v-5H9v5H4z"/></svg><span>Home</span></a>
+  <a href="02-roadmap.html"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h14M5 12h14M5 19h9"/><circle cx="19" cy="19" r="1.2"/></svg><span>Roadmap</span></a>
+  <a href="05-badges.html"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 8 8"/></svg><span>Badges</span></a>
 </nav>
 
 </body>

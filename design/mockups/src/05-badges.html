@@ -3,68 +3,38 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Badges · Security Path (mockup)</title>
+<title>Badges – Security Path mockup</title>
+<link rel="stylesheet" href="https://api.fontshare.com/v2/css?f[]=switzer@400,500,600&amp;display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500&amp;display=swap">
 <link rel="stylesheet" href="tokens.css">
 <link rel="stylesheet" href="ui.css">
 </head>
 <body>
 <div class="app">
-<aside class="sidebar" aria-label="Primary">
-  <div class="brand"><span class="brand-mark"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6z"/></svg></span>Security Path</div>
-  <nav class="side-nav">
-    <a href="01-home.html"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5V21h-6v-6H9v6H3z"/></svg>Home</a>
-    <a href="02-roadmap.html"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2z"/><path d="M9 4v14M15 6v14"/></svg>Roadmap</a>
-    <a href="05-badges.html" aria-current="page"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="9" r="6"/><path d="m8.5 14-1.5 7 5-3 5 3-1.5-7"/></svg>Badges</a>
+<aside class="side" aria-label="Primary">
+  <div class="mark"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 18 9 12l4 3 7-9"/><circle cx="20" cy="6" r="1.6" fill="currentColor"/></svg>Security Path</div>
+  <nav class="nav">
+    <a href="01-home.html"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11 12 4l8 7v9h-5v-5H9v5H4z"/></svg>Home</a>
+    <a href="02-roadmap.html"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h14M5 12h14M5 19h9"/><circle cx="19" cy="19" r="1.2"/></svg>Roadmap<span class="count n">6/35</span></a>
+    <a href="05-badges.html" aria-current="page"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 8 8"/></svg>Badges<span class="count n">1/8</span></a>
   </nav>
-  <div class="side-foot">
-    <div class="row"><span class="muted">XP</span><span class="num" style="font-weight:600">350</span></div>
-    <div class="row"><span class="muted">Streak</span><span class="num" style="font-weight:600">4 weeks</span></div>
-    <div class="row"><span class="muted">Longest</span><span class="num">4 weeks</span></div>
-    <hr class="divider">
-    <div class="progress-meta"><span>Roadmap</span><span>6 of 35 · 17%</span></div>
-    <div class="progress progress-sm" role="progressbar" aria-label="Roadmap progress" aria-valuenow="17" aria-valuemin="0" aria-valuemax="100"><span style="width:17%"></span></div>
-  </div>
 </aside>
 <div class="main">
-<header class="topbar">
-  <div class="brand"><span class="brand-mark"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6z"/></svg></span>Security Path</div>
-  <div class="chips">
-    <span class="chip chip-xp" aria-label="350 XP"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg>350 XP</span>
-    <span class="chip chip-streak" aria-label="Streak 4 weeks"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3c1 3 5 5 5 10a5 5 0 0 1-10 0c0-2 1-3.5 2-4.5 0 2 1 3 2 3 0-3-1-5 1-8.5z"/></svg>4 wk</span>
-  </div>
-</header>
-<main class="page">
-<div class="page-head" style="flex-direction:row;align-items:flex-end;justify-content:space-between;gap:var(--space-4);flex-wrap:wrap">
-  <div style="display:flex;flex-direction:column;gap:4px"><span class="eyebrow">Badges</span><h1 class="page-title">1 of 8 earned</h1></div>
-  <div class="segmented" role="group" aria-label="Filter Badges"><button aria-pressed="true">All</button><button aria-pressed="false">Earned</button><button aria-pressed="false">Locked</button></div>
-</div>
-<section aria-labelledby="earned-h" class="stack" style="gap:var(--space-3)"><h2 id="earned-h" class="card-title muted">Earned</h2>
-<ul class="badge-grid" style="list-style:none;margin:0;padding:0"><li class="card badge earned"><span class="badge-glyph" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V4h11l-2 4 2 4H5"/></svg></span>
-<div><div class="badge-name">First Step</div><p class="badge-desc">Complete your first Step.</p></div>
-<div class="badge-foot"><span class="chip chip-accent" style="align-self:flex-start;height:24px"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 5 5 9-10"/></svg>Earned 2 Nov 2026</span></div></li></ul></section>
-<section aria-labelledby="locked-h" class="stack" style="gap:var(--space-3)"><h2 id="locked-h" class="card-title muted">Locked · closest first</h2>
-<ul class="badge-grid" style="list-style:none;margin:0;padding:0"><li class="card badge locked"><span class="badge-glyph" aria-hidden="true"><span class="g-num">1</span><span class="badge-lock"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg></span></span>
-<div><div class="badge-name">Learned the attacks <span class="sr-only">(locked)</span></div><p class="badge-desc"><span class="subtle">Unlock:</span> Complete every Step in Phase 1, Months 0 to 3.</p></div>
-<div class="badge-foot"><span>6 of 15 Steps</span><div class="progress progress-sm" role="progressbar" aria-label="Learned the attacks progress" aria-valuenow="40" aria-valuemin="0" aria-valuemax="100"><span style="width:40%"></span></div></div></li><li class="card badge locked"><span class="badge-glyph" aria-hidden="true"><span class="g-num">2</span><span class="badge-lock"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg></span></span>
-<div><div class="badge-name">Proved it <span class="sr-only">(locked)</span></div><p class="badge-desc"><span class="subtle">Unlock:</span> Complete every Step in Phase 2, Months 3 to 6.</p></div>
-<div class="badge-foot"><span>0 of 9 Steps</span><div class="progress progress-sm" role="progressbar" aria-label="Proved it progress" aria-valuenow="0" aria-valuemin="0" aria-valuemax="100"><span style="width:0%"></span></div></div></li><li class="card badge locked"><span class="badge-glyph" aria-hidden="true"><span class="g-num">3</span><span class="badge-lock"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg></span></span>
-<div><div class="badge-name">Got the title <span class="sr-only">(locked)</span></div><p class="badge-desc"><span class="subtle">Unlock:</span> Complete every Step in Phase 3, Months 6 to 12.</p></div>
-<div class="badge-foot"><span>0 of 8 Steps</span><div class="progress progress-sm" role="progressbar" aria-label="Got the title progress" aria-valuenow="0" aria-valuemin="0" aria-valuemax="100"><span style="width:0%"></span></div></div></li><li class="card badge locked"><span class="badge-glyph" aria-hidden="true"><span class="g-num">4</span><span class="badge-lock"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg></span></span>
-<div><div class="badge-name">Kept going <span class="sr-only">(locked)</span></div><p class="badge-desc"><span class="subtle">Unlock:</span> Complete every Step in Phase 4, Months 12 to 15.</p></div>
-<div class="badge-foot"><span>0 of 3 Steps</span><div class="progress progress-sm" role="progressbar" aria-label="Kept going progress" aria-valuenow="0" aria-valuemin="0" aria-valuemax="100"><span style="width:0%"></span></div></div></li><li class="card badge locked"><span class="badge-glyph" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="9" r="5"/><path d="m9 13-2 8 5-2.5 5 2.5-2-8"/><path d="m10 9 1.5 1.5L14 8"/></svg><span class="badge-lock"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg></span></span>
-<div><div class="badge-name">BSCP passed <span class="sr-only">(locked)</span></div><p class="badge-desc"><span class="subtle">Unlock:</span> Complete the Step “Pass the BSCP exam” in Phase 2.</p></div>
-<div class="badge-foot"><span>Not completed yet</span></div></li><li class="card badge locked"><span class="badge-glyph" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="8" width="10" height="12" rx="5"/><path d="M12 8v12M7 13H3M21 13h-4M8 8 6 5M16 8l2-3M7 18l-3 2M17 18l3 2"/></svg><span class="badge-lock"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg></span></span>
-<div><div class="badge-name">First report <span class="sr-only">(locked)</span></div><p class="badge-desc"><span class="subtle">Unlock:</span> Complete the Step “Submit your first bug bounty report” in Phase 2.</p></div>
-<div class="badge-foot"><span>Not completed yet</span></div></li><li class="card badge locked"><span class="badge-glyph" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13.5 6.5 4 4"/></svg><span class="badge-lock"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg></span></span>
-<div><div class="badge-name">First write-up <span class="sr-only">(locked)</span></div><p class="badge-desc"><span class="subtle">Unlock:</span> Complete the Step “Publish write-up #1” in Phase 2.</p></div>
-<div class="badge-foot"><span>Not completed yet</span></div></li></ul></section>
+  <header class="top"><div class="mark"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 18 9 12l4 3 7-9"/><circle cx="20" cy="6" r="1.6" fill="currentColor"/></svg>Security Path</div><span class="xp n">350 XP</span></header>
+  <div class="wrap">
+<main class="col">
+  <h1 class="title">Badges</h1>
+  <p class="lede">1 of 8 earned.</p>
+  <section class="section" aria-labelledby="e-h"><h2 id="e-h" class="h2">Earned <span class="c n">1</span></h2><ul class="badges"><li class="earned"><svg class="ring earned" viewBox="0 0 40 40" role="img" aria-label="Earned"><circle class="track" cx="20" cy="20" r="17"/><g class="glyph" transform="translate(11 11) scale(.75)"><path d="M6 20V5h10l-2 3.5L16 12H6"/></g></svg><div><div class="b-name">First Step</div><p class="b-rule">Complete your first Step.</p></div><span class="b-meta n">2 Nov 2026</span></li></ul></section>
+  <section class="section" aria-labelledby="l-h"><h2 id="l-h" class="h2">Locked <span class="c n">7</span></h2><ul class="badges"><li class="locked"><svg class="ring" viewBox="0 0 40 40" role="img" aria-label="Locked"><circle class="track" cx="20" cy="20" r="17"/><circle class="arc" cx="20" cy="20" r="17" pathLength="100" stroke-dasharray="40 100"/><text x="20" y="24.5" text-anchor="middle">1</text></svg><div><div class="b-name">Learned the attacks</div><p class="b-rule">Unlocks when you complete all 15 Steps in phase 1.</p></div><span class="b-meta n">6/15</span></li><li class="locked"><svg class="ring" viewBox="0 0 40 40" role="img" aria-label="Locked"><circle class="track" cx="20" cy="20" r="17"/><text x="20" y="24.5" text-anchor="middle">2</text></svg><div><div class="b-name">Proved it</div><p class="b-rule">Unlocks when you complete all 9 Steps in phase 2.</p></div><span class="b-meta n">0/9</span></li><li class="locked"><svg class="ring" viewBox="0 0 40 40" role="img" aria-label="Locked"><circle class="track" cx="20" cy="20" r="17"/><g class="glyph" transform="translate(11 11) scale(.75)"><circle cx="12" cy="10" r="4.5"/><path d="m9.5 14-1.5 6 4-2 4 2-1.5-6"/></g></svg><div><div class="b-name">BSCP passed</div><p class="b-rule">Unlocks when you complete “Pass the BSCP exam”, phase 2.</p></div><span class="b-meta">Phase 2</span></li><li class="locked"><svg class="ring" viewBox="0 0 40 40" role="img" aria-label="Locked"><circle class="track" cx="20" cy="20" r="17"/><g class="glyph" transform="translate(11 11) scale(.75)"><rect x="8" y="8" width="8" height="11" rx="4"/><path d="M12 8v11M8 13H5M19 13h-3M9 8 7.5 5.5M15 8l1.5-2.5"/></g></svg><div><div class="b-name">First report</div><p class="b-rule">Unlocks when you complete “Submit your first bug bounty report”, phase 2.</p></div><span class="b-meta">Phase 2</span></li><li class="locked"><svg class="ring" viewBox="0 0 40 40" role="img" aria-label="Locked"><circle class="track" cx="20" cy="20" r="17"/><g class="glyph" transform="translate(11 11) scale(.75)"><path d="M5 19h4L19 9l-4-4L5 15z"/></g></svg><div><div class="b-name">First write-up</div><p class="b-rule">Unlocks when you complete “Publish write-up #1”, phase 2.</p></div><span class="b-meta">Phase 2</span></li><li class="locked"><svg class="ring" viewBox="0 0 40 40" role="img" aria-label="Locked"><circle class="track" cx="20" cy="20" r="17"/><text x="20" y="24.5" text-anchor="middle">3</text></svg><div><div class="b-name">Got the title</div><p class="b-rule">Unlocks when you complete all 8 Steps in phase 3.</p></div><span class="b-meta n">0/8</span></li><li class="locked"><svg class="ring" viewBox="0 0 40 40" role="img" aria-label="Locked"><circle class="track" cx="20" cy="20" r="17"/><text x="20" y="24.5" text-anchor="middle">4</text></svg><div><div class="b-name">Kept going</div><p class="b-rule">Unlocks when you complete all 3 Steps in phase 4.</p></div><span class="b-meta n">0/3</span></li></ul></section>
 </main>
+  </div>
 </div>
 </div>
-<nav class="bottom-nav" aria-label="Primary">
-  <a href="01-home.html"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5V21h-6v-6H9v6H3z"/></svg><span>Home</span></a>
-  <a href="02-roadmap.html"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2z"/><path d="M9 4v14M15 6v14"/></svg><span>Roadmap</span></a>
-  <a href="05-badges.html" aria-current="page"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="9" r="6"/><path d="m8.5 14-1.5 7 5-3 5 3-1.5-7"/></svg><span>Badges</span></a>
+<nav class="tabs" aria-label="Primary">
+  <a href="01-home.html"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11 12 4l8 7v9h-5v-5H9v5H4z"/></svg><span>Home</span></a>
+  <a href="02-roadmap.html"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h14M5 12h14M5 19h9"/><circle cx="19" cy="19" r="1.2"/></svg><span>Roadmap</span></a>
+  <a href="05-badges.html" aria-current="page"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 8 8"/></svg><span>Badges</span></a>
 </nav>
 
 </body>

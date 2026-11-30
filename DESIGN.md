@@ -1,253 +1,245 @@
-# Security Path design system
+# Security Path design system (v2)
 
-Design for the MVP in `docs/prd.md`. Vocabulary follows `GLOSSARY.md`: Roadmap, Phase, Step, Resource, Completion, XP, Badge, Streak. Mockups live in `design/mockups/` (HTML source in `design/mockups/src/`, PNGs next to it). The tokens below match `design/mockups/src/tokens.css` exactly.
+Design for the MVP in `docs/prd.md`. The vocabulary follows `GLOSSARY.md`: Roadmap, Phase, Step, Resource, Completion, XP, Badge, Streak. Mockup source is in `design/mockups/src/` and the PNGs sit next to it in `design/mockups/`. Everything below matches `design/mockups/src/tokens.css` exactly.
+
+v2 replaces v1 completely: indigo, Geist, zinc, green XP, a bottom sheet and rounded cards everywhere are all gone. The Linear/Vercel look (dense, calm, neutral, 1px rules, near-black dark mode) is intentional and stays.
 
 ## Principles
 
-1. **Next Step first.** Every screen answers "what do I do now?" in one glance. The current Phase and next Step sit above everything else, and the Resource links are one tap away.
-2. **Calm, then a small win.** The UI stays neutral and quiet. Accent color marks progress and the next action. Green appears only for something just earned. Celebrations are short and never block the next Step.
-3. **Phone in one hand.** Mobile-first, 44px targets, primary actions in thumb reach, no hover-only information.
+1. **A ledger, not a game board.** Every number is real, aligned and set in mono. Gamification shows up as filled segments, filled weeks and closed rings, never as mascots, confetti or big-number heroes.
+2. **One accent, one meaning.** Burp orange marks progress and the next action, and nothing else. Errors have their own red, and nothing else gets colour.
+3. **Rules, not boxes.** Hairlines, alignment and type weight group content. Surfaces have no cards and no shadows. The only exceptions are the HUD and the Badge-unlock band.
 
 ## Tokens
 
-### Color
+### Colour
 
 | Token | Light | Dark | Use |
 |---|---|---|---|
-| `--bg` | `#FAFAFA` | `#09090B` | Page background |
-| `--surface` | `#FFFFFF` | `#111113` | Cards, sheets, nav bars |
-| `--surface-2` | `#F4F4F5` | `#18181B` | Hover, selected nav, skeletons, locked Badge glyph |
-| `--border` | `#E4E4E7` | `#27272A` | 1px card borders, dividers |
-| `--border-strong` | `#D4D4D8` | `#3F3F46` | Secondary button border, dashed locked glyph |
-| `--control-border` | `#8A8A93` | `#71717A` | Checkbox and input borders (meets 3:1) |
-| `--text` | `#18181B` | `#FAFAFA` | Primary text |
-| `--text-muted` | `#52525B` | `#A1A1AA` | Secondary text, completed Step titles |
-| `--text-subtle` | `#6B6B74` | `#8E8E98` | Meta, captions, XP tags |
-| `--accent` | `#4F46E5` | `#818CF8` | Primary button, progress fill, checked box, focus ring |
-| `--accent-hover` | `#4338CA` | `#A5B4FC` | Primary button hover |
-| `--accent-fg` | `#FFFFFF` | `#09090B` | Text on accent |
-| `--accent-subtle` | `#EEF2FF` | `#1E1B4B` | Next Step row, earned Badge glyph |
-| `--accent-subtle-fg` | `#4338CA` | `#A5B4FC` | Text on accent-subtle |
-| `--success` | `#15803D` | `#4ADE80` | XP just gained, Streak kept, gain segment of a bar |
-| `--success-subtle` | `#F0FDF4` | `#052E16` | Just-completed strip |
-| `--danger` | `#B91C1C` | `#F87171` | Errors |
-| `--danger-subtle` | `#FEF2F2` | `#2A1215` | Error background |
-| `--warning` | `#A16207` | `#FACC15` | Streak icon, Streak at risk |
-| `--warning-subtle` | `#FEFCE8` | `#2A2208` | Streak-at-risk chip |
-| `--track` | `#E4E4E7` | `#27272A` | Progress bar track |
-| `--overlay` | `rgb(9 9 11 / .40)` | `rgb(0 0 0 / .60)` | Modal scrim |
+| `--paper` | `#FFFFFF` | `#0A0A0A` | Page |
+| `--paper-2` | `#FAFAFA` | `#121212` | Sidebar, hover |
+| `--ink` | `#171717` | `#EDEDED` | Text, the strong rule above the Next Step |
+| `--graphite` | `#5E5E5E` | `#A0A0A0` | Secondary text |
+| `--pencil` | `#6B6B6B` | `#8F8F8F` | Meta, Step numbers, XP values in lists |
+| `--rule` | `#E8E8E8` | `#262626` | Hairlines, empty segments, empty weeks |
+| `--rule-strong` | `#8A8A8A` | `#737373` | Checkbox and input borders (3:1 or better) |
+| `--burp` | `#C4460F` | `#E8825A` | The accent: filled segments and weeks, checked boxes, the primary button, XP just gained, focus |
+| `--burp-hover` | `#A83B0B` | `#F0956E` | Primary button hover |
+| `--on-burp` | `#FFFFFF` | `#0A0A0A` | Text on the accent |
+| `--burp-wash` | `#FFF4EE` | `#24130B` | Current Step row, Badge-unlock band |
+| `--alarm` | `#B42318` | `#F97066` | Errors only |
+| `--alarm-wash` | `#FEF3F2` | `#2A1210` | Error background |
+| `--hud` / `--on-hud` | `#171717` / `#FFFFFF` | `#EDEDED` / `#0A0A0A` | The HUD is inverted in each theme |
+| `--hud-accent` | `#FF8F5E` | `#A83B0B` | XP figure inside the HUD |
 
-One accent (indigo). Success green is reserved for "just earned". Warning amber is used only for the Streak.
+Why orange: the plan is lived in Burp Suite and the PortSwigger Academy, and Burp's orange is the colour of that work. It's darkened to `#C4460F` so it passes AA as text and as a button fill. It isn't the brand `#FF6633` and it isn't the terracotta `#D97757`. In dark mode it's desaturated to `#E8825A`, so it doesn't read as an acid accent on near-black.
 
 ### Type
 
-Font: **Geist** (fallback Inter, then system UI). Numbers use `font-variant-numeric: tabular-nums`. Mono (Geist Mono) appears only in the Resource site initials.
+- **Switzer** (Fontshare, Indian Type Foundry) is the UI and heading face, at 400, 500 and 600. It's a Swiss neo-grotesk, tighter and with more character than Inter or Geist. Headings are 600 with -0.02em tracking (-0.01em at 15–19px).
+- **JetBrains Mono** 500 is for numbers only: XP, counts (`6/15`), Step numbers (`07`), dates, and the Streak count. Units and words next to a number stay in Switzer ("**4** weeks").
+- Load them from `https://api.fontshare.com/v2/css?f[]=switzer@400,500,600&display=swap` and Google Fonts `JetBrains+Mono:wght@500`. Self-host both in the app; the Switzer ITF Free Font License allows it.
 
-| Token | Size / line height | Weight | Use |
-|---|---|---|---|
-| `xs` | 12 / 16 | 500 | Eyebrows (uppercase, +0.06em), XP tags, captions |
-| `sm` | 13 / 18 | 400–600 | Meta, buttons, chips, card titles |
-| `base` | 15 / 22 | 400–500 | Body, Step titles |
-| `lg` | 17 / 24 | 600 | Badge glyph numerals |
-| `xl` | 20 / 28 | 600, -0.01em | Mobile page title, Next Step title |
-| `2xl` | 24 / 32 | 600, -0.02em | Desktop page title, stat values, Badge-unlocked title |
-| `3xl` | 32 / 40 | 600 | Reserved for display numbers |
+| Token | Size / line height | Use |
+|---|---|---|
+| `--fs-12` | 12 / 16 | Step numbers, XP in lists, tab labels, week legend (smallest size anywhere) |
+| `--fs-13` | 13 / 18 | Meta, Resource domains, ledger, notes, desktop buttons |
+| `--fs-15` | 15 / 22 | Body, Step titles, section headings (600) |
+| `--fs-18` | 19 / 26 | Next Step title, Phase names, unlock title |
+| `--fs-22` | 24 / 30 | Page title on mobile |
+| `--fs-28` | 30 / 36 | Page title from 768px |
 
-Inputs use 16px so iOS doesn't zoom.
+The ratio is about 1.25 between heading steps. Paragraphs use `text-wrap: pretty` and headings use `balance`. There's no uppercase, and no label sits above a heading.
 
-### Spacing, radius, shadow
+### Spacing, radius, elevation
 
-- Spacing (4px base): `1`=4, `2`=8, `3`=12, `4`=16, `5`=20, `6`=24, `8`=32, `10`=40, `12`=48, `16`=64. Mobile page padding is 16 and card padding 16. Desktop page padding is 32 and card padding 20. The gap between cards is 16 on mobile and 20 on desktop.
-- Radius: `sm` 4 (checkbox, skeleton), `md` 6 (buttons, inputs, Resource rows), `lg` 8 (cards, Badge glyph), `xl` 12 (sheet, dialog), `full` (chips, bars).
-- Shadow (light): `sm` `0 1px 2px rgb(0 0 0/.04)` on cards. `md` `0 1px 2px rgb(0 0 0/.04), 0 4px 12px -2px rgb(0 0 0/.08)` on popovers. `lg` `0 16px 40px -8px rgb(0 0 0/.18), 0 2px 6px rgb(0 0 0/.06)` on the dialog and toast. In dark mode, borders do the work and shadows go darker (`.4`, `.5`, `.7`).
+- Spacing (4px base): `--s-1` 4, `--s-2` 8, `--s-3` 12, `--s-4` 16, `--s-5` 20, `--s-6` 24, `--s-8` 32, `--s-10` 40, `--s-12` 48, `--s-16` 64. Mobile gutters are 16; desktop uses 32 page padding and a 48 gap between the column and the ledger. Sections are 32 apart.
+- Radius: `--radius` 6px, for buttons, inputs, the current-Step row and the desktop unlock band. Checkboxes are 4px. Segments and weeks are 1–2px, so they read as marks, not pills. The HUD is fully rounded. Page surfaces have no radius.
+- Elevation: none on surfaces. `--hud-shadow` (`0 8px 24px -6px rgb(0 0 0 / .28)`, or `.7` in dark) applies to the HUD only.
 
 ### Motion
 
-| Token | Value |
-|---|---|
-| `--ease-out` | `cubic-bezier(0.16, 1, 0.3, 1)` |
-| `--ease-in-out` | `cubic-bezier(0.65, 0, 0.35, 1)` |
-| `--dur-fast` | 120ms (hover, press, checkbox fill) |
-| `--dur-base` | 200ms (toast in/out, sheet fade) |
-| `--dur-slow` | 400ms (progress bar growth) |
-| `--dur-celebrate` | 600ms (XP float, Badge reveal) |
+| Token | Value | Use |
+|---|---|---|
+| `--ease-out` | `cubic-bezier(0.22, 1, 0.36, 1)` | Everything |
+| `--t-press` | 120ms | Checkbox fill, button background |
+| `--t-ui` | 200ms | HUD in and out |
+| `--t-fill` | 360ms | New segment and week fill |
+| `--t-ring` | 700ms | Badge ring closing |
 
-**Step Completion sequence** (≈ 900ms total, never blocks input):
-1. 0ms: the checkbox fills with accent and the check draws in (`dur-fast`, `ease-out`).
-2. 80ms: a `+50 XP` label in success green rises 8px and fades out (`dur-celebrate`). The XP counter counts up over 400ms.
-3. 120ms: the Phase bar and Roadmap bar grow (`dur-slow`, `ease-out`). The new segment is green for 1.2s, then turns accent.
-4. 200ms: the just-completed strip and toast enter (opacity 0→1, translateY 8→0, `dur-base`). The toast stays 6s and carries **Undo** (PRD story 7).
-5. If it's the first Completion of the week, the Streak chip shows "This week counted" and the number ticks up.
+**Completion sequence** (it answers the tap and never blocks input):
+1. 0ms: the box fills with burp (`--t-press`).
+2. 60ms: the matching Phase segment fills, growing from 25% height (`--t-fill`). If this is the week's first Completion, this week's square fills at the same time.
+3. 60ms: the ledger XP value swaps to the new total with a burp `+50` beside it for 3s. There's no count-up.
+4. 120ms: the HUD rises 6px and fades in (`--t-ui`), stays 5s, and pauses while it's hovered or focused. Undo reverses all of the above (PRD story 7).
 
-**Badge unlock** runs after step 3, only when a Badge triggers. The scrim fades in (`dur-base`). The sheet slides up on mobile, and the dialog scales 0.96→1 on desktop (`dur-celebrate`, `ease-out`). The Badge glyph halo (6px accent ring at 8% alpha) pulses once from 0 to 1 opacity. No confetti, no sound, no looping animation.
+**Badge unlock**: after step 2, the unlock band slides open at the top of Home (height 0 to auto over 200ms) while the ring's last 7% closes (`--t-ring`). That's all: no confetti, no modal, no sound.
 
-**Reduced motion** (`prefers-reduced-motion: reduce`): no translate, scale, count-up or pulse. Bars and counters jump to their final values. Toast, strip and dialog cross-fade over 150ms. Skeleton shimmer stops and stays as flat blocks.
+**Reduced motion**: no transforms and no ring sweep. Segment, week, ring and HUD appear in their final state with a 120ms opacity fade. Skeletons are always static, with no shimmer in either mode.
 
 ### CSS variables (paste-ready)
 
 ```css
+/* Security Path v2 tokens. Source of truth: DESIGN.md. */
 :root {
   color-scheme: light;
-  --bg: #FAFAFA; --surface: #FFFFFF; --surface-2: #F4F4F5;
-  --border: #E4E4E7; --border-strong: #D4D4D8; --control-border: #8A8A93;
-  --text: #18181B; --text-muted: #52525B; --text-subtle: #6B6B74;
-  --accent: #4F46E5; --accent-hover: #4338CA; --accent-fg: #FFFFFF;
-  --accent-subtle: #EEF2FF; --accent-subtle-fg: #4338CA;
-  --success: #15803D; --success-subtle: #F0FDF4;
-  --danger: #B91C1C; --danger-subtle: #FEF2F2;
-  --warning: #A16207; --warning-subtle: #FEFCE8;
-  --track: #E4E4E7; --overlay: rgb(9 9 11 / 0.40);
-  --focus-ring: 0 0 0 2px var(--bg), 0 0 0 4px var(--accent);
+  --paper: #FFFFFF;
+  --paper-2: #FAFAFA;      /* sidebar, hover */
+  --ink: #171717;
+  --graphite: #5E5E5E;     /* secondary text */
+  --pencil: #6B6B6B;       /* tertiary text, meta */
+  --rule: #E8E8E8;         /* hairlines, empty segments */
+  --rule-strong: #8A8A8A;  /* checkbox and input borders (3:1) */
+  --burp: #C4460F;         /* the one accent */
+  --burp-hover: #A83B0B;
+  --on-burp: #FFFFFF;
+  --burp-wash: #FFF4EE;    /* current Step row, unlock band */
+  --alarm: #B42318;
+  --alarm-wash: #FEF3F2;
+  --hud: #171717;
+  --on-hud: #FFFFFF;
+  --hud-accent: #FF8F5E;
 
-  --font-sans: "Geist", "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
-  --font-mono: "Geist Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
-  --text-xs: 12px; --lh-xs: 16px; --text-sm: 13px; --lh-sm: 18px;
-  --text-base: 15px; --lh-base: 22px; --text-lg: 17px; --lh-lg: 24px;
-  --text-xl: 20px; --lh-xl: 28px; --text-2xl: 24px; --lh-2xl: 32px; --text-3xl: 32px; --lh-3xl: 40px;
+  --font-ui: "Switzer", "Helvetica Neue", Arial, sans-serif;
+  --font-num: "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+  --fs-12: 12px; --lh-12: 16px;
+  --fs-13: 13px; --lh-13: 18px;
+  --fs-15: 15px; --lh-15: 22px;
+  --fs-18: 19px; --lh-18: 26px;
+  --fs-22: 24px; --lh-22: 30px;
+  --fs-28: 30px; --lh-28: 36px;
 
-  --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px; --space-5: 20px;
-  --space-6: 24px; --space-8: 32px; --space-10: 40px; --space-12: 48px; --space-16: 64px;
-  --radius-sm: 4px; --radius-md: 6px; --radius-lg: 8px; --radius-xl: 12px; --radius-full: 9999px;
-
-  --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.04);
-  --shadow-md: 0 1px 2px rgb(0 0 0 / 0.04), 0 4px 12px -2px rgb(0 0 0 / 0.08);
-  --shadow-lg: 0 16px 40px -8px rgb(0 0 0 / 0.18), 0 2px 6px rgb(0 0 0 / 0.06);
-
-  --ease-out: cubic-bezier(0.16, 1, 0.3, 1); --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
-  --dur-fast: 120ms; --dur-base: 200ms; --dur-slow: 400ms; --dur-celebrate: 600ms;
-
-  --sidebar-w: 240px; --bottomnav-h: 64px; --content-max: 1040px; --hit: 44px;
+  --s-1: 4px; --s-2: 8px; --s-3: 12px; --s-4: 16px; --s-5: 20px; --s-6: 24px; --s-8: 32px; --s-10: 40px; --s-12: 48px; --s-16: 64px;
+  --radius: 6px;
+  --hud-shadow: 0 8px 24px -6px rgb(0 0 0 / 0.28);
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --t-press: 120ms; --t-ui: 200ms; --t-fill: 360ms; --t-ring: 700ms;
+  --hit: 44px; --sidebar: 220px; --column: 640px; --ledger: 240px; --tabbar: 60px;
 }
 [data-theme="dark"] {
   color-scheme: dark;
-  --bg: #09090B; --surface: #111113; --surface-2: #18181B;
-  --border: #27272A; --border-strong: #3F3F46; --control-border: #71717A;
-  --text: #FAFAFA; --text-muted: #A1A1AA; --text-subtle: #8E8E98;
-  --accent: #818CF8; --accent-hover: #A5B4FC; --accent-fg: #09090B;
-  --accent-subtle: #1E1B4B; --accent-subtle-fg: #A5B4FC;
-  --success: #4ADE80; --success-subtle: #052E16;
-  --danger: #F87171; --danger-subtle: #2A1215;
-  --warning: #FACC15; --warning-subtle: #2A2208;
-  --track: #27272A; --overlay: rgb(0 0 0 / 0.60);
-  --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.4);
-  --shadow-md: 0 4px 12px -2px rgb(0 0 0 / 0.5);
-  --shadow-lg: 0 16px 40px -8px rgb(0 0 0 / 0.7);
+  --paper: #0A0A0A;
+  --paper-2: #121212;
+  --ink: #EDEDED;
+  --graphite: #A0A0A0;
+  --pencil: #8F8F8F;
+  --rule: #262626;
+  --rule-strong: #737373;
+  --burp: #E8825A;
+  --burp-hover: #F0956E;
+  --on-burp: #0A0A0A;
+  --burp-wash: #24130B;
+  --alarm: #F97066;
+  --alarm-wash: #2A1210;
+  --hud: #EDEDED;
+  --on-hud: #0A0A0A;
+  --hud-accent: #A83B0B;
+  --hud-shadow: 0 8px 24px -6px rgb(0 0 0 / 0.7);
 }
 ```
 
-Dark mode follows `prefers-color-scheme` by default. Set `data-theme` on `<html>` only if a toggle is ever added. A toggle isn't in the MVP, because settings are out of scope.
+Dark mode follows `prefers-color-scheme` by default. Set `data-theme` on `<html>` only if a toggle is ever added. The MVP has no toggle, because settings are out of scope.
 
-### Tailwind theme (v4, `@theme inline` over the variables above)
+### Tailwind theme (v4)
 
 ```css
 @import "tailwindcss";
 @custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
 
 @theme inline {
-  --color-bg: var(--bg);
-  --color-surface: var(--surface);
-  --color-surface-2: var(--surface-2);
-  --color-border: var(--border);
-  --color-border-strong: var(--border-strong);
-  --color-control-border: var(--control-border);
-  --color-fg: var(--text);
-  --color-fg-muted: var(--text-muted);
-  --color-fg-subtle: var(--text-subtle);
-  --color-accent: var(--accent);
-  --color-accent-hover: var(--accent-hover);
-  --color-accent-fg: var(--accent-fg);
-  --color-accent-subtle: var(--accent-subtle);
-  --color-accent-subtle-fg: var(--accent-subtle-fg);
-  --color-success: var(--success);
-  --color-success-subtle: var(--success-subtle);
-  --color-danger: var(--danger);
-  --color-danger-subtle: var(--danger-subtle);
-  --color-warning: var(--warning);
-  --color-warning-subtle: var(--warning-subtle);
-  --color-track: var(--track);
+  --color-paper: var(--paper);
+  --color-paper-2: var(--paper-2);
+  --color-ink: var(--ink);
+  --color-graphite: var(--graphite);
+  --color-pencil: var(--pencil);
+  --color-rule: var(--rule);
+  --color-rule-strong: var(--rule-strong);
+  --color-burp: var(--burp);
+  --color-burp-hover: var(--burp-hover);
+  --color-on-burp: var(--on-burp);
+  --color-burp-wash: var(--burp-wash);
+  --color-alarm: var(--alarm);
+  --color-alarm-wash: var(--alarm-wash);
+  --color-hud: var(--hud);
+  --color-on-hud: var(--on-hud);
+  --color-hud-accent: var(--hud-accent);
 
-  --font-sans: var(--font-sans);
-  --font-mono: var(--font-mono);
+  --font-sans: var(--font-ui);
+  --font-mono: var(--font-num);
   --text-xs: 12px;   --text-xs--line-height: 16px;
   --text-sm: 13px;   --text-sm--line-height: 18px;
   --text-base: 15px; --text-base--line-height: 22px;
-  --text-lg: 17px;   --text-lg--line-height: 24px;
-  --text-xl: 20px;   --text-xl--line-height: 28px;
-  --text-2xl: 24px;  --text-2xl--line-height: 32px;
-  --text-3xl: 32px;  --text-3xl--line-height: 40px;
+  --text-lg: 19px;   --text-lg--line-height: 26px;
+  --text-xl: 24px;   --text-xl--line-height: 30px;
+  --text-2xl: 30px;  --text-2xl--line-height: 36px;
 
   --spacing: 4px;
-  --radius-sm: 4px; --radius-md: 6px; --radius-lg: 8px; --radius-xl: 12px;
-  --shadow-sm: var(--shadow-sm); --shadow-md: var(--shadow-md); --shadow-lg: var(--shadow-lg);
-  --ease-out: var(--ease-out); --ease-in-out: var(--ease-in-out);
-  --breakpoint-md: 768px; --breakpoint-lg: 1024px; --breakpoint-xl: 1200px;
+  --radius-md: 6px;
+  --shadow-hud: var(--hud-shadow);
+  --ease-out: var(--ease-out);
+  --breakpoint-md: 768px;
+  --breakpoint-wide: 1120px;
 }
 ```
 
-With `--spacing: 4px`, `p-4` = 16px, `gap-5` = 20px, and so on, which matches the spacing scale. Colors read as `bg-surface`, `text-fg-muted`, `border-border`, `bg-accent`.
+These read as `bg-paper`, `text-graphite`, `border-rule`, `bg-burp text-on-burp` and `font-mono tabular-nums`. Don't add Tailwind's default `shadow-*` or `rounded-xl` to surfaces.
 
 ## Components
 
-Reference implementation: `design/mockups/src/ui.css`. Every interactive element has a `:focus-visible` ring (`--focus-ring`: 2px bg gap plus 2px accent).
+The reference implementation is `design/mockups/src/ui.css`. Focus is always `outline: 2px solid var(--burp); outline-offset: 2px`, shown with `:focus-visible` only. Selection, the caret and scrollbars are themed from the palette.
 
-**Button.** Variants: `primary` (accent), `secondary` (surface with border-strong), `ghost` (transparent, muted text), `icon` (44×44, needs `aria-label`). Sizes: `md` 36px high, used on desktop only inside dense rows. `lg` 44px high, the default on mobile and for the main action. States: hover (accent-hover or surface-2), focus-visible ring, pressed (no transform), disabled (50% opacity, `not-allowed`), loading (label stays, a 14px spinner replaces the icon, `aria-busy`). One primary button per view.
+**Button.** Variants: `go` (burp fill, the one primary action per view: Mark complete), `line` (1px rule-strong outline: See Badges, Reload), `text` (graphite, underlined on hover: Try again, Undo). Height is 44px on mobile (full width for the main action) and 36px from 768px. States: hover (darker fill or paper-2), focus-visible outline, disabled (45% opacity, `not-allowed`), busy (the label stays, `aria-busy`, no spinner under 300ms). Labels name the action. There are no arrow glyphs.
 
-**Input / Select.** 40px high (44px on touch via padding), 16px text, 1px `control-border`, radius md. Focus: accent border plus a 3px accent ring at 25% alpha. Error: danger border with a message below in `sm` danger, linked by `aria-describedby`. Disabled: surface-2 fill. The MVP has no forms (no settings or editor), so these exist only for consistency. Don't add forms to fill them.
+**Input / select.** 44px high, 16px text, 1px `rule-strong`, radius 6. Focus uses the burp outline. Errors show alarm text under the field, linked by `aria-describedby`. The MVP has no forms; this is here only for consistency.
 
-**Card.** Surface, 1px border, radius lg, shadow sm, padding 16/20. Header: an `sm` 600 title on the left, optional `sm` muted link on the right (44px hit area). There are no nested cards. Inside a card, use dividers.
-
-**List (Step list).** A `ul` of Step rows divided by 1px borders. No tables in the MVP. If history ever needs one, use the same row style with `sm` text and tabular numbers.
-
-**Step row with checkbox.** 44×44 hit target wrapping a 20px box (radius sm, 1.5px `control-border`). Then the title (`base` 500), meta (`sm` subtle: "Completed 19 Nov" or "Next Step", plus the Resource count), and an XP tag on the right. States:
+**List row (Step).** A grid of `44px | 28px | 1fr | auto`: checkbox, mono Step number, title with an optional 13px meta line, then mono XP right-aligned. Rows are divided by a 1px rule. States:
 - `todo`: empty box.
-- `current`: accent-subtle row background, accent box border, a "Next Step" tag, Resources expanded.
-- `done`: accent box with a white check and a muted title. Tapping it again unticks (story 7) with no confirmation, and the toast offers Undo for both directions.
-- `saving`: the box keeps its new state, with the label in `aria-busy`.
-- `error`: the box reverts and an inline danger alert sits under the row with Retry.
-Uses `role="checkbox"` and `aria-checked`. Label: `Tick off “<Step>”` or `Untick “<Step>”`.
+- `cur`: burp-wash row (radius 6, bleeding 12px past the column), burp box border, burp number and XP, "Next Step, 2 Resources" meta, and Resources open inline.
+- `done`: burp box, title in graphite at 400 weight, and "Done 19 Nov" in mono.
+- `just`: the done style with `+50 XP` in burp. It stays above the Next Step until the page is left.
+- `error`: the box reverts and an alarm strip sits under the row (see States).
+The checkbox is `role="checkbox"` with `aria-checked` and the label `Tick off “<Step>”` or `Untick “<Step>”`. Unticking doesn't ask for confirmation; the HUD offers Undo instead.
 
-**Resource row.** 44px minimum height, 1px border, radius md. Site initials in a 24px mono tile, then the title (`sm` 500) and domain (`xs` subtle), then an external-link icon. It always opens in a new tab (`target="_blank" rel="noopener"`) with a screen-reader hint "(opens in a new tab)" (story 5). A Step with no Resources shows "No Resources for this Step." in `sm` subtle.
+**Resource line.** 44px minimum height between hairlines. The title is 15/500 and the domain is 13 pencil underneath, with a 14px arrow-out icon on the right. It always opens a new tab (`target="_blank" rel="noopener"`, plus the screen-reader text "(opens in a new tab)"). A Step with none shows "No Resources for this Step." in pencil.
 
-**Progress bar.** Track `--track`, fill `--accent`, fully rounded. Heights: `sm` 4 (Phase rows, Badge tiles), `md` 6 (overall), `lg` 8 (current Phase on Home). Always paired with a text label ("6 of 15 Steps · 40%") and `role="progressbar"` with `aria-valuenow`. Gain variant: the segment just added shows in `--success` for 1.2s. Progress counts Steps, not XP (see open questions).
+**Segmented progress (Phase).** One segment per Step with a 3px gap and 8px height (4px and 2px gap in collapsed Phases). Segments are `rule` or `burp`. The count (`6/15`, mono) always sits beside it. `role="progressbar"` with `aria-valuenow` and `aria-valuemax` set to the Step count. The overall Roadmap uses a plain 4px bar instead, because 35 segments would be noise.
 
-**XP chip / Streak chip.** 28px pill, 1px border, `sm` 500 tabular. XP: bolt icon in accent with "350 XP". Streak: flame icon in warning with "4 wk" (mobile top bar) or "4 weeks". Status variants: `success` ("This week counted"), `warning` ("No Completion this week yet"), `accent` (earned date on a Badge). The chips are display-only, not buttons.
+**Week strip (Streak).** 12 squares from oldest to this week, 3px gap, radius 2. A filled square is a week with a Completion. This week is outlined in burp until it counts, then fills. The legend underneath reads "12 weeks ago" and "This week". It has `role="img"` with a sentence label ("Last 12 weeks; 4 in a row, this week not yet"). A note below says when the week closes (Sunday 23:59, Lisbon time).
 
-**Stat.** A card with an `sm` muted label and icon, a `2xl` 600 tabular value, and an `xs` subtle note ("Longest 4 weeks"). XP and Streak sit side by side.
+**Ledger (desktop totals).** A 240px key/value list from 1120px: XP, Streak, Longest Streak, Roadmap `6/35`, Badges `1/8`. Each pair is split by a hairline, with the value right-aligned. The week strip sits underneath. Below 1120px the same facts appear in the column as a Streak section and a Roadmap section, and XP moves into the top bar. There's never a two-up big-number row.
 
-**Badge tile.** A card with a 48px glyph (radius lg), name (`base` 600), description, and footer.
-- `earned`: accent-subtle glyph, border tinted 35% accent, a chip reading "Earned 2 Nov 2026".
-- `locked`: surface-2 glyph with a dashed border-strong outline, a lock dot at the bottom right, and a description starting "Unlock:" followed by the exact rule. Phase Badges show "6 of 15 Steps" with a bar. Milestone Badges name the Step that unlocks them.
-Phase Badges use the Phase number as the glyph. Milestone Badges use an icon. Locked tiles keep full-contrast text, because the rule has to stay readable. Grid: 2 columns on mobile, 3 at 768px, 4 at 1200px.
+**Badge ring.** A 40px SVG ring with a 3px stroke and a numeral (Phase Badges) or line glyph (milestones) inside.
+- `earned`: closed burp ring with a burp glyph.
+- `locked`: rule ring plus a burp arc at real progress (6/15 draws 40%), with the glyph in graphite.
+The 64px version is used in the unlock band. In the list, each row has the name (600), the unlock rule ("Unlocks when you complete…"), and on the right either the mono progress or date, or "Phase 2".
 
-**Toast.** Inverted (bg `--text`, fg `--bg`), radius lg, shadow lg, max width 420. It sits above the bottom nav on mobile and bottom-right on desktop. The content is the XP gained, a title, a one-line summary and an action (Undo, 44px). `role="status"` inside an `aria-live="polite"` region. It shows 6s and pauses on hover or focus. Show one at a time; a new one replaces the old.
+**HUD.** A one-line inverted pill, bottom centre: check icon, "Step 7 done", `+50 XP` in hud-accent, "Streak 5 weeks" if the Streak changed, and an **Undo** button (44px). It's `role="status"` inside an `aria-live="polite"` region, shows one at a time, and is the only shadowed element.
 
-**Modal / Sheet.** Mobile: a bottom sheet with a grabber, top radius xl, actions stacked full width with the primary on top. Desktop (768px and up): a centered 420px dialog, radius xl, actions side by side. `role="dialog"`, `aria-modal`, labelled by its title. Focus goes to the primary action and returns to the ticked checkbox on close. Esc, the scrim and the × close it. Used only for the Badge unlock.
+**Badge-unlock band.** Inline at the top of Home, not a modal: burp-wash, a 64px ring, the title "Badge earned: <name>", one sentence, and one `line` button (See Badges). It's full-bleed on mobile and radius 6 inside the column on desktop. It's dismissed when the Learner leaves Home or ticks another Step, and it's announced politely.
 
 **Navigation.** Three destinations: Home, Roadmap, Badges.
-- Mobile (under 768px): a sticky 56px top bar (brand plus XP and Streak chips, blurred `bg` at 88%) and a fixed 64px bottom nav. The active tab gets an accent icon and `text` label, inactive tabs use `text-subtle`. Respects `safe-area-inset-bottom`.
-- Desktop (768px and up): a 240px sidebar with the brand, nav items (36px, the active one on surface-2), and a footer card with XP, Streak, longest Streak and the Roadmap bar.
-Both use `aria-current="page"`.
+- Mobile (under 768px): a 52px top bar with the wordmark and mono XP, and a 60px bottom tab bar (icon plus 12px label, burp icon when active, `aria-current="page"`, safe-area inset).
+- Desktop: a 220px paper-2 sidebar with the wordmark and text items (34px). The active item has an ink label and burp icon, and Roadmap and Badges carry mono counts (`6/35`, `1/8`).
 
-**Segmented control.** Badge filter (All, Earned, Locked). 32px buttons in a surface-2 track. The active button gets surface and shadow sm, with `aria-pressed`.
+**Phase section (Roadmap).** A 1px ink rule on top, then the mono Phase number with the Phase name (19/600), the mono count on the right, months and XP total underneath, and the segmented bar. The current Phase is open. Later Phases are collapsed, with a "Show 9 Steps" disclosure (`aria-expanded`, 44px).
 
-**Empty / loading / error** (see `06-states-*.png`):
-- Loading: skeleton blocks in surface-2 that keep the real layout's shapes, a 1.4s shimmer (off under reduced motion), `aria-busy="true"` and the screen-reader text "Loading your Roadmap". Skeletons only appear after 300ms, to avoid a flash.
-- Empty Home (no Completions): "Start with Step 1" plus the first Step's Resource as the primary button and a note that the first Completion earns the First Step Badge.
-- Empty Badges: "No Badges yet". The locked tiles still render below.
-- Empty Step Resources: a one-line note.
-- Error, load failed: a danger icon, "Couldn’t load your Roadmap", "Your Completions are safe", and a Try again button.
-- Error, tick failed: the optimistic tick reverts, an inline alert reads "Completion not saved", and a Retry button follows. No toast.
+**States** (`06-states-*.png`):
+- Loading: static skeleton bars in the shapes of the real layout (title, sub-line, segments, rows). They appear only after 300ms, with `aria-busy` and the screen-reader text "Loading your Roadmap". No shimmer.
+- Empty Home: "Start with Step 1: Finish all Apprentice labs", one line on what the first Completion earns, and its Resource as the `go` button.
+- Empty Badges: "No Badges yet". The locked list still renders.
+- Load error: "Couldn’t load your Roadmap", "Your Completions are saved", and a Reload button.
+- Tick error: the row reverts, then an alarm strip reads "**Completion not saved.** The Step is unticked again." with Try again.
+- No Resources: one pencil line.
 
 ## Layout and breakpoints
 
-| Name | Min width | Layout |
-|---|---|---|
-| base | 0 | One column, 16px gutters, top bar plus bottom nav, content padded 64px above the nav |
-| `md` | 768px | Sidebar (240px) plus content, 32px padding, content max 1040px |
-| `lg` | 1024px | Home splits into a main column and a 320px side column (stats, Streak, Roadmap, latest Badge) |
-| `xl` | 1200px | Badge grid goes to 4 columns |
+| Range | Layout |
+|---|---|
+| under 768px | One column, 16px gutters, top bar plus bottom tabs, 40px clear above the tabs. Main actions are full width |
+| 768px and up | 220px sidebar plus a column of at most 640px, 32px padding. The Streak and Roadmap sections stay in the column |
+| 1120px and up | Column (640) plus a 240px sticky ledger, 48px gap. The Streak and Roadmap sections move into the ledger |
 
-The Roadmap list caps at 800px wide, so rows stay readable. Mockups are captured at 390×844 (mobile) and 1440×900 (desktop).
+Everything is left-aligned. Numbers are right-aligned in mono columns. The Roadmap column is the same 640px, so long Step titles wrap rather than stretch.
 
 ## Accessibility
 
@@ -255,40 +247,93 @@ Contrast, measured with WCAG 2.x relative luminance:
 
 | Pair | Light | Dark | Needed |
 |---|---|---|---|
-| text on bg / surface | 16.97 / 17.72 | 19.06 / 18.07 | 4.5 |
-| text-muted on surface / surface-2 | 7.73 / 7.03 | 7.36 / 6.91 | 4.5 |
-| text-subtle on bg / surface / surface-2 | 5.05 / 5.28 / 4.80 | 6.13 / 5.81 / 5.46 | 4.5 |
-| accent-fg on accent (primary button) | 6.29 | 6.67 | 4.5 |
-| accent text on surface | 6.29 | 6.32 | 4.5 |
-| accent-subtle-fg on accent-subtle | 7.07 | 8.02 | 4.5 |
-| success on surface / success-subtle | 5.02 / 4.79 | 10.82 / 8.55 | 4.5 |
-| warning on warning-subtle | 4.76 | 10.30 | 4.5 |
-| danger on surface / danger-subtle | 6.47 / 5.91 | 6.82 / 6.35 | 4.5 |
-| toast text / secondary text (72%) | 16.97 / 9.24 | 19.06 / 8.21 | 4.5 |
-| progress fill on track | 4.96 | 4.99 | 3 (non-text) |
-| control-border (checkbox, input) on surface | 3.42 | 3.90 | 3 (non-text) |
-| focus ring (accent) on bg | 6.02 | 6.67 | 3 (non-text) |
+| ink on paper | 17.93 | 16.91 | 4.5 |
+| ink on paper-2 (sidebar) | 17.18 | 16.00 | 4.5 |
+| graphite on paper | 6.48 | 7.57 | 4.5 |
+| pencil on paper / paper-2 | 5.33 / 5.11 | 6.12 / 5.79 | 4.5 |
+| graphite on burp-wash | 6.00 | 6.85 | 4.5 |
+| burp text on paper | 4.96 | 7.33 | 4.5 |
+| burp text on burp-wash | 4.59 | 6.63 | 4.5 |
+| on-burp on burp (button) | 4.96 | 7.33 | 4.5 |
+| on-hud on hud | 17.93 | 16.91 | 4.5 |
+| hud-accent on hud | 7.98 | 5.44 | 4.5 |
+| alarm on alarm-wash | 6.05 | 6.32 | 4.5 |
+| filled segment vs empty segment | 4.05 | 5.60 | 3 (non-text) |
+| rule-strong (checkbox) on paper | 3.45 | 4.18 | 3 (non-text) |
+| focus outline on paper | 4.96 | 7.33 | 3 (non-text) |
 
-Rules:
-- Hit targets are at least 44×44 for checkboxes, bottom nav, icon buttons, Resource rows, `lg` buttons and the toast action. Desktop `md` buttons are 36px high but at least 44px wide, inside a 44px row.
-- Focus: `:focus-visible` only, with a 2px accent ring offset by 2px. Never remove outlines without this replacement.
-- State is never shown by color alone. Done Steps have a check, locked Badges have a lock and the word "Unlock:", and the Streak at risk has text.
-- Live regions: the toast is `polite`, and the Badge dialog moves focus. XP changes are announced once ("Step complete. +50 XP. 400 XP total.").
-- Reduced motion is honored as described in Motion.
-- Resource links name the destination and say they open in a new tab.
-- The Phase disclosure on the Roadmap uses a button with `aria-expanded`. Headings follow page title, then section (Phase name, card titles).
+Progress is never shown by colour alone: every segment bar and week strip has a mono count or a sentence next to it.
+
+- Hit targets are at least 44×44 for checkboxes, tabs, Resource lines, Phase disclosures, mobile buttons and HUD Undo. Desktop buttons are 36px high inside rows of 44px or more.
+- No text is under 12px, including the tab labels.
+- Live regions: the HUD and unlock band are `polite`. Focus doesn't move on a Completion; it stays on the ticked box.
+- `prefers-reduced-motion` is honoured as described in Motion. There are no infinite animations anywhere.
+- Headings run page title (h1), then Next Step, sections and Phases (h2). The ledger is an `aside` labelled "Totals".
 
 ## Screens
 
 | # | Screen | Mockups | PRD flow / stories |
 |---|---|---|---|
-| 01 | Home | `01-home-{mobile,desktop}.png`, `01-home-dark-{mobile,desktop}.png` | Core workflow "open the app, see the current Phase and next Step, open its Resource". Stories 3, 4, 10, 11, 12, 13, 15 |
-| 02 | Roadmap | `02-roadmap-{mobile,desktop}.png` | Whole plan as ordered Phases and Steps with Resources. Stories 1, 2, 4, 5, 6, 7, 8, 11, 12 |
+| 01 | Home | `01-home-{mobile,desktop}.png`, `01-home-dark-{mobile,desktop}.png` | "Open the app, see the current Phase and the next Step, open its Resource". Stories 3, 4, 5, 10–13, 15 |
+| 02 | Roadmap | `02-roadmap-{mobile,desktop}.png` | Ordered Phases and Steps with Resources, done, current and upcoming. Stories 1, 2, 4–8, 11, 12 |
 | 03 | Step complete | `03-step-complete-{mobile,desktop}.png` | "Tick it off, see XP, progress, streak". Stories 6, 7, 9, 13, 14 |
-| 04 | Badge unlocked | `04-badge-unlocked-{mobile,desktop}.png` | "...and any new badge". Stories 17, 19 |
-| 05 | Badges | `05-badges-{mobile,desktop}.png` | Earned and locked with unlock rules. Stories 16, 17, 18, 20, 21 |
-| 06 | States | `06-states-{mobile,desktop}.png` | Loading, empty and error reference for the screens above |
+| 04 | Badge unlocked | `04-badge-unlocked-{mobile,desktop}.png` | "...and any new badge" (the last Phase 1 Step ticked). Stories 17, 19 |
+| 05 | Badges | `05-badges-{mobile,desktop}.png` | Earned and locked, with the unlock rule and progress. Stories 16–18, 20, 21 |
+| 06 | States | `06-states-{mobile,desktop}.png` | Loading, empty and error for the screens above |
 
-Mockup data is the real plan from the security path Page, split into 35 Steps (Phase 1: 15, Phase 2: 9, Phase 3: 8, Phase 4: 3). It shows 6 Phase 1 Steps done, 350 XP and a 4-week Streak. Screen 04 is a later moment: the last Phase 1 Step is ticked. Step XP values and Badge names are placeholders until the Roadmap file sets them (see the PR's open questions).
+Mockup data is the real plan from the security path Page, split into 35 Steps (15, 9, 8 and 3 per Phase). It shows 6 Steps done, 350 XP and a 4-week Streak. XP values, Badge names, past dates and the Streak in screen 04 are illustrative until the Roadmap file sets them.
 
-Not designed, on purpose (PRD non-goals): leaderboards, sharing, settings, Roadmap editor, reminders, notes, time logging.
+Not designed, on purpose (PRD non-goals): leaderboards, sharing, settings, a Roadmap editor, reminders, notes and time logging.
+
+## Banned patterns
+
+Don't use these unless a brief explicitly asks for one. They read as default AI UI.
+
+- Inter as the only or default font
+- Purple-to-blue gradients
+- Gradient text on headlines
+- Cards nested inside cards
+- The same radius and soft shadow on every surface
+- A small all-caps label above a heading (kicker or eyebrow)
+- A rounded icon tile above a heading (this includes initials tiles for Resources and numerals in rounded squares for Badges)
+- A big-number stats row as the default hero (XP / Streak side by side)
+- A "→" tacked onto buttons or links
+- Glassmorphism
+- The landing-page formula of hero, three cards and a call-to-action
+- For this product specifically: yellow callout banners, centred celebration modals with icon, title, chips and two stacked buttons, uniform pill chips, meta strings joined with middle dots, and looping shimmer
+
+### Intentional exceptions (this product)
+
+- **Monospace for numbers** (JetBrains Mono for XP, counts, Step numbers, dates). It's measurement data, never labels or prose.
+- **Tabular numbers** on every count.
+- **The Linear/Vercel near-neutral palette with a near-black dark page** (`#0A0A0A`). It's Guilherme's chosen look, and it overrides frontend-design's near-black warning. The dark accent is desaturated so the result isn't the "near-black plus acid accent" default.
+- **Hairline rules as the main structure**. They're intentional by brief, offset by a sans face, rounded controls and no newspaper columns.
+- **One tinted band** (the Badge unlock) and **one shadow** (the HUD). Both mark the only two moments that should stand out.
+
+`npx impeccable detect` passes on every mockup with no ignores, so none are recorded.
+
+## References
+
+The Linear/Vercel look is intentional. References were used for one idea each. No screen copies a whole layout.
+
+| Screen | Reference | Borrowed | Not borrowed |
+|---|---|---|---|
+| Home | Things, https://culturedcode.com/things/ | A calm single list, items that stay in place when checked, generous line spacing | Its blue, its app icons, its heading-with-icon pattern |
+| Home | Linear, https://linear.app/ and https://linear.app/now/how-we-redesigned-the-linear-ui | Row density, a quiet sidebar with counts, a properties ledger on the right | The dark marketing surfaces and gradient hero |
+| Roadmap | Exercism Python track, https://exercism.org/tracks/python | An ordered track with discrete progress (one segment per Step) | Its purple, illustrated exercise icons, and cards with chevrons |
+| Roadmap | Linear project view (same Linear links) | Section header with count on the right, collapsed groups | Status icons and the issue-ID column |
+| Step complete | Apple Close Your Rings, https://www.apple.com/watch/close-your-rings/ | Progress that closes towards a goal, used for the Phase segments and Badge rings | Three neon rings, black stage, fitness colours |
+| Step complete | Raycast, https://www.raycast.com/ | A compact one-line HUD confirmation with a single action | Its gradients and glow |
+| Step complete | Duolingo streak research, https://blog.duolingo.com/how-duolingo-streak-builds-habit/ | The streak logic: a visible run, a clear cut-off, one session is enough | The flame mascot, yellow and cartoon checkmarks |
+| Badges | GitHub contributions, https://docs.github.com/en/account-and-profile/concepts/contributions-on-your-profile | Square-per-period history, used for the 12-week Streak strip | The green scale and a year-long grid |
+| Badges | Vercel Geist, https://vercel.com/geist/colors and https://vercel.com/font | A neutral gray ramp discipline and tabular mono numerals | Geist itself (v1 used it everywhere) |
+
+The reference screenshots are kept off-repo.
+
+## Open questions for PO
+
+1. **XP per Step**: the PRD says every Step carries a fixed XP value but gives no numbers. The mockups use placeholders: 25 for small actions, 50 for a lab topic, 100 for a big deliverable, 250 for BSCP and CWES. Who sets these?
+2. **Badge names**: the rules are defined (first Step, each Phase, BSCP, first report, first write-up) but the names aren't. The mockups use First Step, Learned the attacks, Proved it, Got the title, Kept going, BSCP passed, First report and First write-up.
+3. **Phase 4 is conditional** ("if still blocked"). Does it count toward overall progress and get a Badge?
+4. **Unticking**: is a Badge revoked when the Step that unlocked it is unticked? The design assumes yes, silently, with Undo as the main path.
+5. **Step size**: "Finish all Apprentice labs" is weeks of work, against the PRD's one-or-two-sessions note. Should it be split by topic?
