@@ -37,7 +37,7 @@ Why orange: the plan is lived in Burp Suite and the PortSwigger Academy, and Bur
 ### Type
 
 - **Switzer** (Fontshare, Indian Type Foundry) is the UI and heading face, at 400, 500 and 600. It's a Swiss neo-grotesk, tighter and with more character than Inter or Geist. Headings are 600 with -0.02em tracking (-0.01em at 15–19px).
-- **JetBrains Mono** 500 is for numbers only: XP, counts (`6/15`), Step numbers (`07`), dates, and the Streak count. Units and words next to a number stay in Switzer ("**4** weeks").
+- **JetBrains Mono** 500 is for numbers only: XP, counts (`8/28`), Step numbers (`09`), dates, and the Streak count. Units and words next to a number stay in Switzer ("**4** weeks").
 - Load them from `https://api.fontshare.com/v2/css?f[]=switzer@400,500,600&display=swap` and Google Fonts `JetBrains+Mono:wght@500`. Self-host both in the app; the Switzer ITF Free Font License allows it.
 
 | Token | Size / line height | Use |
@@ -194,7 +194,7 @@ The reference implementation is `design/mockups/src/ui.css`. Focus is always `ou
 
 **List row (Step).** A grid of `44px | 28px | 1fr | auto`: checkbox, mono Step number, title with an optional 13px meta line, then mono XP right-aligned. Rows are divided by a 1px rule. States:
 - `todo`: empty box.
-- `cur`: burp-wash row (radius 6, bleeding 12px past the column), burp box border, burp number and XP, "Next Step, 2 Resources" meta, and Resources open inline.
+- `cur`: burp-wash row (radius 6, bleeding 12px past the column), burp box border, burp number and XP, "Next Step, 1 Resource" meta, and Resources open inline.
 - `done`: burp box, title in graphite at 400 weight, and "Done 19 Nov" in mono.
 - `just`: the done style with `+50 XP` in burp. It stays above the Next Step until the page is left.
 - `error`: the box reverts and an alarm strip sits under the row (see States).
@@ -202,15 +202,15 @@ The checkbox is `role="checkbox"` with `aria-checked` and the label `Tick off �
 
 **Resource line.** 44px minimum height between hairlines. The title is 15/500 and the domain is 13 pencil underneath, with a 14px arrow-out icon on the right. It always opens a new tab (`target="_blank" rel="noopener"`, plus the screen-reader text "(opens in a new tab)"). A Step with none shows "No Resources for this Step." in pencil.
 
-**Segmented progress (Phase).** One segment per Step with a 3px gap and 8px height (4px and 2px gap in collapsed Phases). Segments are `rule` or `burp`. The count (`6/15`, mono) always sits beside it. `role="progressbar"` with `aria-valuenow` and `aria-valuemax` set to the Step count. The overall Roadmap uses a plain 4px bar instead, because 35 segments would be noise.
+**Segmented progress (Phase).** One segment per Step with a 3px gap and 8px height (4px and 2px gap in collapsed Phases). Segments are `rule` or `burp`. The count (`8/28`, mono) always sits beside it. `role="progressbar"` with `aria-valuenow` and `aria-valuemax` set to the Step count. The overall Roadmap uses a plain 4px bar instead, because 48 segments would be noise.
 
 **Week strip (Streak).** 12 squares from oldest to this week, 3px gap, radius 2. A filled square is a week with a Completion. This week is outlined in burp until it counts, then fills. The legend underneath reads "12 weeks ago" and "This week". It has `role="img"` with a sentence label ("Last 12 weeks; 4 in a row, this week not yet"). A note below says when the week closes (Sunday 23:59, Lisbon time).
 
-**Ledger (desktop totals).** A 240px key/value list from 1120px: XP, Streak, Longest Streak, Roadmap `6/35`, Badges `1/8`. Each pair is split by a hairline, with the value right-aligned. The week strip sits underneath. Below 1120px the same facts appear in the column as a Streak section and a Roadmap section, and XP moves into the top bar. There's never a two-up big-number row.
+**Ledger (desktop totals).** A 240px key/value list from 1120px: XP, Streak, Longest Streak, Roadmap `8/48`, Badges `1/8`. Each pair is split by a hairline, with the value right-aligned. The week strip sits underneath. Below 1120px the same facts appear in the column as a Streak section and a Roadmap section, and XP moves into the top bar. There's never a two-up big-number row.
 
 **Badge ring.** A 40px SVG ring with a 3px stroke and a numeral (Phase Badges) or line glyph (milestones) inside.
 - `earned`: closed burp ring with a burp glyph.
-- `locked`: rule ring plus a burp arc at real progress (6/15 draws 40%), with the glyph in graphite.
+- `locked`: rule ring plus a burp arc at real progress (8/28 draws 29%), with the glyph in graphite.
 The 64px version is used in the unlock band. In the list, each row has the name (600), the unlock rule ("Unlocks when you complete…"), and on the right either the mono progress or date, or "Phase 2".
 
 **HUD.** A one-line inverted pill, bottom centre: check icon, "Step 7 done", `+50 XP` in hud-accent, "Streak 5 weeks" if the Streak changed, and an **Undo** button (44px). It's `role="status"` inside an `aria-live="polite"` region, shows one at a time, and is the only shadowed element.
@@ -219,13 +219,13 @@ The 64px version is used in the unlock band. In the list, each row has the name 
 
 **Navigation.** Three destinations: Home, Roadmap, Badges.
 - Mobile (under 768px): a 52px top bar with the wordmark and mono XP, and a 60px bottom tab bar (icon plus 12px label, burp icon when active, `aria-current="page"`, safe-area inset).
-- Desktop: a 220px paper-2 sidebar with the wordmark and text items (34px). The active item has an ink label and burp icon, and Roadmap and Badges carry mono counts (`6/35`, `1/8`).
+- Desktop: a 220px paper-2 sidebar with the wordmark and text items (34px). The active item has an ink label and burp icon, and Roadmap and Badges carry mono counts (`8/48`, `1/8`).
 
 **Phase section (Roadmap).** A 1px ink rule on top, then the mono Phase number with the Phase name (19/600), the mono count on the right, months and XP total underneath, and the segmented bar. The current Phase is open. Later Phases are collapsed, with a "Show 9 Steps" disclosure (`aria-expanded`, 44px).
 
 **States** (`06-states-*.png`):
 - Loading: static skeleton bars in the shapes of the real layout (title, sub-line, segments, rows). They appear only after 300ms, with `aria-busy` and the screen-reader text "Loading your Roadmap". No shimmer.
-- Empty Home: "Start with Step 1: Finish all Apprentice labs", one line on what the first Completion earns, and its Resource as the `go` button.
+- Empty Home: "Start with Step 1: Apprentice labs: SQL injection", one line on what the first Completion earns, and its Resource as the `go` button.
 - Empty Badges: "No Badges yet". The locked list still renders.
 - Load error: "Couldn’t load your Roadmap", "Your Completions are saved", and a Reload button.
 - Tick error: the row reverts, then an alarm strip reads "**Completion not saved.** The Step is unticked again." with Try again.
@@ -281,7 +281,7 @@ Progress is never shown by colour alone: every segment bar and week strip has a 
 | 05 | Badges | `05-badges-{mobile,desktop}.png` | Earned and locked, with the unlock rule and progress. Stories 16–18, 20, 21 |
 | 06 | States | `06-states-{mobile,desktop}.png` | Loading, empty and error for the screens above |
 
-Mockup data is the real plan from the security path Page, split into 35 Steps (15, 9, 8 and 3 per Phase). It shows 6 Steps done, 350 XP and a 4-week Streak. XP values, Badge names, past dates and the Streak in screen 04 are illustrative until the Roadmap file sets them.
+Mockup data is the real plan from the security path Page, split into 48 Steps: 28 in Phase 1, 9 in Phase 2, 8 in Phase 3 and 3 in Phase 4. Phase 1 has 14 Apprentice lab Steps (one per Web Security Academy topic: SQL injection, Authentication, Path traversal, OS command injection, Business logic vulnerabilities, Information disclosure, Access control, File upload vulnerabilities, SSRF, XXE injection, XSS, CSRF, Clickjacking, CORS), then 9 Practitioner lab Steps and 5 other Steps. Phase XP totals are 1,400, 900, 600 and 350, so 3,250 in all. The mockups show 8 Steps done, 400 XP and a 4-week Streak. Past dates and the Streak in screen 04 are illustrative. XP values follow the agreed seed scale, and Guilherme sets the real ones in the Roadmap file.
 
 Not designed, on purpose (PRD non-goals): leaderboards, sharing, settings, a Roadmap editor, reminders, notes and time logging.
 
@@ -330,10 +330,12 @@ The Linear/Vercel look is intentional. References were used for one idea each. N
 
 The reference screenshots are kept off-repo.
 
-## Open questions for PO
+## Resolved with PO
 
-1. **XP per Step**: the PRD says every Step carries a fixed XP value but gives no numbers. The mockups use placeholders: 25 for small actions, 50 for a lab topic, 100 for a big deliverable, 250 for BSCP and CWES. Who sets these?
-2. **Badge names**: the rules are defined (first Step, each Phase, BSCP, first report, first write-up) but the names aren't. The mockups use First Step, Learned the attacks, Proved it, Got the title, Kept going, BSCP passed, First report and First write-up.
-3. **Phase 4 is conditional** ("if still blocked"). Does it count toward overall progress and get a Badge?
-4. **Unticking**: is a Badge revoked when the Step that unlocked it is unticked? The design assumes yes, silently, with Undo as the main path.
-5. **Step size**: "Finish all Apprentice labs" is weeks of work, against the PRD's one-or-two-sessions note. Should it be split by topic?
+Answered on PR #2, 30 Nov 2026:
+
+1. **XP per Step** is set per Step in the Roadmap file, by hand. The seed scale is 25 for a small action, 50 for a lab topic, 100 for a big deliverable, and 250 for BSCP and CWES.
+2. **Badge names** stay as in the mockups: First Step, Learned the attacks, Proved it, Got the title, Kept going, BSCP passed, First report and First write-up.
+3. **Phase 4** counts toward overall progress and has a Badge. If it isn't needed, it's deleted from the Roadmap file.
+4. **Unticking** silently revokes a Badge whose condition no longer holds. Undo is the safety net, and there's no confirm dialog.
+5. **Apprentice labs** are split by topic: one Step per Web Security Academy topic, each one or two sessions.
