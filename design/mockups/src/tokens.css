@@ -1,0 +1,56 @@
+/* Security Path v2 tokens. Source of truth: DESIGN.md. */
+:root {
+  color-scheme: light;
+  --paper: #FFFFFF;
+  --paper-2: #FAFAFA;      /* sidebar, hover */
+  --ink: #171717;
+  --graphite: #5E5E5E;     /* secondary text */
+  --pencil: #6B6B6B;       /* tertiary text, meta */
+  --rule: #E8E8E8;         /* hairlines, empty segments */
+  --rule-strong: #8A8A8A;  /* checkbox and input borders (3:1) */
+  --burp: #C4460F;         /* the one accent */
+  --burp-hover: #A83B0B;
+  --on-burp: #FFFFFF;
+  --burp-wash: #FFF4EE;    /* current Step row, unlock band */
+  --alarm: #B42318;
+  --alarm-wash: #FEF3F2;
+  --hud: #171717;
+  --on-hud: #FFFFFF;
+  --hud-accent: #FF8F5E;
+
+  --font-ui: "Switzer", "Helvetica Neue", Arial, sans-serif;
+  --font-num: "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+  --fs-12: 12px; --lh-12: 16px;
+  --fs-13: 13px; --lh-13: 18px;
+  --fs-15: 15px; --lh-15: 22px;
+  --fs-18: 19px; --lh-18: 26px;
+  --fs-22: 24px; --lh-22: 30px;
+  --fs-28: 30px; --lh-28: 36px;
+
+  --s-1: 4px; --s-2: 8px; --s-3: 12px; --s-4: 16px; --s-5: 20px; --s-6: 24px; --s-8: 32px; --s-10: 40px; --s-12: 48px; --s-16: 64px;
+  --radius: 6px;
+  --hud-shadow: 0 8px 24px -6px rgb(0 0 0 / 0.28);
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --t-press: 120ms; --t-ui: 200ms; --t-fill: 360ms; --t-ring: 700ms;
+  --hit: 44px; --sidebar: 220px; --column: 640px; --ledger: 240px; --tabbar: 60px;
+}
+[data-theme="dark"] {
+  color-scheme: dark;
+  --paper: #0A0A0A;
+  --paper-2: #121212;
+  --ink: #EDEDED;
+  --graphite: #A0A0A0;
+  --pencil: #8F8F8F;
+  --rule: #262626;
+  --rule-strong: #737373;
+  --burp: #E8825A;
+  --burp-hover: #F0956E;
+  --on-burp: #0A0A0A;
+  --burp-wash: #24130B;
+  --alarm: #F97066;
+  --alarm-wash: #2A1210;
+  --hud: #EDEDED;
+  --on-hud: #0A0A0A;
+  --hud-accent: #A83B0B;
+  --hud-shadow: 0 8px 24px -6px rgb(0 0 0 / 0.7);
+}
