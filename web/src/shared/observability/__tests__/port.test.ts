@@ -51,7 +51,7 @@ describe("ObservabilityPort and Error Taxonomy", () => {
     });
 
     it("classifies SchemaDecodeError and UnknownError as defects", () => {
-      const schemaError = { _tag: "SchemaDecodeError", message: "Invalid schema", path: "/tasks" };
+      const schemaError = { _tag: "SchemaDecodeError", message: "Invalid schema", path: "/me" };
       const unknownError = { _tag: "UnknownError", message: "Network connection refused" };
 
       expect(isDefect(schemaError)).toBe(true);

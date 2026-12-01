@@ -8,9 +8,7 @@ import {
   decodeApiError,
   defineContract,
   ForbiddenError,
-  getNextCursorParam,
   InternalServerError,
-  isInvalidCursorError,
   matchEffect,
   NotFoundError,
   PayloadTooLargeError,
@@ -190,55 +188,16 @@ describe("Contracts & Error Taxonomy", () => {
     });
   });
 
-  describe("Pagination Helpers", () => {
-    it("getNextCursorParam returns nextCursor when hasMore is true", () => {
-      expect(getNextCursorParam({ meta: { nextCursor: "cursor_123", hasMore: true } })).toBe(
-        "cursor_123",
-      );
-      expect(getNextCursorParam({ meta: { nextCursor: null, hasMore: true } })).toBeUndefined();
-      expect(
-        getNextCursorParam({ meta: { nextCursor: "cursor_123", hasMore: false } }),
-      ).toBeUndefined();
-      expect(getNextCursorParam({})).toBeUndefined();
-    });
-
-    it("isInvalidCursorError detects BadRequestError with code INVALID_CURSOR", () => {
-      const invalidCursorErr = new BadRequestError({
-        status: 400,
-        code: "INVALID_CURSOR",
-        message: "Invalid cursor token",
-        requestId: "req-1",
-      });
-      const otherBadRequest = new BadRequestError({
-        status: 400,
-        code: "BAD_REQUEST",
-        message: "Other error",
-        requestId: "req-2",
-      });
-      const notFoundErr = new NotFoundError({
-        status: 404,
-        code: "NOT_FOUND",
-        message: "Not found",
-        requestId: "req-3",
-      });
-
-      expect(isInvalidCursorError(invalidCursorErr)).toBe(true);
-      expect(isInvalidCursorError(otherBadRequest)).toBe(false);
-      expect(isInvalidCursorError(notFoundErr)).toBe(false);
-      expect(isInvalidCursorError(null)).toBe(false);
-    });
-  });
-
   describe("defineContract", () => {
     it("creates a FunctionDescriptor pairing operation, path, and dataSchema", () => {
       const ItemSchema = Schema.Struct({ id: Schema.String, title: Schema.String });
       const contract = defineContract({
-        operation: "GetApiV1Tasks",
-        path: "/api/v1/tasks",
+        operation: "GetApiV1Me",
+        path: "/api/v1/me",
         dataSchema: ItemSchema,
       });
 
-      expect(contract.path).toBe("/api/v1/tasks");
+      expect(contract.path).toBe("/api/v1/me");
       expect(contract.dataSchema).toBe(ItemSchema);
       expect(typeof contract.decodeError).toBe("function");
     });
@@ -307,7 +266,7 @@ describe("Contracts & Error Taxonomy", () => {
         clearUserContext: vi.fn(),
       };
 
-      const decodeErr = new SchemaDecodeError({ path: "/api/v1/tasks", cause: "Type error" });
+      const decodeErr = new SchemaDecodeError({ path: "/api/v1/me", cause: "Type error" });
       const query = dummyQuery({
         isPending: false,
         toEffect: () => Effect.fail(decodeErr),

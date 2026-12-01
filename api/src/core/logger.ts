@@ -30,7 +30,7 @@ const REDACT_PATHS = [
   "headers[\"set-cookie\"]",
 ];
 
-const PROBE_PATHS = new Set(["/health", "/ready", "/metrics"]);
+const PROBE_PATHS = new Set(["/health", "/ready"]);
 
 export function createLogger(
   env: Pick<Env, "LOG_LEVEL" | "NODE_ENV">,

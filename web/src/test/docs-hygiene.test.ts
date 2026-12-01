@@ -32,7 +32,6 @@ describe("Documentation Suite & Verification Skill Hygiene", () => {
       expect(content).toContain("shadcn/ui");
       expect(content).toContain("Biome");
       expect(content).toContain("MSW");
-      expect(content).toMatch(/Sentry|Datadog/);
     });
 
     it("contains quickstart commands", () => {
@@ -67,9 +66,6 @@ describe("Documentation Suite & Verification Skill Hygiene", () => {
     it("contains route and feature slice architecture map", () => {
       const content = readFileSync(readmePath, "utf8");
       expect(content).toContain("_app");
-      expect(content).toContain("tasks");
-      expect(content).toContain("files");
-      expect(content).toContain("showcase");
       expect(content).toContain("login");
     });
   });
@@ -113,13 +109,6 @@ describe("Documentation Suite & Verification Skill Hygiene", () => {
       expect(content).toContain("authSessionQueryOptions");
       expect(content).toContain("_app.tsx");
       expect(content).toMatch(/cookie|authorization/i);
-    });
-
-    it("documents Realtime SSE live query and mutation buffering", () => {
-      const content = readFileSync(archPath, "utf8");
-      expect(content).toContain("useLiveQuery");
-      expect(content).toContain("/api/v1/tasks/live");
-      expect(content).toContain('["tasks", "mutation"]');
     });
 
     it("documents ObservabilityPort and trace correlation headers", () => {
@@ -168,8 +157,6 @@ describe("Documentation Suite & Verification Skill Hygiene", () => {
       const content = readFileSync(devPath, "utf8");
       expect(content).toContain("Vitest");
       expect(content).toContain("MSW");
-      expect(content).toContain("MockEventSource");
-      expect(content).toContain("MockXMLHttpRequest");
     });
 
     it("contains environment variables reference table", () => {
@@ -178,48 +165,6 @@ describe("Documentation Suite & Verification Skill Hygiene", () => {
       expect(content).toContain("ServerEnvSchema");
       expect(content).toContain("VITE_API_URL");
       expect(content).toContain("API_INTERNAL_URL");
-    });
-  });
-
-  describe("Runtime Verification Skill (.agents/skills/verify-tanstack-open-api/)", () => {
-    const skillPath = resolve(rootDir, ".agents/skills/verify-tanstack-open-api/SKILL.md");
-    const featuresDir = resolve(rootDir, ".agents/skills/verify-tanstack-open-api/features");
-
-    it("SKILL.md exists with valid frontmatter and execution steps", () => {
-      expect(existsSync(skillPath)).toBe(true);
-      const content = readFileSync(skillPath, "utf8");
-      expect(content).toMatch(/name:\s*verify-tanstack-open-api/);
-      expect(content).toMatch(/description:/);
-      expect(content).toContain("Launch");
-      expect(content).toContain("Doctor");
-      expect(content).toContain("Drive");
-      expect(content).toContain("Evidence");
-      expect(content).toContain("Cleanup");
-    });
-
-    it("SKILL.md references all 5 core feature flows", () => {
-      const content = readFileSync(skillPath, "utf8");
-      expect(content).toContain("showcase-and-theming");
-      expect(content).toContain("auth-and-rbac");
-      expect(content).toContain("live-tasks");
-      expect(content).toContain("files-upload-and-download");
-      expect(content).toContain("observability-and-headers");
-    });
-
-    it("features directory contains all 6 feature flow guides", () => {
-      expect(existsSync(featuresDir)).toBe(true);
-      const expectedFiles = [
-        "README.md",
-        "showcase-and-theming.md",
-        "auth-and-rbac.md",
-        "live-tasks.md",
-        "files-upload-and-download.md",
-        "observability-and-headers.md",
-      ];
-      for (const file of expectedFiles) {
-        const filePath = resolve(featuresDir, file);
-        expect(existsSync(filePath), `Expected ${file} to exist in features/`).toBe(true);
-      }
     });
   });
 });

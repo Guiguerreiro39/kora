@@ -7,12 +7,10 @@ import { getConnInfo } from "@hono/node-server/conninfo";
 export const RATE_LIMIT_WINDOW_MS = 60_000;
 export const AUTH_MUTATION_RATE_LIMIT = 10;
 export const GENERAL_API_RATE_LIMIT = 100;
-export const UPLOAD_RATE_LIMIT = 10;
 
 export const RATE_LIMIT_EXEMPT_PATHS = new Set([
   "/health",
   "/ready",
-  "/metrics",
   "/doc",
   "/reference",
   "/api/auth/open-api/generate-schema",
@@ -157,23 +155,10 @@ export function createAuthRateLimiter(
 
 export function createApiRateLimiter(
   deps: Pick<PlatformDeps, "rateLimiter" | "auth" | "env">,
-  options?: { skip?: (c: Context<AppBindings>) => boolean | Promise<boolean> },
 ): MiddlewareHandler<AppBindings> {
   return createRateLimiter(deps, {
     tier: "api",
     limit: GENERAL_API_RATE_LIMIT,
-    windowMs: RATE_LIMIT_WINDOW_MS,
-    keyGenerator: rateLimitByUserOrIp(deps),
-    skip: options?.skip,
-  });
-}
-
-export function createUploadRateLimiter(
-  deps: Pick<PlatformDeps, "rateLimiter" | "auth" | "env">,
-): MiddlewareHandler<AppBindings> {
-  return createRateLimiter(deps, {
-    tier: "upload",
-    limit: UPLOAD_RATE_LIMIT,
     windowMs: RATE_LIMIT_WINDOW_MS,
     keyGenerator: rateLimitByUserOrIp(deps),
   });

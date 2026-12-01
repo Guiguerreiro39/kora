@@ -7,29 +7,15 @@ import { z } from "zod";
 
 const NodeEnvSchema = z.enum(["development", "test", "production"]);
 const LogLevelSchema = z.enum(["fatal", "error", "warn", "info", "debug", "trace", "silent"]);
-const StorageDriverSchema = z.enum(["memory", "local", "s3"]);
-
-export type StorageDriver = z.infer<typeof StorageDriverSchema>;
 
 const ALLOWED_DB_PROTOCOLS = new Set(["file:", "libsql:", "http:", "https:"]);
 const REMOTE_DB_PROTOCOLS = new Set(["libsql:", "https:"]);
-const ALLOWED_REDIS_PROTOCOLS = new Set(["redis:", "rediss:"]);
 
 const DEFAULT_LOG_LEVEL_BY_ENV: Record<z.infer<typeof NodeEnvSchema>, z.infer<typeof LogLevelSchema>> = {
   development: "debug",
   test: "silent",
   production: "info",
 };
-
-function isValidRedisUrl(value: string): boolean {
-  try {
-    const parsed = new URL(value);
-    return ALLOWED_REDIS_PROTOCOLS.has(parsed.protocol) && parsed.hostname.length > 0;
-  }
-  catch {
-    return false;
-  }
-}
 
 function isValidDatabaseUrl(value: string): boolean {
   if (value === ":memory:") {
@@ -114,12 +100,6 @@ const RawEnvSchema = z.object({
   DATABASE_AUTH_TOKEN: z.preprocess(emptyToUndefined, z.string().trim().min(1).optional()),
   CORS_ORIGINS: z.union([z.string(), z.array(z.string())]).optional(),
   READINESS_TIMEOUT_MS: z.preprocess(emptyToUndefined, z.coerce.number().int().positive().default(2000)),
-  METRICS_ENABLED: z.preprocess(parseBooleanEnv, z.boolean().default(true)),
-  METRICS_TOKEN: z.preprocess(emptyToUndefined, z.string().trim().min(1).optional()),
-  WORKER_METRICS_PORT: z.preprocess(emptyToUndefined, z.coerce.number().int().min(0).max(65535).optional()),
-  WORKER_EMBEDDED: z.preprocess(parseBooleanEnv, z.boolean().default(false)),
-  WORKER_CONCURRENCY: z.preprocess(emptyToUndefined, z.coerce.number().int().positive().default(5)),
-  WORKER_SHUTDOWN_TIMEOUT_MS: z.preprocess(emptyToUndefined, z.coerce.number().int().positive().default(10_000)),
   SHUTDOWN_TIMEOUT_MS: z.preprocess(emptyToUndefined, z.coerce.number().int().positive().default(10_000)),
   SHUTDOWN_DRAIN_DELAY_MS: z.preprocess(emptyToUndefined, z.coerce.number().int().min(0).default(0)),
   BETTER_AUTH_SECRET: z.preprocess(emptyToUndefined, z.string().trim().min(1).optional()),
@@ -129,39 +109,8 @@ const RawEnvSchema = z.object({
       message: "Must be a valid http:// or https:// URL",
     }).optional(),
   ),
-  REDIS_URL: z.preprocess(
-    emptyToUndefined,
-    z.string().trim().refine(isValidRedisUrl, {
-      message: "Must be a valid redis:// or rediss:// URL",
-    }).optional(),
-  ),
-  CACHE_PREFIX: z.preprocess(emptyToUndefined, z.string().trim().min(1).default("app")),
   TRUST_PROXY: z.preprocess(parseBooleanEnv, z.boolean().default(false)),
   RATE_LIMIT_ENABLED: z.preprocess(parseBooleanEnv, z.boolean().optional()),
-  MAX_SSE_CONNECTIONS: z.preprocess(emptyToUndefined, z.coerce.number().int().min(0).default(1000)),
-  STORAGE_DRIVER: z.preprocess(emptyToUndefined, StorageDriverSchema.optional()),
-  STORAGE_LOCAL_DIR: z.preprocess(emptyToUndefined, z.string().trim().min(1).default("./.storage")),
-  STORAGE_MAX_FILE_SIZE_BYTES: z.preprocess(emptyToUndefined, z.coerce.number().int().positive().default(10_485_760)),
-  STORAGE_PRESIGN_MAX_FILE_SIZE_BYTES: z.preprocess(emptyToUndefined, z.coerce.number().int().positive().default(104_857_600)),
-  STORAGE_PRESIGN_EXPIRES_SECONDS: z.preprocess(emptyToUndefined, z.coerce.number().int().positive().default(900)),
-  STORAGE_SIGNING_SECRET: z.preprocess(emptyToUndefined, z.string().trim().min(1).optional()),
-  S3_BUCKET: z.preprocess(emptyToUndefined, z.string().trim().min(1).optional()),
-  S3_REGION: z.preprocess(emptyToUndefined, z.string().trim().min(1).default("us-east-1")),
-  S3_ENDPOINT: z.preprocess(
-    emptyToUndefined,
-    z.string().trim().refine(value => normalizeOrigin(value) !== null, {
-      message: "Must be a valid http:// or https:// URL",
-    }).optional(),
-  ),
-  S3_PUBLIC_ENDPOINT: z.preprocess(
-    emptyToUndefined,
-    z.string().trim().refine(value => normalizeOrigin(value) !== null, {
-      message: "Must be a valid http:// or https:// URL",
-    }).optional(),
-  ),
-  S3_ACCESS_KEY_ID: z.preprocess(emptyToUndefined, z.string().trim().min(1).optional()),
-  S3_SECRET_ACCESS_KEY: z.preprocess(emptyToUndefined, z.string().trim().min(1).optional()),
-  S3_FORCE_PATH_STYLE: z.preprocess(parseBooleanEnv, z.boolean().default(false)),
 });
 
 export interface Env {
@@ -173,34 +122,12 @@ export interface Env {
   DATABASE_AUTH_TOKEN?: string;
   CORS_ORIGINS: string[];
   READINESS_TIMEOUT_MS: number;
-  METRICS_ENABLED: boolean;
-  METRICS_TOKEN?: string;
-  WORKER_METRICS_PORT?: number;
-  WORKER_EMBEDDED: boolean;
-  WORKER_CONCURRENCY: number;
-  WORKER_SHUTDOWN_TIMEOUT_MS: number;
   SHUTDOWN_TIMEOUT_MS: number;
   SHUTDOWN_DRAIN_DELAY_MS: number;
   BETTER_AUTH_SECRET: string;
   BETTER_AUTH_URL: string;
-  REDIS_URL?: string;
-  CACHE_PREFIX: string;
   TRUST_PROXY: boolean;
   RATE_LIMIT_ENABLED: boolean;
-  MAX_SSE_CONNECTIONS: number;
-  STORAGE_DRIVER: StorageDriver;
-  STORAGE_LOCAL_DIR: string;
-  STORAGE_MAX_FILE_SIZE_BYTES: number;
-  STORAGE_PRESIGN_MAX_FILE_SIZE_BYTES: number;
-  STORAGE_PRESIGN_EXPIRES_SECONDS: number;
-  STORAGE_SIGNING_SECRET: string;
-  S3_BUCKET?: string;
-  S3_REGION: string;
-  S3_ENDPOINT?: string;
-  S3_PUBLIC_ENDPOINT?: string;
-  S3_ACCESS_KEY_ID?: string;
-  S3_SECRET_ACCESS_KEY?: string;
-  S3_FORCE_PATH_STYLE: boolean;
 }
 
 export interface EnvOverrides extends Partial<Record<keyof Env, string | number | boolean | string[] | undefined>> {}
@@ -265,15 +192,6 @@ export const EnvSchema = RawEnvSchema.transform((input, ctx): Env => {
     return z.NEVER;
   }
 
-  if (input.NODE_ENV === "production" && !input.REDIS_URL) {
-    ctx.addIssue({
-      code: "custom",
-      path: ["REDIS_URL"],
-      message: "REDIS_URL is required when NODE_ENV is 'production'",
-    });
-    return z.NEVER;
-  }
-
   const rateLimitEnabled = input.RATE_LIMIT_ENABLED ?? (input.NODE_ENV !== "test");
 
   let corsOrigins: string[];
@@ -304,37 +222,6 @@ export const EnvSchema = RawEnvSchema.transform((input, ctx): Env => {
     corsOrigins = normalized;
   }
 
-  const storageDriver: StorageDriver = input.STORAGE_DRIVER
-    ?? (input.NODE_ENV === "test"
-      ? "memory"
-      : input.NODE_ENV === "production"
-        ? "s3"
-        : input.S3_BUCKET
-          ? "s3"
-          : "local");
-
-  if (storageDriver === "s3" && !input.S3_BUCKET) {
-    ctx.addIssue({
-      code: "custom",
-      path: ["S3_BUCKET"],
-      message: "S3_BUCKET is required when STORAGE_DRIVER is 's3'",
-    });
-    return z.NEVER;
-  }
-
-  const hasAccessKeyId = input.S3_ACCESS_KEY_ID !== undefined;
-  const hasSecretAccessKey = input.S3_SECRET_ACCESS_KEY !== undefined;
-  if (hasAccessKeyId !== hasSecretAccessKey) {
-    ctx.addIssue({
-      code: "custom",
-      path: [hasAccessKeyId ? "S3_SECRET_ACCESS_KEY" : "S3_ACCESS_KEY_ID"],
-      message: "S3_ACCESS_KEY_ID and S3_SECRET_ACCESS_KEY must both be set or both be omitted",
-    });
-    return z.NEVER;
-  }
-
-  const storageSigningSecret = input.STORAGE_SIGNING_SECRET ?? betterAuthSecret;
-
   return {
     NODE_ENV: input.NODE_ENV,
     APP_NAME: input.APP_NAME,
@@ -344,34 +231,12 @@ export const EnvSchema = RawEnvSchema.transform((input, ctx): Env => {
     DATABASE_AUTH_TOKEN: input.DATABASE_AUTH_TOKEN,
     CORS_ORIGINS: corsOrigins,
     READINESS_TIMEOUT_MS: input.READINESS_TIMEOUT_MS,
-    METRICS_ENABLED: input.METRICS_ENABLED,
-    METRICS_TOKEN: input.METRICS_TOKEN,
-    WORKER_METRICS_PORT: input.WORKER_METRICS_PORT,
-    WORKER_EMBEDDED: input.WORKER_EMBEDDED,
-    WORKER_CONCURRENCY: input.WORKER_CONCURRENCY,
-    WORKER_SHUTDOWN_TIMEOUT_MS: input.WORKER_SHUTDOWN_TIMEOUT_MS,
     SHUTDOWN_TIMEOUT_MS: input.SHUTDOWN_TIMEOUT_MS,
     SHUTDOWN_DRAIN_DELAY_MS: input.SHUTDOWN_DRAIN_DELAY_MS,
     BETTER_AUTH_SECRET: betterAuthSecret,
     BETTER_AUTH_URL: betterAuthUrl,
-    REDIS_URL: input.REDIS_URL,
-    CACHE_PREFIX: input.CACHE_PREFIX,
     TRUST_PROXY: input.TRUST_PROXY,
     RATE_LIMIT_ENABLED: rateLimitEnabled,
-    MAX_SSE_CONNECTIONS: input.MAX_SSE_CONNECTIONS,
-    STORAGE_DRIVER: storageDriver,
-    STORAGE_LOCAL_DIR: input.STORAGE_LOCAL_DIR,
-    STORAGE_MAX_FILE_SIZE_BYTES: input.STORAGE_MAX_FILE_SIZE_BYTES,
-    STORAGE_PRESIGN_MAX_FILE_SIZE_BYTES: input.STORAGE_PRESIGN_MAX_FILE_SIZE_BYTES,
-    STORAGE_PRESIGN_EXPIRES_SECONDS: input.STORAGE_PRESIGN_EXPIRES_SECONDS,
-    STORAGE_SIGNING_SECRET: storageSigningSecret,
-    S3_BUCKET: input.S3_BUCKET,
-    S3_REGION: input.S3_REGION,
-    S3_ENDPOINT: input.S3_ENDPOINT,
-    S3_PUBLIC_ENDPOINT: input.S3_PUBLIC_ENDPOINT,
-    S3_ACCESS_KEY_ID: input.S3_ACCESS_KEY_ID,
-    S3_SECRET_ACCESS_KEY: input.S3_SECRET_ACCESS_KEY,
-    S3_FORCE_PATH_STYLE: input.S3_FORCE_PATH_STYLE,
   };
 });
 

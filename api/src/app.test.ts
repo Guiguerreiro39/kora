@@ -1,34 +1,15 @@
-import type { FileRepository } from "@/modules/files/files.repository";
-import type { TaskRepository } from "@/modules/tasks/tasks.repository";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { Writable } from "node:stream";
 import { createRoute, z } from "@hono/zod-openapi";
 import { hc } from "hono/client";
-import { requestId } from "hono/request-id";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { createApp } from "@/app";
-import { createErrorHandler } from "@/core/errors";
-import { createRouter } from "@/core/http";
 import { createLogger } from "@/core/logger";
 import { AUTH_SECURITY } from "@/core/openapi";
-import { createUploadRateLimiter } from "@/core/rate-limit";
 import { parseEnv } from "@/env";
-import { NoopMetricsAdapter, PromMetricsAdapter } from "@/infra/observability";
-import { BullMQQueueAdapter, MemoryQueueAdapter } from "@/infra/queue";
-import {
-  MemoryPubSubAdapter,
-  RedisPubSubAdapter,
-} from "@/infra/realtime";
-import {
-  MemoryCacheAdapter,
-  MemoryRateLimiterAdapter,
-  RedisCacheAdapter,
-  RedisRateLimiterAdapter,
-} from "@/infra/redis";
-import { createMemoryStorageAdapter } from "@/infra/storage/memory";
-import { createSseReader } from "../tests/helpers/sse";
+import { MemoryRateLimiterAdapter } from "@/infra/rate-limit/memory-rate-limiter";
 import { createTestApp } from "../tests/helpers/test-app";
 
 function collectTsFiles(dir: string): string[] {
@@ -45,28 +26,6 @@ function collectTsFiles(dir: string): string[] {
   }
   return files;
 }
-
-const stubTaskRepository: TaskRepository = {
-  list: async () => ({ data: [], meta: { nextCursor: null, hasMore: false } }),
-  findById: async () => null,
-  create: async () => {
-    throw new Error("Not implemented");
-  },
-  update: async () => null,
-  delete: async () => false,
-};
-
-const stubFileRepository: FileRepository = {
-  list: async () => ({ data: [], meta: { nextCursor: null, hasMore: false } }),
-  findById: async () => null,
-  create: async () => {
-    throw new Error("Not implemented");
-  },
-  update: async () => null,
-  delete: async () => false,
-  findExpiredPending: async () => [],
-  deleteExpiredPending: async () => [],
-};
 
 describe("createApp global middleware stack", () => {
   const cleanups: Array<() => Promise<void>> = [];
@@ -144,33 +103,20 @@ describe("createApp global middleware stack", () => {
     vi.useFakeTimers();
 
     const env = parseEnv({ NODE_ENV: "test", READINESS_TIMEOUT_MS: 60_000 });
-    const ac = new AbortController();
     const app = createApp({
       env,
       logger: createLogger(env),
-      metrics: new NoopMetricsAdapter(),
       auth: {
         getSession: async () => null,
         hasPermission: async () => false,
         updateProfile: async () => {
           throw new Error("Not implemented");
         },
-        pruneExpired: async () => ({ sessionsDeleted: 0, verificationsDeleted: 0 }),
         handler: async () => new Response("Not implemented", { status: 501 }),
       },
-      cache: new MemoryCacheAdapter(),
       rateLimiter: new MemoryRateLimiterAdapter(),
-      queue: new MemoryQueueAdapter({ logger: createLogger(env) }),
-      pubsub: new MemoryPubSubAdapter(),
-      taskRepository: stubTaskRepository,
-      fileRepository: stubFileRepository,
       checkDb: () => new Promise(() => {}),
-      storage: createMemoryStorageAdapter({ signingSecret: env.STORAGE_SIGNING_SECRET }),
       isShuttingDown: () => false,
-      shutdownSignal: ac.signal,
-    });
-    cleanups.push(async () => {
-      ac.abort();
     });
 
     const responsePromise = app.request("/ready", {
@@ -222,123 +168,7 @@ describe("createApp global middleware stack", () => {
     expect(body.status).toBe("ok");
   });
 
-  it("exempts /_storage/* from the 30s timeout and 1 MB bodyLimit while returning 404 under s3", async () => {
-    const ctx = await createTestApp();
-    cleanups.push(ctx.cleanup);
-
-    const largePayload = new Uint8Array(1024 * 1024 + 512).fill(42);
-    const putUrl = await ctx.container.storage.getSignedPutUrl("large/blob.bin", {
-      contentType: "application/octet-stream",
-      contentLength: largePayload.byteLength,
-      expiresInSeconds: 60,
-    });
-
-    const putRes = await ctx.app.request(putUrl, {
-      method: "PUT",
-      headers: { "Content-Type": "application/octet-stream" },
-      body: largePayload,
-    });
-    expect(putRes.status).toBe(200);
-
-    const getUrl = await ctx.container.storage.getSignedGetUrl("large/blob.bin", {
-      expiresInSeconds: 60,
-    });
-    const getRes = await ctx.app.request(getUrl, { method: "GET" });
-    expect(getRes.status).toBe(200);
-    expect(new Uint8Array(await getRes.arrayBuffer())).toEqual(largePayload);
-
-    const tamperedUrl = new URL(getUrl);
-    tamperedUrl.searchParams.set("sig", "0".repeat(64));
-    const tamperedRes = await ctx.app.request(tamperedUrl.toString(), {
-      headers: { "X-Request-Id": "req-tampered" },
-    });
-    expect(tamperedRes.status).toBe(403);
-    expect(await tamperedRes.json()).toEqual({
-      error: {
-        code: "FORBIDDEN",
-        message: "Invalid storage signature",
-        requestId: "req-tampered",
-      },
-    });
-
-    const s3Ctx = await createTestApp({
-      STORAGE_DRIVER: "s3",
-      S3_BUCKET: "test-bucket",
-      S3_ENDPOINT: "http://localhost:9000",
-      S3_FORCE_PATH_STYLE: "true",
-    });
-    cleanups.push(s3Ctx.cleanup);
-
-    const s3Get = await s3Ctx.app.request("/_storage/object?key=abc", {
-      headers: { "X-Request-Id": "req-s3-404" },
-    });
-    expect(s3Get.status).toBe(404);
-    expect(await s3Get.json()).toEqual({
-      error: {
-        code: "NOT_FOUND",
-        message: "Not found",
-        requestId: "req-s3-404",
-      },
-    });
-
-    const s3Put = await s3Ctx.app.request("/_storage/object?key=abc", {
-      method: "PUT",
-      body: new Uint8Array([1, 2, 3]),
-      headers: { "X-Request-Id": "req-s3-put-404" },
-    });
-    expect(s3Put.status).toBe(404);
-
-    vi.useFakeTimers();
-    const env = parseEnv({ NODE_ENV: "test" });
-    const ac = new AbortController();
-    const memStorage = createMemoryStorageAdapter({ signingSecret: env.STORAGE_SIGNING_SECRET });
-    const slowApp = createApp({
-      env,
-      logger: createLogger(env),
-      metrics: new NoopMetricsAdapter(),
-      auth: {
-        getSession: async () => null,
-        hasPermission: async () => false,
-        updateProfile: async () => {
-          throw new Error("Not implemented");
-        },
-        pruneExpired: async () => ({ sessionsDeleted: 0, verificationsDeleted: 0 }),
-        handler: async () => new Response("Not implemented", { status: 501 }),
-      },
-      cache: new MemoryCacheAdapter(),
-      rateLimiter: new MemoryRateLimiterAdapter(),
-      queue: new MemoryQueueAdapter({ logger: createLogger(env) }),
-      pubsub: new MemoryPubSubAdapter(),
-      taskRepository: stubTaskRepository,
-      fileRepository: stubFileRepository,
-      checkDb: async () => {},
-      storage: {
-        put: (k, b, o) => memStorage.put(k, b, o),
-        get: (k, o) => memStorage.get(k, o),
-        head: k => memStorage.head(k),
-        delete: k => memStorage.delete(k),
-        getSignedPutUrl: (k, o) => memStorage.getSignedPutUrl(k, o),
-        getSignedGetUrl: (k, o) => memStorage.getSignedGetUrl(k, o),
-        handleSignedRequest: () =>
-          new Promise<Response>((resolve) => {
-            setTimeout(() => resolve(new Response("slow-ok", { status: 200 })), 35_000);
-          }),
-      },
-      isShuttingDown: () => false,
-      shutdownSignal: ac.signal,
-    });
-    cleanups.push(async () => {
-      ac.abort();
-    });
-
-    const slowPromise = slowApp.request("/_storage/object?key=slow");
-    await vi.advanceTimersByTimeAsync(35_000);
-    const slowRes = await slowPromise;
-    expect(slowRes.status).toBe(200);
-    expect(await slowRes.text()).toBe("slow-ok");
-  });
-
-  it("correlates requestId and traceparent into HTTP logs and skips SSE durations in createApp", async () => {
+  it("correlates requestId and traceparent into HTTP logs in createApp", async () => {
     const lines: string[] = [];
     const sink = new Writable({
       write(chunk, _encoding, callback) {
@@ -348,38 +178,24 @@ describe("createApp global middleware stack", () => {
     });
     const env = parseEnv({ NODE_ENV: "test", LOG_LEVEL: "info" });
     const logger = createLogger(env, sink);
-    const metrics = new PromMetricsAdapter({ collectDefaultMetrics: false });
-    const ac = new AbortController();
-    cleanups.push(async () => {
-      ac.abort();
-    });
 
     const app = createApp({
       env,
       logger,
-      metrics,
       auth: {
         getSession: async () => null,
         hasPermission: async () => false,
         updateProfile: async () => {
           throw new Error("Not implemented");
         },
-        pruneExpired: async () => ({ sessionsDeleted: 0, verificationsDeleted: 0 }),
         handler: async () => new Response("event: ping\ndata: {}\n\n", {
           status: 200,
           headers: { "Content-Type": "text/event-stream" },
         }),
       },
-      cache: new MemoryCacheAdapter(),
       rateLimiter: new MemoryRateLimiterAdapter(),
-      queue: new MemoryQueueAdapter({ logger: createLogger(env) }),
-      pubsub: new MemoryPubSubAdapter(),
-      taskRepository: stubTaskRepository,
-      fileRepository: stubFileRepository,
       checkDb: async () => {},
-      storage: createMemoryStorageAdapter({ signingSecret: env.STORAGE_SIGNING_SECRET }),
       isShuttingDown: () => false,
-      shutdownSignal: ac.signal,
     });
 
     const traceId = "4bf92f3577b34da6a3ce929d0e0e4736";
@@ -416,14 +232,9 @@ describe("createApp global middleware stack", () => {
 
     expect(entries[1].trace_id).toMatch(/^[0-9a-f]{32}$/);
     expect(entries[1].span_id).toMatch(/^[0-9a-f]{16}$/);
-
-    const metricsRes = await app.request("/metrics");
-    const metricsBody = await metricsRes.text();
-    expect(metricsBody).toContain("http_requests_total{method=\"GET\",route=\"/api/auth/*\",status=\"200\"} 1");
-    expect(metricsBody).not.toContain("http_request_duration_seconds_count{method=\"GET\",route=\"/api/auth/*\"");
   });
 
-  it("keeps src/core and src/modules free of ioredis, bullmq, and hono-rate-limiter imports", () => {
+  it("keeps src/core and src/modules free of hono-rate-limiter imports", () => {
     const rootDir = process.cwd();
     const checkedFiles = [
       ...collectTsFiles(path.join(rootDir, "src/core")),
@@ -433,104 +244,9 @@ describe("createApp global middleware stack", () => {
     expect(checkedFiles.length).toBeGreaterThan(0);
     for (const filePath of checkedFiles) {
       const source = readFileSync(filePath, "utf8");
-      expect(source).not.toMatch(/\bfrom\s+["'](?:ioredis|bullmq|hono-rate-limiter)/);
-      expect(source).not.toMatch(/\bimport\s*\(\s*["'](?:ioredis|bullmq|hono-rate-limiter)/);
+      expect(source).not.toMatch(/\bfrom\s+["']hono-rate-limiter/);
+      expect(source).not.toMatch(/\bimport\s*\(\s*["']hono-rate-limiter/);
     }
-  });
-
-  it("wires Memory adapters when REDIS_URL is unset and Redis/BullMQ adapters when REDIS_URL is set", async () => {
-    const memCtx = await createTestApp();
-    cleanups.push(memCtx.cleanup);
-    expect(memCtx.container.cache).toBeInstanceOf(MemoryCacheAdapter);
-    expect(memCtx.container.rateLimiter).toBeInstanceOf(MemoryRateLimiterAdapter);
-    expect(memCtx.container.queue).toBeInstanceOf(MemoryQueueAdapter);
-    expect(memCtx.container.pubsub).toBeInstanceOf(MemoryPubSubAdapter);
-    expect(memCtx.container.checkRedis).toBeUndefined();
-
-    const redisCtx = await createTestApp({ REDIS_URL: "redis://127.0.0.1:6399" });
-    cleanups.push(redisCtx.cleanup);
-    expect(redisCtx.container.cache).toBeInstanceOf(RedisCacheAdapter);
-    expect(redisCtx.container.rateLimiter).toBeInstanceOf(RedisRateLimiterAdapter);
-    expect(redisCtx.container.queue).toBeInstanceOf(BullMQQueueAdapter);
-    expect(redisCtx.container.pubsub).toBeInstanceOf(RedisPubSubAdapter);
-    expect(typeof redisCtx.container.checkRedis).toBe("function");
-  });
-
-  it("exempts /api/v1/tasks/live from the 30s HTTP timeout()", async () => {
-    vi.useFakeTimers();
-
-    const env = parseEnv({ NODE_ENV: "test" });
-    const ac = new AbortController();
-    cleanups.push(async () => {
-      ac.abort();
-    });
-
-    const memPubSub = new MemoryPubSubAdapter();
-    const slowPubSub: typeof memPubSub = Object.assign(Object.create(memPubSub), {
-      subscribe: async <T>(topic: string, listener: Parameters<typeof memPubSub.subscribe<T>>[1]) => {
-        await new Promise(resolve => setTimeout(resolve, 35_000));
-        return memPubSub.subscribe(topic, listener);
-      },
-    });
-
-    const app = createApp({
-      env,
-      logger: createLogger(env),
-      metrics: new NoopMetricsAdapter(),
-      auth: {
-        getSession: async () => ({
-          user: {
-            id: "u-live",
-            name: "Live User",
-            email: "live@example.com",
-            emailVerified: true,
-            image: null,
-            role: "user",
-            banned: false,
-            banReason: null,
-            banExpires: null,
-            createdAt: new Date(),
-            updatedAt: new Date(),
-          },
-          session: {
-            id: "s-live",
-            userId: "u-live",
-            token: "tok-live",
-            expiresAt: new Date(Date.now() + 60_000),
-            ipAddress: null,
-            userAgent: null,
-            impersonatedBy: null,
-          },
-        }),
-        hasPermission: async () => false,
-        updateProfile: async () => {
-          throw new Error("Not implemented");
-        },
-        pruneExpired: async () => ({ sessionsDeleted: 0, verificationsDeleted: 0 }),
-        handler: async () => new Response("Not implemented", { status: 501 }),
-      },
-      cache: new MemoryCacheAdapter(),
-      rateLimiter: new MemoryRateLimiterAdapter(),
-      queue: new MemoryQueueAdapter({ logger: createLogger(env) }),
-      pubsub: slowPubSub,
-      taskRepository: stubTaskRepository,
-      fileRepository: stubFileRepository,
-      checkDb: async () => {},
-      storage: createMemoryStorageAdapter({ signingSecret: env.STORAGE_SIGNING_SECRET }),
-      isShuttingDown: () => false,
-      shutdownSignal: ac.signal,
-    });
-
-    const resPromise = app.request("/api/v1/tasks/live");
-    await vi.advanceTimersByTimeAsync(35_000);
-    const res = await resPromise;
-    expect(res.status).toBe(200);
-    expect(res.headers.get("content-type")).toContain("text/event-stream");
-
-    const sse = createSseReader(res, 5_000);
-    cleanups.push(() => sse.close());
-    const initEvt = await sse.next();
-    expect(initEvt?.event).toBe("init");
   });
 
   it("enforces tiered rate limits, TRUST_PROXY IP resolution, user keying, and exemptions when RATE_LIMIT_ENABLED=true", async () => {
@@ -578,7 +294,6 @@ describe("createApp global middleware stack", () => {
     const exemptPaths = [
       "/health",
       "/ready",
-      "/metrics",
       "/doc",
       "/reference",
       "/api/auth/open-api/generate-schema",
@@ -654,165 +369,5 @@ describe("createApp global middleware stack", () => {
       body: JSON.stringify({ email: "a@example.com" }),
     });
     expect(differentClientIp.status).not.toBe(429);
-  });
-
-  it("exports reusable createUploadRateLimiter helper enforcing 10 req/min keyed by user or IP", async () => {
-    const ctx = await createTestApp({ RATE_LIMIT_ENABLED: true });
-    cleanups.push(ctx.cleanup);
-
-    const user = await ctx.seedUser({ email: "uploader@example.com" });
-    const uploadRouter = createRouter()
-      .use("*", requestId())
-      .onError(createErrorHandler())
-      .post(
-        "/api/v1/files",
-        createUploadRateLimiter(ctx.container),
-        c => c.json({ ok: true }, 201),
-      );
-
-    for (let i = 0; i < 10; i++) {
-      const res = await uploadRouter.request("/api/v1/files", {
-        method: "POST",
-        headers: user.headers,
-      });
-      expect(res.status).toBe(201);
-      expect(res.headers.get("RateLimit-Policy")).toBe("10;w=60");
-    }
-
-    const blockedUpload = await uploadRouter.request("/api/v1/files", {
-      method: "POST",
-      headers: user.headers,
-    });
-    expect(blockedUpload.status).toBe(429);
-  });
-
-  it("exempts POST /api/v1/files and GET /api/v1/files/{id}/download from the 30s HTTP timeout()", async () => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
-
-    const env = parseEnv({ NODE_ENV: "test" });
-    const ac = new AbortController();
-    cleanups.push(async () => {
-      ac.abort();
-    });
-
-    const fileId = crypto.randomUUID();
-    const userId = "u-files-timeout";
-    const slowStorage = createMemoryStorageAdapter({ signingSecret: env.STORAGE_SIGNING_SECRET });
-    const originalPut = slowStorage.put.bind(slowStorage);
-    const originalGet = slowStorage.get.bind(slowStorage);
-    let resolvePutEntered: (() => void) | undefined;
-    const putEntered = new Promise<void>((resolve) => {
-      resolvePutEntered = resolve;
-    });
-    let resolveGetEntered: (() => void) | undefined;
-    const getEntered = new Promise<void>((resolve) => {
-      resolveGetEntered = resolve;
-    });
-    const slowRecord = {
-      id: fileId,
-      userId,
-      key: `files/${userId}/${fileId}`,
-      originalName: "slow.txt",
-      mimeType: "text/plain",
-      sizeBytes: 4,
-      checksumSha256: null,
-      status: "ready" as const,
-      expiresAt: null,
-      createdAt: new Date(),
-      updatedAt: new Date(),
-    };
-
-    const app = createApp({
-      env,
-      logger: createLogger(env),
-      metrics: new NoopMetricsAdapter(),
-      auth: {
-        getSession: async () => ({
-          user: {
-            id: userId,
-            name: "Slow File User",
-            email: "slow@example.com",
-            emailVerified: true,
-            image: null,
-            role: "user",
-            banned: false,
-            banReason: null,
-            banExpires: null,
-            createdAt: new Date(),
-            updatedAt: new Date(),
-          },
-          session: {
-            id: "s-files-timeout",
-            userId,
-            token: "tok-files-timeout",
-            expiresAt: new Date(Date.now() + 60_000),
-            ipAddress: null,
-            userAgent: null,
-            impersonatedBy: null,
-          },
-        }),
-        hasPermission: async () => true,
-        updateProfile: async () => {
-          throw new Error("Not implemented");
-        },
-        pruneExpired: async () => ({ sessionsDeleted: 0, verificationsDeleted: 0 }),
-        handler: async () => new Response("Not implemented", { status: 501 }),
-      },
-      cache: new MemoryCacheAdapter(),
-      rateLimiter: new MemoryRateLimiterAdapter(),
-      queue: new MemoryQueueAdapter({ logger: createLogger(env) }),
-      pubsub: new MemoryPubSubAdapter(),
-      taskRepository: stubTaskRepository,
-      fileRepository: {
-        ...stubFileRepository,
-        findById: async id => (id === fileId ? slowRecord : null),
-        create: async input => ({
-          ...slowRecord,
-          ...input,
-          id: input.id ?? crypto.randomUUID(),
-          checksumSha256: input.checksumSha256 ?? null,
-          expiresAt: input.expiresAt ?? null,
-        }),
-      },
-      checkDb: async () => {},
-      storage: {
-        put: async (k, b, o) => {
-          resolvePutEntered?.();
-          await new Promise(resolve => setTimeout(resolve, 35_000));
-          return originalPut(k, b, o);
-        },
-        get: async (k, o) => {
-          resolveGetEntered?.();
-          await new Promise(resolve => setTimeout(resolve, 35_000));
-          return originalGet(k, o);
-        },
-        head: k => slowStorage.head(k),
-        delete: k => slowStorage.delete(k),
-        getSignedPutUrl: (k, o) => slowStorage.getSignedPutUrl(k, o),
-        getSignedGetUrl: (k, o) => slowStorage.getSignedGetUrl(k, o),
-      },
-      isShuttingDown: () => false,
-      shutdownSignal: ac.signal,
-    });
-
-    await originalPut(slowRecord.key, new TextEncoder().encode("slow"), { contentType: "text/plain" });
-
-    const form = new FormData();
-    form.set("file", new File(["slow"], "slow.txt", { type: "text/plain" }));
-    const uploadPromise = app.request("/api/v1/files", {
-      method: "POST",
-      body: form,
-    });
-    await putEntered;
-    await vi.advanceTimersByTimeAsync(35_000);
-    const uploadRes = await uploadPromise;
-    expect(uploadRes.status).toBe(201);
-
-    const downloadPromise = app.request(`/api/v1/files/${fileId}/download`);
-    await getEntered;
-    await vi.advanceTimersByTimeAsync(35_000);
-    const downloadRes = await downloadPromise;
-    expect(downloadRes.status).toBe(200);
-    expect(await downloadRes.text()).toBe("slow");
   });
 });

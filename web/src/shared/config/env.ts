@@ -5,16 +5,6 @@ const NumberCoercible = Schema.Union(Schema.Number, Schema.NumberFromString);
 export const ClientEnvSchema = Schema.Struct({
   VITE_API_URL: Schema.optionalWith(Schema.String, { default: () => "" }),
   VITE_APP_VERSION: Schema.optionalWith(Schema.String, { default: () => "0.0.0" }),
-  VITE_SENTRY_DSN: Schema.optional(Schema.String),
-  VITE_SENTRY_TRACES_SAMPLE_RATE: Schema.optionalWith(NumberCoercible, { default: () => 0.2 }),
-  VITE_SENTRY_REPLAY_SAMPLE_RATE: Schema.optionalWith(NumberCoercible, { default: () => 0.1 }),
-  VITE_DD_APPLICATION_ID: Schema.optional(Schema.String),
-  VITE_DD_CLIENT_TOKEN: Schema.optional(Schema.String),
-  VITE_DD_SITE: Schema.optionalWith(Schema.String, { default: () => "datadoghq.com" }),
-  VITE_DD_SERVICE: Schema.optionalWith(Schema.String, { default: () => "tanstack-open-api-web" }),
-  VITE_DD_SESSION_SAMPLE_RATE: Schema.optionalWith(NumberCoercible, { default: () => 100 }),
-  VITE_DD_REPLAY_SAMPLE_RATE: Schema.optionalWith(NumberCoercible, { default: () => 20 }),
-  VITE_DD_TRACE_SAMPLE_RATE: Schema.optionalWith(NumberCoercible, { default: () => 100 }),
 });
 
 export type ClientEnv = Schema.Schema.Type<typeof ClientEnvSchema>;

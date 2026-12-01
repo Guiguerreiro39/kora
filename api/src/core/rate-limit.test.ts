@@ -12,7 +12,6 @@ describe("core rate-limit helpers", () => {
     expect(isExemptRateLimitPath("/health")).toBe(true);
     expect(isExemptRateLimitPath("/health/")).toBe(true);
     expect(isExemptRateLimitPath("/ready")).toBe(true);
-    expect(isExemptRateLimitPath("/metrics")).toBe(true);
     expect(isExemptRateLimitPath("/doc")).toBe(true);
     expect(isExemptRateLimitPath("/reference")).toBe(true);
     expect(isExemptRateLimitPath("/api/auth/open-api/generate-schema")).toBe(true);

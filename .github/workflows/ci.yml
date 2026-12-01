@@ -126,5 +126,5 @@ jobs:
             sleep 1
           done
           curl -fsS http://127.0.0.1:3000/health | grep '"status":"ok"'
-          curl -fsS http://127.0.0.1:3000/showcase >/dev/null 2>&1
+          curl -fsS http://127.0.0.1:3000/login >/dev/null 2>&1
           docker rm -f web-smoke

@@ -1,7 +1,6 @@
 import "@testing-library/jest-dom/vitest";
 import { cleanup } from "@testing-library/react";
 import { afterAll, afterEach, beforeAll } from "vitest";
-import { MockEventSource } from "./mock-event-source";
 import { server } from "./msw-server";
 
 beforeAll(() => {
@@ -14,11 +13,6 @@ beforeAll(() => {
     win.happyDOM.settings.handleDisabledFileLoadingAsSuccess = true;
   }
   server.listen({ onUnhandledRequest: "error" });
-  Object.defineProperty(globalThis, "EventSource", {
-    writable: true,
-    configurable: true,
-    value: MockEventSource,
-  });
 
   if (typeof Element !== "undefined") {
     Element.prototype.hasPointerCapture ??= () => false;
@@ -31,7 +25,6 @@ beforeAll(() => {
 afterEach(() => {
   cleanup();
   server.resetHandlers();
-  MockEventSource.reset();
 });
 
 afterAll(() => {

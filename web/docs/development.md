@@ -19,7 +19,7 @@ Use this mode when building UI components, prototyping new flows, or working off
    ```
 2. **Behavior**:
    - Network requests are intercepted in-browser by MSW v2 service worker or handled gracefully via client-side fallbacks.
-   - Ideal for isolated UI development on `/showcase` and design token iteration.
+   - Ideal for isolated UI development and design token iteration.
 
 ### Mode 2: Paired with Local `hono-open-api` Backend (`http://localhost:9999`)
 
@@ -40,7 +40,6 @@ The standard full-stack development workflow.
 3. **Behavior**:
    - `vite.config.ts` proxies `/api` and `/_storage` directly to `http://localhost:9999`.
    - Browser cookies and Better Auth sessions work seamlessly same-origin (`VITE_API_URL=""`).
-   - Server-Sent Events (`/api/v1/tasks/live`) stream directly without CORS negotiation.
 
 ### Mode 3: Containerized Full-Stack via Docker Compose
 
@@ -149,27 +148,24 @@ When the backend API changes in `hono-open-api`:
 5. **Update Contracts & Consumer Slices**:
    Update `defineContract` mappings in feature slices if endpoint signatures changed.
 
-### Playbook 4: Demo-Slice Pruning
+### Playbook 4: Slice Pruning
 
-Safely remove the reference feature slices (`tasks`, `files`, and `showcase`) to leave a pristine blank canvas:
+Safely remove an unused feature slice and its route:
 
-1. **Delete Route Files**:
+1. **Delete the Route File**:
 
    ```bash
-   rm src/routes/_app/tasks.tsx
-   rm src/routes/_app/files.tsx
-   rm src/routes/showcase.tsx
+   rm src/routes/_app/<slice-name>.tsx
    ```
-2. **Delete Feature Directories**:
+2. **Delete the Feature Directory**:
 
    ```bash
-   rm -rf src/features/tasks
-   rm -rf src/features/files
+   rm -rf src/features/<slice-name>
    ```
 3. **Update Navigation in `src/shared/ui/app-shell.tsx`**:
-   Remove `Tasks`, `Files`, and `Showcase` navigation links from `navItems`.
+   Remove the corresponding navigation links from `DEFAULT_NAV_ITEMS`.
 4. **Update Default Authenticated Landing (`src/routes/_app/index.tsx`)**:
-   Update the index route to point to your new primary feature route instead of redirecting to `/tasks`.
+   Remove any cards or links referencing the deleted route.
 5. **Regenerate Route Tree and Test**:
 
    ```bash
@@ -177,7 +173,7 @@ Safely remove the reference feature slices (`tasks`, `files`, and `showcase`) to
    pnpm test
    ```
 
-   TanStack Router will automatically regenerate `src/routeTree.gen.ts`. The core engine (auth, RBAC, theme, forms, error taxonomy, observability) remains completely intact.
+   TanStack Router will automatically regenerate `src/routeTree.gen.ts`. The core engine (auth, theme, forms, error taxonomy, observability) remains completely intact.
 
 ---
 
@@ -193,8 +189,8 @@ Follow this checklist to build a new feature slice adhering to Feature-Sliced De
   mkdir -p src/features/<slice-name>/{api,model,ui}
   ```
 - [ ] **Step 4: Bind API Contracts (`api/`)**: Create `defineContract` mappings binding the Orval operation, Effect schema, and error handlers.
-- [ ] **Step 5: Define Domain Logic & State (`model/`)**: Create queries, mutations, or `useLiveQuery` subscriptions in `model/`.
-- [ ] **Step 6: Implement UI Components (`ui/`)**: Build components using `useAppForm`, `Field Primitive`s, semantic design tokens, and `<Can />` authorization.
+- [ ] **Step 5: Define Domain Logic & State (`model/`)**: Create queries and mutations in `model/`.
+- [ ] **Step 6: Implement UI Components (`ui/`)**: Build components using `useAppForm`, `Field Primitive`s, and semantic design tokens.
 - [ ] **Step 7: Wire Route & Add Behavioral Tests**: Create the route in `src/routes/_app/<slice-name>.tsx` and write boundary integration tests in `src/features/<slice-name>/__tests__/`.
 
 ---
@@ -207,14 +203,12 @@ The test suite runs on Vitest 4 with `happy-dom`, prioritizing realistic behavio
 
 > **No Internal Mocking**: Banned `vi.mock()` calls on internal modules, `@/shared/lib/auth-client`, `@tanstack/react-query`, or `@tanstack/react-router`.
 
-Instead, the test harness mounts the real application `Composition Root` (`renderAppRoutes` / `renderWithProviders` in `src/test/render.tsx`) and intercepts exclusively at the four outer system boundaries:
+Instead, the test harness mounts the real application `Composition Root` (`renderAppRoutes` / `renderWithProviders` in `src/test/render.tsx`) and intercepts exclusively at the outer system boundaries:
 
-| Boundary                  | Interception Tool         | File                                | Purpose                                                                                   |
-| :------------------------ | :------------------------ | :---------------------------------- | :---------------------------------------------------------------------------------------- |
-| **HTTP Network**          | MSW v2 (`msw/node`)       | `src/test/msw-server.ts`            | Intercepts REST calls; fails tests on unhandled requests (`onUnhandledRequest: "error"`). |
-| **Server-Sent Events**    | `MockEventSource`         | `src/test/mock-event-source.ts`     | Simulates SSE streams, reconnection delays, and live updates.                             |
-| **Binary File Transfers** | `MockXMLHttpRequest`      | `src/test/mock-xml-http-request.ts` | Simulates presigned PUT uploads, progress events, and aborts.                             |
-| **Observability**         | `SpyObservabilityAdapter` | `src/test/spy-observability.ts`     | In-memory spy asserting captured defects and recorded breadcrumbs.                        |
+| Boundary          | Interception Tool         | File                            | Purpose                                                                                   |
+| :---------------- | :------------------------ | :------------------------------ | :---------------------------------------------------------------------------------------- |
+| **HTTP Network**  | MSW v2 (`msw/node`)       | `src/test/msw-server.ts`        | Intercepts REST calls; fails tests on unhandled requests (`onUnhandledRequest: "error"`). |
+| **Observability** | `SpyObservabilityAdapter` | `src/test/spy-observability.ts` | In-memory spy asserting captured defects and recorded breadcrumbs.                        |
 
 ### Running Tests
 
@@ -234,20 +228,10 @@ Environment variables are validated using Effect schemas in `src/shared/config/e
 
 Prefix with `VITE_` for browser visibility:
 
-| Variable                         | Type         | Default                   | Purpose                                                         |
-| :------------------------------- | :----------- | :------------------------ | :-------------------------------------------------------------- |
-| `VITE_API_URL`                   | String       | `""`                      | Base URL for API calls. Empty string uses same-origin proxy.    |
-| `VITE_APP_VERSION`               | String       | `"0.0.0"`                 | Client application version string for release tracking.         |
-| `VITE_SENTRY_DSN`                | String (opt) | `undefined`               | Sentry DSN for frontend defect and error reporting.             |
-| `VITE_SENTRY_TRACES_SAMPLE_RATE` | Number       | `0.2`                     | Sentry performance tracing sample rate (0.0 to 1.0).            |
-| `VITE_SENTRY_REPLAY_SAMPLE_RATE` | Number       | `0.1`                     | Sentry session replay sample rate (0.0 to 1.0).                 |
-| `VITE_DD_APPLICATION_ID`         | String (opt) | `undefined`               | Datadog RUM application ID.                                     |
-| `VITE_DD_CLIENT_TOKEN`           | String (opt) | `undefined`               | Datadog client token for RUM telemetry ingestion.               |
-| `VITE_DD_SITE`                   | String       | `"datadoghq.com"`         | Datadog intake site (e.g. `datadoghq.eu`, `us5.datadoghq.com`). |
-| `VITE_DD_SERVICE`                | String       | `"tanstack-open-api-web"` | Datadog service identifier.                                     |
-| `VITE_DD_SESSION_SAMPLE_RATE`    | Number       | `100`                     | Percentage of total user sessions tracked in Datadog RUM.       |
-| `VITE_DD_REPLAY_SAMPLE_RATE`     | Number       | `20`                      | Percentage of tracked sessions with Datadog session replay.     |
-| `VITE_DD_TRACE_SAMPLE_RATE`      | Number       | `100`                     | Percentage of Datadog requests injected with trace headers.     |
+| Variable           | Type   | Default   | Purpose                                                      |
+| :----------------- | :----- | :-------- | :----------------------------------------------------------- |
+| `VITE_API_URL`     | String | `""`      | Base URL for API calls. Empty string uses same-origin proxy. |
+| `VITE_APP_VERSION` | String | `"0.0.0"` | Client application version string for release tracking.      |
 
 ### Server Environment Variables (`ServerEnvSchema`)
 

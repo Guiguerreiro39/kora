@@ -47,7 +47,6 @@ function createFakeAuthPort(sessionResult: AuthSessionResult | null): AuthPort {
     updateProfile: async () => {
       throw new Error("Not implemented");
     },
-    pruneExpired: async () => ({ sessionsDeleted: 0, verificationsDeleted: 0 }),
     handler: async () => new Response("ok"),
   };
 }
@@ -63,21 +62,18 @@ function buildTestRouter(auth: AuthPort) {
     });
   });
   app.get("/protected/admin-role", requireRole("admin"), c => c.json({ ok: true }));
-  app.get("/protected/task-any", requirePermission(auth, { task: ["read:any"] }), c => c.json({ ok: true }));
+  app.get("/protected/admin-perm", requirePermission(auth, { user: ["ban"] }), c => c.json({ ok: true }));
   app.get("/unauthenticated-role", requireRole("admin"), c => c.json({ ok: true }));
-  app.get("/unauthenticated-perm", requirePermission(auth, { task: ["read"] }), c => c.json({ ok: true }));
+  app.get("/unauthenticated-perm", requirePermission(auth, { user: ["list"] }), c => c.json({ ok: true }));
   return new Hono().route("/", app);
 }
 
 describe("core auth middlewares and RBAC", () => {
-  it("defines pure RBAC statements and role permissions including :any bypass actions", () => {
-    expect(RBAC_STATEMENTS.task).toContain("read:any");
-    expect(RBAC_STATEMENTS.task).toContain("update:any");
-    expect(RBAC_STATEMENTS.task).toContain("delete:any");
+  it("defines pure RBAC statements and role permissions", () => {
     expect(RBAC_STATEMENTS.user).toContain("list");
     expect(RBAC_STATEMENTS.user).toContain("ban");
-    expect(ROLE_STATEMENTS.user.task).not.toContain("read:any");
-    expect(ROLE_STATEMENTS.admin.task).toContain("read:any");
+    expect(ROLE_STATEMENTS.user.user).toEqual([]);
+    expect(ROLE_STATEMENTS.admin.user).toContain("ban");
   });
 
   it("returns 401 when session is missing and 403 when user is banned", async () => {
@@ -131,7 +127,7 @@ describe("core auth middlewares and RBAC", () => {
     });
 
     expect((await userApp.request("/protected/admin-role")).status).toBe(403);
-    expect((await userApp.request("/protected/task-any")).status).toBe(403);
+    expect((await userApp.request("/protected/admin-perm")).status).toBe(403);
     expect((await userApp.request("/unauthenticated-role")).status).toBe(401);
     expect((await userApp.request("/unauthenticated-perm")).status).toBe(401);
 
@@ -149,6 +145,6 @@ describe("core auth middlewares and RBAC", () => {
       },
     }));
     expect((await adminApp.request("/protected/admin-role")).status).toBe(200);
-    expect((await adminApp.request("/protected/task-any")).status).toBe(200);
+    expect((await adminApp.request("/protected/admin-perm")).status).toBe(200);
   });
 });

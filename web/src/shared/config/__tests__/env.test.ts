@@ -7,7 +7,6 @@ describe("Environment Configuration & Schemas", () => {
     const parsed = Schema.decodeUnknownSync(ClientEnvSchema)({});
     expect(parsed.VITE_API_URL).toBe("");
     expect(parsed.VITE_APP_VERSION).toBe("0.0.0");
-    expect(parsed.VITE_DD_SITE).toBe("datadoghq.com");
   });
 
   it("decodes server environment with default fallbacks in server context", () => {
@@ -44,14 +43,14 @@ describe("Environment Configuration & Schemas", () => {
     });
 
     it("appends relative paths to base URL", () => {
-      const url = resolveApiUrl("/api/v1/tasks");
-      expect(url.endsWith("/api/v1/tasks")).toBe(true);
+      const url = resolveApiUrl("/api/v1/me");
+      expect(url.endsWith("/api/v1/me")).toBe(true);
       expect(url.includes("//api/v1")).toBe(false);
     });
 
     it("handles relative path without leading slash", () => {
-      const url = resolveApiUrl("api/v1/tasks");
-      expect(url.endsWith("/api/v1/tasks")).toBe(true);
+      const url = resolveApiUrl("api/v1/me");
+      expect(url.endsWith("/api/v1/me")).toBe(true);
     });
 
     it("returns the base URL when called with empty or no argument", () => {

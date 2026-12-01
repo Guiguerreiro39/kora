@@ -47,7 +47,6 @@ describe("docker packaging", () => {
       "tests",
       "docs",
       "coverage",
-      ".storage",
     ]) {
       expect(entries.has(required), `missing .dockerignore entry: ${required}`).toBe(true);
     }

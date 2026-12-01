@@ -20,11 +20,9 @@ describe("better auth adapter", () => {
     const prodEnv = parseEnv({
       NODE_ENV: "production",
       DATABASE_URL: ":memory:",
-      REDIS_URL: "redis://localhost:6379",
       CORS_ORIGINS: "https://app.example.com",
       BETTER_AUTH_URL: "https://api.example.com",
       BETTER_AUTH_SECRET: "a-very-long-and-secure-production-secret-32chars",
-      S3_BUCKET: "prod-uploads",
     });
     const { db, close } = createDb(prodEnv);
     cleanups.push(close);
@@ -98,17 +96,12 @@ describe("better auth adapter", () => {
     expect(await port.hasPermission({
       userId: regular.user.id,
       role: "user",
-      permissions: { task: ["create", "read"] },
-    })).toBe(true);
-    expect(await port.hasPermission({
-      userId: regular.user.id,
-      role: "user",
-      permissions: { task: ["read:any"] },
+      permissions: { user: ["ban"] },
     })).toBe(false);
     expect(await port.hasPermission({
       userId: admin.user.id,
       role: "admin",
-      permissions: { task: ["read:any", "delete:any"], user: ["ban", "impersonate"] },
+      permissions: { user: ["ban", "impersonate"] },
     })).toBe(true);
 
     const updated = await port.updateProfile(
