@@ -30,7 +30,7 @@ Usage: verify.sh <command> [args]
 Commands:
   launch            Migrate, seed, and start api (:9999) and web (:3001)
   doctor            Read-only check of api/web pids, ports, and endpoints
-  drive <feature>   Run feature check: login-page | session-redirect | sign-in
+  drive <feature>   Run feature check: login-page | session-redirect | sign-in | home
   cleanup           Stop recorded api/web process groups and remove state DB/pids
 EOF
   exit 2
@@ -410,6 +410,67 @@ drive_sign_in() {
   fi
 }
 
+drive_home() {
+  local run_dir="$1"
+  mkdir -p "$STATE_DIR"
+  local cookie_jar="${STATE_DIR}/cookies.txt"
+  local raw_sign_in="${STATE_DIR}/sign-in.raw.json"
+  rm -f "$cookie_jar" "$raw_sign_in"
+
+  local sign_in_body=""
+  sign_in_body="$(printf '{"email":"%s","password":"%s"}' "$LEARNER_EMAIL" "$LEARNER_PASSWORD")"
+
+  local sign_in_code=""
+  sign_in_code="$(curl -sS \
+    -c "$cookie_jar" \
+    -H "Content-Type: application/json" \
+    -H "Origin: ${WEB_URL}" \
+    -d "$sign_in_body" \
+    -o "$raw_sign_in" \
+    -w '%{http_code}' \
+    "${WEB_URL}/api/auth/sign-in/email")" || { rm -f "$raw_sign_in"; return 1; }
+  rm -f "$raw_sign_in"
+
+  if [[ "$sign_in_code" != "200" ]]; then
+    echo "FAIL: POST ${WEB_URL}/api/auth/sign-in/email returned HTTP ${sign_in_code}" >&2
+    return 1
+  fi
+
+  local progress_code=""
+  progress_code="$(curl -sS \
+    -b "$cookie_jar" \
+    -o "${run_dir}/progress.json" \
+    -w '%{http_code}' \
+    "${API_URL}/api/v1/progress")" || return 1
+
+  if [[ "$progress_code" != "200" ]]; then
+    echo "FAIL: GET ${API_URL}/api/v1/progress returned HTTP ${progress_code}" >&2
+    return 1
+  fi
+
+  python3 - "$run_dir/progress.json" <<'PY'
+import json, sys
+from pathlib import Path
+data = json.loads(Path(sys.argv[1]).read_text())
+totals = data.get("totals") or {}
+current = data.get("current") or {}
+first = ((data.get("phases") or [{}])[0].get("steps") or [{}])[0]
+errors = []
+if totals.get("done") != 0:
+    errors.append(f"totals.done={totals.get('done')} (expected 0)")
+if totals.get("xp") != 0:
+    errors.append(f"totals.xp={totals.get('xp')} (expected 0)")
+if current.get("stepId") != "apprentice-sql-injection":
+    errors.append(f"current.stepId={current.get('stepId')} (expected apprentice-sql-injection)")
+if first.get("title") != "Apprentice labs: SQL injection":
+    errors.append(f"first step title={first.get('title')!r}")
+if errors:
+    print("FAIL: empty Home progress fixture mismatch: " + "; ".join(errors), file=sys.stderr)
+    sys.exit(1)
+PY
+}
+
+
 cmd_drive() {
   local feature="${1:-}"
   if [[ -z "$feature" ]]; then
@@ -417,9 +478,9 @@ cmd_drive() {
   fi
 
   case "$feature" in
-    login-page|session-redirect|sign-in) ;;
+    login-page|session-redirect|sign-in|home) ;;
     *)
-      echo "ERROR: Unknown feature '${feature}'. Expected: login-page, session-redirect, or sign-in." >&2
+      echo "ERROR: Unknown feature '${feature}'. Expected: login-page, session-redirect, sign-in, or home." >&2
       exit 2
       ;;
   esac
@@ -440,6 +501,9 @@ cmd_drive() {
       ;;
     sign-in)
       drive_sign_in "$run_dir" || rc=$?
+      ;;
+    home)
+      drive_home "$run_dir" || rc=$?
       ;;
   esac
 

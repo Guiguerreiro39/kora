@@ -133,7 +133,7 @@ export function AppShell({ children, className }: AppShellProps) {
 
       <div className="min-w-0 flex-1 pb-[calc(var(--tabbar)+var(--s-10)+env(safe-area-inset-bottom))] md:pb-12">
         <div className="mx-auto flex max-w-[calc(var(--column)+var(--ledger)+48px+64px)] gap-12 px-4 pt-5 md:px-8 md:pt-10">
-          <main className="max-w-[var(--column)] min-w-0 flex-1">{children}</main>
+          {children}
         </div>
       </div>
     </div>

@@ -20,9 +20,9 @@ export const Route = createFileRoute("/_app")({
       session: sessionData.session,
     };
   },
-  loader: async ({ context }) => {
+  loader: ({ context }) => {
     if (typeof window !== "undefined") {
-      await context.queryClient.prefetchQuery(getGetApiV1ProgressQueryOptions());
+      void context.queryClient.prefetchQuery(getGetApiV1ProgressQueryOptions());
     }
   },
   component: AppLayout,
