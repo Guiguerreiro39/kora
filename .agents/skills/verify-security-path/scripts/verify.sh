@@ -1,0 +1,494 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd -- "${SCRIPT_DIR}/../../../.." && pwd)"
+API_DIR="${REPO_ROOT}/api"
+WEB_DIR="${REPO_ROOT}/web"
+
+STATE_DIR="${VERIFY_STATE_DIR:-${TMPDIR:-/tmp}/verify-security-path/state}"
+EVIDENCE_DIR="${VERIFY_EVIDENCE_DIR:-${TMPDIR:-/tmp}/verify-security-path/evidence}"
+
+API_URL="http://localhost:9999"
+WEB_URL="http://localhost:3001"
+
+API_PID_FILE="${STATE_DIR}/api.pid"
+WEB_PID_FILE="${STATE_DIR}/web.pid"
+API_LOG_FILE="${STATE_DIR}/api.log"
+WEB_LOG_FILE="${STATE_DIR}/web.log"
+
+if [[ -n "${COREPACK_HOME:-}" ]]; then
+  export COREPACK_HOME
+fi
+
+usage() {
+  cat <<'EOF' >&2
+Usage: verify.sh <command> [args]
+
+Commands:
+  launch            Migrate, seed, and start api (:9999) and web (:3001)
+  doctor            Read-only check of api/web pids, ports, and endpoints
+  drive <feature>   Run feature check: login-page | session-redirect | sign-in
+  cleanup           Stop recorded api/web process groups and remove state DB/pids
+EOF
+  exit 2
+}
+
+ensure_deps() {
+  local dir="$1"
+  if [[ ! -d "${dir}/node_modules" ]]; then
+    echo "Installing dependencies in ${dir}..."
+    (cd "$dir" && pnpm install --frozen-lockfile)
+  fi
+}
+
+cmd_launch() {
+  mkdir -p "$STATE_DIR" "$EVIDENCE_DIR"
+
+  if curl -s --max-time 2 -o /dev/null "${API_URL}/health" 2>/dev/null \
+    || curl -s --max-time 2 -o /dev/null "${API_URL}/" 2>/dev/null; then
+    echo "ERROR: Port 9999 is already answering. Run 'doctor' or 'cleanup' first (never double-drive)." >&2
+    exit 1
+  fi
+
+  if curl -s --max-time 2 -o /dev/null "${WEB_URL}/login" 2>/dev/null \
+    || curl -s --max-time 2 -o /dev/null "${WEB_URL}/" 2>/dev/null; then
+    echo "ERROR: Port 3001 is already answering. Run 'doctor' or 'cleanup' first (never double-drive)." >&2
+    exit 1
+  fi
+
+  ensure_deps "$API_DIR"
+  ensure_deps "$WEB_DIR"
+
+  rm -f "${STATE_DIR}"/verify.db*
+
+  (
+    cd "$API_DIR"
+    export NODE_ENV=development
+    export PORT=9999
+    export DATABASE_URL="file:${STATE_DIR}/verify.db"
+    export BETTER_AUTH_SECRET="verify-only-secret-0123456789abcdef"
+    export BETTER_AUTH_URL="http://localhost:9999"
+    export CORS_ORIGINS="http://localhost:3001"
+    export LOG_LEVEL=info
+    pnpm db:migrate
+    pnpm db:seed
+    setsid nohup pnpm dev >"$API_LOG_FILE" 2>&1 </dev/null &
+    echo $! >"$API_PID_FILE"
+  )
+
+  (
+    cd "$WEB_DIR"
+    export API_INTERNAL_URL="http://localhost:9999"
+    setsid nohup pnpm dev >"$WEB_LOG_FILE" 2>&1 </dev/null &
+    echo $! >"$WEB_PID_FILE"
+  )
+
+  local api_ready=0
+  local web_ready=0
+  local deadline=$((SECONDS + 60))
+
+  while (( SECONDS < deadline )); do
+    if (( api_ready == 0 )); then
+      local ready_body=""
+      if ready_body="$(curl -fsS --max-time 2 "${API_URL}/ready" 2>/dev/null)" \
+        && printf '%s' "$ready_body" | grep -Eq '"status"[[:space:]]*:[[:space:]]*"ok"'; then
+        api_ready=1
+      fi
+    fi
+
+    if (( web_ready == 0 )); then
+      local web_code=""
+      web_code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 2 "${WEB_URL}/login" 2>/dev/null || true)"
+      if [[ "$web_code" == "200" ]]; then
+        web_ready=1
+      fi
+    fi
+
+    if (( api_ready == 1 && web_ready == 1 )); then
+      echo "Launched api (pid=$(cat "$API_PID_FILE")) on ${API_URL} and web (pid=$(cat "$WEB_PID_FILE")) on ${WEB_URL}"
+      return 0
+    fi
+
+    sleep 1
+  done
+
+  echo "ERROR: Timed out after 60s waiting for servers (api_ready=${api_ready}, web_ready=${web_ready})." >&2
+  echo "--- tail ${API_LOG_FILE} ---" >&2
+  tail -n 40 "$API_LOG_FILE" >&2 || true
+  echo "--- tail ${WEB_LOG_FILE} ---" >&2
+  tail -n 40 "$WEB_LOG_FILE" >&2 || true
+  exit 1
+}
+
+cmd_doctor() {
+  local failed=0
+  local api_pid=""
+  local api_pgid=""
+  local web_pid=""
+
+  if [[ -f "$API_PID_FILE" ]]; then
+    api_pid="$(tr -d '[:space:]' < "$API_PID_FILE")"
+  fi
+  if [[ -n "$api_pid" && "$api_pid" =~ ^[0-9]+$ ]] && kill -0 "$api_pid" 2>/dev/null; then
+    api_pgid="$(ps -o pgid= -p "$api_pid" 2>/dev/null | tr -d '[:space:]' || true)"
+    echo "api pid: ${api_pid} (alive, pgid=${api_pgid:-unknown})"
+  else
+    echo "api pid: ${api_pid:-missing} (not alive)"
+    failed=1
+  fi
+
+  if command -v ss >/dev/null 2>&1; then
+    local ss_lines=""
+    ss_lines="$(ss -ltnp '( sport = :9999 )' 2>/dev/null | tail -n +2 || true)"
+    if [[ -z "$ss_lines" ]]; then
+      echo "api port 9999 listener: none found"
+      failed=1
+    else
+      local listener_pids=""
+      listener_pids="$(printf '%s\n' "$ss_lines" | grep -oE 'pid=[0-9]+' | cut -d= -f2 | sort -u || true)"
+      if [[ -z "$listener_pids" ]]; then
+        echo "api port 9999 listener: listening (ss did not expose pid metadata; pgid match skipped)"
+      elif [[ -z "$api_pgid" ]]; then
+        echo "api port 9999 listener: pids=${listener_pids//$'\n'/,} (cannot match; api pgid unknown)"
+        failed=1
+      else
+        local matched=0
+        local lpid=""
+        local lpgid=""
+        for lpid in $listener_pids; do
+          lpgid="$(ps -o pgid= -p "$lpid" 2>/dev/null | tr -d '[:space:]' || true)"
+          if [[ "$lpgid" == "$api_pgid" ]]; then
+            matched=1
+            echo "api port 9999 listener: pid=${lpid} pgid=${lpgid} (matches api pgid=${api_pgid})"
+          fi
+        done
+        if (( matched == 0 )); then
+          echo "api port 9999 listener: pids=${listener_pids//$'\n'/,} do NOT match api pgid=${api_pgid}"
+          failed=1
+        fi
+      fi
+    fi
+  else
+    echo "api port 9999 listener check: skipped (ss not available)"
+  fi
+
+  local health_resp=""
+  local health_code=""
+  local health_body=""
+  if health_resp="$(curl -sS --max-time 5 -w '\n%{http_code}' "${API_URL}/health" 2>/dev/null)"; then
+    health_code="${health_resp##*$'\n'}"
+    health_body="${health_resp%$'\n'*}"
+  else
+    health_code="000"
+    health_body="(request failed)"
+  fi
+  echo "api GET /health (${health_code}): ${health_body}"
+  if [[ "$health_code" != "200" ]]; then
+    failed=1
+  fi
+
+  local ready_resp=""
+  local ready_code=""
+  local ready_body=""
+  if ready_resp="$(curl -sS --max-time 5 -w '\n%{http_code}' "${API_URL}/ready" 2>/dev/null)"; then
+    ready_code="${ready_resp##*$'\n'}"
+    ready_body="${ready_resp%$'\n'*}"
+  else
+    ready_code="000"
+    ready_body="(request failed)"
+  fi
+  echo "api GET /ready (${ready_code}): ${ready_body}"
+  if [[ "$ready_code" != "200" ]] || ! printf '%s' "$ready_body" | grep -Eq '"status"[[:space:]]*:[[:space:]]*"ok"'; then
+    failed=1
+  fi
+
+  if [[ -f "$WEB_PID_FILE" ]]; then
+    web_pid="$(tr -d '[:space:]' < "$WEB_PID_FILE")"
+  fi
+  if [[ -n "$web_pid" && "$web_pid" =~ ^[0-9]+$ ]] && kill -0 "$web_pid" 2>/dev/null; then
+    echo "web pid: ${web_pid} (alive)"
+  else
+    echo "web pid: ${web_pid:-missing} (not alive)"
+    failed=1
+  fi
+
+  local web_code=""
+  web_code="$(curl -sS -o /dev/null -w '%{http_code}' --max-time 5 "${WEB_URL}/login" 2>/dev/null || true)"
+  web_code="${web_code:-000}"
+  echo "web GET /login status: ${web_code}"
+  if [[ "$web_code" != "200" ]]; then
+    failed=1
+  fi
+
+  exit "$failed"
+}
+
+find_browser() {
+  if command -v google-chrome >/dev/null 2>&1; then
+    echo "google-chrome"
+  elif command -v chromium >/dev/null 2>&1; then
+    echo "chromium"
+  elif command -v chromium-browser >/dev/null 2>&1; then
+    echo "chromium-browser"
+  else
+    echo ""
+  fi
+}
+
+drive_login_page() {
+  local run_dir="$1"
+
+  curl -sS -D "${run_dir}/headers.txt" "${WEB_URL}/login" > "${run_dir}/login.html" || return 1
+  if ! grep -q "Sign In" "${run_dir}/login.html"; then
+    echo "FAIL: login.html does not contain 'Sign In'" >&2
+    return 1
+  fi
+
+  local browser=""
+  browser="$(find_browser)"
+  if [[ -n "$browser" ]]; then
+    "$browser" \
+      --headless=new \
+      --disable-gpu \
+      --no-sandbox \
+      --window-size=1280,900 \
+      --virtual-time-budget=8000 \
+      "--screenshot=${run_dir}/login.png" \
+      "${WEB_URL}/login" >/dev/null 2>&1 || return 1
+
+    "$browser" \
+      --headless=new \
+      --disable-gpu \
+      --no-sandbox \
+      --window-size=1280,900 \
+      --virtual-time-budget=8000 \
+      --dump-dom \
+      "${WEB_URL}/login" > "${run_dir}/login.dom.html" 2>/dev/null || return 1
+
+    if ! grep -q 'name="email"' "${run_dir}/login.dom.html"; then
+      echo 'FAIL: login.dom.html does not contain name="email"' >&2
+      return 1
+    fi
+    if ! grep -q 'name="password"' "${run_dir}/login.dom.html"; then
+      echo 'FAIL: login.dom.html does not contain name="password"' >&2
+      return 1
+    fi
+  else
+    echo "Note: google-chrome/chromium not found on PATH; skipped headless screenshot and DOM dump."
+  fi
+}
+
+drive_session_redirect() {
+  local run_dir="$1"
+
+  curl -sS -o "${run_dir}/root.html" -w '%{http_code} %{redirect_url}\n' "${WEB_URL}/" > "${run_dir}/result.txt" || return 1
+
+  local http_code=""
+  local redirect_url=""
+  read -r http_code redirect_url < "${run_dir}/result.txt" || true
+
+  local contains_sign_in="false"
+  if grep -q "Sign In" "${run_dir}/root.html"; then
+    contains_sign_in="true"
+  fi
+
+  {
+    echo "http_code=${http_code}"
+    echo "redirect_url=${redirect_url}"
+    echo "contains_sign_in=${contains_sign_in}"
+  } > "${run_dir}/analysis.txt"
+
+  if [[ "$http_code" =~ ^3[0-9]{2}$ && "$redirect_url" == *"/login"* ]]; then
+    return 0
+  fi
+
+  if [[ "$http_code" == "200" && "$contains_sign_in" == "true" ]]; then
+    return 0
+  fi
+
+  echo "FAIL: GET ${WEB_URL}/ returned http_code=${http_code}, redirect_url=${redirect_url}, contains_sign_in=${contains_sign_in}" >&2
+  return 1
+}
+
+drive_sign_in() {
+  local run_dir="$1"
+  mkdir -p "$STATE_DIR"
+  local cookie_jar="${STATE_DIR}/cookies.txt"
+  local raw_sign_in="${STATE_DIR}/sign-in.raw.json"
+  rm -f "$cookie_jar" "$raw_sign_in"
+
+  local sign_in_code=""
+  sign_in_code="$(curl -sS \
+    -c "$cookie_jar" \
+    -H "Content-Type: application/json" \
+    -H "Origin: ${WEB_URL}" \
+    -d '{"email":"user@example.com","password":"UserPassword123!"}' \
+    -o "$raw_sign_in" \
+    -w '%{http_code}' \
+    "${WEB_URL}/api/auth/sign-in/email")" || { rm -f "$raw_sign_in"; return 1; }
+
+  sed -E 's/"token"[[:space:]]*:[[:space:]]*"[^"]*"/"token":"<redacted>"/g' "$raw_sign_in" > "${run_dir}/sign-in.json"
+  rm -f "$raw_sign_in"
+
+  if [[ "$sign_in_code" != "200" ]]; then
+    echo "FAIL: POST ${WEB_URL}/api/auth/sign-in/email returned HTTP ${sign_in_code}" >&2
+    return 1
+  fi
+
+  local dash_code=""
+  dash_code="$(curl -sS \
+    -b "$cookie_jar" \
+    -o "${run_dir}/dashboard.html" \
+    -w '%{http_code}' \
+    "${WEB_URL}/")" || return 1
+
+  if [[ "$dash_code" != "200" ]]; then
+    echo "FAIL: GET ${WEB_URL}/ with session cookie returned HTTP ${dash_code}" >&2
+    return 1
+  fi
+
+  if ! grep -Eq "user@example\.com|Seed User" "${run_dir}/dashboard.html"; then
+    echo "FAIL: dashboard.html does not contain 'user@example.com' or 'Seed User'" >&2
+    return 1
+  fi
+
+  local me_code=""
+  me_code="$(curl -sS \
+    -b "$cookie_jar" \
+    -o "${run_dir}/me.json" \
+    -w '%{http_code}' \
+    "${API_URL}/api/v1/me")" || return 1
+
+  if [[ "$me_code" != "200" ]]; then
+    echo "FAIL: GET ${API_URL}/api/v1/me returned HTTP ${me_code}" >&2
+    return 1
+  fi
+
+  if ! grep -q "user@example.com" "${run_dir}/me.json"; then
+    echo "FAIL: me.json does not contain 'user@example.com'" >&2
+    return 1
+  fi
+}
+
+cmd_drive() {
+  local feature="${1:-}"
+  if [[ -z "$feature" ]]; then
+    usage
+  fi
+
+  case "$feature" in
+    login-page|session-redirect|sign-in) ;;
+    *)
+      echo "ERROR: Unknown feature '${feature}'. Expected: login-page, session-redirect, or sign-in." >&2
+      exit 2
+      ;;
+  esac
+
+  mkdir -p "$EVIDENCE_DIR"
+  local ts=""
+  ts="$(date -u +%Y%m%dT%H%M%SZ)"
+  local run_dir="${EVIDENCE_DIR}/${ts}-${feature}"
+  mkdir -p "$run_dir"
+
+  local rc=0
+  case "$feature" in
+    login-page)
+      drive_login_page "$run_dir" || rc=$?
+      ;;
+    session-redirect)
+      drive_session_redirect "$run_dir" || rc=$?
+      ;;
+    sign-in)
+      drive_sign_in "$run_dir" || rc=$?
+      ;;
+  esac
+
+  local status="PASS"
+  if (( rc != 0 )); then
+    status="FAIL"
+  fi
+
+  printf '%s\t%s\t%s\t%s\n' "$ts" "$feature" "$status" "$run_dir" >> "${EVIDENCE_DIR}/summary.txt"
+  echo "Evidence (${status}): ${run_dir}"
+  exit "$rc"
+}
+
+stop_pid_file() {
+  local label="$1"
+  local pid_file="$2"
+
+  if [[ ! -f "$pid_file" ]]; then
+    echo "${label}: no pid file (${pid_file})"
+    return 0
+  fi
+
+  local pid=""
+  pid="$(tr -d '[:space:]' < "$pid_file")"
+  if [[ -z "$pid" || ! "$pid" =~ ^[0-9]+$ ]]; then
+    echo "${label}: invalid pid file; removing ${pid_file}" >&2
+    rm -f "$pid_file"
+    return 0
+  fi
+
+  local pgid=""
+  pgid="$(ps -o pgid= -p "$pid" 2>/dev/null | tr -d '[:space:]' || true)"
+  if [[ -z "$pgid" ]]; then
+    pgid="$pid"
+  fi
+
+  if kill -0 -- "-${pgid}" 2>/dev/null; then
+    echo "${label}: sending SIGTERM to process group -${pgid}"
+    kill -TERM -- "-${pgid}" 2>/dev/null || true
+
+    local waited=0
+    while (( waited < 10 )); do
+      if ! kill -0 -- "-${pgid}" 2>/dev/null; then
+        break
+      fi
+      sleep 1
+      waited=$((waited + 1))
+    done
+
+    if kill -0 -- "-${pgid}" 2>/dev/null; then
+      echo "${label}: escalating to SIGKILL for process group -${pgid}"
+      kill -KILL -- "-${pgid}" 2>/dev/null || true
+    fi
+  else
+    echo "${label}: process group -${pgid} already stopped"
+  fi
+
+  rm -f "$pid_file"
+}
+
+cmd_cleanup() {
+  stop_pid_file "api" "$API_PID_FILE"
+  stop_pid_file "web" "$WEB_PID_FILE"
+  rm -f "${STATE_DIR}"/verify.db* "${STATE_DIR}/cookies.txt" "${STATE_DIR}/sign-in.raw.json"
+  echo "Cleanup complete (evidence preserved at ${EVIDENCE_DIR})."
+}
+
+main() {
+  local cmd="${1:-}"
+  shift || true
+
+  case "$cmd" in
+    launch)
+      cmd_launch "$@"
+      ;;
+    doctor)
+      cmd_doctor "$@"
+      ;;
+    drive)
+      cmd_drive "$@"
+      ;;
+    cleanup)
+      cmd_cleanup "$@"
+      ;;
+    *)
+      usage
+      ;;
+  esac
+}
+
+main "$@"

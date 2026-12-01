@@ -1,0 +1,110 @@
+---
+name: verify-security-path
+description: Drive the real Security Path monorepo (Hono api on :9999 + TanStack Start web on :3001) to prove auth-shell behavior; use before claiming a web/api change works.
+---
+
+# Verify Security Path
+
+Run the real Hono API (`http://localhost:9999`) and TanStack Start web app (`http://localhost:3001`) against a fresh SQLite database, exercise the auth-shell flows, capture evidence, and tear down cleanly.
+
+All runtime commands live in `.agents/skills/verify-security-path/scripts/verify.sh`. Run commands from the repository root.
+
+## Launch
+
+Start both `api/` and `web/` against an isolated verification database (`$STATE_DIR/verify.db`):
+
+```bash
+.agents/skills/verify-security-path/scripts/verify.sh launch
+```
+
+What `launch` does:
+- Refuses to start if port `9999` or `3001` already answers (never double-drive; inspect with `doctor` or stop with `cleanup` first).
+- Installs dependencies (`pnpm install --frozen-lockfile`) only when `api/node_modules` or `web/node_modules` is missing, honoring `COREPACK_HOME` if set.
+- Deletes any prior `$STATE_DIR/verify.db*`, runs `pnpm db:migrate` and `pnpm db:seed` in `api/`, and launches `api/` (`:9999`) and `web/` (`:3001`) in their own process groups (`setsid nohup`), recording PIDs in `$STATE_DIR/api.pid` and `$STATE_DIR/web.pid` and logs in `$STATE_DIR/api.log` and `$STATE_DIR/web.log`.
+- Polls up to 60s for `GET http://localhost:9999/ready` (`"status":"ok"`) and `GET http://localhost:3001/login` (`HTTP 200`), printing log tails and exiting non-zero on timeout.
+
+Seeded accounts created by `api/src/infra/db/seed.ts`:
+
+| Email               | Password            | Name       | Role  |
+| :------------------ | :------------------ | :--------- | :---- |
+| `admin@example.com` | `AdminPassword123!` | Seed Admin | admin |
+| `user@example.com`  | `UserPassword123!`  | Seed User  | user  |
+
+## Doctor
+
+Confirm both processes and endpoints are healthy before driving flows (strictly read-only):
+
+```bash
+.agents/skills/verify-security-path/scripts/verify.sh doctor
+```
+
+Checks:
+- `api.pid` is alive, port `9999` listener belongs to the API process group (via `ss -ltnp` when available; skipped with a note otherwise), and `GET /health` + `GET /ready` return HTTP 200 (`ready` includes `"status":"ok"`).
+- `web.pid` is alive and `GET http://localhost:3001/login` returns HTTP 200.
+- Exits non-zero if any check fails.
+
+## Drive
+
+Exercise each feature flow (see [features/README.md](./features/README.md) for per-feature checklists and gotchas):
+
+```bash
+.agents/skills/verify-security-path/scripts/verify.sh drive login-page
+.agents/skills/verify-security-path/scripts/verify.sh drive session-redirect
+.agents/skills/verify-security-path/scripts/verify.sh drive sign-in
+```
+
+Feature guides:
+- [features/login-page.md](./features/login-page.md) — SSR `/login` HTML check plus headless Chrome/Chromium screenshot and DOM form assertions when available.
+- [features/session-redirect.md](./features/session-redirect.md) — Unauthenticated `GET /` redirect to `/login` (or inline login SSR).
+- [features/sign-in.md](./features/sign-in.md) — Better Auth email sign-in via Vite proxy, authenticated SSR `GET /`, and `GET http://localhost:9999/api/v1/me`.
+
+## Evidence
+
+Every `drive <feature>` call writes a timestamped bundle under `$EVIDENCE_DIR/<UTC>-<feature>/`, appends a tab-separated line (`timestamp`, `feature`, `PASS|FAIL`, `path`) to `$EVIDENCE_DIR/summary.txt`, and prints the evidence directory path.
+
+- `login-page`: `headers.txt`, `login.html`, and (when Chrome/Chromium is on `PATH`) `login.png` + `login.dom.html`.
+- `session-redirect`: `result.txt` (`<http_code> <redirect_url>`), `root.html`, and `analysis.txt`.
+- `sign-in`: `sign-in.json` (`"token"` redacted to `"<redacted>"`), `dashboard.html`, and `me.json`. The curl cookie jar lives in `$STATE_DIR/cookies.txt` (never written to `$EVIDENCE_DIR` and never printed).
+
+Defaults (override via environment variables):
+- `VERIFY_STATE_DIR` (default: `${TMPDIR:-/tmp}/verify-security-path/state`)
+- `VERIFY_EVIDENCE_DIR` (default: `${TMPDIR:-/tmp}/verify-security-path/evidence`)
+
+## Cleanup
+
+Always stop the launched servers when finished, even after a failed drive:
+
+```bash
+.agents/skills/verify-security-path/scripts/verify.sh cleanup
+```
+
+`cleanup` sends `SIGTERM` to only the process groups recorded in `api.pid` and `web.pid`, waits up to 10s before escalating to `SIGKILL`, removes the PID files, `$STATE_DIR/cookies.txt`, and `$STATE_DIR/verify.db*`, never kills by process name, and leaves `$EVIDENCE_DIR` intact.
+
+## Helpers
+
+All subcommands of `.agents/skills/verify-security-path/scripts/verify.sh`:
+
+```bash
+# Start fresh api (:9999) + web (:3001) with migrated and seeded SQLite DB
+.agents/skills/verify-security-path/scripts/verify.sh launch
+
+# Read-only health and process-group diagnostics
+.agents/skills/verify-security-path/scripts/verify.sh doctor
+
+# Drive individual auth-shell features and collect evidence
+.agents/skills/verify-security-path/scripts/verify.sh drive login-page
+.agents/skills/verify-security-path/scripts/verify.sh drive session-redirect
+.agents/skills/verify-security-path/scripts/verify.sh drive sign-in
+
+# Stop recorded process groups and remove pid + verify.db files (preserves evidence)
+.agents/skills/verify-security-path/scripts/verify.sh cleanup
+```
+
+Optional environment overrides:
+
+```bash
+VERIFY_STATE_DIR=/tmp/my-state \
+VERIFY_EVIDENCE_DIR=/tmp/my-evidence \
+COREPACK_HOME="${COREPACK_HOME:-}" \
+  .agents/skills/verify-security-path/scripts/verify.sh launch
+```
