@@ -23,10 +23,7 @@ export interface AppShellProps {
   className?: string;
 }
 
-const DEFAULT_NAV_ITEMS: NavItem[] = [
-  { label: "Home", href: "/" },
-  { label: "Showcase", href: "/showcase" },
-];
+const DEFAULT_NAV_ITEMS: NavItem[] = [{ label: "Home", href: "/" }];
 
 export function AppShell({
   children,
@@ -90,9 +87,6 @@ export function AppShell({
         <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-2 px-4 sm:flex-row sm:px-6 lg:px-8">
           <p>© 2026 tanstack-open-api. Single-source design system architecture.</p>
           <div className="flex items-center gap-4">
-            <Link className="hover:text-foreground transition-colors" to="/showcase">
-              Showcase
-            </Link>
             <a
               className="hover:text-foreground transition-colors"
               href="https://github.com/Guiguerreiro39/tanstack-open-api"

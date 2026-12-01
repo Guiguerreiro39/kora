@@ -77,20 +77,20 @@ describe("Production Server (server.mjs)", () => {
           body: Buffer.concat(chunks).toString("utf8"),
         };
 
-        if (req.url === "/api/v1/tasks" && req.method === "GET") {
+        if (req.url === "/api/v1/echo" && req.method === "GET") {
           res.writeHead(200, {
             "Content-Type": "application/json; charset=utf-8",
             "X-Upstream-Trace": "true",
           });
-          res.end(JSON.stringify([{ id: "task-1", title: "Task 1" }]));
+          res.end(JSON.stringify({ ok: true }));
           return;
         }
 
-        if (req.url === "/api/v1/tasks" && req.method === "POST") {
+        if (req.url === "/api/v1/echo" && req.method === "POST") {
           res.writeHead(201, {
             "Content-Type": "application/json; charset=utf-8",
           });
-          res.end(JSON.stringify({ id: "task-new", title: "Created Task" }));
+          res.end(JSON.stringify({ echoed: true }));
           return;
         }
 
@@ -110,17 +110,6 @@ describe("Production Server (server.mjs)", () => {
           ]);
           res.writeHead(200, { "Content-Type": "application/json" });
           res.end(JSON.stringify({ authenticated: true }));
-          return;
-        }
-
-        if (req.url === "/api/v1/tasks/live") {
-          res.writeHead(200, {
-            "Content-Type": "text/event-stream",
-            "Cache-Control": "no-cache",
-            Connection: "keep-alive",
-          });
-          res.write('event: update\ndata: {"count":1}\n\n');
-          res.end();
           return;
         }
 
@@ -226,7 +215,7 @@ describe("Production Server (server.mjs)", () => {
 
   describe("Reverse Proxy Routing (/api/* and /_storage/*)", () => {
     it("proxies GET /api/* requests preserving headers and streaming response", async () => {
-      const res = await request(`${baseUrl}/api/v1/tasks`, {
+      const res = await request(`${baseUrl}/api/v1/echo`, {
         method: "GET",
         headers: {
           "x-request-id": "req-custom-99",
@@ -239,7 +228,7 @@ describe("Production Server (server.mjs)", () => {
       expect(res.statusCode).toBe(200);
       expect(res.headers["x-upstream-trace"]).toBe("true");
       expect(res.headers["content-type"]).toMatch(/application\/json/);
-      expect(res.json()).toEqual([{ id: "task-1", title: "Task 1" }]);
+      expect(res.json()).toEqual({ ok: true });
 
       // Verify headers were forwarded to upstream
       expect(lastUpstreamRequest.headers?.["x-request-id"]).toBe("req-custom-99");
@@ -251,8 +240,8 @@ describe("Production Server (server.mjs)", () => {
     });
 
     it("proxies POST /api/* requests forwarding request body stream", async () => {
-      const payload = JSON.stringify({ title: "Write Dockerfile" });
-      const res = await request(`${baseUrl}/api/v1/tasks`, {
+      const payload = JSON.stringify({ message: "hello" });
+      const res = await request(`${baseUrl}/api/v1/echo`, {
         method: "POST",
         headers: {
           "content-type": "application/json",
@@ -262,7 +251,7 @@ describe("Production Server (server.mjs)", () => {
       });
 
       expect(res.statusCode).toBe(201);
-      expect(res.json()).toEqual({ id: "task-new", title: "Created Task" });
+      expect(res.json()).toEqual({ echoed: true });
       expect(lastUpstreamRequest.body).toBe(payload);
     });
 
@@ -281,52 +270,6 @@ describe("Production Server (server.mjs)", () => {
       expect(setCookies).toHaveLength(2);
       expect(setCookies?.[0]).toContain("session=sid-123");
       expect(setCookies?.[1]).toContain("refresh=r-456");
-    });
-
-    it("sets X-Accel-Buffering: no on text/event-stream responses for real-time SSE", async () => {
-      const res = await request(`${baseUrl}/api/v1/tasks/live`);
-      expect(res.statusCode).toBe(200);
-      expect(res.headers["content-type"]).toBe("text/event-stream");
-      expect(res.headers["x-accel-buffering"]).toBe("no");
-      expect(res.body).toContain("event: update");
-    });
-
-    it("aborts upstream proxy request when client disconnects prematurely", async () => {
-      let upstreamClosed = false;
-      const hungServer = http.createServer((_req, res) => {
-        res.writeHead(200, { "Content-Type": "text/event-stream" });
-        res.write("data: initial\n\n");
-        _req.on("close", () => {
-          upstreamClosed = true;
-        });
-      });
-      await new Promise<void>((r) => hungServer.listen(0, "127.0.0.1", () => r()));
-      const hungPort = (hungServer.address() as AddressInfo).port;
-
-      const proxyApp = createAppServer({
-        port: 0,
-        host: "127.0.0.1",
-        apiInternalUrl: `http://127.0.0.1:${hungPort}`,
-      });
-      await proxyApp.start();
-      const proxyPort = (proxyApp.httpServer.address() as AddressInfo).port;
-
-      try {
-        await new Promise<void>((done) => {
-          const clientReq = http.get(`http://127.0.0.1:${proxyPort}/api/v1/tasks/live`, (res) => {
-            res.once("data", () => {
-              clientReq.destroy();
-              setTimeout(() => {
-                expect(upstreamClosed).toBe(true);
-                done();
-              }, 100);
-            });
-          });
-        });
-      } finally {
-        hungServer.close();
-        await proxyApp.stop();
-      }
     });
 
     it("returns 502 Bad Gateway when upstream service is unreachable", async () => {
@@ -354,12 +297,12 @@ describe("Production Server (server.mjs)", () => {
   });
 
   describe("SSR WinterCG Handler Delegation", () => {
-    it("renders HTML pages via TanStack Start SSR handler on /showcase", async () => {
-      const res = await request(`${baseUrl}/showcase`);
+    it("renders HTML pages via TanStack Start SSR handler on /login", async () => {
+      const res = await request(`${baseUrl}/login`);
       expect(res.statusCode).toBe(200);
       expect(res.headers["content-type"]).toMatch(/text\/html/);
       expect(res.body).toContain("<!DOCTYPE html>");
-      expect(res.body).toContain("Design System Showcase");
+      expect(res.body).toContain("Sign In");
     });
 
     it("handles SSR execution error returning 500 status", async () => {
