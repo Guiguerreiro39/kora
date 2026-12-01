@@ -98,17 +98,12 @@ describe("better auth adapter", () => {
     expect(await port.hasPermission({
       userId: regular.user.id,
       role: "user",
-      permissions: { task: ["create", "read"] },
-    })).toBe(true);
-    expect(await port.hasPermission({
-      userId: regular.user.id,
-      role: "user",
-      permissions: { task: ["read:any"] },
+      permissions: { user: ["ban"] },
     })).toBe(false);
     expect(await port.hasPermission({
       userId: admin.user.id,
       role: "admin",
-      permissions: { task: ["read:any", "delete:any"], user: ["ban", "impersonate"] },
+      permissions: { user: ["ban", "impersonate"] },
     })).toBe(true);
 
     const updated = await port.updateProfile(

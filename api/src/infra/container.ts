@@ -1,22 +1,16 @@
 import type { Client } from "@libsql/client";
 import type { Logger } from "pino";
 
-import type { PubSubPort } from "@/core/ports/pubsub";
 import type { QueuePort } from "@/core/ports/queue";
 import type { PlatformDeps } from "@/core/types";
 import type { Env } from "@/env";
 import type { AppAuth } from "@/infra/auth";
 import type { AppDatabase } from "@/infra/db/client";
-import type { FileRepository } from "@/modules/files/files.repository";
-import type { TaskRepository } from "@/modules/tasks/tasks.repository";
 import { createLogger } from "@/core/logger";
 import { createAuthAdapter } from "@/infra/auth";
 import { createDb } from "@/infra/db/client";
-import { createDrizzleFileRepository } from "@/infra/db/repositories/drizzle-file.repository";
-import { createDrizzleTaskRepository } from "@/infra/db/repositories/drizzle-task.repository";
 import { createMetricsAdapter } from "@/infra/observability";
 import { BullMQQueueAdapter, MemoryQueueAdapter } from "@/infra/queue";
-import { MemoryPubSubAdapter, RedisPubSubAdapter } from "@/infra/realtime";
 import {
   createRedisClient,
   MemoryCacheAdapter,
@@ -24,14 +18,11 @@ import {
   RedisCacheAdapter,
   RedisRateLimiterAdapter,
 } from "@/infra/redis";
-import { createStorageAdapter } from "@/infra/storage";
 
 export interface Container extends PlatformDeps {
   db: AppDatabase;
   client: Client;
   betterAuth: AppAuth;
-  taskRepository: TaskRepository;
-  fileRepository: FileRepository;
   isShuttingDown: () => boolean;
   shutdownSignal: AbortSignal;
   markShuttingDown: () => void;
@@ -68,9 +59,6 @@ export function createContainer(env: Env, options?: CreateContainerOptions): Con
   const metrics = createMetricsAdapter(env);
   const { db, client, ping, close: closeDb } = createDb(env);
   const { auth: betterAuth, port: auth } = createAuthAdapter(env, db);
-  const { port: storage, close: closeStorage } = createStorageAdapter(env);
-  const taskRepository = createDrizzleTaskRepository(db);
-  const fileRepository = createDrizzleFileRepository(db);
   const shutdownController = new AbortController();
   let shuttingDown = false;
   let closePromise: Promise<void> | null = null;
@@ -122,15 +110,6 @@ export function createContainer(env: Env, options?: CreateContainerOptions): Con
         metrics,
       });
 
-  const pubsub: PubSubPort = redisHandle
-    ? new RedisPubSubAdapter({
-        pub: redisHandle.client,
-        ping: redisHandle.ping,
-        prefix: env.CACHE_PREFIX,
-        logger,
-      })
-    : new MemoryPubSubAdapter({ logger });
-
   const markShuttingDown = () => {
     shuttingDown = true;
   };
@@ -145,7 +124,6 @@ export function createContainer(env: Env, options?: CreateContainerOptions): Con
   const forceDisconnect = () => {
     abortShutdown();
     queue.forceClose?.();
-    pubsub.forceDisconnect?.();
     redisHandle?.client.disconnect();
   };
 
@@ -157,13 +135,9 @@ export function createContainer(env: Env, options?: CreateContainerOptions): Con
     cache,
     rateLimiter,
     queue,
-    pubsub,
-    storage,
     betterAuth,
     db,
     client,
-    taskRepository,
-    fileRepository,
     checkDb: ping,
     checkRedis: redisHandle?.ping,
     isShuttingDown: () => shuttingDown || shutdownController.signal.aborted,
@@ -179,10 +153,8 @@ export function createContainer(env: Env, options?: CreateContainerOptions): Con
       abortShutdown();
       const steps: ContainerCloseStep[] = [
         { name: "queue", close: () => queue.close() },
-        { name: "pubsub", close: () => pubsub.close() },
         { name: "rateLimiter", close: () => rateLimiter.close() },
         ...(redisHandle ? [{ name: "redis", close: () => redisHandle.quit() }] : []),
-        { name: "storage", close: () => closeStorage() },
         { name: "db", close: () => closeDb() },
       ];
 

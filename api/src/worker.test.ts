@@ -6,8 +6,6 @@ import { parseEnv } from "@/env";
 import { createContainer } from "@/infra/container";
 import { migrateDatabase } from "@/infra/db/migrate";
 import { authPruneExpiredJob } from "@/modules/auth/auth.jobs";
-import { filesDeleteObjectJob, filesPrunePendingJob } from "@/modules/files/files.jobs";
-import { tasksAuditJob } from "@/modules/tasks/tasks.jobs";
 import { createWorkerRuntime, registerModuleJobs, runWorkerProcess } from "@/worker";
 
 function createTestProcessTarget() {
@@ -50,31 +48,17 @@ describe("worker runtime (src/worker.ts)", () => {
 
     const queue = runtime.container.queue as MemoryQueueAdapter;
     const schedules = queue.getSchedules();
-    expect(schedules).toHaveLength(2);
-    expect(schedules).toEqual(expect.arrayContaining([
+    expect(schedules).toHaveLength(1);
+    expect(schedules).toEqual([
       expect.objectContaining({
         schedulerId: "auth.pruneExpired",
         schedule: { pattern: "0 3 * * *", tz: "UTC" },
         template: { name: "auth.pruneExpired", data: {} },
       }),
-      expect.objectContaining({
-        schedulerId: "files.prunePending",
-        schedule: { pattern: "0 * * * *", tz: "UTC" },
-        template: { name: "files.prunePending", data: {} },
-      }),
-    ]));
+    ]);
 
     // Enqueue registered jobs and drain
-    await queue.enqueue(tasksAuditJob, {
-      action: "created",
-      taskId: crypto.randomUUID(),
-      userId: "u-1",
-      actorId: "u-1",
-      taskName: "Worker test task",
-      done: false,
-    });
-    await queue.enqueue(filesDeleteObjectJob, { key: "files/u-1/missing" });
-    await queue.enqueue(filesPrunePendingJob, {});
+    await queue.enqueue(authPruneExpiredJob, {});
     await queue.drain();
     expect(queue.getJobs().every(j => j.status === "completed")).toBe(true);
 
@@ -92,7 +76,7 @@ describe("worker runtime (src/worker.ts)", () => {
     const metricsRes = await runtime.metricsApp!.request("/metrics");
     expect(metricsRes.status).toBe(200);
     const metricsBody = await metricsRes.text();
-    expect(metricsBody).toContain("jobs_processed_total{name=\"tasks.audit\",status=\"completed\"} 1");
+    expect(metricsBody).toContain("jobs_processed_total{name=\"auth.pruneExpired\",status=\"completed\"} 1");
 
     await runtime.close();
 

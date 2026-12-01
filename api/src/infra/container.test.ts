@@ -29,18 +29,12 @@ describe("createContainer lifecycle and teardown", () => {
     const order: string[] = [];
 
     const origQueueClose = container.queue.close.bind(container.queue);
-    const origPubSubClose = container.pubsub.close.bind(container.pubsub);
     const origRateLimiterClose = container.rateLimiter.close.bind(container.rateLimiter);
 
     container.queue.close = async () => {
       order.push("queue");
       await origQueueClose();
       throw new Error("queue close failed");
-    };
-    container.pubsub.close = async () => {
-      order.push("pubsub");
-      await origPubSubClose();
-      throw new Error("pubsub close failed");
     };
     container.rateLimiter.close = async () => {
       order.push("rateLimiter");
@@ -50,7 +44,7 @@ describe("createContainer lifecycle and teardown", () => {
 
     await expect(container.close()).resolves.toBeUndefined();
 
-    expect(order).toEqual(["queue", "pubsub", "rateLimiter"]);
+    expect(order).toEqual(["queue", "rateLimiter"]);
     expect(container.client.closed).toBe(true);
     expect(container.isShuttingDown?.()).toBe(true);
     expect(container.shutdownSignal?.aborted).toBe(true);
@@ -91,13 +85,6 @@ describe("createContainer lifecycle and teardown", () => {
           },
         },
         {
-          name: "pubsub",
-          close: async () => {
-            order.push("pubsub");
-            throw new Error("pubsub boom");
-          },
-        },
-        {
           name: "rateLimiter",
           close: async () => {
             order.push("rateLimiter");
@@ -112,13 +99,6 @@ describe("createContainer lifecycle and teardown", () => {
           },
         },
         {
-          name: "storage",
-          close: async () => {
-            order.push("storage");
-            throw new Error("storage boom");
-          },
-        },
-        {
           name: "db",
           close: async () => {
             order.push("db");
@@ -129,13 +109,11 @@ describe("createContainer lifecycle and teardown", () => {
       { warn },
     );
 
-    expect(order).toEqual(["queue", "pubsub", "rateLimiter", "redis", "storage", "db"]);
+    expect(order).toEqual(["queue", "rateLimiter", "redis", "db"]);
     expect(warnings.map(w => w.step)).toEqual([
       "queue",
-      "pubsub",
       "rateLimiter",
       "redis",
-      "storage",
       "db",
     ]);
   });

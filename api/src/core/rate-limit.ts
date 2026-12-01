@@ -7,7 +7,6 @@ import { getConnInfo } from "@hono/node-server/conninfo";
 export const RATE_LIMIT_WINDOW_MS = 60_000;
 export const AUTH_MUTATION_RATE_LIMIT = 10;
 export const GENERAL_API_RATE_LIMIT = 100;
-export const UPLOAD_RATE_LIMIT = 10;
 
 export const RATE_LIMIT_EXEMPT_PATHS = new Set([
   "/health",
@@ -165,16 +164,5 @@ export function createApiRateLimiter(
     windowMs: RATE_LIMIT_WINDOW_MS,
     keyGenerator: rateLimitByUserOrIp(deps),
     skip: options?.skip,
-  });
-}
-
-export function createUploadRateLimiter(
-  deps: Pick<PlatformDeps, "rateLimiter" | "auth" | "env">,
-): MiddlewareHandler<AppBindings> {
-  return createRateLimiter(deps, {
-    tier: "upload",
-    limit: UPLOAD_RATE_LIMIT,
-    windowMs: RATE_LIMIT_WINDOW_MS,
-    keyGenerator: rateLimitByUserOrIp(deps),
   });
 }

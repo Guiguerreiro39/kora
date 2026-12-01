@@ -10,7 +10,6 @@ import { defineJob } from "@/core/ports/queue";
 import { parseEnv } from "@/env";
 import { BullMQQueueAdapter } from "@/infra/queue";
 import { createRedisClient } from "@/infra/redis";
-import { tasksAuditJob } from "@/modules/tasks/tasks.jobs";
 import { getIntegrationEnv } from "./env";
 
 const integrationEnv = getIntegrationEnv();
@@ -141,19 +140,6 @@ describe("process lifecycle child-process SIGTERM BullMQ integration", () => {
   it("drains src/worker.ts cleanly on SIGTERM and exits 0", async () => {
     const prefix = `int-life-cli-${crypto.randomUUID().slice(0, 8)}`;
     const tsxBin = path.resolve(process.cwd(), "node_modules/.bin/tsx");
-    const env = parseEnv({
-      NODE_ENV: "test",
-      LOG_LEVEL: "silent",
-      REDIS_URL,
-      CACHE_PREFIX: prefix,
-    });
-
-    const producer = new BullMQQueueAdapter({
-      redisUrl: REDIS_URL,
-      prefix,
-      logger: createLogger(env),
-      worker: false,
-    });
 
     const child = spawn(tsxBin, ["src/worker.ts"], {
       cwd: process.cwd(),
@@ -176,30 +162,15 @@ describe("process lifecycle child-process SIGTERM BullMQ integration", () => {
       if (child.exitCode === null && child.signalCode === null) {
         child.kill("SIGKILL");
       }
-      await producer.close();
       await deletePrefixKeys(prefix);
     });
 
     await waitForOutput(child, "Worker started");
 
-    const jobId = await producer.enqueue(tasksAuditJob, {
-      action: "created",
-      taskId: crypto.randomUUID(),
-      userId: "user-1",
-      actorId: "user-1",
-      taskName: "Lifecycle SIGTERM CLI test",
-      done: false,
-    });
-
-    // Wait briefly for job pickup, then signal graceful shutdown
-    await new Promise(resolve => setTimeout(resolve, 150));
     child.kill("SIGTERM");
 
     const exitResult = await waitForExit(child);
     expect(exitResult).toEqual({ code: 0, signal: null });
-
-    const job = await producer.getRawQueue().getJob(jobId);
-    expect(await job?.getState()).toBe("completed");
   });
 
   it("finishes an in-flight BullMQ job before exiting 0 on SIGTERM", async () => {
