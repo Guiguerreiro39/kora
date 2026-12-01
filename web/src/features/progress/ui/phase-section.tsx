@@ -1,0 +1,109 @@
+import * as React from "react";
+import { SegmentedProgress } from "@/features/progress/ui/segmented-progress";
+import { StepRow, type StepRowState } from "@/features/progress/ui/step-row";
+import type { PhaseView } from "@/shared/api/generated/models/phaseView";
+import type { StepView } from "@/shared/api/generated/models/stepView";
+import { cn } from "@/shared/lib/utils";
+
+export interface PhaseSectionProps {
+  phase: PhaseView;
+  currentStepId: string | null;
+}
+
+function getStepRowState(step: StepView, currentStepId: string | null): StepRowState {
+  if (step.completedAt !== null) {
+    return "done";
+  }
+  if (step.id === currentStepId) {
+    return "cur";
+  }
+  return "todo";
+}
+
+export function PhaseSection({ phase, currentStepId }: PhaseSectionProps) {
+  const headingId = React.useId();
+  const [expanded, setExpanded] = React.useState(false);
+  const isOpen = phase.isCurrent || expanded;
+  const stepCountLabel = `${phase.steps.length} ${phase.steps.length === 1 ? "Step" : "Steps"}`;
+
+  return (
+    <section
+      aria-labelledby={headingId}
+      className={cn("mt-8 border-t first-of-type:mt-6", isOpen ? "border-ink" : "border-rule")}
+    >
+      <div
+        className={cn(
+          "grid grid-cols-[1fr_auto] items-baseline gap-x-4 gap-y-1",
+          isOpen ? "py-3" : "pt-3 pb-0",
+        )}
+      >
+        <h2
+          className="text-ink text-lg font-semibold tracking-[-0.01em] text-balance"
+          id={headingId}
+        >
+          <span className="text-pencil mr-2 font-mono text-sm font-medium tracking-normal tabular-nums">
+            {phase.number}
+          </span>
+          {phase.title}
+        </h2>
+        <span className="text-graphite text-right font-mono text-sm font-medium tracking-normal tabular-nums">
+          {phase.done}/{phase.total}
+        </span>
+        <p className="text-graphite col-span-full text-sm">
+          {phase.isCurrent ? (
+            `Months ${phase.months}, current Phase`
+          ) : (
+            <>
+              Months {phase.months},{" "}
+              <span className="font-mono font-medium tracking-normal tabular-nums">
+                {phase.xpTotal} XP
+              </span>
+            </>
+          )}
+        </p>
+        <SegmentedProgress
+          className="col-span-full mt-1"
+          compact={!isOpen}
+          done={phase.done}
+          label={`Phase ${phase.number} progress`}
+          showCount={false}
+          total={phase.total}
+        />
+      </div>
+      {!phase.isCurrent ? (
+        <button
+          aria-expanded={expanded}
+          className="border-rule text-graphite hover:text-ink flex min-h-[var(--hit)] w-full cursor-pointer items-center gap-2 border-x-0 border-t-0 border-b bg-transparent p-0 text-left text-sm"
+          onClick={() => {
+            setExpanded((open) => !open);
+          }}
+          type="button"
+        >
+          <svg
+            aria-hidden="true"
+            className={cn(
+              "size-[14px] shrink-0 transition-transform duration-[var(--t-press)] ease-out motion-reduce:transition-none",
+              expanded && "rotate-180",
+            )}
+            fill="none"
+            stroke="currentColor"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            strokeWidth={1.6}
+            viewBox="0 0 24 24"
+          >
+            <path d="m6 9 6 6 6-6" />
+          </svg>
+          {expanded ? `Hide ${stepCountLabel}` : `Show ${stepCountLabel}`}
+        </button>
+      ) : null}
+      {isOpen ? (
+        <ul className="list-none p-0">
+          {phase.steps.map((step) => (
+            <StepRow key={step.id} state={getStepRowState(step, currentStepId)} step={step} />
+          ))}
+        </ul>
+      ) : null}
+    </section>
+  );
+}

@@ -51,6 +51,7 @@ Exercise each feature flow (see [features/README.md](./features/README.md) for p
 .agents/skills/verify-security-path/scripts/verify.sh drive session-redirect
 .agents/skills/verify-security-path/scripts/verify.sh drive sign-in
 .agents/skills/verify-security-path/scripts/verify.sh drive home
+.agents/skills/verify-security-path/scripts/verify.sh drive roadmap
 ```
 
 Feature guides:
@@ -58,6 +59,7 @@ Feature guides:
 - [features/session-redirect.md](./features/session-redirect.md) — Unauthenticated `GET /` redirect to `/login` (or inline login SSR).
 - [features/sign-in.md](./features/sign-in.md) — Better Auth email sign-in via Vite proxy, authenticated SSR `GET /`, and `GET http://localhost:9999/api/v1/me`.
 - [features/home.md](./features/home.md) — Signed-in `GET /api/v1/progress` on a fresh seed is the empty Home (Step 1 current, 0 Completions).
+- [features/roadmap.md](./features/roadmap.md) — Signed-in `GET /roadmap` stays in the app shell; progress has four Phases (28, 9, 8, 3).
 
 ## Evidence
 

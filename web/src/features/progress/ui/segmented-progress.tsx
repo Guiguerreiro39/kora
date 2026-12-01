@@ -6,6 +6,7 @@ export interface SegmentedProgressProps {
   total: number;
   label: string;
   showCount?: boolean;
+  compact?: boolean;
   className?: string;
 }
 
@@ -14,6 +15,7 @@ export function SegmentedProgress({
   total,
   label,
   showCount = true,
+  compact = false,
   className,
 }: SegmentedProgressProps) {
   const max = Math.max(1, total);
@@ -28,7 +30,13 @@ export function SegmentedProgress({
       max={max}
       value={value}
     >
-      <div aria-hidden="true" className="grid h-2 flex-1 auto-cols-fr grid-flow-col gap-[3px]">
+      <div
+        aria-hidden="true"
+        className={cn(
+          "grid flex-1 auto-cols-fr grid-flow-col",
+          compact ? "h-1 gap-[2px]" : "h-2 gap-[3px]",
+        )}
+      >
         {segments.map((segment) => (
           <span
             key={segment}

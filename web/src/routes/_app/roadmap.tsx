@@ -1,15 +1,14 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { RoadmapPage } from "@/features/progress/ui/roadmap-page";
 
 export const Route = createFileRoute("/_app/roadmap")({
-  component: RoadmapPage,
+  component: RoadmapRoute,
 });
 
-function RoadmapPage() {
+function RoadmapRoute() {
   return (
     <main className="max-w-[var(--column)] min-w-0 flex-1">
-      <h1 className="text-ink text-xl font-semibold tracking-[-0.02em] text-balance md:text-2xl">
-        Roadmap
-      </h1>
+      <RoadmapPage />
     </main>
   );
 }

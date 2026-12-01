@@ -132,7 +132,10 @@ describe("Home progress", () => {
     expect(totals).not.toHaveTextContent(/XP so far/);
     expect(within(totals).queryByRole("progressbar")).not.toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Roadmap" })).toBeInTheDocument();
-    expect(screen.getByText("400 XP so far.")).toBeInTheDocument();
+    const xpLine = screen.getByText((_, element) => {
+      return element?.tagName === "P" && element.textContent === "400 XP so far.";
+    });
+    expect(xpLine).toHaveTextContent("400 XP so far.");
   });
 
   it("shows No Resources for this Step when the current Step has none", async () => {
