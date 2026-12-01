@@ -22,3 +22,4 @@ pre-push:
   commands:
     prevent-direct-default-branch-push:
       run: bash scripts/check-branch-push.sh
+      use_stdin: true
