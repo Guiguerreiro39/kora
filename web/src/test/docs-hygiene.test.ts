@@ -58,7 +58,6 @@ describe("Documentation Suite & Verification Skill Hygiene", () => {
         "test:coverage",
         "generate:api",
         "sync:api",
-        "setup:ruleset",
       ];
       for (const script of requiredScripts) {
         expect(content).toContain(`\`${script}\``);

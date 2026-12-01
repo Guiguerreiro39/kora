@@ -386,17 +386,6 @@ ALLOW_DIRECT_MAIN_PUSH=1 git push
 
 `.github/workflows/pr-title.yml` checks the same types and lowercase subject. Squash-merge so the pull request title is the commit that lands on `master`. That commit is what the next Release reads. `feat` bumps the minor, `fix` bumps the patch, and a breaking change bumps the major. Other types show up as notes on a Release that one of those commits already opened. `chore` stays out of `CHANGELOG.md`.
 
-### Default-branch ruleset
-
-`docs/github-ruleset.json` targets the repository default branch. It blocks deletion and force-pushes, requires a pull request with zero approving reviews and resolved review threads, and requires the `verify`, `integration`, `docker`, and `Lint PR Title (Conventional Commits)` checks. Repository admins can bypass it. The ruleset does not lock the merge method.
-
-Apply it with the GitHub CLI authenticated (`gh auth login`):
-
-```bash
-pnpm setup:ruleset --dry-run
-pnpm setup:ruleset
-```
-
 ### Release-Please
 
 A push to `master` or `main` runs `.github/workflows/release.yml`. Release-Please opens or updates one Release PR, titled `chore(master): release X.Y.Z` while the default branch is `master`. The manifest in `.release-please-manifest.json` starts at `1.0.0`, matching `package.json`.

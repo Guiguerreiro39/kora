@@ -24,7 +24,6 @@ describe("package metadata", () => {
     expect(pkg.packageManager).toBe("pnpm@10.19.0");
     expect(pkg.engines).toEqual({ node: ">=24" });
     expect(pkg.scripts?.prepare).toContain("lefthook install");
-    expect(pkg.scripts?.["setup:ruleset"]).toBe("bash scripts/setup-github-rulesets.sh");
   });
 });
 
@@ -117,52 +116,6 @@ describe("release pipeline", () => {
 
     expect(run({ GIT_BRANCH: "feat/some-feature", ALLOW_DIRECT_MAIN_PUSH: "0" }).status).toBe(0);
     expect(run({ GIT_BRANCH: "main", ALLOW_DIRECT_MAIN_PUSH: "1" }).status).toBe(0);
-  });
-
-  it("requires verify, integration, docker, and the PR title check on the default branch", () => {
-    const ruleset = JSON.parse(readFileSync(path.join(REPO_ROOT, "docs/github-ruleset.json"), "utf8")) as {
-      target: string;
-      enforcement: string;
-      conditions: { ref_name: { include: string[] } };
-      rules: Array<{ type: string; parameters?: Record<string, unknown> }>;
-      bypass_actors: Array<{ actor_id: number; actor_type: string; bypass_mode: string }>;
-    };
-
-    expect(ruleset.target).toBe("branch");
-    expect(ruleset.enforcement).toBe("active");
-    expect(ruleset.conditions.ref_name.include).toContain("~DEFAULT_BRANCH");
-    expect(ruleset.rules.map(rule => rule.type)).toEqual([
-      "deletion",
-      "non_fast_forward",
-      "pull_request",
-      "required_status_checks",
-    ]);
-
-    const pullRequest = ruleset.rules.find(rule => rule.type === "pull_request");
-    expect(pullRequest?.parameters?.required_approving_review_count).toBe(0);
-    expect(pullRequest?.parameters?.required_review_thread_resolution).toBe(true);
-    expect(pullRequest?.parameters).not.toHaveProperty("allowed_merge_methods");
-
-    const checks = ruleset.rules.find(rule => rule.type === "required_status_checks");
-    const contexts = (checks?.parameters?.required_status_checks as Array<{ context: string }>).map(check => check.context);
-    expect(contexts).toEqual([
-      "verify",
-      "integration",
-      "docker",
-      "Lint PR Title (Conventional Commits)",
-    ]);
-    expect(ruleset.bypass_actors).toContainEqual({
-      actor_id: 5,
-      actor_type: "RepositoryRole",
-      bypass_mode: "always",
-    });
-
-    const dryRun = spawnSync("bash", [path.join(REPO_ROOT, "scripts/setup-github-rulesets.sh"), "--dry-run"], {
-      encoding: "utf8",
-    });
-    expect(dryRun.status).toBe(0);
-    expect(dryRun.stdout).toContain("[Dry Run]");
-    expect(dryRun.stdout).toContain("docs/github-ruleset.json");
   });
 
   it("keeps Renovate on chore(deps) with this repo's groups and devDependency automerge", () => {

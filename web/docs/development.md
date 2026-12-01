@@ -280,20 +280,6 @@ The repository enforces [Conventional Commits 1.0.0](https://www.conventionalcom
 
 - **Remote PR Title CI**: `.github/workflows/pr-title.yml` enforces Conventional Commits on all Pull Request titles. When squashed and merged into `main`, GitHub preserves the validated PR title as the commit message.
 
-### Provisioning GitHub Repository Rulesets (`pnpm setup:ruleset`)
-
-Downstream template consumers can replicate main-branch push protection with one command:
-
-```bash
-# Preview validated JSON ruleset payload without mutating remote state
-pnpm setup:ruleset --dry-run
-
-# Provision or update ruleset on GitHub
-pnpm setup:ruleset
-```
-
-This provisions `docs/github-ruleset.json` on the repository default branch, requiring Pull Requests and passing CI status checks (`verify`, `docker`, and `Lint PR Title (Conventional Commits)`), while preserving direct push access for the Repository Admin role (`actor_id: 5`).
-
 ### Release Automation via Google Release-Please
 
 - When commits land on `main`, Release-Please (`.github/workflows/release.yml`) updates or opens a Release PR (`chore(main): release X.Y.Z`) with version bumps and categorized `CHANGELOG.md` notes.

@@ -325,7 +325,6 @@ flowchart TD
 ### Branch Protection & Author Bypass
 
 - **Local Pre-Push Guard**: `scripts/check-branch-push.sh` blocks direct pushes to `main` and `master` before network egress, with `ALLOW_DIRECT_MAIN_PUSH=1` for author emergency bypass.
-- **Declarative GitHub Ruleset**: `docs/github-ruleset.json` targets `~DEFAULT_BRANCH`, blocks deletion and force-pushes, mandates Pull Requests and passing CI status checks (`verify`, `docker`, and `Lint PR Title (Conventional Commits)`), while granting `bypass_mode: "always"` to `RepositoryRole` ID `5` (Admin). Template clones provision this via `pnpm setup:ruleset` (`scripts/setup-github-rulesets.sh`).
 
 ### Container Publishing & SLSA Provenance
 

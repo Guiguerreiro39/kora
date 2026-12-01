@@ -24,21 +24,20 @@ pnpm build         # Build production client and server bundles
 
 ## Project Scripts
 
-| Script          | Command                                 | Purpose                                                                |
-| :-------------- | :-------------------------------------- | :--------------------------------------------------------------------- |
-| `dev`           | `vite dev`                              | Start development server with HMR                                      |
-| `build`         | `vite build`                            | Build production client (`dist/client`) and SSR server (`dist/server`) |
-| `start`         | `node server.mjs`                       | Run Node 24 production server with static serving & reverse proxy      |
-| `serve`         | `vite preview`                          | Preview production build locally via Vite                              |
-| `typecheck`     | `tsc --noEmit`                          | Check TypeScript types without emitting artifacts                      |
-| `lint`          | `biome check .`                         | Verify code style, imports, and accessibility rules                    |
-| `lint:fix`      | `biome check --write .`                 | Apply safe auto-fixes for formatting and import sorting                |
-| `test`          | `vitest run --project unit`             | Execute unit, contract, and boundary test suites                       |
-| `test:watch`    | `vitest --project unit`                 | Run Vitest in interactive watch mode                                   |
-| `test:coverage` | `vitest run --project unit --coverage`  | Generate test coverage report via `@vitest/coverage-v8`                |
-| `generate:api`  | `orval`                                 | Regenerate API contracts and Effect schemas from `openapi.json`        |
-| `sync:api`      | `curl ... && orval`                     | Fetch OpenAPI spec from running `hono-open-api` and regenerate         |
-| `setup:ruleset` | `bash scripts/setup-github-rulesets.sh` | Idempotently provision GitHub Repository Rulesets via `gh api`         |
+| Script          | Command                                | Purpose                                                                |
+| :-------------- | :------------------------------------- | :--------------------------------------------------------------------- |
+| `dev`           | `vite dev`                             | Start development server with HMR                                      |
+| `build`         | `vite build`                           | Build production client (`dist/client`) and SSR server (`dist/server`) |
+| `start`         | `node server.mjs`                      | Run Node 24 production server with static serving & reverse proxy      |
+| `serve`         | `vite preview`                         | Preview production build locally via Vite                              |
+| `typecheck`     | `tsc --noEmit`                         | Check TypeScript types without emitting artifacts                      |
+| `lint`          | `biome check .`                        | Verify code style, imports, and accessibility rules                    |
+| `lint:fix`      | `biome check --write .`                | Apply safe auto-fixes for formatting and import sorting                |
+| `test`          | `vitest run --project unit`            | Execute unit, contract, and boundary test suites                       |
+| `test:watch`    | `vitest --project unit`                | Run Vitest in interactive watch mode                                   |
+| `test:coverage` | `vitest run --project unit --coverage` | Generate test coverage report via `@vitest/coverage-v8`                |
+| `generate:api`  | `orval`                                | Regenerate API contracts and Effect schemas from `openapi.json`        |
+| `sync:api`      | `curl ... && orval`                    | Fetch OpenAPI spec from running `hono-open-api` and regenerate         |
 
 ## Route & Feature Slice Architecture
 
