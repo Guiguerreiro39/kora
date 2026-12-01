@@ -1,7 +1,6 @@
 import type { Client } from "@libsql/client";
 import type { Logger } from "pino";
 
-import type { QueuePort } from "@/core/ports/queue";
 import type { PlatformDeps } from "@/core/types";
 import type { Env } from "@/env";
 import type { AppAuth } from "@/infra/auth";
@@ -10,7 +9,6 @@ import { createLogger } from "@/core/logger";
 import { createAuthAdapter } from "@/infra/auth";
 import { createDb } from "@/infra/db/client";
 import { createMetricsAdapter } from "@/infra/observability";
-import { BullMQQueueAdapter, MemoryQueueAdapter } from "@/infra/queue";
 import {
   createRedisClient,
   MemoryCacheAdapter,
@@ -29,10 +27,6 @@ export interface Container extends PlatformDeps {
   abortShutdown: () => void;
   forceDisconnect: () => void;
   close: () => Promise<void>;
-}
-
-export interface CreateContainerOptions {
-  worker?: boolean;
 }
 
 export interface ContainerCloseStep {
@@ -54,7 +48,7 @@ export async function executeCloseSteps(
   }
 }
 
-export function createContainer(env: Env, options?: CreateContainerOptions): Container {
+export function createContainer(env: Env): Container {
   const logger = createLogger(env);
   const metrics = createMetricsAdapter(env);
   const { db, client, ping, close: closeDb } = createDb(env);
@@ -62,7 +56,6 @@ export function createContainer(env: Env, options?: CreateContainerOptions): Con
   const shutdownController = new AbortController();
   let shuttingDown = false;
   let closePromise: Promise<void> | null = null;
-  const workerEnabled = options?.worker ?? env.WORKER_EMBEDDED;
 
   const redisHandle = env.REDIS_URL
     ? createRedisClient({
@@ -94,22 +87,6 @@ export function createContainer(env: Env, options?: CreateContainerOptions): Con
       })
     : new MemoryRateLimiterAdapter({ metrics });
 
-  const queue: QueuePort = env.REDIS_URL
-    ? new BullMQQueueAdapter({
-        redisUrl: env.REDIS_URL,
-        prefix: env.CACHE_PREFIX,
-        logger,
-        metrics,
-        worker: workerEnabled,
-        concurrency: env.WORKER_CONCURRENCY,
-        shutdownTimeoutMs: env.WORKER_SHUTDOWN_TIMEOUT_MS,
-      })
-    : new MemoryQueueAdapter({
-        mode: env.NODE_ENV === "development" ? "auto" : "buffered",
-        logger,
-        metrics,
-      });
-
   const markShuttingDown = () => {
     shuttingDown = true;
   };
@@ -123,7 +100,6 @@ export function createContainer(env: Env, options?: CreateContainerOptions): Con
 
   const forceDisconnect = () => {
     abortShutdown();
-    queue.forceClose?.();
     redisHandle?.client.disconnect();
   };
 
@@ -134,7 +110,6 @@ export function createContainer(env: Env, options?: CreateContainerOptions): Con
     auth,
     cache,
     rateLimiter,
-    queue,
     betterAuth,
     db,
     client,
@@ -152,7 +127,6 @@ export function createContainer(env: Env, options?: CreateContainerOptions): Con
 
       abortShutdown();
       const steps: ContainerCloseStep[] = [
-        { name: "queue", close: () => queue.close() },
         { name: "rateLimiter", close: () => rateLimiter.close() },
         ...(redisHandle ? [{ name: "redis", close: () => redisHandle.quit() }] : []),
         { name: "db", close: () => closeDb() },

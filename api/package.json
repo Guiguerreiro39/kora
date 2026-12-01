@@ -10,9 +10,7 @@
   },
   "scripts": {
     "dev": "tsx watch src/index.ts",
-    "dev:worker": "tsx watch src/worker.ts",
     "start": "node ./dist/src/index.js",
-    "start:worker": "node ./dist/src/worker.js",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",

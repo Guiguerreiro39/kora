@@ -58,14 +58,13 @@ describe("api process lifecycle and drain order (src/index.ts)", () => {
     }
   });
 
-  it("drains sequentially: isShuttingDown -> SHUTDOWN_DRAIN_DELAY_MS -> abort SSE -> server.close -> embedded worker -> container.close", async () => {
+  it("drains sequentially: isShuttingDown -> SHUTDOWN_DRAIN_DELAY_MS -> abort SSE -> server.close -> container.close", async () => {
     vi.useFakeTimers();
     const env = parseEnv({
       NODE_ENV: "test",
       DATABASE_URL: ":memory:",
       LOG_LEVEL: "silent",
       PORT: 0,
-      WORKER_EMBEDDED: true,
       SHUTDOWN_DRAIN_DELAY_MS: 50,
       SHUTDOWN_TIMEOUT_MS: 5000,
     });
@@ -98,12 +97,6 @@ describe("api process lifecycle and drain order (src/index.ts)", () => {
       events.push("server.closeIdleConnections");
     });
 
-    const origCloseWorker = container.queue.closeWorker!.bind(container.queue);
-    container.queue.closeWorker = async () => {
-      events.push("worker.close");
-      await origCloseWorker();
-    };
-
     const origContainerClose = container.close.bind(container);
     container.close = async () => {
       events.push("container.close");
@@ -117,9 +110,6 @@ describe("api process lifecycle and drain order (src/index.ts)", () => {
       serveFn: (_opts, onListen) => {
         onListen?.({ port: 9999 });
         return server;
-      },
-      registerEmbeddedJobs: async () => {
-        events.push("registerEmbeddedJobs");
       },
     });
     cleanups.push(async () => {
@@ -153,49 +143,13 @@ describe("api process lifecycle and drain order (src/index.ts)", () => {
     });
 
     expect(events).toEqual([
-      "registerEmbeddedJobs",
       "markShuttingDown",
       "abortShutdown",
       "shutdownSignal:abort",
       "server.close",
       "server.closeIdleConnections",
-      "worker.close",
       "container.close",
     ]);
-  });
-
-  it("skips embedded worker drain when WORKER_EMBEDDED=false", async () => {
-    const env = parseEnv({
-      NODE_ENV: "test",
-      DATABASE_URL: ":memory:",
-      LOG_LEVEL: "silent",
-      PORT: 0,
-      WORKER_EMBEDDED: false,
-      SHUTDOWN_TIMEOUT_MS: 5000,
-    });
-    const container = createContainer(env);
-    const proc = createTestProcessTarget();
-    const server = createFakeServer();
-    const closeWorkerSpy = vi.spyOn(container.queue, "closeWorker");
-
-    const runtime = await startApiRuntime({
-      env,
-      container,
-      processTarget: proc.target,
-      serveFn: () => server,
-    });
-    cleanups.push(async () => {
-      runtime.lifecycle.dispose();
-      await container.close();
-    });
-
-    proc.emitter.emit("SIGINT", "SIGINT");
-    await vi.waitFor(() => {
-      expect(proc.exit).toHaveBeenCalledWith(0);
-    });
-
-    expect(closeWorkerSpy).not.toHaveBeenCalled();
-    expect(container.client.closed).toBe(true);
   });
 
   it("escalates on SHUTDOWN_TIMEOUT_MS to server.closeAllConnections, forceDisconnect, and exit 1", async () => {
@@ -234,7 +188,7 @@ describe("api process lifecycle and drain order (src/index.ts)", () => {
     expect(proc.exit).toHaveBeenCalledWith(1);
   });
 
-  it("logs fatal, closes container, and exits 1 on startup failure and server error events", async () => {
+  it("logs fatal, closes container, and exits 1 on server error events", async () => {
     const env = parseEnv({
       NODE_ENV: "test",
       DATABASE_URL: ":memory:",
@@ -242,28 +196,6 @@ describe("api process lifecycle and drain order (src/index.ts)", () => {
       PORT: 0,
     });
 
-    // 1. Boot error (e.g. embedded schedule registration fails)
-    const bootContainer = createContainer(env);
-    const bootProc = createTestProcessTarget();
-    const bootFatal = vi.spyOn(bootContainer.logger, "fatal");
-    const bootClose = vi.spyOn(bootContainer, "close");
-
-    await expect(startApiRuntime({
-      env: { ...env, WORKER_EMBEDDED: true },
-      container: bootContainer,
-      processTarget: bootProc.target,
-      serveFn: () => createFakeServer(),
-      registerEmbeddedJobs: async () => {
-        throw new Error("Redis unreachable during boot");
-      },
-    })).rejects.toThrow("Redis unreachable during boot");
-
-    expect(bootFatal).toHaveBeenCalledTimes(1);
-    expect(bootClose).toHaveBeenCalledTimes(1);
-    expect(bootProc.exit).toHaveBeenCalledWith(1);
-    expect(bootContainer.client.closed).toBe(true);
-
-    // 2. HTTP server error event (e.g. EADDRINUSE)
     const serverContainer = createContainer(env);
     const serverProc = createTestProcessTarget();
     const serverFatal = vi.spyOn(serverContainer.logger, "fatal");

@@ -131,7 +131,7 @@ describe("compose infra scaffold", () => {
     expect(s3InitBlock).toContain("s3 mb");
   });
 
-  it("defines migrate, api, and worker over shared db_data:/data and valid production env defaults", () => {
+  it("defines migrate and api over shared db_data:/data and valid production env defaults", () => {
     const composeYaml = readFileSync(path.join(REPO_ROOT, "docker-compose.yml"), "utf8");
 
     expect(composeYaml).toContain("NODE_ENV: production");
@@ -181,18 +181,6 @@ describe("compose infra scaffold", () => {
     expect(apiBlock).toContain("service_completed_successfully");
     expect(apiBlock).toContain("redis:");
     expect(apiBlock).toContain("service_healthy");
-
-    const workerBlock = extractServiceBlock(composeYaml, "worker");
-    expect(workerBlock).toContain("dist/src/worker.js");
-    expect(workerBlock).toContain("WORKER_METRICS_PORT: \"9091\"");
-    expect(workerBlock).toContain("db_data:/data");
-    expect(workerBlock).toContain("stop_grace_period: 15s");
-    expect(workerBlock).toContain("http://127.0.0.1:9091/health");
-    expect(workerBlock).toContain("migrate:");
-    expect(workerBlock).toContain("s3-init:");
-    expect(workerBlock).toContain("service_completed_successfully");
-    expect(workerBlock).toContain("redis:");
-    expect(workerBlock).toContain("service_healthy");
 
     expect(composeYaml).toMatch(/^ {2}db_data:$/m);
   });

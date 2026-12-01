@@ -1,4 +1,3 @@
-import type { QueuePort } from "@/core/ports/queue";
 import { realpathSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 
@@ -186,36 +185,6 @@ export function sleep(ms: number): Promise<void> {
     return Promise.resolve();
   }
   return new Promise(resolve => setTimeout(resolve, ms));
-}
-
-export async function drainWorkerQueue(
-  queue: Pick<QueuePort, "closeWorker" | "forceClose" | "close">,
-  timeoutMs: number,
-  logger: Pick<LifecycleLogger, "warn">,
-): Promise<void> {
-  const closeFn = queue.closeWorker
-    ? () => queue.closeWorker!()
-    : () => queue.close();
-
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  try {
-    await Promise.race([
-      closeFn(),
-      new Promise<void>((resolve) => {
-        timer = setTimeout(() => {
-          logger.warn({ timeoutMs }, "Worker drain timed out; forcing close");
-          queue.forceClose?.();
-          resolve();
-        }, timeoutMs);
-        timer.unref?.();
-      }),
-    ]);
-  }
-  finally {
-    if (timer !== undefined) {
-      clearTimeout(timer);
-    }
-  }
 }
 
 export function isDirectCliInvocation(importMetaUrl: string): boolean {

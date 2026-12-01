@@ -1,7 +1,7 @@
 import { EventEmitter } from "node:events";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { createProcessLifecycle, drainWorkerQueue } from "@/core/lifecycle";
+import { createProcessLifecycle } from "@/core/lifecycle";
 
 function createTestProcessTarget() {
   const emitter = new EventEmitter();
@@ -174,26 +174,5 @@ describe("process lifecycle helper (src/core/lifecycle.ts)", () => {
     expect(logger2.fatal).toHaveBeenCalledTimes(1);
     expect(onShutdown2).not.toHaveBeenCalled();
     expect(proc2.exit).toHaveBeenCalledWith(1);
-  });
-
-  it("forces worker close when drainWorkerQueue exceeds timeoutMs", async () => {
-    vi.useFakeTimers();
-    const logger = createTestLogger();
-    const forceClose = vi.fn();
-    const closeWorker = vi.fn(() => new Promise<void>(() => {}));
-
-    const drainPromise = drainWorkerQueue(
-      { closeWorker, forceClose, close: async () => {} },
-      100,
-      logger,
-    );
-
-    await vi.advanceTimersByTimeAsync(99);
-    expect(forceClose).not.toHaveBeenCalled();
-
-    await vi.advanceTimersByTimeAsync(1);
-    await drainPromise;
-    expect(forceClose).toHaveBeenCalledTimes(1);
-    expect(logger.warn).toHaveBeenCalledTimes(1);
   });
 });

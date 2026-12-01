@@ -28,14 +28,8 @@ describe("createContainer lifecycle and teardown", () => {
     const container = createContainer(env);
     const order: string[] = [];
 
-    const origQueueClose = container.queue.close.bind(container.queue);
     const origRateLimiterClose = container.rateLimiter.close.bind(container.rateLimiter);
 
-    container.queue.close = async () => {
-      order.push("queue");
-      await origQueueClose();
-      throw new Error("queue close failed");
-    };
     container.rateLimiter.close = async () => {
       order.push("rateLimiter");
       await origRateLimiterClose();
@@ -44,7 +38,7 @@ describe("createContainer lifecycle and teardown", () => {
 
     await expect(container.close()).resolves.toBeUndefined();
 
-    expect(order).toEqual(["queue", "rateLimiter"]);
+    expect(order).toEqual(["rateLimiter"]);
     expect(container.client.closed).toBe(true);
     expect(container.isShuttingDown?.()).toBe(true);
     expect(container.shutdownSignal?.aborted).toBe(true);
@@ -53,18 +47,18 @@ describe("createContainer lifecycle and teardown", () => {
   it("is single-flight when close() is called concurrently", async () => {
     const env = parseEnv({ NODE_ENV: "test", DATABASE_URL: ":memory:", LOG_LEVEL: "silent" });
     const container = createContainer(env);
-    let queueCloseCount = 0;
+    let rateLimiterCloseCount = 0;
 
-    const origQueueClose = container.queue.close.bind(container.queue);
-    container.queue.close = async () => {
-      queueCloseCount += 1;
+    const origRateLimiterClose = container.rateLimiter.close.bind(container.rateLimiter);
+    container.rateLimiter.close = async () => {
+      rateLimiterCloseCount += 1;
       await new Promise(resolve => setTimeout(resolve, 10));
-      await origQueueClose();
+      await origRateLimiterClose();
     };
 
     await Promise.all([container.close(), container.close(), container.close()]);
 
-    expect(queueCloseCount).toBe(1);
+    expect(rateLimiterCloseCount).toBe(1);
     expect(container.client.closed).toBe(true);
   });
 
@@ -77,13 +71,6 @@ describe("createContainer lifecycle and teardown", () => {
 
     await executeCloseSteps(
       [
-        {
-          name: "queue",
-          close: async () => {
-            order.push("queue");
-            throw new Error("queue boom");
-          },
-        },
         {
           name: "rateLimiter",
           close: async () => {
@@ -109,9 +96,8 @@ describe("createContainer lifecycle and teardown", () => {
       { warn },
     );
 
-    expect(order).toEqual(["queue", "rateLimiter", "redis", "db"]);
+    expect(order).toEqual(["rateLimiter", "redis", "db"]);
     expect(warnings.map(w => w.step)).toEqual([
-      "queue",
       "rateLimiter",
       "redis",
       "db",

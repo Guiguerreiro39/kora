@@ -96,11 +96,6 @@ describe("promMetricsAdapter and noopMetricsAdapter", () => {
     });
     noop.incSseConnection();
     noop.decSseConnection();
-    noop.recordJob({
-      name: "auth.pruneExpired",
-      status: "failed",
-      durationSeconds: 0.5,
-    });
     noop.recordCacheOp({
       operation: "set",
       result: "error",

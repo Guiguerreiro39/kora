@@ -6,13 +6,11 @@ import { serve } from "@hono/node-server";
 import { createApp } from "@/app";
 import {
   createProcessLifecycle,
-  drainWorkerQueue,
   isDirectCliInvocation,
   sleep,
 } from "@/core/lifecycle";
 import { loadEnv } from "@/env";
 import { createContainer } from "@/infra/container";
-import { registerModuleJobs, registerModuleSchedules } from "@/worker";
 
 export interface ApiServerLike {
   close: (callback?: (err?: Error) => void) => unknown;
@@ -29,7 +27,6 @@ export interface StartApiRuntimeOptions {
     listeningListener?: (info: { port: number }) => void,
   ) => ApiServerLike;
   processTarget?: ProcessSignalTarget;
-  registerEmbeddedJobs?: (container: Container) => Promise<void>;
 }
 
 export interface ApiRuntime {
@@ -91,14 +88,6 @@ export async function startApiRuntime(options: StartApiRuntimeOptions): Promise<
         });
       }
 
-      if (env.WORKER_EMBEDDED) {
-        await drainWorkerQueue(
-          container.queue,
-          env.WORKER_SHUTDOWN_TIMEOUT_MS,
-          container.logger,
-        );
-      }
-
       await container.close();
     })();
 
@@ -119,17 +108,6 @@ export async function startApiRuntime(options: StartApiRuntimeOptions): Promise<
   });
 
   try {
-    if (env.WORKER_EMBEDDED) {
-      if (options.registerEmbeddedJobs) {
-        await options.registerEmbeddedJobs(container);
-      }
-      else {
-        registerModuleJobs(container);
-        await registerModuleSchedules(container);
-      }
-      container.logger.info({ concurrency: env.WORKER_CONCURRENCY }, "Embedded worker enabled");
-    }
-
     const app = createApp(container);
 
     container.logger.info({ port: env.PORT, env: env.NODE_ENV }, "Server starting");
