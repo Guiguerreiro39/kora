@@ -197,7 +197,7 @@ type GeneratedSchemas = typeof apiSchemas;
 type HttpSuccessStatus = 200 | 201 | 202 | 204;
 type HttpStatusString = `${HttpSuccessStatus}` | `${ApiErrorStatus}`;
 
-/** All operation prefixes emitted by @orval/effect (e.g. "GetApiV1Tasks", "PostApiV1Tasks") */
+/** All operation prefixes emitted by @orval/effect (e.g. "GetApiV1Me", "PatchApiV1Me") */
 export type OperationPrefix = {
   [K in keyof GeneratedSchemas]: K extends `${infer Op}${HttpStatusString}Response` ? Op : never;
 }[keyof GeneratedSchemas];
@@ -465,12 +465,6 @@ export function matchEffect<T, E, Ok, Err>(
       onSuccess: (data) => handlers.onSuccess(data),
     }),
   );
-}
-
-export function isInvalidCursorError(error: unknown): error is BadRequestError {
-  if (typeof error !== "object" || error === null) return false;
-  const err = error as Record<string, unknown>;
-  return (err._tag === "BadRequestError" || err.status === 400) && err.code === "INVALID_CURSOR";
 }
 
 export function getNextCursorParam(lastPage: {

@@ -27,7 +27,7 @@ describe("Repro: Session cache clearing on 401 UnauthorizedError", () => {
 
     // Mock API endpoint returning 401 Unauthorized
     server.use(
-      http.get("*/api/v1/tasks", () => {
+      http.get("*/api/v1/me", () => {
         return HttpResponse.json(
           { error: { code: "UNAUTHORIZED", message: "Token expired" } },
           { status: 401 },
@@ -36,7 +36,7 @@ describe("Repro: Session cache clearing on 401 UnauthorizedError", () => {
     );
 
     try {
-      await customFetch("/api/v1/tasks");
+      await customFetch("/api/v1/me");
     } catch {
       // Expected 401 FetchError
     }

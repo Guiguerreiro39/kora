@@ -43,14 +43,14 @@ describe("Environment Configuration & Schemas", () => {
     });
 
     it("appends relative paths to base URL", () => {
-      const url = resolveApiUrl("/api/v1/tasks");
-      expect(url.endsWith("/api/v1/tasks")).toBe(true);
+      const url = resolveApiUrl("/api/v1/me");
+      expect(url.endsWith("/api/v1/me")).toBe(true);
       expect(url.includes("//api/v1")).toBe(false);
     });
 
     it("handles relative path without leading slash", () => {
-      const url = resolveApiUrl("api/v1/tasks");
-      expect(url.endsWith("/api/v1/tasks")).toBe(true);
+      const url = resolveApiUrl("api/v1/me");
+      expect(url.endsWith("/api/v1/me")).toBe(true);
     });
 
     it("returns the base URL when called with empty or no argument", () => {
