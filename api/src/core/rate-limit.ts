@@ -155,13 +155,11 @@ export function createAuthRateLimiter(
 
 export function createApiRateLimiter(
   deps: Pick<PlatformDeps, "rateLimiter" | "auth" | "env">,
-  options?: { skip?: (c: Context<AppBindings>) => boolean | Promise<boolean> },
 ): MiddlewareHandler<AppBindings> {
   return createRateLimiter(deps, {
     tier: "api",
     limit: GENERAL_API_RATE_LIMIT,
     windowMs: RATE_LIMIT_WINDOW_MS,
     keyGenerator: rateLimitByUserOrIp(deps),
-    skip: options?.skip,
   });
 }

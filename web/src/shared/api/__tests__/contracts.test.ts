@@ -8,7 +8,6 @@ import {
   decodeApiError,
   defineContract,
   ForbiddenError,
-  getNextCursorParam,
   InternalServerError,
   matchEffect,
   NotFoundError,
@@ -186,19 +185,6 @@ describe("Contracts & Error Taxonomy", () => {
       expect(decoded._tag).toBe("UnknownError");
       expect(decoded).toBeInstanceOf(UnknownError);
       expect((decoded as UnknownError).message).toBe("Network connection dropped");
-    });
-  });
-
-  describe("Pagination Helpers", () => {
-    it("getNextCursorParam returns nextCursor when hasMore is true", () => {
-      expect(getNextCursorParam({ meta: { nextCursor: "cursor_123", hasMore: true } })).toBe(
-        "cursor_123",
-      );
-      expect(getNextCursorParam({ meta: { nextCursor: null, hasMore: true } })).toBeUndefined();
-      expect(
-        getNextCursorParam({ meta: { nextCursor: "cursor_123", hasMore: false } }),
-      ).toBeUndefined();
-      expect(getNextCursorParam({})).toBeUndefined();
     });
   });
 

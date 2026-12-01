@@ -10,7 +10,7 @@ Production-ready full-stack React 19 frontend starter kit built on TanStack Star
 - **Authentication**: [Better Auth](https://better-auth.com) isomorphic cookie/bearer forwarding with pathless route guards.
 - **Design System**: [Tailwind CSS v4](https://tailwindcss.com) semantic tokens, [shadcn/ui](https://ui.shadcn.com) catalog, OKLCH presets, and tactile elevation.
 - **Quality & Testing**: [Biome 2](https://biomejs.dev) lint/format guardrails, [Vitest](https://vitest.dev) 4 boundary harness, and [MSW](https://mswjs.io) v2.
-- **Observability**: Pluggable `ObservabilityPort` (Console / Noop / Spy / Composite) with W3C `traceparent` and `X-Request-Id` trace correlation.
+- **Observability**: Pluggable `ObservabilityPort` (Console / Noop / Spy) with W3C `traceparent` and `X-Request-Id` trace correlation.
 - **Release & Governance**: [Release-Please](https://github.com/googleapis/release-please) automated semver/changelog, [Lefthook](https://github.com/evilmartians/lefthook) + [Commitlint](https://commitlint.js.org) git hooks, multi-arch GHCR containers with [SLSA](https://slsa.dev) provenance, and [Renovate](https://docs.renovatebot.com) grouping.
 
 ## Quickstart

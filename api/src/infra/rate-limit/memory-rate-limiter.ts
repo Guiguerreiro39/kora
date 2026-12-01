@@ -120,10 +120,8 @@ class StoreBackedRateLimiter implements RateLimiterPort {
   };
 }
 
-export type MemoryRateLimiterAdapterOptions = Record<string, never>;
-
 export class MemoryRateLimiterAdapter extends StoreBackedRateLimiter {
-  constructor(_options?: MemoryRateLimiterAdapterOptions) {
+  constructor() {
     super({
       createStore: () => new MemoryStore<AppBindings>(),
     });

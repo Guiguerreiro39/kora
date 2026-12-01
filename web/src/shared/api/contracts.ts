@@ -466,12 +466,3 @@ export function matchEffect<T, E, Ok, Err>(
     }),
   );
 }
-
-export function getNextCursorParam(lastPage: {
-  meta?: { nextCursor?: string | null; hasMore?: boolean };
-}): string | undefined {
-  if (lastPage?.meta?.hasMore && lastPage.meta.nextCursor) {
-    return lastPage.meta.nextCursor;
-  }
-  return undefined;
-}

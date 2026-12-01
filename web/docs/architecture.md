@@ -16,7 +16,7 @@ This document specifies the technical architecture, runtime composition, data fl
 | **`ADR-0002`** | Env, Orval/Effect Contracts, and Error Taxonomy        | Dual-target Orval generation, `defineContract`, 11 status `Data.TaggedError` classes, and runtime schema decoding.                       |
 | **`ADR-0003`** | Better Auth Session Guards and RBAC                    | Isomorphic SSR header forwarding via `authSessionQueryOptions` and pathless `_app.tsx` route guards.                                     |
 | **`ADR-0004`** | Realtime SSE Live Query and Optimistic Mutations       | Historical ADR for SSE live queries and optimistic mutation buffering (demo slice removed).                                              |
-| **`ADR-0005`** | Frontend Observability and Trace Correlation           | Driver-agnostic `ObservabilityPort` (Console, Noop, Spy, Composite) with W3C `traceparent` and `X-Request-Id` trace correlation.         |
+| **`ADR-0005`** | Frontend Observability and Trace Correlation           | Driver-agnostic `ObservabilityPort` (Console, Noop, Spy) with W3C `traceparent` and `X-Request-Id` trace correlation.                    |
 | **`ADR-0006`** | Single-Source Themeable Design System                  | Semantic OKLCH tokens in `src/styles/theme.css`, Tailwind v4 `@theme inline`, and `shadow-tactile` / `interactive-tactile` elevation.    |
 | **`ADR-0007`** | shadcn/ui Catalog, TanStack Form, and Reference Slices | `shadcn/ui` primitives and TanStack Form with Effect `Schema.standardSchemaV1`.                                                          |
 | **`ADR-0008`** | Testing Strategy and Runtime Verification              | Boundary-only Vitest 4 harness with MSW v2 and `SpyObservabilityAdapter`.                                                                |
@@ -170,7 +170,6 @@ Telemetry is decoupled through `ObservabilityPort` (`src/shared/observability/po
 1. **`ConsoleObservabilityAdapter`**: Logs defects, breadcrumbs, and user context to the console in development (`MODE === "development"`).
 2. **`NoopObservabilityAdapter`**: Silent no-op fallback in production when no external adapter is wired.
 3. **`SpyObservabilityAdapter`**: Zero-dependency in-memory spy used in test mode (`MODE === "test"`) and unit/boundary tests (`src/test/spy-observability.ts`).
-4. **`CompositeObservabilityAdapter`**: Fans out events across multiple active adapters simultaneously.
 
 ### Defect vs. Breadcrumb Discipline
 

@@ -4,7 +4,6 @@ import { noopObservabilityAdapter } from "./noop-adapter";
 import type { ObservabilityService } from "./port";
 import { createSpyObservability } from "./spy-adapter";
 
-export * from "./composite-adapter";
 export * from "./console-adapter";
 export * from "./noop-adapter";
 export * from "./port";

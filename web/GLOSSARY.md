@@ -25,7 +25,7 @@ A driver-agnostic Effect service interface in `shared` (such as `ObservabilityPo
 _Avoid_: Client, gateway, provider
 
 **Adapter**:
-A concrete implementation of a `Port` (such as Console, Noop, Spy, or Composite) wired into the Effect runtime at the `Composition Root`.
+A concrete implementation of a `Port` (such as Console, Noop, or Spy) wired into the Effect runtime at the `Composition Root`.
 _Avoid_: Driver, plugin, mock (reserve mock for test-framework spies)
 
 **Contract**:
