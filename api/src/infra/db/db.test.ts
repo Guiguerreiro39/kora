@@ -21,14 +21,22 @@ describe("database kernel", () => {
     await expect(ping()).resolves.toBeUndefined();
 
     const tables = await client.execute(
-      "SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('__drizzle_migrations', 'user', 'session', 'account', 'verification') ORDER BY name",
+      "SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('__drizzle_migrations', 'user', 'session', 'account', 'verification', 'completion') ORDER BY name",
     );
     expect(tables.rows.map(row => row.name)).toEqual([
       "__drizzle_migrations",
       "account",
+      "completion",
       "session",
       "user",
       "verification",
+    ]);
+
+    const completionColumns = await client.execute("PRAGMA table_info('completion')");
+    expect(completionColumns.rows.map(row => row.name)).toEqual([
+      "step_id",
+      "completed_at",
+      "created_at",
     ]);
 
     const userColumns = await client.execute("PRAGMA table_info('user')");

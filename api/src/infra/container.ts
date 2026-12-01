@@ -5,10 +5,10 @@ import type { PlatformDeps } from "@/core/types";
 import type { Env } from "@/env";
 import type { AppAuth } from "@/infra/auth";
 import type { AppDatabase } from "@/infra/db/client";
-import type { Roadmap } from "@/modules/progress/domain/roadmap";
 import { createLogger } from "@/core/logger";
 import { createAuthAdapter } from "@/infra/auth";
 import { createDb } from "@/infra/db/client";
+import { createDrizzleCompletionRepository } from "@/infra/db/repositories/drizzle-completion.repository";
 import { MemoryRateLimiterAdapter } from "@/infra/rate-limit/memory-rate-limiter";
 import { loadRoadmap } from "@/modules/progress/domain/roadmap";
 
@@ -16,7 +16,6 @@ export interface Container extends PlatformDeps {
   db: AppDatabase;
   client: Client;
   betterAuth: AppAuth;
-  roadmap: Roadmap;
   isShuttingDown: () => boolean;
   markShuttingDown: () => void;
   close: () => Promise<void>;
@@ -46,6 +45,7 @@ export function createContainer(env: Env): Container {
   const logger = createLogger(env);
   const { db, client, ping, close: closeDb } = createDb(env);
   const { auth: betterAuth, port: auth } = createAuthAdapter(env, db);
+  const completionRepository = createDrizzleCompletionRepository(db);
   let shuttingDown = false;
   let closePromise: Promise<void> | null = null;
 
@@ -62,6 +62,7 @@ export function createContainer(env: Env): Container {
     rateLimiter,
     betterAuth,
     roadmap,
+    completionRepository,
     db,
     client,
     checkDb: ping,

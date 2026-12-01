@@ -5,6 +5,11 @@
  * OpenAPI spec version: 1.0.0
  */
 
+export * from './badgeProgress.ts';
+export * from './badgeRule.ts';
+export * from './badgeView.ts';
+export * from './badgeViewGlyph.ts';
+export * from './currentStep.ts';
 export * from './get200.ts';
 export * from './get200Status.ts';
 export * from './getApiV1Me200.ts';
@@ -12,6 +17,8 @@ export * from './getApiV1Me401.ts';
 export * from './getApiV1Me401Error.ts';
 export * from './getApiV1Me403.ts';
 export * from './getApiV1Me403Error.ts';
+export * from './getApiV1Progress401.ts';
+export * from './getApiV1Progress401Error.ts';
 export * from './getHealth200.ts';
 export * from './getHealth200Status.ts';
 export * from './getReady200.ts';
@@ -32,3 +39,10 @@ export * from './patchApiV1Me403Error.ts';
 export * from './patchApiV1Me422.ts';
 export * from './patchApiV1Me422Error.ts';
 export * from './patchApiV1MeBody.ts';
+export * from './phaseView.ts';
+export * from './progressTotals.ts';
+export * from './progressView.ts';
+export * from './resourceView.ts';
+export * from './stepView.ts';
+export * from './streakView.ts';
+export * from './streakWeek.ts';

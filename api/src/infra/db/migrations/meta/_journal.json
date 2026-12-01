@@ -15,6 +15,13 @@
       "when": 1796143683563,
       "tag": "0001_perfect_invaders",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1796159687025,
+      "tag": "0002_sudden_killraven",
+      "breakpoints": true
     }
   ]
 }

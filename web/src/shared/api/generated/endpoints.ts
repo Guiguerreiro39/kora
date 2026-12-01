@@ -24,6 +24,7 @@ import type {
   GetApiV1Me200,
   GetApiV1Me401,
   GetApiV1Me403,
+  GetApiV1Progress401,
   GetHealth200,
   GetReady200,
   GetReady503,
@@ -31,7 +32,8 @@ import type {
   PatchApiV1Me401,
   PatchApiV1Me403,
   PatchApiV1Me422,
-  PatchApiV1MeBody
+  PatchApiV1MeBody,
+  ProgressView
 } from './models';
 
 import { customFetch } from '../client.ts';
@@ -526,6 +528,100 @@ export function usePatchApiV1Me<TData = Awaited<ReturnType<typeof patchApiV1Me>>
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
   const queryOptions = getPatchApiV1MeQueryOptions(patchApiV1MeBody,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getGetApiV1ProgressUrl = () => {
+
+
+
+
+  return `/api/v1/progress`
+}
+
+export const getApiV1Progress = async ( options?: RequestInit): Promise<ProgressView> => {
+
+  return customFetch<ProgressView>(getGetApiV1ProgressUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetApiV1ProgressQueryKey = () => {
+    return [
+    `/api/v1/progress`
+    ] as const;
+    }
+
+
+export const getGetApiV1ProgressQueryOptions = <TData = Awaited<ReturnType<typeof getApiV1Progress>>, TError = GetApiV1Progress401>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getApiV1Progress>>, TError, TData>>, }
+) => {
+
+const {query: queryOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetApiV1ProgressQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getApiV1Progress>>> = ({ signal }) => getApiV1Progress({ signal });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getApiV1Progress>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetApiV1ProgressQueryResult = NonNullable<Awaited<ReturnType<typeof getApiV1Progress>>>
+export type GetApiV1ProgressQueryError = GetApiV1Progress401
+
+
+export function useGetApiV1Progress<TData = Awaited<ReturnType<typeof getApiV1Progress>>, TError = GetApiV1Progress401>(
+  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getApiV1Progress>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getApiV1Progress>>,
+          TError,
+          Awaited<ReturnType<typeof getApiV1Progress>>
+        > , 'initialData'
+      >, }
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetApiV1Progress<TData = Awaited<ReturnType<typeof getApiV1Progress>>, TError = GetApiV1Progress401>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getApiV1Progress>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getApiV1Progress>>,
+          TError,
+          Awaited<ReturnType<typeof getApiV1Progress>>
+        > , 'initialData'
+      >, }
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetApiV1Progress<TData = Awaited<ReturnType<typeof getApiV1Progress>>, TError = GetApiV1Progress401>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getApiV1Progress>>, TError, TData>>, }
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetApiV1Progress<TData = Awaited<ReturnType<typeof getApiV1Progress>>, TError = GetApiV1Progress401>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getApiV1Progress>>, TError, TData>>, }
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetApiV1ProgressQueryOptions(options)
 
   const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 
