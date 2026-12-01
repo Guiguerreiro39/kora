@@ -8,6 +8,8 @@ WEB_DIR="${REPO_ROOT}/web"
 
 STATE_DIR="${VERIFY_STATE_DIR:-${TMPDIR:-/tmp}/verify-security-path/state}"
 EVIDENCE_DIR="${VERIFY_EVIDENCE_DIR:-${TMPDIR:-/tmp}/verify-security-path/evidence}"
+LEARNER_EMAIL="${VERIFY_LEARNER_EMAIL:-learner@example.com}"
+LEARNER_PASSWORD="${VERIFY_LEARNER_PASSWORD:-verify-only-learner-password}"
 
 API_URL="http://localhost:9999"
 WEB_URL="http://localhost:3001"
@@ -71,6 +73,8 @@ cmd_launch() {
     export BETTER_AUTH_URL="http://localhost:9999"
     export CORS_ORIGINS="http://localhost:3001"
     export LOG_LEVEL=info
+    export LEARNER_EMAIL
+    export LEARNER_PASSWORD
     pnpm db:migrate
     pnpm db:seed
     setsid nohup pnpm dev >"$API_LOG_FILE" 2>&1 </dev/null &
@@ -318,12 +322,15 @@ drive_sign_in() {
   local raw_sign_in="${STATE_DIR}/sign-in.raw.json"
   rm -f "$cookie_jar" "$raw_sign_in"
 
+  local sign_in_body=""
+  sign_in_body="$(printf '{"email":"%s","password":"%s"}' "$LEARNER_EMAIL" "$LEARNER_PASSWORD")"
+
   local sign_in_code=""
   sign_in_code="$(curl -sS \
     -c "$cookie_jar" \
     -H "Content-Type: application/json" \
     -H "Origin: ${WEB_URL}" \
-    -d '{"email":"user@example.com","password":"UserPassword123!"}' \
+    -d "$sign_in_body" \
     -o "$raw_sign_in" \
     -w '%{http_code}' \
     "${WEB_URL}/api/auth/sign-in/email")" || { rm -f "$raw_sign_in"; return 1; }
@@ -348,8 +355,9 @@ drive_sign_in() {
     return 1
   fi
 
-  if ! grep -Eq "user@example\.com|Seed User" "${run_dir}/dashboard.html"; then
-    echo "FAIL: dashboard.html does not contain 'user@example.com' or 'Seed User'" >&2
+  if ! grep -Fqi -- "$LEARNER_EMAIL" "${run_dir}/dashboard.html" \
+    && ! grep -Fq "Learner" "${run_dir}/dashboard.html"; then
+    echo "FAIL: dashboard.html does not contain '${LEARNER_EMAIL}' or 'Learner'" >&2
     return 1
   fi
 
@@ -365,8 +373,39 @@ drive_sign_in() {
     return 1
   fi
 
-  if ! grep -q "user@example.com" "${run_dir}/me.json"; then
-    echo "FAIL: me.json does not contain 'user@example.com'" >&2
+  if ! grep -Fqi -- "$LEARNER_EMAIL" "${run_dir}/me.json"; then
+    echo "FAIL: me.json does not contain '${LEARNER_EMAIL}'" >&2
+    return 1
+  fi
+
+  local wrong_pw_body=""
+  wrong_pw_body="$(printf '{"email":"%s","password":"wrong-password-for-verify"}' "$LEARNER_EMAIL")"
+
+  local wrong_pw_code=""
+  wrong_pw_code="$(curl -sS \
+    -H "Content-Type: application/json" \
+    -H "Origin: ${WEB_URL}" \
+    -d "$wrong_pw_body" \
+    -o "${run_dir}/sign-in-wrong-password.json" \
+    -w '%{http_code}' \
+    "${WEB_URL}/api/auth/sign-in/email")" || return 1
+
+  if [[ "$wrong_pw_code" != "401" ]]; then
+    echo "FAIL: POST ${WEB_URL}/api/auth/sign-in/email with wrong password returned HTTP ${wrong_pw_code} (expected 401)" >&2
+    return 1
+  fi
+
+  local sign_up_code=""
+  sign_up_code="$(curl -sS \
+    -H "Content-Type: application/json" \
+    -H "Origin: ${WEB_URL}" \
+    -d '{"email":"new-user@example.com","password":"new-user-password-123","name":"New User"}' \
+    -o "${run_dir}/sign-up.json" \
+    -w '%{http_code}' \
+    "${WEB_URL}/api/auth/sign-up/email")" || return 1
+
+  if [[ ! "$sign_up_code" =~ ^4[0-9]{2}$ ]]; then
+    echo "FAIL: POST ${WEB_URL}/api/auth/sign-up/email returned HTTP ${sign_up_code} (expected 4xx)" >&2
     return 1
   fi
 }

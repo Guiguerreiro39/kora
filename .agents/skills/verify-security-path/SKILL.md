@@ -23,12 +23,11 @@ What `launch` does:
 - Deletes any prior `$STATE_DIR/verify.db*`, runs `pnpm db:migrate` and `pnpm db:seed` in `api/`, and launches `api/` (`:9999`) and `web/` (`:3001`) in their own process groups (`setsid nohup`), recording PIDs in `$STATE_DIR/api.pid` and `$STATE_DIR/web.pid` and logs in `$STATE_DIR/api.log` and `$STATE_DIR/web.log`.
 - Polls up to 60s for `GET http://localhost:9999/ready` (`"status":"ok"`) and `GET http://localhost:3001/login` (`HTTP 200`), printing log tails and exiting non-zero on timeout.
 
-Seeded accounts created by `api/src/infra/db/seed.ts`:
+Seeded Learner created by `api/src/infra/db/seed.ts` (override via `VERIFY_LEARNER_EMAIL` and `VERIFY_LEARNER_PASSWORD`):
 
-| Email               | Password            | Name       | Role  |
-| :------------------ | :------------------ | :--------- | :---- |
-| `admin@example.com` | `AdminPassword123!` | Seed Admin | admin |
-| `user@example.com`  | `UserPassword123!`  | Seed User  | user  |
+| Email                 | Password                       | Name    |
+| :-------------------- | :----------------------------- | :------ |
+| `learner@example.com` | `verify-only-learner-password` | Learner |
 
 ## Doctor
 
@@ -64,11 +63,13 @@ Every `drive <feature>` call writes a timestamped bundle under `$EVIDENCE_DIR/<U
 
 - `login-page`: `headers.txt`, `login.html`, and (when Chrome/Chromium is on `PATH`) `login.png` + `login.dom.html`.
 - `session-redirect`: `result.txt` (`<http_code> <redirect_url>`), `root.html`, and `analysis.txt`.
-- `sign-in`: `sign-in.json` (`"token"` redacted to `"<redacted>"`), `dashboard.html`, and `me.json`. The curl cookie jar lives in `$STATE_DIR/cookies.txt` (never written to `$EVIDENCE_DIR` and never printed).
+- `sign-in`: `sign-in.json` (`"token"` redacted to `"<redacted>"`), `dashboard.html`, `me.json`, `sign-in-wrong-password.json`, and `sign-up.json`. The curl cookie jar lives in `$STATE_DIR/cookies.txt` (never written to `$EVIDENCE_DIR` and never printed).
 
 Defaults (override via environment variables):
 - `VERIFY_STATE_DIR` (default: `${TMPDIR:-/tmp}/verify-security-path/state`)
 - `VERIFY_EVIDENCE_DIR` (default: `${TMPDIR:-/tmp}/verify-security-path/evidence`)
+- `VERIFY_LEARNER_EMAIL` (default: `learner@example.com`)
+- `VERIFY_LEARNER_PASSWORD` (default: `verify-only-learner-password`)
 
 ## Cleanup
 

@@ -8,11 +8,10 @@ Index of runtime feature flows driven by `.agents/skills/verify-security-path/sc
 | [session-redirect](./session-redirect.md) | `verify.sh drive session-redirect` | Unauthenticated `GET /` redirects to `/login` (or renders `Sign In` inline)         |
 | [sign-in](./sign-in.md)              | `verify.sh drive sign-in`       | Credential sign-in sets session cookie, unlocks SSR `/`, and authenticates `/api/v1/me` |
 
-## Seeded Accounts
+## Seeded Learner
 
-Created by `api/src/infra/db/seed.ts` (`DEFAULT_SEED_USERS`) during `verify.sh launch`:
+Created by `api/src/infra/db/seed.ts` from `LEARNER_EMAIL` and `LEARNER_PASSWORD` during `verify.sh launch` (override via `VERIFY_LEARNER_EMAIL` and `VERIFY_LEARNER_PASSWORD`):
 
-| Email               | Password            | Name       | Role  |
-| :------------------ | :------------------ | :--------- | :---- |
-| `admin@example.com` | `AdminPassword123!` | Seed Admin | admin |
-| `user@example.com`  | `UserPassword123!`  | Seed User  | user  |
+| Email                 | Password                       | Name    |
+| :-------------------- | :----------------------------- | :------ |
+| `learner@example.com` | `verify-only-learner-password` | Learner |
