@@ -64,12 +64,19 @@ describe("compose infra scaffold", () => {
     });
     expect(parsedProdEnv.NODE_ENV).toBe("production");
 
+    const sharedEnvBlock = composeYaml.split(/^services:$/m)[0] ?? "";
+    expect(sharedEnvBlock).not.toContain("LEARNER_PASSWORD");
+
     const migrateBlock = extractServiceBlock(composeYaml, "migrate");
     expect(migrateBlock).toContain("dist/src/infra/db/migrate.js");
+    expect(migrateBlock).toContain("dist/src/infra/db/seed.js");
+    expect(migrateBlock).toContain("LEARNER_EMAIL");
+    expect(migrateBlock).toContain("LEARNER_PASSWORD");
     expect(migrateBlock).toMatch(/restart:\s+"?no"?/);
     expect(migrateBlock).toContain("db_data:/data");
 
     const apiBlock = extractServiceBlock(composeYaml, "api");
+    expect(apiBlock).not.toContain("LEARNER_PASSWORD");
     expect(apiBlock).toContain("9999:9999");
     expect(apiBlock).toContain("db_data:/data");
     expect(apiBlock).toContain("stop_grace_period: 15s");
