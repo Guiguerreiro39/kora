@@ -14,7 +14,6 @@ describe("Repro: Session cache clearing on 401 UnauthorizedError", () => {
         name: "User",
         email: "user@example.com",
         emailVerified: true,
-        role: "member",
       },
       session: { id: "s-1", userId: "u-1" },
     };

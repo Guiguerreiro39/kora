@@ -10,7 +10,6 @@ describe("Auth Routes & Guards", () => {
       id: "u-admin-1",
       name: "Admin User",
       email: "admin@example.com",
-      role: "admin" as const,
     };
     mockAuthSession(testUser);
 
@@ -23,7 +22,6 @@ describe("Auth Routes & Guards", () => {
     await waitFor(() => {
       expect(screen.getAllByText("Admin User").length).toBeGreaterThan(0);
     });
-    expect(screen.getAllByText("admin").length).toBeGreaterThan(0);
   });
 
   it("redirects unauthenticated access from protected route to /login?redirect=...", async () => {
@@ -47,7 +45,6 @@ describe("Auth Routes & Guards", () => {
       id: "u-member-1",
       name: "Member User",
       email: "member@example.com",
-      role: "member" as const,
     };
     mockAuthSession(testUser);
 
@@ -73,7 +70,6 @@ describe("Auth Routes & Guards", () => {
           name: "Signed In User",
           email: "signedin@example.com",
           emailVerified: true,
-          role: "member",
           createdAt: new Date().toISOString(),
           updatedAt: new Date().toISOString(),
         },
@@ -107,7 +103,6 @@ describe("Auth Routes & Guards", () => {
       id: "u-signed-in",
       name: "Signed In User",
       email: "signedin@example.com",
-      role: "member",
     });
 
     const form = submitButton.closest("form");

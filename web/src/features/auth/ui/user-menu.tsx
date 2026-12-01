@@ -4,7 +4,6 @@ import { ChevronDown, LogOut } from "lucide-react";
 import { authClient } from "@/features/auth/api/client";
 import { authSessionQueryOptions, syncObservabilityUser } from "@/features/auth/api/session";
 import { Avatar, AvatarFallback, AvatarImage } from "@/shared/ui/avatar";
-import { Badge } from "@/shared/ui/badge";
 import { Button } from "@/shared/ui/button";
 import {
   DropdownMenu,
@@ -22,7 +21,6 @@ export interface UserMenuProps {
     name?: string | null;
     email?: string | null;
     image?: string | null;
-    role?: string | null;
   } | null;
 }
 
@@ -92,11 +90,6 @@ export function UserMenu({ user }: UserMenuProps) {
             <div className="flex flex-col gap-1">
               <div className="flex items-center justify-between gap-2">
                 <span className="truncate text-sm font-semibold">{user.name || "User"}</span>
-                {user.role && (
-                  <Badge className="text-[10px] font-bold uppercase" variant="outline">
-                    {user.role}
-                  </Badge>
-                )}
               </div>
               <span className="text-muted-foreground truncate text-xs font-normal">
                 {user.email}

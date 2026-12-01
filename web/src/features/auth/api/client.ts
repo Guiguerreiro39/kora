@@ -1,4 +1,3 @@
-import { adminClient } from "better-auth/client/plugins";
 import { createAuthClient } from "better-auth/react";
 import { resolveApiUrl } from "@/shared/config/env";
 
@@ -13,7 +12,6 @@ export const authClient = createAuthClient({
     refetchOnWindowFocus: false,
     refetchInterval: 0,
   },
-  plugins: [adminClient()],
 });
 
 export const { signIn, signUp, signOut, useSession } = authClient;
