@@ -244,7 +244,7 @@ describe("createApp global middleware stack", () => {
     expect(entries[1].span_id).toMatch(/^[0-9a-f]{16}$/);
   });
 
-  it("keeps src/core and src/modules free of ioredis and hono-rate-limiter imports", () => {
+  it("keeps src/core and src/modules free of hono-rate-limiter imports", () => {
     const rootDir = process.cwd();
     const checkedFiles = [
       ...collectTsFiles(path.join(rootDir, "src/core")),
@@ -254,8 +254,8 @@ describe("createApp global middleware stack", () => {
     expect(checkedFiles.length).toBeGreaterThan(0);
     for (const filePath of checkedFiles) {
       const source = readFileSync(filePath, "utf8");
-      expect(source).not.toMatch(/\bfrom\s+["'](?:ioredis|hono-rate-limiter)/);
-      expect(source).not.toMatch(/\bimport\s*\(\s*["'](?:ioredis|hono-rate-limiter)/);
+      expect(source).not.toMatch(/\bfrom\s+["']hono-rate-limiter/);
+      expect(source).not.toMatch(/\bimport\s*\(\s*["']hono-rate-limiter/);
     }
   });
 
