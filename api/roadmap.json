@@ -1,0 +1,587 @@
+{
+  "phases": [
+    {
+      "id": "p1-learn-the-attacks",
+      "title": "Learn the attacks",
+      "months": "0 to 3",
+      "steps": [
+        {
+          "id": "apprentice-sql-injection",
+          "title": "Apprentice labs: SQL injection",
+          "xp": 50,
+          "resources": [
+            {
+              "title": "SQL injection",
+              "url": "https://portswigger.net/web-security/sql-injection"
+            }
+          ]
+        },
+        {
+          "id": "apprentice-authentication",
+          "title": "Apprentice labs: Authentication",
+          "xp": 50,
+          "resources": [
+            {
+              "title": "Authentication vulnerabilities",
+              "url": "https://portswigger.net/web-security/authentication"
+            }
+          ]
+        },
+        {
+          "id": "apprentice-path-traversal",
+          "title": "Apprentice labs: Path traversal",
+          "xp": 50,
+          "resources": [
+            {
+              "title": "Path traversal",
+              "url": "https://portswigger.net/web-security/file-path-traversal"
+            }
+          ]
+        },
+        {
+          "id": "apprentice-os-command-injection",
+          "title": "Apprentice labs: OS command injection",
+          "xp": 50,
+          "resources": [
+            {
+              "title": "OS command injection",
+              "url": "https://portswigger.net/web-security/os-command-injection"
+            }
+          ]
+        },
+        {
+          "id": "apprentice-business-logic",
+          "title": "Apprentice labs: Business logic vulnerabilities",
+          "xp": 50,
+          "resources": [
+            {
+              "title": "Business logic vulnerabilities",
+              "url": "https://portswigger.net/web-security/logic-flaws"
+            }
+          ]
+        },
+        {
+          "id": "apprentice-information-disclosure",
+          "title": "Apprentice labs: Information disclosure",
+          "xp": 50,
+          "resources": [
+            {
+              "title": "Information disclosure vulnerabilities",
+              "url": "https://portswigger.net/web-security/information-disclosure"
+            }
+          ]
+        },
+        {
+          "id": "apprentice-access-control",
+          "title": "Apprentice labs: Access control",
+          "xp": 50,
+          "resources": [
+            {
+              "title": "Access control vulnerabilities and privilege escalation",
+              "url": "https://portswigger.net/web-security/access-control"
+            }
+          ]
+        },
+        {
+          "id": "apprentice-file-upload",
+          "title": "Apprentice labs: File upload vulnerabilities",
+          "xp": 50,
+          "resources": [
+            {
+              "title": "File upload vulnerabilities",
+              "url": "https://portswigger.net/web-security/file-upload"
+            }
+          ]
+        },
+        {
+          "id": "apprentice-ssrf",
+          "title": "Apprentice labs: SSRF",
+          "xp": 50,
+          "resources": [
+            {
+              "title": "Server-side request forgery (SSRF)",
+              "url": "https://portswigger.net/web-security/ssrf"
+            }
+          ]
+        },
+        {
+          "id": "apprentice-xxe",
+          "title": "Apprentice labs: XXE injection",
+          "xp": 50,
+          "resources": [
+            {
+              "title": "XML external entity (XXE) injection",
+              "url": "https://portswigger.net/web-security/xxe"
+            }
+          ]
+        },
+        {
+          "id": "apprentice-xss",
+          "title": "Apprentice labs: XSS",
+          "xp": 50,
+          "resources": [
+            {
+              "title": "Cross-site scripting (XSS)",
+              "url": "https://portswigger.net/web-security/cross-site-scripting"
+            }
+          ]
+        },
+        {
+          "id": "apprentice-csrf",
+          "title": "Apprentice labs: CSRF",
+          "xp": 50,
+          "resources": [
+            {
+              "title": "Cross-site request forgery (CSRF)",
+              "url": "https://portswigger.net/web-security/csrf"
+            }
+          ]
+        },
+        {
+          "id": "apprentice-clickjacking",
+          "title": "Apprentice labs: Clickjacking",
+          "xp": 50,
+          "resources": [
+            {
+              "title": "Clickjacking",
+              "url": "https://portswigger.net/web-security/clickjacking"
+            }
+          ]
+        },
+        {
+          "id": "apprentice-cors",
+          "title": "Apprentice labs: CORS",
+          "xp": 50,
+          "resources": [
+            {
+              "title": "Cross-origin resource sharing (CORS)",
+              "url": "https://portswigger.net/web-security/cors"
+            }
+          ]
+        },
+        {
+          "id": "practitioner-xss",
+          "title": "Practitioner labs: XSS",
+          "xp": 50,
+          "resources": [
+            {
+              "title": "Cross-site scripting (XSS)",
+              "url": "https://portswigger.net/web-security/cross-site-scripting"
+            }
+          ]
+        },
+        {
+          "id": "practitioner-csrf",
+          "title": "Practitioner labs: CSRF",
+          "xp": 50,
+          "resources": [
+            {
+              "title": "Cross-site request forgery (CSRF)",
+              "url": "https://portswigger.net/web-security/csrf"
+            }
+          ]
+        },
+        {
+          "id": "practitioner-dom-based",
+          "title": "Practitioner labs: DOM-based",
+          "xp": 50,
+          "resources": [
+            {
+              "title": "DOM-based vulnerabilities",
+              "url": "https://portswigger.net/web-security/dom-based"
+            }
+          ]
+        },
+        {
+          "id": "practitioner-cors",
+          "title": "Practitioner labs: CORS",
+          "xp": 50,
+          "resources": [
+            {
+              "title": "Cross-origin resource sharing (CORS)",
+              "url": "https://portswigger.net/web-security/cors"
+            }
+          ]
+        },
+        {
+          "id": "practitioner-clickjacking",
+          "title": "Practitioner labs: Clickjacking",
+          "xp": 50,
+          "resources": [
+            {
+              "title": "Clickjacking",
+              "url": "https://portswigger.net/web-security/clickjacking"
+            }
+          ]
+        },
+        {
+          "id": "practitioner-jwt",
+          "title": "Practitioner labs: JWT",
+          "xp": 50,
+          "resources": [
+            {
+              "title": "JWT attacks",
+              "url": "https://portswigger.net/web-security/jwt"
+            }
+          ]
+        },
+        {
+          "id": "practitioner-oauth",
+          "title": "Practitioner labs: OAuth",
+          "xp": 50,
+          "resources": [
+            {
+              "title": "OAuth 2.0 authentication vulnerabilities",
+              "url": "https://portswigger.net/web-security/oauth"
+            }
+          ]
+        },
+        {
+          "id": "practitioner-prototype-pollution",
+          "title": "Practitioner labs: Prototype pollution",
+          "xp": 50,
+          "resources": [
+            {
+              "title": "Prototype pollution",
+              "url": "https://portswigger.net/web-security/prototype-pollution"
+            }
+          ]
+        },
+        {
+          "id": "practitioner-access-control",
+          "title": "Practitioner labs: Access control",
+          "xp": 50,
+          "resources": [
+            {
+              "title": "Access control vulnerabilities and privilege escalation",
+              "url": "https://portswigger.net/web-security/access-control"
+            }
+          ]
+        },
+        {
+          "id": "read-owasp-top-10-2025",
+          "title": "Read OWASP Top 10:2025 and its cheat sheets",
+          "xp": 50,
+          "resources": [
+            {
+              "title": "OWASP Top 10:2025",
+              "url": "https://owasp.org/Top10/2025/"
+            },
+            {
+              "title": "OWASP Cheat Sheet Series",
+              "url": "https://cheatsheetseries.owasp.org/"
+            }
+          ]
+        },
+        {
+          "id": "run-owasp-juice-shop",
+          "title": "Run OWASP Juice Shop",
+          "xp": 50,
+          "resources": [
+            {
+              "title": "OWASP Juice Shop",
+              "url": "https://owasp.org/www-project-juice-shop/"
+            }
+          ]
+        },
+        {
+          "id": "audit-app-against-asvs",
+          "title": "Audit one app you own against ASVS and write it up",
+          "xp": 100,
+          "resources": [
+            {
+              "title": "OWASP ASVS",
+              "url": "https://owasp.org/www-project-application-security-verification-standard/"
+            }
+          ]
+        },
+        {
+          "id": "attend-owasp-meetup",
+          "title": "Go to an OWASP Porto or Lisboa meetup",
+          "xp": 25,
+          "resources": [
+            {
+              "title": "OWASP Lisboa chapter",
+              "url": "https://www.meetup.com/owasp-lisboa-chapter/"
+            },
+            {
+              "title": "OWASP Porto events 2026",
+              "url": "https://owasp-porto.github.io/event-archive/2026.html"
+            }
+          ]
+        },
+        {
+          "id": "tell-manager-security-work",
+          "title": "Tell your manager you want security work",
+          "xp": 25,
+          "resources": []
+        }
+      ]
+    },
+    {
+      "id": "p2-prove-it",
+      "title": "Prove it",
+      "months": "3 to 6",
+      "steps": [
+        {
+          "id": "finish-practitioner-labs",
+          "title": "Finish the remaining Practitioner labs",
+          "xp": 100,
+          "resources": [
+            {
+              "title": "Web Security Academy: all topics and labs",
+              "url": "https://portswigger.net/web-security/all-topics"
+            }
+          ]
+        },
+        {
+          "id": "do-mystery-labs",
+          "title": "Do the mystery labs",
+          "xp": 50,
+          "resources": []
+        },
+        {
+          "id": "buy-burp-suite-pro",
+          "title": "Buy Burp Suite Professional",
+          "xp": 25,
+          "resources": [
+            {
+              "title": "Burp Suite Professional",
+              "url": "https://portswigger.net/burp/pro"
+            }
+          ]
+        },
+        {
+          "id": "pass-bscp-exam",
+          "title": "Pass the BSCP exam",
+          "xp": 250,
+          "resources": [
+            {
+              "title": "Burp Suite Certified Practitioner",
+              "url": "https://portswigger.net/web-security/certification"
+            },
+            {
+              "title": "How the BSCP exam works",
+              "url": "https://portswigger.net/web-security/certification/how-it-works"
+            }
+          ]
+        },
+        {
+          "id": "open-bug-bounty-accounts",
+          "title": "Open Intigriti and YesWeHack accounts and pick one small in-scope program",
+          "xp": 25,
+          "resources": [
+            {
+              "title": "Intigriti",
+              "url": "https://www.intigriti.com/"
+            },
+            {
+              "title": "YesWeHack",
+              "url": "https://www.yeswehack.com/"
+            }
+          ]
+        },
+        {
+          "id": "submit-first-bug-bounty-report",
+          "title": "Submit your first bug bounty report",
+          "xp": 250,
+          "resources": []
+        },
+        {
+          "id": "publish-write-up-1",
+          "title": "Publish write-up #1",
+          "xp": 50,
+          "resources": []
+        },
+        {
+          "id": "publish-write-up-2",
+          "title": "Publish write-up #2",
+          "xp": 50,
+          "resources": []
+        },
+        {
+          "id": "write-first-semgrep-rules",
+          "title": "Write your first Semgrep rules for React and Node patterns",
+          "xp": 100,
+          "resources": [
+            {
+              "title": "Semgrep taint mode",
+              "url": "https://semgrep.dev/docs/writing-rules/data-flow/taint-mode"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "p3-get-the-title",
+      "title": "Get the title",
+      "months": "6 to 12",
+      "steps": [
+        {
+          "id": "learn-python-or-java",
+          "title": "Pick up Python or Java for code review",
+          "xp": 100,
+          "resources": []
+        },
+        {
+          "id": "threat-model-a-feature",
+          "title": "Threat-model one real feature at work",
+          "xp": 100,
+          "resources": []
+        },
+        {
+          "id": "learn-aws-and-flaws",
+          "title": "Learn AWS basics and finish flAWS",
+          "xp": 100,
+          "resources": [
+            {
+              "title": "flAWS",
+              "url": "http://flaws.cloud/"
+            }
+          ]
+        },
+        {
+          "id": "run-dependency-triage",
+          "title": "Run dependency triage at work",
+          "xp": 50,
+          "resources": []
+        },
+        {
+          "id": "roll-out-csp",
+          "title": "Roll out a CSP at work",
+          "xp": 100,
+          "resources": []
+        },
+        {
+          "id": "do-auth-review",
+          "title": "Do an auth review at work",
+          "xp": 50,
+          "resources": []
+        },
+        {
+          "id": "apply-to-appsec-roles",
+          "title": "Apply to the matching AppSec roles",
+          "xp": 50,
+          "resources": []
+        },
+        {
+          "id": "ask-for-internal-appsec-opening",
+          "title": "Ask for an internal AppSec or platform security opening",
+          "xp": 50,
+          "resources": []
+        }
+      ]
+    },
+    {
+      "id": "p4-if-still-blocked",
+      "title": "If still blocked",
+      "months": "12 to 15",
+      "steps": [
+        {
+          "id": "widen-the-search",
+          "title": "Widen the search to DevSecOps, product security consultancies and remote EU roles",
+          "xp": 50,
+          "resources": []
+        },
+        {
+          "id": "earn-htb-cwes",
+          "title": "Earn the HTB CWES",
+          "xp": 250,
+          "resources": [
+            {
+              "title": "HTB Certified Web Exploitation Specialist",
+              "url": "https://academy.hackthebox.com/preview/certifications/htb-certified-web-exploitation-specialist"
+            }
+          ]
+        },
+        {
+          "id": "revisit-cloud-security",
+          "title": "Revisit cloud security",
+          "xp": 50,
+          "resources": []
+        }
+      ]
+    }
+  ],
+  "badges": [
+    {
+      "id": "first-step",
+      "name": "First Step",
+      "description": "Complete your first Step.",
+      "glyph": "flag",
+      "rule": {
+        "kind": "firstCompletion"
+      }
+    },
+    {
+      "id": "learned-the-attacks",
+      "name": "Learned the attacks",
+      "description": "Complete all 28 Steps in phase 1.",
+      "glyph": "numeral",
+      "rule": {
+        "kind": "phaseComplete",
+        "phaseId": "p1-learn-the-attacks"
+      }
+    },
+    {
+      "id": "proved-it",
+      "name": "Proved it",
+      "description": "Complete all 9 Steps in phase 2.",
+      "glyph": "numeral",
+      "rule": {
+        "kind": "phaseComplete",
+        "phaseId": "p2-prove-it"
+      }
+    },
+    {
+      "id": "bscp-passed",
+      "name": "BSCP passed",
+      "description": "Complete “Pass the BSCP exam” in phase 2.",
+      "glyph": "award",
+      "rule": {
+        "kind": "stepComplete",
+        "stepId": "pass-bscp-exam"
+      }
+    },
+    {
+      "id": "first-report",
+      "name": "First report",
+      "description": "Complete “Submit your first bug bounty report” in phase 2.",
+      "glyph": "bug",
+      "rule": {
+        "kind": "stepComplete",
+        "stepId": "submit-first-bug-bounty-report"
+      }
+    },
+    {
+      "id": "first-write-up",
+      "name": "First write-up",
+      "description": "Complete “Publish write-up #1” in phase 2.",
+      "glyph": "pen",
+      "rule": {
+        "kind": "stepComplete",
+        "stepId": "publish-write-up-1"
+      }
+    },
+    {
+      "id": "got-the-title",
+      "name": "Got the title",
+      "description": "Complete all 8 Steps in phase 3.",
+      "glyph": "numeral",
+      "rule": {
+        "kind": "phaseComplete",
+        "phaseId": "p3-get-the-title"
+      }
+    },
+    {
+      "id": "kept-going",
+      "name": "Kept going",
+      "description": "Complete all 3 Steps in phase 4.",
+      "glyph": "numeral",
+      "rule": {
+        "kind": "phaseComplete",
+        "phaseId": "p4-if-still-blocked"
+      }
+    }
+  ]
+}
