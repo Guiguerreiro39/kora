@@ -21,7 +21,8 @@
     "db:generate": "drizzle-kit generate",
     "db:migrate": "tsx src/infra/db/migrate.ts",
     "db:seed": "tsx src/infra/db/seed.ts",
-    "prepare": "test -d ../.git && lefthook install || true"
+    "prepare": "test -d ../.git && lefthook install || true",
+    "openapi:dump": "tsx scripts/openapi-dump.ts"
   },
   "dependencies": {
     "@hono/node-server": "^2.0.12",

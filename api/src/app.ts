@@ -16,6 +16,7 @@ import { traceContext } from "@/core/observability/trace";
 import { createOpenAPIDocumentConfig, registerOpenAPISecuritySchemes } from "@/core/openapi";
 import { createApiRateLimiter, createAuthRateLimiter } from "@/core/rate-limit";
 import { createAuthModule } from "@/modules/auth/auth.index";
+import { createProgressModule } from "@/modules/progress/progress.index";
 import { createSystemModule } from "@/modules/system/system.index";
 
 const DEFAULT_BODY_LIMIT_BYTES = 1024 * 1024;
@@ -90,7 +91,8 @@ export function createApp(deps: PlatformDeps) {
       .use("*", createApiRateLimiter(deps))
       .use("*", requireAuth(deps.auth)),
   )
-    .route("/", createAuthModule(deps));
+    .route("/", createAuthModule(deps))
+    .route("/", createProgressModule(deps));
 
   return withDocsAndAuth
     .route("/", createSystemModule(deps))

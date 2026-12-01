@@ -1,0 +1,92 @@
+import { z } from "@hono/zod-openapi";
+
+export const ResourceViewSchema = z.object({
+  title: z.string(),
+  url: z.string(),
+  domain: z.string(),
+}).openapi("ResourceView");
+
+export const StepViewSchema = z.object({
+  id: z.string(),
+  number: z.number().int(),
+  title: z.string(),
+  xp: z.number().int(),
+  resources: z.array(ResourceViewSchema),
+  completedAt: z.iso.datetime().nullable(),
+}).openapi("StepView");
+
+export const PhaseViewSchema = z.object({
+  id: z.string(),
+  number: z.number().int(),
+  title: z.string(),
+  months: z.string(),
+  xpTotal: z.number().int(),
+  done: z.number().int(),
+  total: z.number().int(),
+  isCurrent: z.boolean(),
+  steps: z.array(StepViewSchema),
+}).openapi("PhaseView");
+
+export const ProgressTotalsSchema = z.object({
+  xp: z.number().int(),
+  done: z.number().int(),
+  total: z.number().int(),
+}).openapi("ProgressTotals");
+
+export const CurrentStepSchema = z.object({
+  phaseId: z.string(),
+  stepId: z.string(),
+}).openapi("CurrentStep");
+
+export const StreakWeekSchema = z.object({
+  weekStart: z.string(),
+  counted: z.boolean(),
+}).openapi("StreakWeek");
+
+export const StreakViewSchema = z.object({
+  current: z.number().int(),
+  longest: z.number().int(),
+  thisWeekCounted: z.boolean(),
+  weekClosesAt: z.string(),
+  weeks: z.array(StreakWeekSchema),
+}).openapi("StreakView");
+
+export const BadgeProgressSchema = z.object({
+  done: z.number().int(),
+  total: z.number().int(),
+}).openapi("BadgeProgress");
+
+export const BadgeRuleSchema = z.discriminatedUnion("kind", [
+  z.object({
+    kind: z.literal("firstCompletion"),
+  }),
+  z.object({
+    kind: z.literal("phaseComplete"),
+    phaseId: z.string(),
+  }),
+  z.object({
+    kind: z.literal("stepComplete"),
+    stepId: z.string(),
+  }),
+]).openapi("BadgeRule");
+
+export const BadgeViewSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  description: z.string(),
+  glyph: z.enum(["numeral", "flag", "award", "bug", "pen"]),
+  rule: BadgeRuleSchema,
+  ruleLabel: z.string(),
+  earnedAt: z.iso.datetime().nullable(),
+  progress: BadgeProgressSchema.nullable(),
+}).openapi("BadgeView");
+
+export const ProgressViewSchema = z.object({
+  phases: z.array(PhaseViewSchema),
+  totals: ProgressTotalsSchema,
+  current: CurrentStepSchema.nullable(),
+  streak: StreakViewSchema,
+  badges: z.array(BadgeViewSchema),
+}).openapi("ProgressView");
+
+export type ProgressViewDto = z.infer<typeof ProgressViewSchema>;
