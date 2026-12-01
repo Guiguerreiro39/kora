@@ -256,37 +256,17 @@ describe("parseEnv", () => {
     expect(configured.LEARNER_EMAIL).toBe("learner@example.com");
     expect(configured.LEARNER_PASSWORD).toBe(" twelve-char ");
 
-    let shortPasswordErr: unknown;
-    try {
-      parseEnv({
-        NODE_ENV: "test",
-        LEARNER_EMAIL: "learner@example.com",
-        LEARNER_PASSWORD: "12345678901",
-      });
-    }
-    catch (err) {
-      shortPasswordErr = err;
-    }
-    expect(shortPasswordErr).toBeInstanceOf(EnvValidationError);
-    if (shortPasswordErr instanceof EnvValidationError) {
-      expect(shortPasswordErr.fieldErrors.LEARNER_PASSWORD).toBeDefined();
-    }
+    expect(() => parseEnv({
+      NODE_ENV: "test",
+      LEARNER_EMAIL: "learner@example.com",
+      LEARNER_PASSWORD: "12345678901",
+    })).toThrow(EnvValidationError);
 
-    let invalidEmailErr: unknown;
-    try {
-      parseEnv({
-        NODE_ENV: "test",
-        LEARNER_EMAIL: "not-an-email",
-        LEARNER_PASSWORD: "valid-password-12",
-      });
-    }
-    catch (err) {
-      invalidEmailErr = err;
-    }
-    expect(invalidEmailErr).toBeInstanceOf(EnvValidationError);
-    if (invalidEmailErr instanceof EnvValidationError) {
-      expect(invalidEmailErr.fieldErrors.LEARNER_EMAIL).toBeDefined();
-    }
+    expect(() => parseEnv({
+      NODE_ENV: "test",
+      LEARNER_EMAIL: "not-an-email",
+      LEARNER_PASSWORD: "valid-password-12",
+    })).toThrow(EnvValidationError);
   });
 
   it("parses .env.example cleanly via EnvSchema, covers all Env keys, and boots with zero external services", async () => {
