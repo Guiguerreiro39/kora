@@ -239,6 +239,36 @@ describe("parseEnv", () => {
     expect(parseEnv({ NODE_ENV: "test", ROADMAP_PATH: "/tmp/x.json" }).ROADMAP_PATH).toBe("/tmp/x.json");
   });
 
+  it("validates optional LEARNER_EMAIL and LEARNER_PASSWORD keys", () => {
+    const omitted = parseEnv({
+      NODE_ENV: "test",
+      LEARNER_EMAIL: undefined,
+      LEARNER_PASSWORD: undefined,
+    });
+    expect(omitted.LEARNER_EMAIL).toBeUndefined();
+    expect(omitted.LEARNER_PASSWORD).toBeUndefined();
+
+    const configured = parseEnv({
+      NODE_ENV: "test",
+      LEARNER_EMAIL: "  learner@example.com  ",
+      LEARNER_PASSWORD: " twelve-char ",
+    });
+    expect(configured.LEARNER_EMAIL).toBe("learner@example.com");
+    expect(configured.LEARNER_PASSWORD).toBe(" twelve-char ");
+
+    expect(() => parseEnv({
+      NODE_ENV: "test",
+      LEARNER_EMAIL: "learner@example.com",
+      LEARNER_PASSWORD: "12345678901",
+    })).toThrow(EnvValidationError);
+
+    expect(() => parseEnv({
+      NODE_ENV: "test",
+      LEARNER_EMAIL: "not-an-email",
+      LEARNER_PASSWORD: "valid-password-12",
+    })).toThrow(EnvValidationError);
+  });
+
   it("parses .env.example cleanly via EnvSchema, covers all Env keys, and boots with zero external services", async () => {
     const repoRoot = path.resolve(__dirname, "..");
     const rawExample = readFileSync(path.join(repoRoot, ".env.example"), "utf8");

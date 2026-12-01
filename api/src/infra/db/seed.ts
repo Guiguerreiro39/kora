@@ -1,94 +1,65 @@
-import type { AppRole } from "@/core/auth/permissions";
 import type { Env } from "@/env";
 import type { AppAuth } from "@/infra/auth";
 import type { AppDatabase } from "@/infra/db/client";
 import { realpathSync } from "node:fs";
 import { pathToFileURL } from "node:url";
-
 import { eq } from "drizzle-orm";
+
 import { createLogger } from "@/core/logger";
 import { loadEnv } from "@/env";
-import { createAuthAdapter } from "@/infra/auth";
+import { createBetterAuth } from "@/infra/auth";
 import { createDb } from "@/infra/db/client";
 import { user as userTable } from "@/infra/db/schema";
 
-export interface SeedUserInput {
-  email: string;
-  password: string;
-  name: string;
-  role: AppRole;
-}
-
-export const DEFAULT_SEED_USERS: readonly SeedUserInput[] = [
-  {
-    email: "admin@example.com",
-    password: "AdminPassword123!",
-    name: "Seed Admin",
-    role: "admin",
-  },
-  {
-    email: "user@example.com",
-    password: "UserPassword123!",
-    name: "Seed User",
-    role: "user",
-  },
-];
-
-export interface SeedDatabaseOptions {
-  env: Pick<Env, "NODE_ENV">;
+export interface SeedLearnerInput {
   db: AppDatabase;
   auth: AppAuth;
-  force?: boolean;
-  users?: readonly SeedUserInput[];
+  email: string;
+  password: string;
 }
 
-export interface SeedResult {
-  created: string[];
-  skipped: string[];
+export interface SeedLearnerResult {
+  status: "created" | "skipped";
+  email: string;
 }
 
-export function hasForceFlag(argv: readonly string[]): boolean {
-  return argv.includes("--force");
+const MISSING_CREDENTIALS_MESSAGE = "LEARNER_EMAIL and LEARNER_PASSWORD must be set to seed the Learner";
+
+export function requireLearnerCredentials(
+  env: Pick<Env, "LEARNER_EMAIL" | "LEARNER_PASSWORD">,
+): { email: string; password: string } {
+  if (!env.LEARNER_EMAIL || !env.LEARNER_PASSWORD) {
+    throw new Error(MISSING_CREDENTIALS_MESSAGE);
+  }
+  return {
+    email: env.LEARNER_EMAIL,
+    password: env.LEARNER_PASSWORD,
+  };
 }
 
-export async function seedDatabase(options: SeedDatabaseOptions): Promise<SeedResult> {
-  const { env, db, auth, force = false, users = DEFAULT_SEED_USERS } = options;
+export async function seedLearner(input: SeedLearnerInput): Promise<SeedLearnerResult> {
+  const { db, auth, password } = input;
+  const email = input.email.trim().toLowerCase();
 
-  if (env.NODE_ENV === "production" && !force) {
-    throw new Error("Refusing to seed database in production without --force");
+  const existing = await db
+    .select({ id: userTable.id })
+    .from(userTable)
+    .where(eq(userTable.email, email))
+    .limit(1);
+
+  if (existing.length > 0) {
+    return { status: "skipped", email };
   }
 
-  const created: string[] = [];
-  const skipped: string[] = [];
+  await auth.api.signUpEmail({
+    body: {
+      email,
+      password,
+      name: "Learner",
+    },
+  });
 
-  for (const seedUser of users) {
-    const email = seedUser.email.toLowerCase();
-    const existing = await db
-      .select({ id: userTable.id })
-      .from(userTable)
-      .where(eq(userTable.email, email))
-      .limit(1);
-
-    if (existing.length > 0) {
-      skipped.push(email);
-      continue;
-    }
-
-    await auth.api.createUser({
-      body: {
-        email,
-        password: seedUser.password,
-        name: seedUser.name,
-        role: seedUser.role,
-        data: {
-          emailVerified: true,
-        },
-      },
-    });
-    created.push(email);
-  }
-
-  return { created, skipped };
+  return { status: "created", email };
 }
 
 function isDirectCliInvocation(): boolean {
@@ -105,28 +76,31 @@ function isDirectCliInvocation(): boolean {
 }
 
 if (isDirectCliInvocation()) {
-  const force = hasForceFlag(process.argv.slice(2));
   const env = loadEnv();
   const logger = createLogger(env);
+  let closeDb: (() => Promise<void>) | undefined;
 
-  if (env.NODE_ENV === "production" && !force) {
-    logger.error("Refusing to seed database in production without --force");
+  try {
+    const credentials = requireLearnerCredentials(env);
+    const { db, close } = createDb(env);
+    closeDb = close;
+    const auth = createBetterAuth(env, db, { allowSignUp: true });
+    const result = await seedLearner({ db, auth, ...credentials });
+    logger.info(
+      { email: result.email },
+      result.status === "created" ? "Learner created" : "Learner already exists, skipped",
+    );
+  }
+  catch (err) {
+    if (err instanceof Error && err.message === MISSING_CREDENTIALS_MESSAGE) {
+      logger.error(err.message);
+    }
+    else {
+      logger.error({ err }, "Learner seed failed");
+    }
     process.exitCode = 1;
   }
-  else {
-    const { db, close } = createDb(env);
-    const { auth } = createAuthAdapter(env, db);
-
-    try {
-      const result = await seedDatabase({ env, db, auth, force });
-      logger.info(result, "Database seed completed");
-    }
-    catch (err) {
-      logger.error({ err }, "Database seed failed");
-      process.exitCode = 1;
-    }
-    finally {
-      await close();
-    }
+  finally {
+    await closeDb?.();
   }
 }

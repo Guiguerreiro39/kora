@@ -6,7 +6,7 @@ This document maps the runtime structure of `hono-open-api-starter` to its sourc
 
 Source code under `src/` obeys `src/modules/ -> src/core/ <- src/infra/` ([ADR-0001](./adr/0001-feature-module-and-ports-architecture.md)).
 
-- **`Core` (`src/core/`).** Driver-agnostic HTTP kernel (`createRouter`, `AppBindings`, `PlatformDeps`), env-agnostic helpers, `AppError` taxonomy (`src/core/errors.ts`), Pino logger (`src/core/logger.ts`), OpenAPI security config (`src/core/openapi.ts`), rate-limit policies (`src/core/rate-limit.ts`), auth guards and RBAC statements (`src/core/auth/`), W3C trace context (`src/core/observability/`), process lifecycle (`src/core/lifecycle.ts`), and `Port` interfaces (`src/core/ports/`). `Core` never imports from `src/infra/` or `src/modules/`.
+- **`Core` (`src/core/`).** Driver-agnostic HTTP kernel (`createRouter`, `AppBindings`, `PlatformDeps`), env-agnostic helpers, `AppError` taxonomy (`src/core/errors.ts`), Pino logger (`src/core/logger.ts`), OpenAPI security config (`src/core/openapi.ts`), rate-limit policies (`src/core/rate-limit.ts`), auth middleware (`src/core/auth/`), W3C trace context (`src/core/observability/`), process lifecycle (`src/core/lifecycle.ts`), and `Port` interfaces (`src/core/ports/`). `Core` never imports from `src/infra/` or `src/modules/`.
 - **`Infra` (`src/infra/`).** Concrete `Adapter` implementations for auth (`src/infra/auth/`), Drizzle SQLite/libSQL database, migrations, and seed (`src/infra/db/`), in-memory rate limiting (`src/infra/rate-limit/`), and `createContainer(env)` (`src/infra/container.ts`).
 - **`Feature Module`s (`src/modules/`).** Isolated vertical slices (`system`, `auth`) owning `<feature>.routes.ts`, `<feature>.handlers.ts`, `<feature>.schema.ts`, optional `<feature>.service.ts`, `<feature>.repository.ts`, and `<feature>.test.ts`. Modules depend only on `src/core/`, `@/env` types, and their own files. They accept narrowed `Deps` subsets of `PlatformDeps` and never import `src/infra/` drivers or internals of sibling modules.
 
@@ -59,15 +59,14 @@ Conventions enforced by `src/core/errors.ts`:
 
 Database clients (`src/infra/db/client.ts`, [ADR-0003](./adr/0003-database-portability-and-migrations.md)) enable `PRAGMA journal_mode = WAL` and `PRAGMA busy_timeout = 5000` on local `file:` URLs, enable `PRAGMA foreign_keys = ON`, use `casing: "snake_case"` with UUIDv4 `text` primary keys and `timestamp_ms` columns, and normalize SQLite/PostgreSQL constraint failures through `normalizeDbError` (`src/infra/db/errors.ts`).
 
-## Auth and RBAC
+## Auth
 
-Better Auth (`admin`, `bearer`, `openAPI({ disableDefaultReference: true })`, `experimental: { joins: true }`) is wrapped behind `AuthPort` in `src/infra/auth/index.ts` ([ADR-0004](./adr/0004-auth-rbac-and-user-api.md)). Stateless `cookieCache` and Better Auth's internal `rateLimit` are disabled so bans and role updates take effect immediately and `RateLimiterPort` enforces uniform limits.
+Better Auth (`openAPI({ disableDefaultReference: true })`, `experimental: { joins: true }`) is wrapped behind `AuthPort` in `src/infra/auth/index.ts` ([ADR-0004](./adr/0004-auth-rbac-and-user-api.md)). Public sign-up is disabled for the single Learner, cookie sessions last 90 days and refresh daily, and stateless `cookieCache` and Better Auth's internal `rateLimit` are disabled so session revocations take effect immediately and `RateLimiterPort` enforces uniform limits.
 
 - `/api/auth/*` forwards `c.req.raw` directly to `deps.auth.handler(...)`.
 - `/reference` configures Scalar with `sources: [{ url: "/doc", title: "API" }, { url: "/api/auth/open-api/generate-schema", title: "Auth" }]`.
 - `src/modules/auth/` exposes `GET /api/v1/me` and `PATCH /api/v1/me` (`name`, `image` via `AuthPort.updateProfile`).
-- `src/core/auth/middlewares.ts` exports `requireAuth` (`401` unauthenticated, `403` when `user.banned` is true), `requireRole`, and `requirePermission`.
-- `src/core/auth/permissions.ts` defines `RBAC_STATEMENTS` and `ROLE_STATEMENTS` (`user`, `admin`).
+- `src/core/auth/middlewares.ts` exports `requireAuth` (`401` when unauthenticated), mounted on `/api/v1/*` in `src/app.ts`.
 
 ## Observability
 

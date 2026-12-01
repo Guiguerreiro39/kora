@@ -1,37 +1,24 @@
-import type { AppRole, RbacPermissionMap } from "@/core/auth/permissions";
 import type { AuthPort, AuthSession, AuthUser } from "@/core/ports/auth";
 import type { Env } from "@/env";
 import type { AppDatabase } from "@/infra/db/client";
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
-import { bearer, openAPI } from "better-auth/plugins";
-import { createAccessControl } from "better-auth/plugins/access";
-import { admin } from "better-auth/plugins/admin";
-import { adminAc, defaultStatements, userAc } from "better-auth/plugins/admin/access";
+import { openAPI } from "better-auth/plugins";
 
-import { RBAC_STATEMENTS, ROLE_STATEMENTS } from "@/core/auth/permissions";
 import { UnauthorizedError } from "@/core/errors";
 import * as schema from "@/infra/db/schema";
 
-const ac = createAccessControl({
-  ...defaultStatements,
-  ...RBAC_STATEMENTS,
-} as const);
+const SESSION_EXPIRES_IN_SECONDS = 60 * 60 * 24 * 90;
+const SESSION_UPDATE_AGE_SECONDS = 60 * 60 * 24;
 
-const roles = {
-  user: ac.newRole({
-    ...userAc.statements,
-    ...ROLE_STATEMENTS.user,
-  }),
-  admin: ac.newRole({
-    ...adminAc.statements,
-    ...ROLE_STATEMENTS.admin,
-  }),
-};
+interface CreateBetterAuthOptions {
+  allowSignUp?: boolean;
+}
 
 export function createBetterAuth(
   env: Pick<Env, "APP_NAME" | "BETTER_AUTH_SECRET" | "BETTER_AUTH_URL" | "CORS_ORIGINS" | "NODE_ENV">,
   db: AppDatabase,
+  { allowSignUp = false }: CreateBetterAuthOptions = {},
 ) {
   const trustedOrigins = Array.from(
     new Set([
@@ -54,9 +41,12 @@ export function createBetterAuth(
     trustedOrigins,
     emailAndPassword: {
       enabled: true,
+      disableSignUp: !allowSignUp,
       requireEmailVerification: false,
     },
     session: {
+      expiresIn: SESSION_EXPIRES_IN_SECONDS,
+      updateAge: SESSION_UPDATE_AGE_SECONDS,
       cookieCache: {
         enabled: false,
       },
@@ -78,11 +68,6 @@ export function createBetterAuth(
       joins: true,
     },
     plugins: [
-      admin({
-        ac,
-        roles,
-      }),
-      bearer(),
       openAPI({
         disableDefaultReference: true,
       }),
@@ -101,10 +86,6 @@ function mapUser(u: InferredAuthSession["user"]): AuthUser {
     email: u.email,
     emailVerified: u.emailVerified,
     image: u.image ?? null,
-    role: u.role ?? null,
-    banned: Boolean(u.banned),
-    banReason: u.banReason ?? null,
-    banExpires: u.banExpires ?? null,
     createdAt: u.createdAt,
     updatedAt: u.updatedAt,
   };
@@ -118,7 +99,6 @@ function mapSession(s: InferredAuthSession["session"]): AuthSession {
     expiresAt: s.expiresAt,
     ipAddress: s.ipAddress ?? null,
     userAgent: s.userAgent ?? null,
-    impersonatedBy: s.impersonatedBy ?? null,
   };
 }
 
@@ -138,21 +118,6 @@ export function createAuthAdapter(
         user: mapUser(res.user),
         session: mapSession(res.session),
       };
-    },
-
-    async hasPermission({ userId, role, permissions }) {
-      const normalizedPermissions = Object.fromEntries(
-        Object.entries(permissions).filter(([, actions]) => actions !== undefined),
-      ) as RbacPermissionMap;
-
-      const res = await auth.api.userHasPermission({
-        body: {
-          userId,
-          ...(role ? { role: role as AppRole } : {}),
-          permissions: normalizedPermissions,
-        },
-      });
-      return res.success;
     },
 
     async updateProfile(headers, input) {

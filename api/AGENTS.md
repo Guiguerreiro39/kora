@@ -14,7 +14,7 @@ Configured at the repo root. See [../AGENTS.md](../AGENTS.md).
 
 - **Uniform errors and payloads.** Throw `AppError` subclasses from `src/core/errors.ts` (`{ error: { code, message, requestId, details? } }`), return `201` on resource creation, and reject empty `PATCH {}` with `422`.
 
-- **Auth and ownership.** Use `requireAuth` and `requirePermission` with Better Auth `/api/auth/*`, enforce `:any` bypass permissions for cross-user queries, and return `404` on foreign resource IDs for non-privileged callers.
+- **Auth.** Single Learner with public sign-up disabled: `/api/v1/*` is guarded by `requireAuth` in `src/app.ts` using Better Auth cookie sessions (`/api/auth/*`); there is no RBAC or per-record ownership check.
 
 - **Ports and fallbacks.** Consume `AuthPort` and `RateLimiterPort` through `PlatformDeps` so zero-dependency `Adapter`s work identically in `development` and `test`.
 

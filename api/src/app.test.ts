@@ -108,7 +108,6 @@ describe("createApp global middleware stack", () => {
       logger: createLogger(env),
       auth: {
         getSession: async () => null,
-        hasPermission: async () => false,
         updateProfile: async () => {
           throw new Error("Not implemented");
         },
@@ -138,7 +137,6 @@ describe("createApp global middleware stack", () => {
 
   it("preserves AppType inference for hc<AppType> and exports typed AUTH_SECURITY", async () => {
     expect(AUTH_SECURITY).toEqual([
-      { bearerAuth: [] },
       { cookieAuth: [] },
     ]);
 
@@ -184,7 +182,6 @@ describe("createApp global middleware stack", () => {
       logger,
       auth: {
         getSession: async () => null,
-        hasPermission: async () => false,
         updateProfile: async () => {
           throw new Error("Not implemented");
         },
@@ -317,17 +314,17 @@ describe("createApp global middleware stack", () => {
     const userB = await ctx.seedUser({ email: "rlb@example.com" });
 
     for (let i = 0; i < 100; i++) {
-      const res = await ctx.client.api.v1.me.$get(undefined, { headers: userA.headers });
+      const res = await ctx.client.api.v1.me.$get(undefined, { headers: userA.cookieHeaders });
       expect(res.status).toBe(200);
       expect(res.headers.get("RateLimit-Policy")).toBe("100;w=60");
     }
 
     const userABlocked = await ctx.client.api.v1.me.$get(undefined, {
-      headers: { ...userA.headers, "X-Request-Id": "req-user-a-429" },
+      headers: { ...userA.cookieHeaders, "X-Request-Id": "req-user-a-429" },
     });
     expect(userABlocked.status).toBe(429);
 
-    const userBAllowed = await ctx.client.api.v1.me.$get(undefined, { headers: userB.headers });
+    const userBAllowed = await ctx.client.api.v1.me.$get(undefined, { headers: userB.cookieHeaders });
     expect(userBAllowed.status).toBe(200);
     expect(userBAllowed.headers.get("RateLimit")).toContain("remaining=99");
 

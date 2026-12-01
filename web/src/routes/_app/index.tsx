@@ -1,6 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { UserCheck } from "lucide-react";
-import { Badge } from "@/shared/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/shared/ui/card";
 
 export const Route = createFileRoute("/_app/")({
@@ -19,11 +18,6 @@ function DashboardPage() {
             <h1 className="font-display text-foreground text-3xl font-bold tracking-tight">
               tanstack-open-api
             </h1>
-            {user.role && (
-              <Badge className="text-xs font-bold uppercase" variant="outline">
-                {user.role}
-              </Badge>
-            )}
           </div>
           <p className="text-muted-foreground mt-1 text-sm">
             Welcome back,{" "}
@@ -52,10 +46,6 @@ function DashboardPage() {
           <div className="border-outline-variant/40 bg-surface-container-lowest rounded-xl border p-4">
             <span className="text-muted-foreground text-xs font-medium">Email Address</span>
             <p className="text-foreground mt-1 font-semibold">{user.email}</p>
-          </div>
-          <div className="border-outline-variant/40 bg-surface-container-lowest rounded-xl border p-4">
-            <span className="text-muted-foreground text-xs font-medium">Role</span>
-            <p className="text-foreground mt-1 font-semibold capitalize">{user.role || "viewer"}</p>
           </div>
         </CardContent>
       </Card>

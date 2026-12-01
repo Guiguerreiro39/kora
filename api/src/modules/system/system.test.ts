@@ -42,8 +42,7 @@ describe("system module", () => {
     const doc = await res.json();
     expect(doc.openapi).toBe("3.0.0");
     expect(doc.info.title).toBe("My API");
-    expect(doc.components?.securitySchemes).toMatchObject({
-      bearerAuth: { type: "http", scheme: "bearer" },
+    expect(doc.components?.securitySchemes).toEqual({
       cookieAuth: { type: "apiKey", in: "cookie", name: "better-auth.session_token" },
     });
     expect(doc.paths).toHaveProperty("/");

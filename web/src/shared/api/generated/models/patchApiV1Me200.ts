@@ -12,8 +12,6 @@ export type PatchApiV1Me200 = {
   emailVerified: boolean;
   /** @nullable */
   image: string | null;
-  /** @nullable */
-  role: string | null;
   createdAt: string;
   updatedAt: string;
 };

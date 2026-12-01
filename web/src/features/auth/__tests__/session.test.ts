@@ -41,7 +41,6 @@ describe("authSessionQueryOptions & useAuthSession", () => {
       id: "u-123",
       name: "Jane Doe",
       email: "jane@example.com",
-      role: "admin" as const,
     };
     mockAuthSession(testUser);
 
@@ -56,30 +55,25 @@ describe("authSessionQueryOptions & useAuthSession", () => {
     expect(result.current.isAuthenticated).toBe(true);
     expect(result.current.user?.id).toBe("u-123");
     expect(result.current.user?.email).toBe("jane@example.com");
-    expect(result.current.user?.role).toBe("admin");
 
     expect(spyObs.currentUser).toEqual({
       id: "u-123",
       email: "jane@example.com",
-      role: "admin",
     });
   });
 
-  it("forwards SSR cookie and authorization headers to Better Auth endpoint", async () => {
+  it("forwards SSR cookie header to Better Auth endpoint", async () => {
     let capturedCookie: string | null = null;
-    let capturedAuth: string | null = null;
 
     server.use(
       http.get("*/api/auth/get-session", ({ request }) => {
         capturedCookie = request.headers.get("cookie");
-        capturedAuth = request.headers.get("authorization");
         return HttpResponse.json({
           user: {
             id: "u-ssr",
             name: "SSR User",
             email: "ssr@example.com",
             emailVerified: true,
-            role: "member",
             image: null,
             createdAt: new Date().toISOString(),
             updatedAt: new Date().toISOString(),
@@ -99,17 +93,10 @@ describe("authSessionQueryOptions & useAuthSession", () => {
     // biome-ignore lint/suspicious/noDocumentCookie: Simulating browser cookie for SSR header forwarding
     document.cookie = "better-auth.session_token=test-token-123";
 
-    const sessionRes = await authClient.getSession({
-      fetchOptions: {
-        headers: {
-          authorization: "Bearer test-jwt-token",
-        },
-      },
-    });
+    const sessionRes = await authClient.getSession();
 
     expect(sessionRes.data?.user.id).toBe("u-ssr");
     expect(capturedCookie).toBe("better-auth.session_token=test-token-123");
-    expect(capturedAuth).toBe("Bearer test-jwt-token");
   });
 
   it("handles unauthenticated state and clears observability user context", async () => {

@@ -18,7 +18,6 @@ export interface AppShellProps {
     name?: string | null;
     email?: string | null;
     image?: string | null;
-    role?: string | null;
   } | null;
   className?: string;
 }

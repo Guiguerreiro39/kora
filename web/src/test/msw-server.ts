@@ -5,7 +5,6 @@ export interface TestAuthUser {
   id: string;
   name: string;
   email: string;
-  role?: "admin" | "member" | "viewer" | "user" | string;
   image?: string | null;
 }
 
@@ -70,7 +69,6 @@ export function mockAuthSession(user: TestAuthUser | null) {
         name: user.name,
         email: user.email,
         emailVerified: true,
-        role: user.role ?? "user",
         image: user.image ?? null,
         createdAt: now,
         updatedAt: now,

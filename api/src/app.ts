@@ -8,6 +8,7 @@ import { requestId } from "hono/request-id";
 import { secureHeaders } from "hono/secure-headers";
 import { timeout } from "hono/timeout";
 
+import { requireAuth } from "@/core/auth/middlewares";
 import { createErrorHandler, notFoundHandler, PayloadTooLargeError } from "@/core/errors";
 import { createRouter } from "@/core/http";
 import { createHttpLogger } from "@/core/logger";
@@ -86,7 +87,8 @@ export function createApp(deps: PlatformDeps) {
 
   const apiV1 = $(
     createRouter()
-      .use("*", createApiRateLimiter(deps)),
+      .use("*", createApiRateLimiter(deps))
+      .use("*", requireAuth(deps.auth)),
   )
     .route("/", createAuthModule(deps));
 

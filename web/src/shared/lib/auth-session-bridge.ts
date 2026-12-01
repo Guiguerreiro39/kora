@@ -5,7 +5,6 @@ export interface SessionData {
     id: string;
     name?: string;
     email?: string;
-    role?: string;
     [key: string]: unknown;
   } | null;
   session?: unknown;

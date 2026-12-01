@@ -7,7 +7,7 @@ Production-ready full-stack React 19 frontend starter kit built on TanStack Star
 - **Framework & Routing**: [TanStack Start](https://tanstack.com/start) (React 19 SSR) + [TanStack Router](https://tanstack.com/router) with pathless guards and search validation.
 - **State & Forms**: [TanStack Query](https://tanstack.com/query) (isomorphic hydration) + [TanStack Form](https://tanstack.com/form) with Effect StandardSchemaV1.
 - **Contract & Errors**: [Effect](https://effect.website) typed schemas, 11 status `Data.TaggedError` classes, and dual-target [Orval](https://orval.dev) generation.
-- **Authentication**: [Better Auth](https://better-auth.com) isomorphic cookie/bearer forwarding with pathless route guards.
+- **Authentication**: [Better Auth](https://better-auth.com) isomorphic cookie forwarding with pathless route guards.
 - **Design System**: [Tailwind CSS v4](https://tailwindcss.com) semantic tokens, [shadcn/ui](https://ui.shadcn.com) catalog, OKLCH presets, and tactile elevation.
 - **Quality & Testing**: [Biome 2](https://biomejs.dev) lint/format guardrails, [Vitest](https://vitest.dev) 4 boundary harness, and [MSW](https://mswjs.io) v2.
 - **Observability**: Pluggable `ObservabilityPort` (Console / Noop / Spy) with W3C `traceparent` and `X-Request-Id` trace correlation.

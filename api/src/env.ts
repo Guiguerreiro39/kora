@@ -112,6 +112,8 @@ const RawEnvSchema = z.object({
   TRUST_PROXY: z.preprocess(parseBooleanEnv, z.boolean().default(false)),
   RATE_LIMIT_ENABLED: z.preprocess(parseBooleanEnv, z.boolean().optional()),
   ROADMAP_PATH: z.preprocess(emptyToUndefined, z.string().trim().min(1).default("./roadmap.json")),
+  LEARNER_EMAIL: z.preprocess(emptyToUndefined, z.string().trim().pipe(z.email()).optional()),
+  LEARNER_PASSWORD: z.preprocess(emptyToUndefined, z.string().min(12).optional()),
 });
 
 export interface Env {
@@ -130,6 +132,8 @@ export interface Env {
   TRUST_PROXY: boolean;
   RATE_LIMIT_ENABLED: boolean;
   ROADMAP_PATH: string;
+  LEARNER_EMAIL?: string;
+  LEARNER_PASSWORD?: string;
 }
 
 export interface EnvOverrides extends Partial<Record<keyof Env, string | number | boolean | string[] | undefined>> {}
@@ -240,6 +244,8 @@ export const EnvSchema = RawEnvSchema.transform((input, ctx): Env => {
     TRUST_PROXY: input.TRUST_PROXY,
     RATE_LIMIT_ENABLED: rateLimitEnabled,
     ROADMAP_PATH: input.ROADMAP_PATH,
+    LEARNER_EMAIL: input.LEARNER_EMAIL,
+    LEARNER_PASSWORD: input.LEARNER_PASSWORD,
   };
 });
 

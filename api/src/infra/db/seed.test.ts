@@ -1,14 +1,13 @@
-import { eq } from "drizzle-orm";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { parseEnv } from "@/env";
-import { createAuthAdapter } from "@/infra/auth";
+import { createBetterAuth } from "@/infra/auth";
 import { createDb } from "@/infra/db/client";
 import { migrateDatabase } from "@/infra/db/migrate";
 import { user as userTable } from "@/infra/db/schema";
-import { DEFAULT_SEED_USERS, hasForceFlag, seedDatabase } from "@/infra/db/seed";
+import { requireLearnerCredentials, seedLearner } from "@/infra/db/seed";
 
-describe("database seeding", () => {
+describe("learner seeding", () => {
   const cleanups: Array<() => Promise<void>> = [];
 
   afterEach(async () => {
@@ -17,66 +16,140 @@ describe("database seeding", () => {
     }
   });
 
-  it("parses --force CLI flag", () => {
-    expect(hasForceFlag([])).toBe(false);
-    expect(hasForceFlag(["--verbose"])).toBe(false);
-    expect(hasForceFlag(["--force"])).toBe(true);
-  });
-
-  it("refuses seeding in production unless force is true", async () => {
-    const prodEnv = parseEnv({
-      NODE_ENV: "production",
-      DATABASE_URL: ":memory:",
-      BETTER_AUTH_SECRET: "a-very-long-and-secure-production-secret-32chars",
-      BETTER_AUTH_URL: "https://api.example.com",
-    });
-    const { db, close } = createDb(prodEnv);
-    cleanups.push(close);
-    await migrateDatabase(db);
-    const { auth } = createAuthAdapter(prodEnv, db);
-
-    await expect(seedDatabase({ env: prodEnv, db, auth })).rejects.toThrow(/--force/);
-    const rowsBefore = await db.select().from(userTable);
-    expect(rowsBefore).toHaveLength(0);
-
-    const forced = await seedDatabase({ env: prodEnv, db, auth, force: true });
-    expect(forced.created).toEqual(DEFAULT_SEED_USERS.map(u => u.email));
-    expect(forced.skipped).toEqual([]);
-  });
-
-  it("seeds admin and user idempotently with working Better Auth credentials", async () => {
+  it("creates the Learner on first run with working Better Auth credentials", async () => {
     const env = parseEnv({ NODE_ENV: "test", DATABASE_URL: ":memory:" });
     const { db, close } = createDb(env);
     cleanups.push(close);
     await migrateDatabase(db);
-    const { auth } = createAuthAdapter(env, db);
 
-    const firstRun = await seedDatabase({ env, db, auth });
-    expect(firstRun.created).toEqual(DEFAULT_SEED_USERS.map(u => u.email));
-    expect(firstRun.skipped).toEqual([]);
+    const seedAuth = createBetterAuth(env, db, { allowSignUp: true });
+    const result = await seedLearner({
+      db,
+      auth: seedAuth,
+      email: "learner@example.com",
+      password: "CorrectHorseBattery1!",
+    });
 
-    const secondRun = await seedDatabase({ env, db, auth });
-    expect(secondRun.created).toEqual([]);
-    expect(secondRun.skipped).toEqual(DEFAULT_SEED_USERS.map(u => u.email));
+    expect(result).toEqual({
+      status: "created",
+      email: "learner@example.com",
+    });
 
-    const allUsers = await db.select().from(userTable);
-    expect(allUsers).toHaveLength(DEFAULT_SEED_USERS.length);
+    const rows = await db.select().from(userTable);
+    expect(rows).toHaveLength(1);
+    expect(rows[0].email).toBe("learner@example.com");
+    expect(rows[0].name).toBe("Learner");
 
-    const [adminRow] = await db
-      .select()
-      .from(userTable)
-      .where(eq(userTable.email, DEFAULT_SEED_USERS[0].email));
-    expect(adminRow.role).toBe("admin");
-    expect(adminRow.emailVerified).toBe(true);
-
-    // Verify seeded credentials work for real Better Auth sign-in
-    const signIn = await auth.api.signInEmail({
+    const appAuth = createBetterAuth(env, db);
+    const signIn = await appAuth.api.signInEmail({
       body: {
-        email: DEFAULT_SEED_USERS[0].email,
-        password: DEFAULT_SEED_USERS[0].password,
+        email: "learner@example.com",
+        password: "CorrectHorseBattery1!",
       },
     });
-    expect(signIn.user.email).toBe(DEFAULT_SEED_USERS[0].email);
+    expect(signIn.user.email).toBe("learner@example.com");
     expect(signIn.token).toBeTruthy();
+  });
+
+  it("skips on subsequent runs without overwriting the Learner password", async () => {
+    const env = parseEnv({ NODE_ENV: "test", DATABASE_URL: ":memory:" });
+    const { db, close } = createDb(env);
+    cleanups.push(close);
+    await migrateDatabase(db);
+
+    const seedAuth = createBetterAuth(env, db, { allowSignUp: true });
+    const first = await seedLearner({
+      db,
+      auth: seedAuth,
+      email: "learner@example.com",
+      password: "OriginalPassword123!",
+    });
+    expect(first).toEqual({
+      status: "created",
+      email: "learner@example.com",
+    });
+
+    const second = await seedLearner({
+      db,
+      auth: seedAuth,
+      email: "learner@example.com",
+      password: "DifferentPassword456!",
+    });
+    expect(second).toEqual({
+      status: "skipped",
+      email: "learner@example.com",
+    });
+
+    expect(await db.select().from(userTable)).toHaveLength(1);
+
+    const appAuth = createBetterAuth(env, db);
+    const signInOriginal = await appAuth.api.signInEmail({
+      body: {
+        email: "learner@example.com",
+        password: "OriginalPassword123!",
+      },
+    });
+    expect(signInOriginal.user.email).toBe("learner@example.com");
+
+    await expect(appAuth.api.signInEmail({
+      body: {
+        email: "learner@example.com",
+        password: "DifferentPassword456!",
+      },
+    })).rejects.toThrow();
+  });
+
+  it("normalizes email casing when checking for an existing Learner", async () => {
+    const env = parseEnv({ NODE_ENV: "test", DATABASE_URL: ":memory:" });
+    const { db, close } = createDb(env);
+    cleanups.push(close);
+    await migrateDatabase(db);
+
+    const seedAuth = createBetterAuth(env, db, { allowSignUp: true });
+    const first = await seedLearner({
+      db,
+      auth: seedAuth,
+      email: "Me@Example.com",
+      password: "OriginalPassword123!",
+    });
+    expect(first).toEqual({
+      status: "created",
+      email: "me@example.com",
+    });
+
+    const second = await seedLearner({
+      db,
+      auth: seedAuth,
+      email: "me@example.com",
+      password: "OriginalPassword123!",
+    });
+    expect(second).toEqual({
+      status: "skipped",
+      email: "me@example.com",
+    });
+
+    expect(await db.select().from(userTable)).toHaveLength(1);
+  });
+
+  it("requires both LEARNER_EMAIL and LEARNER_PASSWORD in requireLearnerCredentials", () => {
+    const expectedMessage = "LEARNER_EMAIL and LEARNER_PASSWORD must be set to seed the Learner";
+
+    expect(() => requireLearnerCredentials({
+      LEARNER_EMAIL: undefined,
+      LEARNER_PASSWORD: "CorrectHorseBattery1!",
+    })).toThrow(new Error(expectedMessage));
+
+    expect(() => requireLearnerCredentials({
+      LEARNER_EMAIL: "learner@example.com",
+      LEARNER_PASSWORD: undefined,
+    })).toThrow(new Error(expectedMessage));
+
+    expect(requireLearnerCredentials({
+      LEARNER_EMAIL: "learner@example.com",
+      LEARNER_PASSWORD: "CorrectHorseBattery1!",
+    })).toEqual({
+      email: "learner@example.com",
+      password: "CorrectHorseBattery1!",
+    });
   });
 });

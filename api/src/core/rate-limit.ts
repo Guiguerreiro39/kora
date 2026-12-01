@@ -86,9 +86,9 @@ export function rateLimitByUserOrIp(
 ): (c: Context<AppBindings>) => Promise<string> {
   return async (c) => {
     let user = c.get("user");
-    if (!user && (c.req.header("authorization") || c.req.header("cookie"))) {
+    if (!user && c.req.header("cookie")) {
       const resolved = await deps.auth.getSession(c.req.raw.headers);
-      if (resolved && !resolved.user.banned) {
+      if (resolved) {
         c.set("user", resolved.user);
         c.set("session", resolved.session);
         user = resolved.user;

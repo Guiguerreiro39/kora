@@ -12,7 +12,6 @@ export const AuthUserSchema = Schema.Struct({
   name: Schema.String,
   email: Schema.String,
   emailVerified: Schema.optionalWith(Schema.Boolean, { default: () => false }),
-  role: Schema.optionalWith(Schema.String, { default: () => "viewer" }),
   image: Schema.optionalWith(Schema.NullOr(Schema.String), { default: () => null }),
   createdAt: Schema.optional(DateOrString),
   updatedAt: Schema.optional(DateOrString),
@@ -52,7 +51,6 @@ export function syncObservabilityUser(
     obs.setUserContext({
       id: user.id,
       email: user.email,
-      role: user.role,
     });
   } else {
     obs.clearUserContext();
@@ -65,11 +63,8 @@ export const fetchAuthSession = createIsomorphicFn()
     try {
       const { getRequestHeader } = await import("@tanstack/react-start/server");
       const cookie = getRequestHeader("cookie");
-      const authorization = getRequestHeader("authorization");
-      if (cookie || authorization) {
-        headers = {};
-        if (cookie) headers.cookie = cookie;
-        if (authorization) headers.authorization = authorization;
+      if (cookie) {
+        headers = { cookie };
       }
     } catch {
       // Outside active StartEvent
