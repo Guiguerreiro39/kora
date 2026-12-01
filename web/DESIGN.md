@@ -175,7 +175,7 @@ Components compose depth and emphasis through semantic surface tiers rather than
   - `surface-container` (`#f3ede9`): Muted pills (`bg-muted`), subtle code/metric blocks, and hover containers.
   - `surface-container-high` & `highest` (`#ede7e3` / `#e7e1de`): Active filter chips, table headers, and nested wells.
 - **Primary (`bg-primary`, `text-primary`, `bg-primary-container`, `text-on-primary-container`)**: Primary CTAs, active navigation indicators, focus rings (`ring-ring`), and key highlights.
-- **Secondary (`bg-secondary`, `bg-secondary-container`, `text-on-secondary-container`)**: Completed states, interactive checkboxes, secondary actions, and resource scope badges.
+- **Secondary (`bg-secondary`, `bg-secondary-container`, `text-on-secondary-container`)**: Completed states and secondary actions.
 - **Tertiary (`bg-tertiary`, `bg-tertiary-container`, `text-on-tertiary-container`, `bg-tertiary-fixed`)**: Highlights, featured callouts, and accent badges.
 - **Status Tokens (`destructive`, `success`, `warning`, `info`)**: Every status provides `<status>`, `<status>-foreground`, `<status>-container`, and `on-<status>-container` tokens. Always pair status colors with `lucide-react` iconography and text labels (never color alone).
 - **Text & Outlines (`text-foreground` / `text-on-surface`, `text-muted-foreground` / `text-on-surface-variant`, `border-outline`, `border-outline-variant/40`)**: High-contrast primary copy (`>= 4.5:1`), warm muted metadata, and subtle structural borders.
@@ -184,7 +184,7 @@ Components compose depth and emphasis through semantic surface tiers rather than
 
 - **Font Families**:
   - `--font-sans` (`font-sans`) & `--font-display` (`font-display`): `Quicksand` (`400`, `500`, `600`, `700`) in `warm-tactile`, switching automatically to `Plus Jakarta Sans` in `editorial-slate`.
-  - `--font-mono` (`font-mono`): `JetBrains Mono` for request IDs, trace IDs, SSE event logs, file sizes/hashes, and code snippets.
+  - `--font-mono` (`font-mono`): `JetBrains Mono` for request IDs, trace IDs, and code snippets.
 - **Semantic Typography Utilities (defined in `@theme inline`)**:
   - **Display & Headlines (`text-display-lg`, `text-headline-xl`, `text-headline-lg`, `text-headline-md`, `text-headline-sm`, `text-title-md`)**: Bold/semi-bold with tight editorial tracking (`-0.02em` on display/XL).
   - **Body (`text-body-lg`, `text-body-md`, `text-body-sm`)**: Effortless reading rhythm (`1.5`–`1.55` line height).
@@ -196,7 +196,7 @@ Components compose depth and emphasis through semantic surface tiers rather than
 - **Tactile Utilities (`@utility` in `src/styles/theme.css`)**:
   - `shadow-tactile`: Static offset shadow (`var(--shadow-tactile)`) for elevated cards and containers.
   - `interactive-tactile`: Interactive elevation with smooth `0.15s cubic-bezier(0.2, 0, 0, 1)` transition that lifts on `:hover:not(:disabled)` (`var(--shadow-tactile-hover)` + `translate(var(--tactile-hover-translate-x), var(--tactile-hover-translate-y))`) and presses into the surface on `:active:not(:disabled)` (`var(--shadow-tactile-active)` + `translate(var(--tactile-active-translate-x), var(--tactile-active-translate-y))`).
-  - `shadow-(--inset-shadow-input)`: Subtle inset depth on text inputs, textareas, and select triggers.
+  - `shadow-(--inset-shadow-input)`: Subtle inset depth on text inputs.
 - **Native Browser UI & Dark Mode**:
   - `<meta name="color-scheme" content="light dark">` in `<head>` + `color-scheme: light` on `:root` and `color-scheme: dark` on `.dark` (with `accent-color: var(--primary)`) keep browser scrollbars, form controls, and viewport canvas synchronized.
   - A synchronous inline `<script>` in `src/routes/__root.tsx` applies stored `theme-mode` (`"system" | "light" | "dark"`) and `theme-preset` before first paint to prevent FOUC.
@@ -210,9 +210,4 @@ Components compose depth and emphasis through semantic surface tiers rather than
   - `outline`: `border border-outline-variant/60 bg-surface-container-lowest text-foreground rounded-xl interactive-tactile hover:bg-surface-container`
   - `destructive`: `bg-destructive text-destructive-foreground rounded-xl font-bold interactive-tactile hover:bg-destructive/90`
 - **Cards (`src/shared/ui/card.tsx`)**: `rounded-2xl border border-outline-variant/40 bg-card text-card-foreground shadow-tactile` (never `rounded-none`).
-- **Inputs & Form Controls (`src/shared/ui/input.tsx`, `textarea.tsx`, `select.tsx`)**: `rounded-xl border border-input bg-surface-container-lowest text-foreground shadow-(--inset-shadow-input) focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/25`.
-- **Interactive Checkboxes & Task Rows**: `border-2 border-outline rounded-lg data-checked:bg-secondary data-checked:border-secondary data-checked:text-secondary-foreground`; completed task cards shift to `bg-surface-container-low border-secondary-container` with `line-through decoration-primary`.
-- **Live SSE Status & File Dropzones**:
-  - Live connection badge uses semantic status containers (`bg-success-container text-on-success-container` when `"connected"`, `bg-warning-container text-on-warning-container` when `"connecting"`, `bg-destructive-container text-on-destructive-container` when `"error"`).
-  - File upload dropzone uses `rounded-2xl border-2 border-dashed border-outline-variant/60 bg-surface-container-low hover:border-primary hover:bg-surface-container transition-colors`.
-- **Bento Showcase Grid**: Responsive 1/2/3-column grid (`rounded-3xl p-6 bg-card border border-outline-variant/40 shadow-tactile`) demonstrating live theme preset switching, color tokens, typography scale, form controls, charts, overlays, and feedback states.
+- **Inputs & Form Controls (`src/shared/ui/input.tsx`)**: `rounded-xl border border-input bg-surface-container-lowest text-foreground shadow-(--inset-shadow-input) focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/25`.

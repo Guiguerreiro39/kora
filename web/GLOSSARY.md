@@ -9,7 +9,7 @@ One of the four top-level horizontal tiers in the Feature-Sliced Design hierarch
 _Avoid_: Tier, bucket, package
 
 **Feature Slice**:
-A self-contained vertical capability (`auth`, `tasks`, `files`, `showcase`) inside the `features` layer that owns the user-facing workflows, API bindings, and state for one domain area.
+A self-contained vertical capability (`auth`) inside the `features` layer that owns the user-facing workflows, API bindings, and state for one domain area.
 _Avoid_: Feature module, domain module, plugin, service
 
 **Segment**:
@@ -25,20 +25,12 @@ A driver-agnostic Effect service interface in `shared` (such as `ObservabilityPo
 _Avoid_: Client, gateway, provider
 
 **Adapter**:
-A concrete implementation of a `Port` (such as Sentry, Datadog, Console, Noop, or Composite) wired into the Effect runtime at the `Composition Root`.
+A concrete implementation of a `Port` (such as Console, Noop, Spy, or Composite) wired into the Effect runtime at the `Composition Root`.
 _Avoid_: Driver, plugin, mock (reserve mock for test-framework spies)
 
 **Contract**:
 A declarative binding (`FunctionDescriptor` created via `defineContract`) that pairs an OpenAPI operation, its generated Effect `Schema`, and its error decoder to bridge Orval's transport hooks with Effect's typed error channel.
 _Avoid_: DTO, endpoint wrapper, service method
-
-**Resource Scope**:
-The visibility and action boundary (`own` vs `all`, governed by owner matching versus `:any` role permissions) applied to user-owned domain entities (`tasks` and `files`).
-_Avoid_: Filter mode, tenant, view mode
-
-**Live Query**:
-A TanStack Query cache entry synchronized with a server-sent event (`SSE`) stream that hydrates and updates via Effect-validated `init` and `update` snapshots rather than polling.
-_Avoid_: Subscription, polling query, websocket channel
 
 **Defect**:
 An unexpected runtime or contract failure (`5xx` server responses, `UnknownError` transport failures, `SchemaDecodeError` contract drift, or uncaught React render/hydration errors) reported to `ObservabilityPort` as an actionable alert, distinct from expected `4xx` domain errors handled in UI flows.
@@ -56,10 +48,6 @@ _Avoid_: Skin, component theme prop, stylesheet fork
 A context-bound form control in `src/shared/ui/form.tsx` (registered via `createFormHook` over `shadcn/ui`'s `Field` slots) that pairs Effect `StandardSchemaV1` validation issues with post-interaction `aria-invalid` and conditional `aria-describedby` error links without per-field boilerplate.
 _Avoid_: RHF controller, raw input wrapper, form field hook
 
-**Presigned Upload**:
-A three-step file transfer workflow (`POST /api/v1/files/presign` creating a `"pending"` record, direct `PUT` of bytes to the signed storage URL `/_storage/object` or S3, and `POST /api/v1/files/{id}/complete` verifying magic bytes and promoting the record to `"ready"`).
-_Avoid_: Two-step upload, chunked upload, direct S3 upload
-
 **Test Harness**:
-The boundary-interception test assembly in `src/test/` (`renderAppRoutes`, `renderWithProviders`, MSW `msw-server`, `MockEventSource`, `MockXMLHttpRequest`, and `SpyObservabilityAdapter`) that mounts the real `Composition Root` and replaces external I/O without internal `vi.mock()` calls.
+The boundary-interception test assembly in `src/test/` (`renderAppRoutes`, `renderWithProviders`, MSW `msw-server`, and `SpyObservabilityAdapter`) that mounts the real `Composition Root` and replaces external I/O without internal `vi.mock()` calls.
 _Avoid_: Mock wrapper, shallow renderer, module mock suite

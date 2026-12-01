@@ -5,12 +5,12 @@ Production-ready full-stack React 19 frontend starter kit built on TanStack Star
 ## Tech Stack Highlights
 
 - **Framework & Routing**: [TanStack Start](https://tanstack.com/start) (React 19 SSR) + [TanStack Router](https://tanstack.com/router) with pathless guards and search validation.
-- **State & Forms**: [TanStack Query](https://tanstack.com/query) (isomorphic hydration, SSE live queries) + [TanStack Form](https://tanstack.com/form) with Effect StandardSchemaV1.
+- **State & Forms**: [TanStack Query](https://tanstack.com/query) (isomorphic hydration) + [TanStack Form](https://tanstack.com/form) with Effect StandardSchemaV1.
 - **Contract & Errors**: [Effect](https://effect.website) typed schemas, 11 status `Data.TaggedError` classes, and dual-target [Orval](https://orval.dev) generation.
-- **Authentication & RBAC**: [Better Auth](https://better-auth.com) isomorphic cookie/bearer forwarding with fine-grained `<Can />` authorization.
+- **Authentication**: [Better Auth](https://better-auth.com) isomorphic cookie/bearer forwarding with pathless route guards.
 - **Design System**: [Tailwind CSS v4](https://tailwindcss.com) semantic tokens, [shadcn/ui](https://ui.shadcn.com) catalog, OKLCH presets, and tactile elevation.
 - **Quality & Testing**: [Biome 2](https://biomejs.dev) lint/format guardrails, [Vitest](https://vitest.dev) 4 boundary harness, and [MSW](https://mswjs.io) v2.
-- **Observability**: Pluggable `ObservabilityPort` (Sentry / Datadog) with W3C `traceparent` and `X-Request-Id` trace correlation.
+- **Observability**: Pluggable `ObservabilityPort` (Console / Noop / Spy / Composite) with W3C `traceparent` and `X-Request-Id` trace correlation.
 - **Release & Governance**: [Release-Please](https://github.com/googleapis/release-please) automated semver/changelog, [Lefthook](https://github.com/evilmartians/lefthook) + [Commitlint](https://commitlint.js.org) git hooks, multi-arch GHCR containers with [SLSA](https://slsa.dev) provenance, and [Renovate](https://docs.renovatebot.com) grouping.
 
 ## Quickstart
@@ -46,19 +46,15 @@ Organized under Feature-Sliced Design (`src/app` -> `src/routes` -> `src/feature
 ```text
 src/routes/
 ├── __root.tsx          # Root shell, HTML document, theme provider, router devtools
-├── login.tsx           # Public login feature slice (authClient, credential forms)
-├── showcase.tsx        # Design system showcase, OKLCH token preview, tactile components
-└── _app.tsx            # Pathless authenticated layout, SSR session guard, RBAC context
-    ├── _app/index.tsx  # Dashboard landing view and route redirection
-    ├── _app/tasks.tsx  # Realtime SSE tasks slice (tasks) with optimistic mutation buffering
-    └── _app/files.tsx  # File management slice (files) with multipart and presigned uploads
+├── login.tsx           # Public login route (authClient, credential forms)
+└── _app.tsx            # Pathless authenticated layout and SSR session guard
+    └── _app/index.tsx  # Signed-in dashboard landing view
 ```
 
 ## Documentation
 
-- [Architecture Guide](docs/architecture.md): Runtime composition, FSD layers, Effect contracts, SSE, and telemetry.
+- [Architecture Guide](docs/architecture.md): Runtime composition, FSD layers, Effect contracts, and telemetry.
 - [Development & Playbooks](docs/development.md): 3 dev modes, 4 onboarding playbooks, 7-step scaffolding, and env vars.
 - [Design System & Tokens](DESIGN.md): Semantic OKLCH tokens, tactile elevation, and typography.
 - [Domain Glossary](GLOSSARY.md): Ubiquitous language and domain definitions.
 - [Architecture Decision Records](docs/adr/): Accepted ADRs (`ADR-0001` through `ADR-0010`).
-- [Runtime Verification](.agents/skills/verify-tanstack-open-api/SKILL.md): Automated verification skill and feature flows.
