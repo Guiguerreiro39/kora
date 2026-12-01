@@ -1,0 +1,120 @@
+import * as React from "react";
+import {
+  isEmptyHome,
+  isRoadmapComplete,
+  selectCurrentPhase,
+  selectCurrentStep,
+  selectFirstStep,
+  selectPhaseLede,
+  selectRemainingInPhaseLabel,
+  selectThenSteps,
+} from "@/features/progress/model/selectors";
+import { EmptyHome } from "@/features/progress/ui/empty-home";
+import { HomeSkeleton } from "@/features/progress/ui/home-skeleton";
+import { Ledger } from "@/features/progress/ui/ledger";
+import { LoadError } from "@/features/progress/ui/load-error";
+import { NextStep } from "@/features/progress/ui/next-step";
+import { RoadmapSummary } from "@/features/progress/ui/roadmap-summary";
+import { SegmentedProgress } from "@/features/progress/ui/segmented-progress";
+import { ThenList } from "@/features/progress/ui/then-list";
+import { useGetApiV1Progress } from "@/shared/api/generated/endpoints";
+
+const SKELETON_DELAY_MS = 300;
+const MAIN_COLUMN_CLASS = "max-w-[var(--column)] min-w-0 flex-1";
+
+function useDelayedPending(isPending: boolean, delayMs: number): boolean {
+  const [visible, setVisible] = React.useState(false);
+
+  React.useEffect(() => {
+    if (!isPending) {
+      setVisible(false);
+      return;
+    }
+
+    const timer = setTimeout(() => {
+      setVisible(true);
+    }, delayMs);
+
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [isPending, delayMs]);
+
+  return isPending && visible;
+}
+
+export function HomePage() {
+  const { data: progress, isError, isPending, refetch } = useGetApiV1Progress();
+  const showSkeleton = useDelayedPending(isPending, SKELETON_DELAY_MS);
+
+  if (isError) {
+    return (
+      <main className={MAIN_COLUMN_CLASS}>
+        <LoadError
+          onReload={() => {
+            void refetch();
+          }}
+        />
+      </main>
+    );
+  }
+
+  if (isPending || !progress) {
+    return <main className={MAIN_COLUMN_CLASS}>{showSkeleton ? <HomeSkeleton /> : null}</main>;
+  }
+
+  if (isRoadmapComplete(progress)) {
+    return (
+      <>
+        <main className={MAIN_COLUMN_CLASS}>
+          <h1 className="text-ink text-xl font-semibold tracking-[-0.02em] text-balance md:text-2xl">
+            Roadmap complete
+          </h1>
+          <RoadmapSummary totals={progress.totals} />
+        </main>
+        <Ledger totals={progress.totals} />
+      </>
+    );
+  }
+
+  if (isEmptyHome(progress)) {
+    return (
+      <>
+        <main className={MAIN_COLUMN_CLASS}>
+          <EmptyHome firstStep={selectFirstStep(progress)} />
+        </main>
+        <Ledger totals={progress.totals} />
+      </>
+    );
+  }
+
+  const phase = selectCurrentPhase(progress);
+  const currentStep = selectCurrentStep(progress);
+  const lede = selectPhaseLede(progress);
+  const thenSteps = selectThenSteps(progress);
+  const remainingLabel = selectRemainingInPhaseLabel(progress);
+
+  if (!phase || !currentStep) {
+    return null;
+  }
+
+  return (
+    <>
+      <main className={MAIN_COLUMN_CLASS}>
+        <h1 className="text-ink text-xl font-semibold tracking-[-0.02em] text-balance md:text-2xl">
+          {phase.title}
+        </h1>
+        {lede ? <p className="text-graphite mt-1 text-pretty">{lede}</p> : null}
+        <SegmentedProgress
+          done={phase.done}
+          label={`Phase ${phase.number} progress`}
+          total={phase.total}
+        />
+        <NextStep phaseTotal={phase.total} step={currentStep} />
+        <ThenList remainingLabel={remainingLabel} steps={thenSteps} />
+        <RoadmapSummary totals={progress.totals} />
+      </main>
+      <Ledger totals={progress.totals} />
+    </>
+  );
+}

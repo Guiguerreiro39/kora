@@ -728,3 +728,32 @@ export const progressFixture: ProgressView = {
   },
   badges: [],
 };
+
+export const emptyProgressFixture: ProgressView = {
+  ...progressFixture,
+  totals: { xp: 0, done: 0, total: progressFixture.totals.total },
+  current: {
+    phaseId: progressFixture.phases[0].id,
+    stepId: progressFixture.phases[0].steps[0].id,
+  },
+  phases: progressFixture.phases.map((phase, index) => ({
+    ...phase,
+    done: 0,
+    isCurrent: index === 0,
+    steps: phase.steps.map((step) => ({ ...step, completedAt: null })),
+  })),
+  streak: {
+    ...progressFixture.streak,
+    current: 0,
+    longest: 0,
+    thisWeekCounted: false,
+    weeks: progressFixture.streak.weeks.map((week) => ({ ...week, counted: false })),
+  },
+  badges: [],
+};
+
+export const completeProgressFixture: ProgressView = {
+  ...progressFixture,
+  current: null,
+  phases: progressFixture.phases.map((phase) => ({ ...phase, isCurrent: false })),
+};

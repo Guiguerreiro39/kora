@@ -14,7 +14,10 @@ describe("app shell navigation", () => {
     const badges = await screen.findByRole("link", { name: /badges/i });
 
     expect(home).toBeInTheDocument();
-    expect(roadmap).toHaveTextContent("8/48");
+
+    await waitFor(() => {
+      expect(roadmap).toHaveTextContent("8/48");
+    });
     expect(badges).toHaveTextContent("0/8");
 
     await waitFor(() => {

@@ -50,12 +50,14 @@ Exercise each feature flow (see [features/README.md](./features/README.md) for p
 .agents/skills/verify-security-path/scripts/verify.sh drive login-page
 .agents/skills/verify-security-path/scripts/verify.sh drive session-redirect
 .agents/skills/verify-security-path/scripts/verify.sh drive sign-in
+.agents/skills/verify-security-path/scripts/verify.sh drive home
 ```
 
 Feature guides:
 - [features/login-page.md](./features/login-page.md) — SSR `/login` HTML check plus headless Chrome/Chromium screenshot and DOM form assertions when available.
 - [features/session-redirect.md](./features/session-redirect.md) — Unauthenticated `GET /` redirect to `/login` (or inline login SSR).
 - [features/sign-in.md](./features/sign-in.md) — Better Auth email sign-in via Vite proxy, authenticated SSR `GET /`, and `GET http://localhost:9999/api/v1/me`.
+- [features/home.md](./features/home.md) — Signed-in `GET /api/v1/progress` on a fresh seed is the empty Home (Step 1 current, 0 Completions).
 
 ## Evidence
 

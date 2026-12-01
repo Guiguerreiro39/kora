@@ -19,7 +19,7 @@ describe("Auth Routes & Guards", () => {
     });
 
     expect(router.state.location.pathname).toBe("/");
-    expect(await screen.findByRole("heading", { name: /^home$/i })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Learn the attacks" })).toBeInTheDocument();
     expect(screen.getByText("Security Path")).toBeInTheDocument();
   });
 
