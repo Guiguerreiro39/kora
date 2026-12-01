@@ -131,6 +131,38 @@ describe("learner seeding", () => {
     expect(await db.select().from(userTable)).toHaveLength(1);
   });
 
+  it("refuses to seed when a user already exists with a different email", async () => {
+    const env = parseEnv({ NODE_ENV: "test", DATABASE_URL: ":memory:" });
+    const { db, close } = createDb(env);
+    cleanups.push(close);
+    await migrateDatabase(db);
+
+    const seedAuth = createBetterAuth(env, db, { allowSignUp: true });
+    const first = await seedLearner({
+      db,
+      auth: seedAuth,
+      email: "learner@example.com",
+      password: "CorrectHorseBattery1!",
+    });
+    expect(first).toEqual({
+      status: "created",
+      email: "learner@example.com",
+    });
+
+    await expect(seedLearner({
+      db,
+      auth: seedAuth,
+      email: "other@example.com",
+      password: "CorrectHorseBattery1!",
+    })).rejects.toThrow(
+      "A user already exists with a different email; refusing to seed a second Learner",
+    );
+
+    const rows = await db.select().from(userTable);
+    expect(rows).toHaveLength(1);
+    expect(rows[0].email).toBe("learner@example.com");
+  });
+
   it("requires both LEARNER_EMAIL and LEARNER_PASSWORD in requireLearnerCredentials", () => {
     const expectedMessage = "LEARNER_EMAIL and LEARNER_PASSWORD must be set to seed the Learner";
 

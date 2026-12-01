@@ -30,6 +30,10 @@ export function createBetterAuth(
   const isSecureCookie = env.NODE_ENV === "production"
     || env.BETTER_AUTH_URL.startsWith("https://");
 
+  const plugins = env.NODE_ENV === "production"
+    ? []
+    : [openAPI({ disableDefaultReference: true })];
+
   return betterAuth({
     appName: env.APP_NAME,
     database: drizzleAdapter(db, {
@@ -39,6 +43,12 @@ export function createBetterAuth(
     secret: env.BETTER_AUTH_SECRET,
     baseURL: env.BETTER_AUTH_URL,
     trustedOrigins,
+    disabledPaths: [
+      "/reset-password",
+      "/request-password-reset",
+      "/verify-email",
+      "/send-verification-email",
+    ],
     emailAndPassword: {
       enabled: true,
       disableSignUp: !allowSignUp,
@@ -67,11 +77,7 @@ export function createBetterAuth(
     experimental: {
       joins: true,
     },
-    plugins: [
-      openAPI({
-        disableDefaultReference: true,
-      }),
-    ],
+    plugins,
   });
 }
 

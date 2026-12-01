@@ -332,6 +332,46 @@ describe("auth module, better auth endpoints, and scalar docs", () => {
     expect(healthRes.headers.get("content-security-policy")).toBeNull();
   });
 
+  it("returns 404 for disabled password-reset and email-verification paths", async () => {
+    const ctx = await createTestApp();
+    cleanups.push(ctx.cleanup);
+
+    const disabled = [
+      { method: "POST", path: "/api/auth/request-password-reset" },
+      { method: "POST", path: "/api/auth/reset-password" },
+      { method: "GET", path: "/api/auth/verify-email" },
+      { method: "POST", path: "/api/auth/send-verification-email" },
+    ] as const;
+
+    for (const { method, path: url } of disabled) {
+      const res = await ctx.app.request(url, {
+        method,
+        headers: { "content-type": "application/json" },
+        body: method === "GET" ? undefined : "{}",
+      });
+      expect(res.status, `${method} ${url}`).toBe(404);
+    }
+  });
+
+  it("gates /api/auth/open-api/generate-schema to non-production", async () => {
+    const ctx = await createTestApp({
+      NODE_ENV: "production",
+      DATABASE_URL: ":memory:",
+      BETTER_AUTH_SECRET: "production-secret-at-least-32-chars!",
+      BETTER_AUTH_URL: "http://localhost:9999",
+    });
+    cleanups.push(ctx.cleanup);
+
+    const authDocRes = await ctx.app.request("/api/auth/open-api/generate-schema");
+    expect(authDocRes.status).toBe(404);
+
+    const refRes = await ctx.app.request("/reference");
+    expect(refRes.status).toBe(200);
+    const html = await refRes.text();
+    expect(html).toContain("/doc");
+    expect(html).not.toContain("/api/auth/open-api/generate-schema");
+  });
+
   it("keeps src/modules/auth free of drizzle-orm and infra imports", () => {
     const authDir = path.join(process.cwd(), "src/modules/auth");
     const files = collectTsFiles(authDir);
