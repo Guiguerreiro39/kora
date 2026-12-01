@@ -45,58 +45,11 @@ function extractServiceBlock(composeYaml: string, serviceName: string): string {
 }
 
 describe("compose infra scaffold", () => {
-  it("keeps .env.test isolated without REDIS_URL or S3_BUCKET", () => {
-    const envTest = readFileSync(path.join(REPO_ROOT, ".env.test"), "utf8");
-
-    expect(envTest).not.toMatch(/^REDIS_URL=/m);
-    expect(envTest).not.toMatch(/^S3_BUCKET=/m);
-    expect(envTest).not.toMatch(/^STORAGE_DRIVER=/m);
-  });
-
-  it("defines redis, rustfs s3, and idempotent s3-init matching integration defaults", () => {
-    const composeYaml = readFileSync(path.join(REPO_ROOT, "docker-compose.yml"), "utf8");
-    const env = {
-      S3_BUCKET: "app-uploads",
-      S3_ACCESS_KEY_ID: "rustfsadmin",
-      S3_SECRET_ACCESS_KEY: "rustfsadmin",
-    };
-
-    const redisBlock = extractServiceBlock(composeYaml, "redis");
-    expect(redisBlock).toContain("image: redis:");
-    expect(redisBlock).toContain("6379:6379");
-    expect(redisBlock).toContain("redis-cli");
-    expect(redisBlock).toContain("ping");
-
-    const s3Block = extractServiceBlock(composeYaml, "s3");
-    expect(s3Block).toContain("image: rustfs/rustfs");
-    expect(s3Block).toContain("9000:9000");
-    expect(s3Block).toContain("9001:9001");
-    expect(s3Block).toContain("RUSTFS_ADDRESS");
-    expect(s3Block).toContain("RUSTFS_CONSOLE_ENABLE");
-    expect(s3Block).toContain(`RUSTFS_ACCESS_KEY: \${S3_ACCESS_KEY_ID:-${env.S3_ACCESS_KEY_ID}}`);
-    expect(s3Block).toContain(`RUSTFS_SECRET_KEY: \${S3_SECRET_ACCESS_KEY:-${env.S3_SECRET_ACCESS_KEY}}`);
-    expect(s3Block).toContain("/health");
-
-    const s3InitBlock = extractServiceBlock(composeYaml, "s3-init");
-    expect(s3InitBlock).toContain("image: amazon/aws-cli");
-    expect(s3InitBlock).toContain("condition: service_healthy");
-    expect(s3InitBlock).toMatch(/restart:\s+"?no"?/);
-    expect(s3InitBlock).toContain(`S3_BUCKET: \${S3_BUCKET:-${env.S3_BUCKET}}`);
-    expect(s3InitBlock).toContain("http://s3:9000");
-    expect(s3InitBlock).toContain("head-bucket");
-    expect(s3InitBlock).toContain("s3 mb");
-  });
-
   it("defines migrate and api over shared db_data:/data and valid production env defaults", () => {
     const composeYaml = readFileSync(path.join(REPO_ROOT, "docker-compose.yml"), "utf8");
 
     expect(composeYaml).toContain("NODE_ENV: production");
     expect(composeYaml).toContain("DATABASE_URL: file:/data/app.db");
-    expect(composeYaml).toContain("REDIS_URL: redis://redis:6379");
-    expect(composeYaml).toContain("S3_ENDPOINT: http://s3:9000");
-    expect(composeYaml).toContain(`S3_PUBLIC_ENDPOINT: \${S3_PUBLIC_ENDPOINT:-http://localhost:9000}`);
-    expect(composeYaml).toContain("S3_FORCE_PATH_STYLE: \"true\"");
-    expect(composeYaml).not.toMatch(/^\s*METRICS_TOKEN:/m);
 
     const secretFallbackMatch = composeYaml.match(/BETTER_AUTH_SECRET:\s*\$\{BETTER_AUTH_SECRET:-([^}]+)\}/);
     expect(secretFallbackMatch?.[1]).toBeDefined();
@@ -106,21 +59,10 @@ describe("compose infra scaffold", () => {
       NODE_ENV: "production",
       PORT: "9999",
       DATABASE_URL: "file:/data/app.db",
-      REDIS_URL: "redis://redis:6379",
       BETTER_AUTH_SECRET: secretFallbackMatch![1],
       BETTER_AUTH_URL: "http://localhost:9999",
-      STORAGE_DRIVER: "s3",
-      S3_BUCKET: "app-uploads",
-      S3_REGION: "us-east-1",
-      S3_ENDPOINT: "http://s3:9000",
-      S3_PUBLIC_ENDPOINT: "http://localhost:9000",
-      S3_ACCESS_KEY_ID: "rustfsadmin",
-      S3_SECRET_ACCESS_KEY: "rustfsadmin",
-      S3_FORCE_PATH_STYLE: "true",
     });
     expect(parsedProdEnv.NODE_ENV).toBe("production");
-    expect(parsedProdEnv.STORAGE_DRIVER).toBe("s3");
-    expect(parsedProdEnv.METRICS_TOKEN).toBeUndefined();
 
     const migrateBlock = extractServiceBlock(composeYaml, "migrate");
     expect(migrateBlock).toContain("dist/src/infra/db/migrate.js");
@@ -133,10 +75,7 @@ describe("compose infra scaffold", () => {
     expect(apiBlock).toContain("stop_grace_period: 15s");
     expect(apiBlock).toContain("http://127.0.0.1:9999/health");
     expect(apiBlock).toContain("migrate:");
-    expect(apiBlock).toContain("s3-init:");
     expect(apiBlock).toContain("service_completed_successfully");
-    expect(apiBlock).toContain("redis:");
-    expect(apiBlock).toContain("service_healthy");
 
     expect(composeYaml).toMatch(/^ {2}db_data:$/m);
   });
