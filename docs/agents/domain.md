@@ -2,6 +2,13 @@
 
 How the engineering skills should consume this repo's domain documentation when exploring the codebase.
 
+## This repo
+
+- Single-context repo; the domain glossary is [GLOSSARY.md](../../GLOSSARY.md) at the repo root.
+- Product docs are [docs/prd.md](../prd.md) and [docs/architecture.md](../architecture.md).
+- Template ADRs live in `api/docs/adr/` and `web/docs/adr/`.
+- `api/GLOSSARY.md` and `web/GLOSSARY.md` describe template code vocabulary; the root [GLOSSARY.md](../../GLOSSARY.md) wins on domain terms.
+
 ## Before exploring, read these
 
 - **`GLOSSARY.md`** at the repo root, or
