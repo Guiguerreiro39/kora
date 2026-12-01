@@ -1,7 +1,9 @@
+import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 
 import { parseEnv } from "@/env";
 import { createContainer, executeCloseSteps } from "@/infra/container";
+import { RoadmapValidationError } from "@/modules/progress/domain/roadmap";
 
 describe("createContainer lifecycle and teardown", () => {
   it("supports markShuttingDown and closes client on close", async () => {
@@ -87,5 +89,34 @@ describe("createContainer lifecycle and teardown", () => {
       "rateLimiter",
       "db",
     ]);
+  });
+});
+
+describe("createContainer Roadmap loading", () => {
+  it("loads the committed Roadmap at boot", async () => {
+    const env = parseEnv({ NODE_ENV: "test", DATABASE_URL: ":memory:", LOG_LEVEL: "silent" });
+    const container = createContainer(env);
+
+    try {
+      expect(container.roadmap.phases).toHaveLength(4);
+    }
+    finally {
+      await container.close();
+    }
+  });
+
+  it("refuses to boot with an invalid Roadmap file", () => {
+    const invalidPath = path.join(
+      process.cwd(),
+      "src/modules/progress/domain/__fixtures__/invalid-roadmap.json",
+    );
+    const env = parseEnv({
+      NODE_ENV: "test",
+      DATABASE_URL: ":memory:",
+      LOG_LEVEL: "silent",
+      ROADMAP_PATH: invalidPath,
+    });
+
+    expect(() => createContainer(env)).toThrow(RoadmapValidationError);
   });
 });

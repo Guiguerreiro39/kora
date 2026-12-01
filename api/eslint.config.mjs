@@ -9,7 +9,7 @@ export default antfu({
     semi: true,
     quotes: "double",
   },
-  ignores: ["**/migrations/*"],
+  ignores: ["**/migrations/*", "**/__fixtures__/*"],
 }, {
   rules: {
     "no-console": ["warn"],

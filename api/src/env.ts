@@ -111,6 +111,7 @@ const RawEnvSchema = z.object({
   ),
   TRUST_PROXY: z.preprocess(parseBooleanEnv, z.boolean().default(false)),
   RATE_LIMIT_ENABLED: z.preprocess(parseBooleanEnv, z.boolean().optional()),
+  ROADMAP_PATH: z.preprocess(emptyToUndefined, z.string().trim().min(1).default("./roadmap.json")),
 });
 
 export interface Env {
@@ -128,6 +129,7 @@ export interface Env {
   BETTER_AUTH_URL: string;
   TRUST_PROXY: boolean;
   RATE_LIMIT_ENABLED: boolean;
+  ROADMAP_PATH: string;
 }
 
 export interface EnvOverrides extends Partial<Record<keyof Env, string | number | boolean | string[] | undefined>> {}
@@ -237,6 +239,7 @@ export const EnvSchema = RawEnvSchema.transform((input, ctx): Env => {
     BETTER_AUTH_URL: betterAuthUrl,
     TRUST_PROXY: input.TRUST_PROXY,
     RATE_LIMIT_ENABLED: rateLimitEnabled,
+    ROADMAP_PATH: input.ROADMAP_PATH,
   };
 });
 

@@ -1,0 +1,67 @@
+{
+  "phases": [
+    {
+      "id": "p1-alpha",
+      "title": "Phase 1: Alpha",
+      "months": "Months 0-3",
+      "steps": [
+        {
+          "id": "alpha-one",
+          "title": "Alpha step one",
+          "xp": 100,
+          "resources": [
+            {
+              "title": "OWASP Cheat Sheet Series",
+              "url": "https://cheatsheetseries.owasp.org/"
+            }
+          ]
+        },
+        {
+          "id": "alpha-two",
+          "title": "Alpha step two",
+          "xp": 150,
+          "resources": []
+        }
+      ]
+    },
+    {
+      "id": "p2-beta",
+      "title": "Phase 2: Beta",
+      "months": "Months 4-6",
+      "steps": [
+        {
+          "id": "beta-one",
+          "title": "Beta step one",
+          "xp": 200,
+          "resources": [
+            {
+              "title": "PortSwigger Web Security Academy",
+              "url": "https://portswigger.net/web-security"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "badges": [
+    {
+      "id": "first-step",
+      "name": "First Step",
+      "description": "Complete your first step.",
+      "glyph": "flag",
+      "rule": {
+        "kind": "firstCompletion"
+      }
+    },
+    {
+      "id": "phase-alpha",
+      "name": "Phase Alpha",
+      "description": "Complete every step in Phase Alpha.",
+      "glyph": "numeral",
+      "rule": {
+        "kind": "phaseComplete",
+        "phaseId": "p1-alpha"
+      }
+    }
+  ]
+}

@@ -87,7 +87,7 @@ Key testing utilities and patterns ([ADR-0011](./adr/0011-testing-strategy-and-c
 
 ## Environment variable reference
 
-All 14 environment variables validated by `EnvSchema` in [src/env.ts](../src/env.ts):
+All 15 environment variables validated by `EnvSchema` in [src/env.ts](../src/env.ts):
 
 ### Core and HTTP
 
@@ -119,6 +119,14 @@ All 14 environment variables validated by `EnvSchema` in [src/env.ts](../src/env
 | Variable             | Type / values | Default                                 | Notes                                 |
 | -------------------- | ------------- | --------------------------------------- | ------------------------------------- |
 | `RATE_LIMIT_ENABLED` | Boolean       | `false` (`test`), `true` (`dev`/`prod`) | Toggles `RateLimiterPort` middlewares |
+
+### Roadmap
+
+| Variable       | Type / values                           | Default          | Notes                                                                                            |
+| -------------- | --------------------------------------- | ---------------- | ------------------------------------------------------------------------------------------------ |
+| `ROADMAP_PATH` | File path (relative to the process cwd) | `./roadmap.json` | Authored Roadmap; validated by `parseRoadmap` at boot, an invalid file stops the api with exit 1 |
+
+Step ids are permanent keys for Completions. Keep `roadmap.lock.json` equal to the sorted Step ids; renaming or removing a Step id orphans its Completions.
 
 ### Readiness and graceful shutdown
 

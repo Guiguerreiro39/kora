@@ -39,7 +39,20 @@ export interface ApiRuntime {
 
 export async function startApiRuntime(options: StartApiRuntimeOptions): Promise<ApiRuntime> {
   const { env } = options;
-  const container = options.container ?? createContainer(env);
+  let container: Container;
+  if (options.container) {
+    container = options.container;
+  }
+  else {
+    try {
+      container = createContainer(env);
+    }
+    catch (err) {
+      process.stderr.write(`${err instanceof Error ? err.message : String(err)}\n`);
+      (options.processTarget ?? process).exit(1);
+      throw err;
+    }
+  }
   const serveFn = options.serveFn ?? ((serveOpts, onListen) => serve(serveOpts, onListen));
 
   let server: ApiServerLike | undefined;
