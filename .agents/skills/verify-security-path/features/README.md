@@ -8,6 +8,7 @@ Index of runtime feature flows driven by `.agents/skills/verify-security-path/sc
 | [session-redirect](./session-redirect.md) | `verify.sh drive session-redirect` | Unauthenticated `GET /` redirects to `/login` (or renders `Sign in` inline)         |
 | [sign-in](./sign-in.md)              | `verify.sh drive sign-in`       | Credential sign-in sets session cookie, unlocks SSR `/`, and authenticates `/api/v1/me` |
 | [home](./home.md)                 | `verify.sh drive home`          | Fresh seed: signed-in progress is empty and current is Step 1           |
+| [roadmap](./roadmap.md)             | `verify.sh drive roadmap`       | Signed-in `/roadmap` stays in the shell; progress has 4 Phases (28/9/8/3) |
 
 ## Seeded Learner
 

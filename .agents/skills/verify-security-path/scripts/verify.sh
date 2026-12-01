@@ -30,7 +30,7 @@ Usage: verify.sh <command> [args]
 Commands:
   launch            Migrate, seed, and start api (:9999) and web (:3001)
   doctor            Read-only check of api/web pids, ports, and endpoints
-  drive <feature>   Run feature check: login-page | session-redirect | sign-in | home
+  drive <feature>   Run feature check: login-page | session-redirect | sign-in | home | roadmap
   cleanup           Stop recorded api/web process groups and remove state DB/pids
 EOF
   exit 2
@@ -471,6 +471,93 @@ PY
 }
 
 
+drive_roadmap() {
+  local run_dir="$1"
+  mkdir -p "$STATE_DIR"
+  local cookie_jar="${STATE_DIR}/cookies.txt"
+  local raw_sign_in="${STATE_DIR}/sign-in.raw.json"
+  rm -f "$cookie_jar" "$raw_sign_in"
+
+  local sign_in_body=""
+  sign_in_body="$(printf '{"email":"%s","password":"%s"}' "$LEARNER_EMAIL" "$LEARNER_PASSWORD")"
+
+  local sign_in_code=""
+  sign_in_code="$(curl -sS \
+    -c "$cookie_jar" \
+    -H "Content-Type: application/json" \
+    -H "Origin: ${WEB_URL}" \
+    -d "$sign_in_body" \
+    -o "$raw_sign_in" \
+    -w '%{http_code}' \
+    "${WEB_URL}/api/auth/sign-in/email")" || { rm -f "$raw_sign_in"; return 1; }
+  rm -f "$raw_sign_in"
+
+  if [[ "$sign_in_code" != "200" ]]; then
+    echo "FAIL: POST ${WEB_URL}/api/auth/sign-in/email returned HTTP ${sign_in_code}" >&2
+    return 1
+  fi
+
+  local page_code=""
+  page_code="$(curl -sS \
+    -b "$cookie_jar" \
+    -o "${run_dir}/roadmap.html" \
+    -w '%{http_code}' \
+    "${WEB_URL}/roadmap")" || return 1
+
+  if [[ "$page_code" != "200" ]]; then
+    echo "FAIL: GET ${WEB_URL}/roadmap returned HTTP ${page_code}" >&2
+    return 1
+  fi
+
+  if ! grep -Fqi "Security Path" "${run_dir}/roadmap.html"; then
+    echo "FAIL: roadmap.html does not contain the app shell wordmark" >&2
+    return 1
+  fi
+
+  # Must stay on /roadmap (not bounce to /login).
+  if grep -Fqi 'href="/login"' "${run_dir}/roadmap.html" && ! grep -Fqi 'Roadmap' "${run_dir}/roadmap.html"; then
+    echo "FAIL: GET ${WEB_URL}/roadmap looks like an unauthenticated login bounce" >&2
+    return 1
+  fi
+
+  local progress_code=""
+  progress_code="$(curl -sS \
+    -b "$cookie_jar" \
+    -o "${run_dir}/progress.json" \
+    -w '%{http_code}' \
+    "${API_URL}/api/v1/progress")" || return 1
+
+  if [[ "$progress_code" != "200" ]]; then
+    echo "FAIL: GET ${API_URL}/api/v1/progress returned HTTP ${progress_code}" >&2
+    return 1
+  fi
+
+  python3 - "$run_dir/progress.json" <<'PY'
+import json, sys
+from pathlib import Path
+data = json.loads(Path(sys.argv[1]).read_text())
+phases = data.get("phases") or []
+if len(phases) != 4:
+    print(f"FAIL: expected 4 Phases, got {len(phases)}", file=sys.stderr)
+    sys.exit(1)
+totals = data.get("totals") or {}
+if totals.get("total") != 48:
+    print(f"FAIL: totals.total={totals.get('total')} (expected 48)", file=sys.stderr)
+    sys.exit(1)
+counts = [(p.get("number"), p.get("done"), p.get("total")) for p in phases]
+# Fresh seed: all zero done; mid-roadmap screenshots may have already inserted completions.
+if not all(isinstance(item[2], int) and item[2] > 0 for item in counts):
+    print(f"FAIL: Phase totals missing: {counts}", file=sys.stderr)
+    sys.exit(1)
+expected_totals = [28, 9, 8, 3]
+actual_totals = [p.get("total") for p in phases]
+if actual_totals != expected_totals:
+    print(f"FAIL: Phase totals {actual_totals} (expected {expected_totals})", file=sys.stderr)
+    sys.exit(1)
+PY
+}
+
+
 cmd_drive() {
   local feature="${1:-}"
   if [[ -z "$feature" ]]; then
@@ -478,9 +565,9 @@ cmd_drive() {
   fi
 
   case "$feature" in
-    login-page|session-redirect|sign-in|home) ;;
+    login-page|session-redirect|sign-in|home|roadmap) ;;
     *)
-      echo "ERROR: Unknown feature '${feature}'. Expected: login-page, session-redirect, sign-in, or home." >&2
+      echo "ERROR: Unknown feature '${feature}'. Expected: login-page, session-redirect, sign-in, home, or roadmap." >&2
       exit 2
       ;;
   esac
@@ -504,6 +591,9 @@ cmd_drive() {
       ;;
     home)
       drive_home "$run_dir" || rc=$?
+      ;;
+    roadmap)
+      drive_roadmap "$run_dir" || rc=$?
       ;;
   esac
 

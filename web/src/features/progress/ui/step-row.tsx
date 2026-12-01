@@ -1,26 +1,53 @@
 import { Checkbox } from "radix-ui";
+import { ResourceLine } from "@/features/progress/ui/resource-line";
 import type { StepView } from "@/shared/api/generated/models/stepView";
+import { formatDoneDate } from "@/shared/lib/format";
+import { cn } from "@/shared/lib/utils";
+
+export type StepRowState = "todo" | "cur" | "done";
 
 export interface StepRowProps {
   step: StepView;
+  state?: StepRowState;
 }
 
-export function StepRow({ step }: StepRowProps) {
+function formatCurrentMeta(resourceCount: number): string {
+  if (resourceCount === 0) {
+    return "Next Step";
+  }
+  return `Next Step, ${resourceCount} ${resourceCount === 1 ? "Resource" : "Resources"}`;
+}
+
+export function StepRow({ step, state = "todo" }: StepRowProps) {
   const stepNumber = String(step.number).padStart(2, "0");
+  const isDone = state === "done";
+  const isCurrent = state === "cur";
 
   return (
-    <li className="border-rule grid min-h-12 grid-cols-[var(--hit)_28px_1fr_auto] items-start border-b">
+    <li
+      className={cn(
+        "grid min-h-12 grid-cols-[var(--hit)_28px_1fr_auto] items-start border-b",
+        isCurrent ? "bg-burp-wash -mx-3 rounded-md border-transparent px-3" : "border-rule",
+      )}
+    >
       <span className="grid size-[var(--hit)] place-items-center">
         <Checkbox.Root
-          aria-label={`Tick off “${step.title}”`}
-          checked={false}
+          aria-label={isDone ? `Untick “${step.title}”` : `Tick off “${step.title}”`}
+          checked={isDone}
           className="grid size-[var(--hit)] cursor-pointer place-items-center border-0 bg-transparent p-0 disabled:cursor-not-allowed"
           disabled
         >
-          <span className="border-rule-strong bg-paper text-on-burp grid size-[18px] place-items-center rounded-[4px] border-[1.5px] transition-colors duration-[var(--t-press)] ease-out motion-reduce:transition-none">
+          <span
+            className={cn(
+              "text-on-burp grid size-[18px] place-items-center rounded-[4px] border-[1.5px] transition-colors duration-[var(--t-press)] ease-out motion-reduce:transition-none",
+              isDone && "border-burp bg-burp",
+              isCurrent && "border-burp bg-paper",
+              !isDone && !isCurrent && "border-rule-strong bg-paper",
+            )}
+          >
             <svg
               aria-hidden="true"
-              className="size-3 opacity-0"
+              className={cn("size-3", isDone ? "opacity-100" : "opacity-0")}
               fill="none"
               stroke="currentColor"
               strokeLinecap="round"
@@ -33,13 +60,46 @@ export function StepRow({ step }: StepRowProps) {
           </span>
         </Checkbox.Root>
       </span>
-      <span className="text-pencil pt-[13px] font-mono text-xs font-medium tracking-normal tabular-nums">
+      <span
+        className={cn(
+          "pt-[13px] font-mono text-xs font-medium tracking-normal tabular-nums",
+          isCurrent ? "text-burp" : "text-pencil",
+        )}
+      >
         {stepNumber}
       </span>
       <div className="min-w-0 py-3">
-        <span className="text-ink font-medium">{step.title}</span>
+        <span className={isDone ? "text-graphite font-normal" : "text-ink font-medium"}>
+          {step.title}
+        </span>
+        {isDone && step.completedAt ? (
+          <span className="text-pencil mt-0.5 block font-mono text-sm font-medium tracking-normal tabular-nums">
+            {formatDoneDate(step.completedAt)}
+          </span>
+        ) : null}
+        {isCurrent ? (
+          <>
+            <span className="text-pencil mt-0.5 block text-sm">
+              {formatCurrentMeta(step.resources.length)}
+            </span>
+            {step.resources.length > 0 ? (
+              <ul className="mt-2 mr-3 list-none p-0">
+                {step.resources.map((resource) => (
+                  <ResourceLine key={resource.url} resource={resource} />
+                ))}
+              </ul>
+            ) : (
+              <p className="text-pencil mt-2 text-sm">No Resources for this Step.</p>
+            )}
+          </>
+        ) : null}
       </div>
-      <span className="text-pencil pt-[13px] pl-3 text-right font-mono text-xs font-medium tracking-normal whitespace-nowrap tabular-nums">
+      <span
+        className={cn(
+          "pt-[13px] pl-3 text-right font-mono text-xs font-medium tracking-normal whitespace-nowrap tabular-nums",
+          isCurrent ? "text-burp" : "text-pencil",
+        )}
+      >
         <span>{step.xp}</span> XP
       </span>
     </li>
