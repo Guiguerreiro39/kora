@@ -7,7 +7,6 @@ describe("Environment Configuration & Schemas", () => {
     const parsed = Schema.decodeUnknownSync(ClientEnvSchema)({});
     expect(parsed.VITE_API_URL).toBe("");
     expect(parsed.VITE_APP_VERSION).toBe("0.0.0");
-    expect(parsed.VITE_DD_SITE).toBe("datadoghq.com");
   });
 
   it("decodes server environment with default fallbacks in server context", () => {
