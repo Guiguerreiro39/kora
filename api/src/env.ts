@@ -102,7 +102,7 @@ function normalizeOrigin(value: string): string | null {
 
 const RawEnvSchema = z.object({
   NODE_ENV: z.preprocess(emptyToUndefined, NodeEnvSchema.default("development")),
-  APP_NAME: z.preprocess(emptyToUndefined, z.string().trim().min(1).default("Hono OpenAPI Starter")),
+  APP_NAME: z.preprocess(emptyToUndefined, z.string().trim().min(1).default("Security Path")),
   PORT: z.preprocess(emptyToUndefined, z.coerce.number().int().min(0).max(65535).default(9999)),
   LOG_LEVEL: z.preprocess(emptyToUndefined, LogLevelSchema.optional()),
   DATABASE_URL: z.preprocess(

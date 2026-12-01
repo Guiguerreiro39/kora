@@ -24,7 +24,7 @@ describe("parseEnv", () => {
     });
 
     expect(env.NODE_ENV).toBe("test");
-    expect(env.APP_NAME).toBe("Hono OpenAPI Starter");
+    expect(env.APP_NAME).toBe("Security Path");
     expect(env.DATABASE_URL).toBe(":memory:");
     expect(env.LOG_LEVEL).toBe("silent");
     expect(env.PORT).toBe(9999);
@@ -452,7 +452,7 @@ describe("parseEnv", () => {
     const validated = EnvSchema.parse(parsedExample);
 
     expect(validated.NODE_ENV).toBe("development");
-    expect(validated.APP_NAME).toBe("Hono OpenAPI Starter");
+    expect(validated.APP_NAME).toBe("Security Path");
     expect(validated.PORT).toBe(9999);
     expect(validated.LOG_LEVEL).toBe("debug");
     expect(validated.DATABASE_URL).toBe("file:dev.db");

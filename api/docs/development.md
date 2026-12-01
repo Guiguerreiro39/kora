@@ -298,7 +298,7 @@ All 36 environment variables validated by `EnvSchema` in [src/env.ts](../src/env
 | Variable       | Type / values                                                | Default                                                   | Notes                                                    |
 | -------------- | ------------------------------------------------------------ | --------------------------------------------------------- | -------------------------------------------------------- |
 | `NODE_ENV`     | `development \| test \| production`                          | `development`                                             | Enables strict production checks when `production`       |
-| `APP_NAME`     | Non-empty string                                             | `Hono OpenAPI Starter`                                    | Exposed on `GET /`, `/doc`, and Scalar `/reference`      |
+| `APP_NAME`     | Non-empty string                                             | `Security Path`                                           | Exposed on `GET /`, `/doc`, and Scalar `/reference`      |
 | `PORT`         | Integer `0..65535`                                           | `9999`                                                    | API HTTP listening port                                  |
 | `LOG_LEVEL`    | `fatal \| error \| warn \| info \| debug \| trace \| silent` | `debug` (`dev`), `silent` (`test`), `info` (`prod`)       | Pino log threshold                                       |
 | `CORS_ORIGINS` | Comma-separated `http(s)://` origins or `string[]`           | `["http://localhost:3000"]` (`dev`/`test`), `[]` (`prod`) | Normalized to origin; feeds Better Auth `trustedOrigins` |
