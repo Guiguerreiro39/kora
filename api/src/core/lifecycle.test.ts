@@ -72,7 +72,7 @@ describe("process lifecycle helper (src/core/lifecycle.ts)", () => {
     );
 
     createProcessLifecycle({
-      name: "worker",
+      name: "api",
       logger,
       shutdownTimeoutMs: 5000,
       processTarget: proc.target,
@@ -163,7 +163,7 @@ describe("process lifecycle helper (src/core/lifecycle.ts)", () => {
     const onShutdown2 = vi.fn(async () => {});
 
     createProcessLifecycle({
-      name: "worker",
+      name: "api",
       logger: logger2,
       shutdownTimeoutMs: 5000,
       processTarget: proc2.target,

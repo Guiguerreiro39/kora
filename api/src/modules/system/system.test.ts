@@ -120,7 +120,6 @@ describe("system module", () => {
   it("defaults optional PlatformDeps.isShuttingDown to false when omitted in createTestApp", async () => {
     const ctx = await createTestApp(undefined, {
       isShuttingDown: undefined,
-      shutdownSignal: undefined,
     });
     cleanups.push(ctx.cleanup);
 

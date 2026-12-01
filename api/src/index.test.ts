@@ -58,7 +58,7 @@ describe("api process lifecycle and drain order (src/index.ts)", () => {
     }
   });
 
-  it("drains sequentially: isShuttingDown -> SHUTDOWN_DRAIN_DELAY_MS -> abort SSE -> server.close -> container.close", async () => {
+  it("drains sequentially: isShuttingDown -> SHUTDOWN_DRAIN_DELAY_MS -> server.close -> container.close", async () => {
     vi.useFakeTimers();
     const env = parseEnv({
       NODE_ENV: "test",
@@ -78,16 +78,6 @@ describe("api process lifecycle and drain order (src/index.ts)", () => {
       events.push("markShuttingDown");
       origMarkShuttingDown();
     };
-
-    const origAbortShutdown = container.abortShutdown;
-    container.abortShutdown = () => {
-      events.push("abortShutdown");
-      origAbortShutdown();
-    };
-
-    container.shutdownSignal?.addEventListener("abort", () => {
-      events.push("shutdownSignal:abort");
-    });
 
     server.close = vi.fn((cb?: (err?: Error) => void) => {
       events.push("server.close");
@@ -120,10 +110,8 @@ describe("api process lifecycle and drain order (src/index.ts)", () => {
     // Signal shutdown
     proc.emitter.emit("SIGTERM", "SIGTERM");
 
-    // Immediately: /ready returns 503 because isShuttingDown() is true,
-    // while shutdownSignal is NOT aborted yet during SHUTDOWN_DRAIN_DELAY_MS.
+    // Immediately: /ready returns 503 because isShuttingDown() is true during SHUTDOWN_DRAIN_DELAY_MS.
     expect(container.isShuttingDown?.()).toBe(true);
-    expect(container.shutdownSignal?.aborted).toBe(false);
     const readyDuringDelay = await runtime.app.request("/ready");
     expect(readyDuringDelay.status).toBe(503);
     expect(await readyDuringDelay.json()).toMatchObject({
@@ -143,15 +131,13 @@ describe("api process lifecycle and drain order (src/index.ts)", () => {
 
     expect(events).toEqual([
       "markShuttingDown",
-      "abortShutdown",
-      "shutdownSignal:abort",
       "server.close",
       "server.closeIdleConnections",
       "container.close",
     ]);
   });
 
-  it("escalates on SHUTDOWN_TIMEOUT_MS to server.closeAllConnections, forceDisconnect, and exit 1", async () => {
+  it("escalates on SHUTDOWN_TIMEOUT_MS to server.closeAllConnections and exit 1", async () => {
     vi.useFakeTimers();
     const env = parseEnv({
       NODE_ENV: "test",
@@ -166,7 +152,6 @@ describe("api process lifecycle and drain order (src/index.ts)", () => {
     server.close = vi.fn(() => {
       // Simulate hung HTTP connection keeping server.close pending
     });
-    const forceDisconnectSpy = vi.spyOn(container, "forceDisconnect");
 
     const runtime = await startApiRuntime({
       env,
@@ -183,7 +168,6 @@ describe("api process lifecycle and drain order (src/index.ts)", () => {
     await vi.advanceTimersByTimeAsync(100);
 
     expect(server.closeAllConnections).toHaveBeenCalledTimes(1);
-    expect(forceDisconnectSpy).toHaveBeenCalledTimes(1);
     expect(proc.exit).toHaveBeenCalledWith(1);
   });
 
@@ -220,54 +204,5 @@ describe("api process lifecycle and drain order (src/index.ts)", () => {
     expect(serverFatal).toHaveBeenCalledTimes(1);
     expect(serverClose).toHaveBeenCalledTimes(1);
     expect(serverContainer.client.closed).toBe(true);
-  });
-
-  it("repeatedly sweeps idle keep-alive connections until server.close completes, then stops the interval", async () => {
-    vi.useFakeTimers();
-    const env = parseEnv({
-      NODE_ENV: "test",
-      DATABASE_URL: ":memory:",
-      LOG_LEVEL: "silent",
-      PORT: 0,
-      SHUTDOWN_TIMEOUT_MS: 2000,
-    });
-    const container = createContainer(env);
-    const proc = createTestProcessTarget();
-    const server = createFakeServer();
-
-    let closeCb: ((err?: Error) => void) | undefined;
-    server.close = vi.fn((cb?: (err?: Error) => void) => {
-      closeCb = cb;
-    });
-
-    let idleSweepCount = 0;
-    server.closeIdleConnections = vi.fn(() => {
-      idleSweepCount += 1;
-      // Simulate an SSE keep-alive socket finishing its flush and transitioning to idle after 2 ticks
-      if (idleSweepCount === 3) {
-        closeCb?.();
-      }
-    });
-
-    const runtime = await startApiRuntime({
-      env,
-      container,
-      processTarget: proc.target,
-      serveFn: () => server,
-    });
-    cleanups.push(async () => {
-      runtime.lifecycle.dispose();
-      await container.close();
-    });
-
-    proc.emitter.emit("SIGTERM", "SIGTERM");
-    await vi.advanceTimersByTimeAsync(100);
-
-    expect(idleSweepCount).toBe(3);
-    expect(proc.exit).toHaveBeenCalledWith(0);
-
-    // Interval must be cleared once server.close completes
-    await vi.advanceTimersByTimeAsync(200);
-    expect(idleSweepCount).toBe(3);
   });
 });

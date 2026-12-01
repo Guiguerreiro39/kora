@@ -103,7 +103,6 @@ describe("createApp global middleware stack", () => {
     vi.useFakeTimers();
 
     const env = parseEnv({ NODE_ENV: "test", READINESS_TIMEOUT_MS: 60_000 });
-    const ac = new AbortController();
     const app = createApp({
       env,
       logger: createLogger(env),
@@ -118,10 +117,6 @@ describe("createApp global middleware stack", () => {
       rateLimiter: new MemoryRateLimiterAdapter(),
       checkDb: () => new Promise(() => {}),
       isShuttingDown: () => false,
-      shutdownSignal: ac.signal,
-    });
-    cleanups.push(async () => {
-      ac.abort();
     });
 
     const responsePromise = app.request("/ready", {
@@ -183,10 +178,6 @@ describe("createApp global middleware stack", () => {
     });
     const env = parseEnv({ NODE_ENV: "test", LOG_LEVEL: "info" });
     const logger = createLogger(env, sink);
-    const ac = new AbortController();
-    cleanups.push(async () => {
-      ac.abort();
-    });
 
     const app = createApp({
       env,
@@ -205,7 +196,6 @@ describe("createApp global middleware stack", () => {
       rateLimiter: new MemoryRateLimiterAdapter(),
       checkDb: async () => {},
       isShuttingDown: () => false,
-      shutdownSignal: ac.signal,
     });
 
     const traceId = "4bf92f3577b34da6a3ce929d0e0e4736";

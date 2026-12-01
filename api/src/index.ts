@@ -57,34 +57,11 @@ export async function startApiRuntime(options: StartApiRuntimeOptions): Promise<
         await sleep(env.SHUTDOWN_DRAIN_DELAY_MS);
       }
 
-      container.abortShutdown();
-
       if (server) {
         const activeServer = server;
         await new Promise<void>((resolve) => {
-          let closed = false;
-          let idleSweepTimer: ReturnType<typeof setInterval> | undefined;
-
-          const finish = () => {
-            closed = true;
-            if (idleSweepTimer) {
-              clearInterval(idleSweepTimer);
-              idleSweepTimer = undefined;
-            }
-            resolve();
-          };
-
-          activeServer.close(() => finish());
+          activeServer.close(() => resolve());
           activeServer.closeIdleConnections?.();
-
-          // Sockets finishing an aborted SSE stream become idle asynchronously after flush;
-          // sweep periodically until server.close() drains so keep-alive sockets don't stall shutdown.
-          if (!closed && activeServer.closeIdleConnections) {
-            idleSweepTimer = setInterval(() => {
-              activeServer.closeIdleConnections?.();
-            }, 25);
-            idleSweepTimer.unref();
-          }
         });
       }
 
@@ -101,7 +78,6 @@ export async function startApiRuntime(options: StartApiRuntimeOptions): Promise<
     onShutdown: () => close(),
     onTimeout: () => {
       server?.closeAllConnections?.();
-      container.forceDisconnect();
     },
     onFatalCleanup: () => container.close(),
     processTarget: options.processTarget,

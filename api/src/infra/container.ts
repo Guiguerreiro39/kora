@@ -15,10 +15,7 @@ export interface Container extends PlatformDeps {
   client: Client;
   betterAuth: AppAuth;
   isShuttingDown: () => boolean;
-  shutdownSignal: AbortSignal;
   markShuttingDown: () => void;
-  abortShutdown: () => void;
-  forceDisconnect: () => void;
   close: () => Promise<void>;
 }
 
@@ -45,7 +42,6 @@ export function createContainer(env: Env): Container {
   const logger = createLogger(env);
   const { db, client, ping, close: closeDb } = createDb(env);
   const { auth: betterAuth, port: auth } = createAuthAdapter(env, db);
-  const shutdownController = new AbortController();
   let shuttingDown = false;
   let closePromise: Promise<void> | null = null;
 
@@ -53,17 +49,6 @@ export function createContainer(env: Env): Container {
 
   const markShuttingDown = () => {
     shuttingDown = true;
-  };
-
-  const abortShutdown = () => {
-    shuttingDown = true;
-    if (!shutdownController.signal.aborted) {
-      shutdownController.abort();
-    }
-  };
-
-  const forceDisconnect = () => {
-    abortShutdown();
   };
 
   return {
@@ -75,17 +60,14 @@ export function createContainer(env: Env): Container {
     db,
     client,
     checkDb: ping,
-    isShuttingDown: () => shuttingDown || shutdownController.signal.aborted,
-    shutdownSignal: shutdownController.signal,
+    isShuttingDown: () => shuttingDown,
     markShuttingDown,
-    abortShutdown,
-    forceDisconnect,
     close: () => {
       if (closePromise) {
         return closePromise;
       }
 
-      abortShutdown();
+      shuttingDown = true;
       const steps: ContainerCloseStep[] = [
         { name: "rateLimiter", close: () => rateLimiter.close() },
         { name: "db", close: () => closeDb() },

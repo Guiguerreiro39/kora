@@ -14,7 +14,6 @@ export interface PlatformDeps {
   rateLimiter: RateLimiterPort;
   checkDb: () => Promise<void>;
   isShuttingDown?: () => boolean;
-  shutdownSignal?: AbortSignal;
 }
 
 export interface AppBindings {

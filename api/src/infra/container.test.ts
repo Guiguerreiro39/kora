@@ -4,20 +4,14 @@ import { parseEnv } from "@/env";
 import { createContainer, executeCloseSteps } from "@/infra/container";
 
 describe("createContainer lifecycle and teardown", () => {
-  it("supports markShuttingDown without aborting shutdownSignal until abortShutdown or close", async () => {
+  it("supports markShuttingDown and closes client on close", async () => {
     const env = parseEnv({ NODE_ENV: "test", DATABASE_URL: ":memory:", LOG_LEVEL: "silent" });
     const container = createContainer(env);
 
     expect(container.isShuttingDown?.()).toBe(false);
-    expect(container.shutdownSignal?.aborted).toBe(false);
 
     container.markShuttingDown();
     expect(container.isShuttingDown?.()).toBe(true);
-    expect(container.shutdownSignal?.aborted).toBe(false);
-
-    container.abortShutdown();
-    expect(container.isShuttingDown?.()).toBe(true);
-    expect(container.shutdownSignal?.aborted).toBe(true);
 
     await container.close();
     expect(container.client.closed).toBe(true);
@@ -41,7 +35,6 @@ describe("createContainer lifecycle and teardown", () => {
     expect(order).toEqual(["rateLimiter"]);
     expect(container.client.closed).toBe(true);
     expect(container.isShuttingDown?.()).toBe(true);
-    expect(container.shutdownSignal?.aborted).toBe(true);
   });
 
   it("is single-flight when close() is called concurrently", async () => {
