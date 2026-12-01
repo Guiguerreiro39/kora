@@ -1,4 +1,5 @@
 import { EventEmitter } from "node:events";
+import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { parseEnv } from "@/env";
@@ -204,5 +205,37 @@ describe("api process lifecycle and drain order (src/index.ts)", () => {
     expect(serverFatal).toHaveBeenCalledTimes(1);
     expect(serverClose).toHaveBeenCalledTimes(1);
     expect(serverContainer.client.closed).toBe(true);
+  });
+
+  it("refuses to boot with exit 1 and a readable error when the Roadmap file is invalid", async () => {
+    const env = parseEnv({
+      NODE_ENV: "test",
+      DATABASE_URL: ":memory:",
+      LOG_LEVEL: "silent",
+      PORT: 0,
+      ROADMAP_PATH: path.join(
+        process.cwd(),
+        "src/modules/progress/domain/__fixtures__/invalid-roadmap.json",
+      ),
+    });
+    const proc = createTestProcessTarget();
+    const stderrSpy = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+
+    try {
+      await expect(
+        startApiRuntime({
+          env,
+          processTarget: proc.target,
+          serveFn: () => createFakeServer(),
+        }),
+      ).rejects.toThrow();
+
+      expect(proc.exit).toHaveBeenCalledWith(1);
+      const output = stderrSpy.mock.calls.map(([chunk]) => String(chunk)).join("");
+      expect(output).toContain("phases.0.steps.0.xp");
+    }
+    finally {
+      stderrSpy.mockRestore();
+    }
   });
 });

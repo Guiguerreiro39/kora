@@ -5,15 +5,18 @@ import type { PlatformDeps } from "@/core/types";
 import type { Env } from "@/env";
 import type { AppAuth } from "@/infra/auth";
 import type { AppDatabase } from "@/infra/db/client";
+import type { Roadmap } from "@/modules/progress/domain/roadmap";
 import { createLogger } from "@/core/logger";
 import { createAuthAdapter } from "@/infra/auth";
 import { createDb } from "@/infra/db/client";
 import { MemoryRateLimiterAdapter } from "@/infra/rate-limit/memory-rate-limiter";
+import { loadRoadmap } from "@/modules/progress/domain/roadmap";
 
 export interface Container extends PlatformDeps {
   db: AppDatabase;
   client: Client;
   betterAuth: AppAuth;
+  roadmap: Roadmap;
   isShuttingDown: () => boolean;
   markShuttingDown: () => void;
   close: () => Promise<void>;
@@ -39,6 +42,7 @@ export async function executeCloseSteps(
 }
 
 export function createContainer(env: Env): Container {
+  const roadmap = loadRoadmap(env.ROADMAP_PATH);
   const logger = createLogger(env);
   const { db, client, ping, close: closeDb } = createDb(env);
   const { auth: betterAuth, port: auth } = createAuthAdapter(env, db);
@@ -57,6 +61,7 @@ export function createContainer(env: Env): Container {
     auth,
     rateLimiter,
     betterAuth,
+    roadmap,
     db,
     client,
     checkDb: ping,

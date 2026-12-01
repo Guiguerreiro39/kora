@@ -234,6 +234,11 @@ describe("parseEnv", () => {
     expect(() => parseEnv({ NODE_ENV: "test", SHUTDOWN_DRAIN_DELAY_MS: "abc" })).toThrow(EnvValidationError);
   });
 
+  it("defaults ROADMAP_PATH to ./roadmap.json and accepts an override", () => {
+    expect(parseEnv({ NODE_ENV: "test" }).ROADMAP_PATH).toBe("./roadmap.json");
+    expect(parseEnv({ NODE_ENV: "test", ROADMAP_PATH: "/tmp/x.json" }).ROADMAP_PATH).toBe("/tmp/x.json");
+  });
+
   it("parses .env.example cleanly via EnvSchema, covers all Env keys, and boots with zero external services", async () => {
     const repoRoot = path.resolve(__dirname, "..");
     const rawExample = readFileSync(path.join(repoRoot, ".env.example"), "utf8");
