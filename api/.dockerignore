@@ -7,6 +7,5 @@ dist
 tests
 docs
 coverage
-.storage
 *.log
 .DS_Store
