@@ -1,0 +1,24 @@
+pre-commit:
+  parallel: true
+  commands:
+    eslint:
+      root: "api/"
+      glob: "*.{js,mjs,cjs,ts,mts,cts,tsx}"
+      run: pnpm exec eslint --fix {staged_files}
+      stage_fixed: true
+    biome:
+      root: "web/"
+      glob: "*.{js,ts,jsx,tsx,json,jsonc,css}"
+      run: pnpm exec biome check --write --no-errors-on-unmatched --files-ignore-unknown=true {staged_files}
+      stage_fixed: true
+
+commit-msg:
+  commands:
+    commitlint:
+      root: "api/"
+      run: pnpm exec commitlint --cwd .. --edit {1}
+
+pre-push:
+  commands:
+    prevent-direct-default-branch-push:
+      run: bash scripts/check-branch-push.sh

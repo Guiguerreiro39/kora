@@ -1,5 +1,5 @@
 {
-  "name": "tanstack-open-api",
+  "name": "security-path-web",
   "version": "0.1.1",
   "type": "module",
   "private": true,
@@ -21,7 +21,7 @@
     "generate:api": "orval",
     "sync:api": "curl -fsS http://localhost:9999/doc > ./openapi.json && orval",
     "setup:ruleset": "bash scripts/setup-github-rulesets.sh",
-    "prepare": "effect-language-service patch && (test -d .git && lefthook install || true)"
+    "prepare": "effect-language-service patch && (test -d ../.git && lefthook install || true)"
   },
   "dependencies": {
     "@datadog/browser-logs": "^7.17.1",
