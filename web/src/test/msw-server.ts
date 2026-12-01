@@ -1,5 +1,6 @@
 import { HttpResponse, http } from "msw";
 import { setupServer } from "msw/node";
+import { progressFixture } from "@/test/fixtures/progress.fixture";
 
 export interface TestAuthUser {
   id: string;
@@ -10,13 +11,15 @@ export interface TestAuthUser {
 
 const API_BASE = "http://localhost:9999";
 
+function progressHandler() {
+  return HttpResponse.json(progressFixture);
+}
+
 export const defaultHandlers = [
-  http.get("https://fonts.googleapis.com/*", () => {
-    return new HttpResponse("", { headers: { "content-type": "text/css" } });
-  }),
-  http.get("https://fonts.gstatic.com/*", () => {
-    return new HttpResponse("", { headers: { "content-type": "font/woff2" } });
-  }),
+  http.get(`${API_BASE}/api/v1/progress`, progressHandler),
+  http.get("http://localhost:3000/api/v1/progress", progressHandler),
+  http.get("http://localhost:3001/api/v1/progress", progressHandler),
+  http.get("/api/v1/progress", progressHandler),
   http.get("http://localhost:3000/*.css", () => {
     return new HttpResponse("", { headers: { "content-type": "text/css" } });
   }),

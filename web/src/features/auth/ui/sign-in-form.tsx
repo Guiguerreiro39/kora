@@ -1,33 +1,39 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useRouter } from "@tanstack/react-router";
 import { Schema } from "effect";
-import { Loader2 } from "lucide-react";
 import * as React from "react";
 import { authClient } from "@/features/auth/api/client";
 import { invalidateAuthSession } from "@/features/auth/api/session";
 import { SignInSchema } from "@/features/auth/model/schemas";
-import { Alert, AlertDescription } from "@/shared/ui/alert";
 import { Button } from "@/shared/ui/button";
-import {
-  FormControl,
-  FormField,
-  FormItem,
-  FormLabel,
-  FormMessage,
-  useAppForm,
-} from "@/shared/ui/form";
+import { useAppForm } from "@/shared/ui/form";
 import { Input } from "@/shared/ui/input";
 
 export interface SignInFormProps {
   redirectTo?: string;
-  onSwitchToSignUp?: () => void;
 }
 
-export function SignInForm({ redirectTo: _redirectTo, onSwitchToSignUp }: SignInFormProps) {
+function firstError(errors: ReadonlyArray<unknown>): string | null {
+  for (const error of errors) {
+    if (typeof error === "string" && error) return error;
+    if (error && typeof error === "object" && "message" in error) {
+      const message = (error as { message: unknown }).message;
+      if (typeof message === "string" && message) return message;
+    }
+  }
+  return null;
+}
+
+export function SignInForm({ redirectTo: _redirectTo }: SignInFormProps) {
   const queryClient = useQueryClient();
   const router = useRouter();
   const navigate = useNavigate();
   const [serverError, setServerError] = React.useState<string | null>(null);
+
+  const emailId = React.useId();
+  const emailErrorId = `${emailId}-error`;
+  const passwordId = React.useId();
+  const passwordErrorId = `${passwordId}-error`;
 
   const form = useAppForm({
     defaultValues: {
@@ -45,7 +51,7 @@ export function SignInForm({ redirectTo: _redirectTo, onSwitchToSignUp }: SignIn
       });
 
       if (res.error) {
-        setServerError(res.error.message || "Invalid credentials. Please try again.");
+        setServerError(res.error.message || "Invalid email or password.");
         return;
       }
 
@@ -57,21 +63,13 @@ export function SignInForm({ redirectTo: _redirectTo, onSwitchToSignUp }: SignIn
 
   return (
     <div className="w-full space-y-6">
-      <div className="space-y-1.5 text-center">
-        <h1 className="font-display text-foreground text-2xl font-bold tracking-tight">Sign In</h1>
-        <p className="text-muted-foreground text-sm">
-          Enter your email and password to access your account
-        </p>
-      </div>
-
-      {serverError && (
-        <Alert variant="destructive">
-          <AlertDescription>{serverError}</AlertDescription>
-        </Alert>
-      )}
+      <h1 className="text-ink text-xl font-semibold tracking-[-0.02em] text-balance md:text-2xl">
+        Sign in
+      </h1>
 
       <form
         className="space-y-4"
+        noValidate
         onSubmit={(e) => {
           e.preventDefault();
           e.stopPropagation();
@@ -79,81 +77,78 @@ export function SignInForm({ redirectTo: _redirectTo, onSwitchToSignUp }: SignIn
         }}
       >
         <form.Field name="email">
-          {(field) => (
-            <FormField field={field}>
-              <FormItem>
-                <FormLabel>Email</FormLabel>
-                <FormControl>
-                  <Input
-                    autoComplete="email"
-                    name={field.name}
-                    onBlur={field.handleBlur}
-                    onChange={(e) => field.handleChange(e.target.value)}
-                    placeholder="user@example.com"
-                    type="email"
-                    value={field.state.value}
-                  />
-                </FormControl>
-                <FormMessage />
-              </FormItem>
-            </FormField>
-          )}
+          {(field) => {
+            const errorText = firstError(field.state.meta.errors);
+            return (
+              <div className="grid gap-1.5">
+                <label className="text-ink text-sm font-medium" htmlFor={emailId}>
+                  Email
+                </label>
+                <Input
+                  aria-describedby={errorText ? emailErrorId : undefined}
+                  aria-invalid={Boolean(errorText)}
+                  autoComplete="email"
+                  id={emailId}
+                  name={field.name}
+                  onBlur={field.handleBlur}
+                  onChange={(e) => {
+                    if (serverError) setServerError(null);
+                    field.handleChange(e.target.value);
+                  }}
+                  type="email"
+                  value={field.state.value}
+                />
+                {errorText ? (
+                  <p className="text-alarm text-sm" id={emailErrorId}>
+                    {errorText}
+                  </p>
+                ) : null}
+              </div>
+            );
+          }}
         </form.Field>
 
         <form.Field name="password">
-          {(field) => (
-            <FormField field={field}>
-              <FormItem>
-                <FormLabel>Password</FormLabel>
-                <FormControl>
-                  <Input
-                    autoComplete="current-password"
-                    name={field.name}
-                    onBlur={field.handleBlur}
-                    onChange={(e) => field.handleChange(e.target.value)}
-                    placeholder="••••••••"
-                    type="password"
-                    value={field.state.value}
-                  />
-                </FormControl>
-                <FormMessage />
-              </FormItem>
-            </FormField>
-          )}
+          {(field) => {
+            const fieldError = firstError(field.state.meta.errors);
+            const errorText = fieldError ?? serverError;
+            return (
+              <div className="grid gap-1.5">
+                <label className="text-ink text-sm font-medium" htmlFor={passwordId}>
+                  Password
+                </label>
+                <Input
+                  aria-describedby={errorText ? passwordErrorId : undefined}
+                  aria-invalid={Boolean(errorText)}
+                  autoComplete="current-password"
+                  id={passwordId}
+                  name={field.name}
+                  onBlur={field.handleBlur}
+                  onChange={(e) => {
+                    if (serverError) setServerError(null);
+                    field.handleChange(e.target.value);
+                  }}
+                  type="password"
+                  value={field.state.value}
+                />
+                {errorText ? (
+                  <p className="text-alarm text-sm" id={passwordErrorId} role="alert">
+                    {errorText}
+                  </p>
+                ) : null}
+              </div>
+            );
+          }}
         </form.Field>
 
         <form.Subscribe selector={(state) => [state.isSubmitting]}>
           {([isSubmitting]) => (
-            <Button
-              className="shadow-tactile w-full cursor-pointer rounded-xl font-semibold"
-              disabled={isSubmitting}
-              type="submit"
-            >
-              {isSubmitting ? (
-                <>
-                  <Loader2 className="size-4 animate-spin" />
-                  <span>Signing in...</span>
-                </>
-              ) : (
-                "Sign In"
-              )}
+            <Button busy={isSubmitting} className="w-full md:w-auto" type="submit" variant="go">
+              Sign in
             </Button>
           )}
         </form.Subscribe>
       </form>
-
-      {onSwitchToSignUp && (
-        <div className="text-center text-xs">
-          <span className="text-muted-foreground">Don't have an account? </span>
-          <button
-            className="text-primary cursor-pointer font-semibold hover:underline"
-            onClick={onSwitchToSignUp}
-            type="button"
-          >
-            Sign Up
-          </button>
-        </div>
-      )}
     </div>
   );
 }

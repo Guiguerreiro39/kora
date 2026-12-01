@@ -2,10 +2,10 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
-const HEX_LITERAL_REGEX = /#[0-9a-fA-F]{3,8}\b/g;
 const HEX_UTILITY_REGEX =
   /\b(?:bg|text|border|ring|outline|fill|stroke|from|via|to)-\[#[0-9a-fA-F]{3,8}\]/g;
-const CHUNKY_SHADOW_REGEX = /\bchunky-shadow\b/g;
+const BANNED_SHADOW_REGEX = /\bshadow-(?:sm|md|lg|xl|2xl|tactile|inner)\b/g;
+const ROUNDED_XL_REGEX = /\brounded-xl\b/g;
 
 function getSourceFiles(dir: string): string[] {
   if (!existsSync(dir)) return [];
@@ -18,7 +18,7 @@ function getSourceFiles(dir: string): string[] {
       return getSourceFiles(fullPath);
     }
     if (entry.isFile() && (fullPath.endsWith(".tsx") || fullPath.endsWith(".ts"))) {
-      if (fullPath.includes("__tests__/theme-hygiene.test.ts")) {
+      if (fullPath.endsWith(".test.ts") || fullPath.endsWith(".test.tsx")) {
         return [];
       }
       return [fullPath];
@@ -34,36 +34,42 @@ describe("Theme Hygiene & Single-Source Tokens", () => {
     expect(existsSync(themeCssPath)).toBe(true);
   });
 
-  it("contains zero hardcoded hex literals in src/styles/theme.css (enforces OKLCH palette)", () => {
+  it("pastes DESIGN.md tokens, maps them in @theme, and self-hosts fonts", () => {
     expect(existsSync(themeCssPath)).toBe(true);
     const content = readFileSync(themeCssPath, "utf8");
-    const hexMatches = content.match(HEX_LITERAL_REGEX) ?? [];
-    expect(hexMatches).toEqual([]);
+    const normalized = content.toLowerCase();
+
+    expect(normalized).toContain("--paper: #ffffff");
+    expect(normalized).toContain("--paper-2: #fafafa");
+    expect(normalized).toContain("--ink: #171717");
+    expect(normalized).toContain("--burp: #c4460f");
+    expect(normalized).toContain("--burp-hover: #a83b0b");
+    expect(normalized).toContain("--alarm: #b42318");
+
+    expect(content).toMatch(/prefers-color-scheme:\s*dark/);
+    expect(normalized).toContain("--paper: #0a0a0a");
+    expect(normalized).toContain("--burp: #e8825a");
+
+    expect(content).toContain("@theme inline");
+    expect(content).toContain("--color-paper: var(--paper)");
+    expect(content).toContain("--color-burp: var(--burp)");
+    expect(content).toContain("--font-sans: var(--font-ui)");
+    expect(content).toContain("--font-mono: var(--font-num)");
+    expect(content).toContain("--breakpoint-md: 768px");
+
+    expect(content).toContain('url("/fonts/switzer-400.woff2")');
+    expect(content).toContain('url("/fonts/switzer-500.woff2")');
+    expect(content).toContain('url("/fonts/switzer-600.woff2")');
+    expect(content).toContain('url("/fonts/jetbrains-mono-500.woff2")');
+    expect(content.toLowerCase()).not.toMatch(/fontshare|fonts\.googleapis|fonts\.gstatic/);
+
+    expect(content).not.toContain("warm-tactile");
+    expect(content).not.toContain("editorial-slate");
+    expect(content).not.toContain("neo-brutalist");
+    expect(content).not.toContain("--shadow-tactile:");
   });
 
-  it("defines tactile shadow and translation tokens", () => {
-    expect(existsSync(themeCssPath)).toBe(true);
-    const content = readFileSync(themeCssPath, "utf8");
-    expect(content).toContain("--shadow-tactile:");
-    expect(content).toContain("--shadow-tactile-hover:");
-    expect(content).toContain("--shadow-tactile-active:");
-    expect(content).toContain("--tactile-hover-translate-x:");
-    expect(content).toContain("--tactile-hover-translate-y:");
-    expect(content).toContain("--tactile-active-translate-x:");
-    expect(content).toContain("--tactile-active-translate-y:");
-    expect(content).toContain("@utility shadow-tactile");
-    expect(content).toContain("@utility interactive-tactile");
-  });
-
-  it("defines built-in theme preset selectors (warm-tactile, editorial-slate, neo-brutalist)", () => {
-    expect(existsSync(themeCssPath)).toBe(true);
-    const content = readFileSync(themeCssPath, "utf8");
-    expect(content).toContain('[data-theme="warm-tactile"]');
-    expect(content).toContain('[data-theme="editorial-slate"]');
-    expect(content).toContain('[data-theme="neo-brutalist"]');
-  });
-
-  it("forbids arbitrary hex color utilities and legacy chunky-shadow across source files", () => {
+  it("forbids arbitrary hex utilities, rounded-xl, and default shadow-* across source files", () => {
     const srcDir = join(process.cwd(), "src");
     const files = getSourceFiles(srcDir);
     const violations: string[] = [];
@@ -74,9 +80,13 @@ describe("Theme Hygiene & Single-Source Tokens", () => {
       if (hexMatches) {
         violations.push(`${file} (hex utility): ${hexMatches.join(", ")}`);
       }
-      const chunkyMatches = text.match(CHUNKY_SHADOW_REGEX);
-      if (chunkyMatches) {
-        violations.push(`${file} (legacy chunky-shadow): ${chunkyMatches.join(", ")}`);
+      const shadowMatches = text.match(BANNED_SHADOW_REGEX);
+      if (shadowMatches) {
+        violations.push(`${file} (shadow utility): ${shadowMatches.join(", ")}`);
+      }
+      const roundedMatches = text.match(ROUNDED_XL_REGEX);
+      if (roundedMatches) {
+        violations.push(`${file} (rounded-xl): ${roundedMatches.join(", ")}`);
       }
     }
 

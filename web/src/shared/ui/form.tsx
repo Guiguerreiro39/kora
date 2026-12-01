@@ -139,7 +139,7 @@ export function FormItem({ className, ...props }: React.ComponentProps<"div">) {
 
   return (
     <FormItemContext.Provider value={contextValue}>
-      <div className={cn("grid gap-2", className)} data-slot="form-item" {...props} />
+      <div className={cn("grid gap-1.5", className)} data-slot="form-item" {...props} />
     </FormItemContext.Provider>
   );
 }
@@ -151,7 +151,7 @@ export function FormLabel({ className, ...props }: React.ComponentProps<"label">
     // biome-ignore lint/a11y/noLabelWithoutControl: Associated via htmlFor derived from useFormItem
     <label
       className={cn(
-        "text-foreground data-[error=true]:text-destructive text-sm leading-none font-semibold tracking-tight peer-disabled:cursor-not-allowed peer-disabled:opacity-70",
+        "text-ink data-[error=true]:text-alarm text-sm leading-none font-medium peer-disabled:cursor-not-allowed peer-disabled:opacity-45",
         className,
       )}
       data-error={isInvalid}
@@ -184,7 +184,7 @@ export function FormDescription({ className, ...props }: React.ComponentProps<"p
 
   return (
     <p
-      className={cn("text-muted-foreground text-xs leading-normal", className)}
+      className={cn("text-pencil text-xs leading-normal", className)}
       data-slot="form-description"
       id={descriptionId}
       {...props}
@@ -202,7 +202,7 @@ export function FormMessage({ className, children, ...props }: React.ComponentPr
 
   return (
     <p
-      className={cn("text-destructive text-xs leading-none font-medium", className)}
+      className={cn("text-alarm text-sm leading-snug", className)}
       data-slot="form-message"
       id={messageId}
       {...props}

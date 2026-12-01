@@ -19,9 +19,8 @@ describe("Auth Routes & Guards", () => {
     });
 
     expect(router.state.location.pathname).toBe("/");
-    await waitFor(() => {
-      expect(screen.getAllByText("Admin User").length).toBeGreaterThan(0);
-    });
+    expect(await screen.findByRole("heading", { name: /^home$/i })).toBeInTheDocument();
+    expect(screen.getByText("Security Path")).toBeInTheDocument();
   });
 
   it("redirects unauthenticated access from protected route to /login?redirect=...", async () => {

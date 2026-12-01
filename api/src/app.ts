@@ -67,6 +67,11 @@ export function createApp(deps: PlatformDeps) {
 
   registerOpenAPISecuritySchemes(base);
 
+  const referenceSources = [{ url: "/doc", title: "API" }];
+  if (deps.env.NODE_ENV !== "production") {
+    referenceSources.push({ url: "/api/auth/open-api/generate-schema", title: "Auth" });
+  }
+
   const withDocsAndAuth = $(
     base
       .doc("/doc", () => createOpenAPIDocumentConfig(deps.env.APP_NAME))
@@ -76,10 +81,7 @@ export function createApp(deps: PlatformDeps) {
           pageTitle: deps.env.APP_NAME,
           theme: "kepler",
           layout: "classic",
-          sources: [
-            { url: "/doc", title: "API" },
-            { url: "/api/auth/open-api/generate-schema", title: "Auth" },
-          ],
+          sources: referenceSources,
         }),
       )
       .use("/api/auth/*", createAuthRateLimiter(deps))

@@ -1,102 +1,141 @@
 import { Link } from "@tanstack/react-router";
-import { Sparkles } from "lucide-react";
 import type * as React from "react";
+import { useGetApiV1Progress } from "@/shared/api/generated/endpoints";
 import { cn } from "@/shared/lib/utils";
-import { ThemeSwitcher } from "@/shared/ui/theme-switcher";
-
-export interface NavItem {
-  label: string;
-  href: string;
-  badge?: string;
-}
+import { Wordmark } from "@/shared/ui/wordmark";
 
 export interface AppShellProps {
   children: React.ReactNode;
-  navItems?: NavItem[];
-  userMenuSlot?: React.ReactNode;
-  user?: {
-    name?: string | null;
-    email?: string | null;
-    image?: string | null;
-  } | null;
   className?: string;
 }
 
-const DEFAULT_NAV_ITEMS: NavItem[] = [{ label: "Home", href: "/" }];
+interface IconProps {
+  className?: string;
+}
 
-export function AppShell({
-  children,
-  navItems = DEFAULT_NAV_ITEMS,
-  userMenuSlot,
-  className,
-}: AppShellProps) {
+function HomeIcon({ className }: IconProps) {
+  return (
+    <svg
+      aria-hidden="true"
+      className={className}
+      fill="none"
+      stroke="currentColor"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      strokeWidth={1.6}
+      viewBox="0 0 24 24"
+    >
+      <path d="M4 11 12 4l8 7v9h-5v-5H9v5H4z" />
+    </svg>
+  );
+}
+
+function RoadmapIcon({ className }: IconProps) {
+  return (
+    <svg
+      aria-hidden="true"
+      className={className}
+      fill="none"
+      stroke="currentColor"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      strokeWidth={1.6}
+      viewBox="0 0 24 24"
+    >
+      <path d="M5 5h14M5 12h14M5 19h9" />
+      <circle cx="19" cy="19" r="1.2" />
+    </svg>
+  );
+}
+
+function BadgesIcon({ className }: IconProps) {
+  return (
+    <svg
+      aria-hidden="true"
+      className={className}
+      fill="none"
+      stroke="currentColor"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      strokeWidth={1.6}
+      viewBox="0 0 24 24"
+    >
+      <circle cx="12" cy="12" r="8" />
+      <path d="M12 4a8 8 0 0 1 8 8" />
+    </svg>
+  );
+}
+
+type NavRoute = "/" | "/roadmap" | "/badges";
+
+interface NavDestination {
+  label: string;
+  to: NavRoute;
+  icon: (props: IconProps) => React.ReactNode;
+  count?: string;
+}
+
+export function AppShell({ children, className }: AppShellProps) {
+  const { data: progress } = useGetApiV1Progress();
+
+  const roadmapCount = progress ? `${progress.totals.done}/${progress.totals.total}` : undefined;
+  const xpLabel = progress ? `${progress.totals.xp} XP` : undefined;
+
+  const navItems: NavDestination[] = [
+    { label: "Home", to: "/", icon: HomeIcon },
+    { label: "Roadmap", to: "/roadmap", icon: RoadmapIcon, count: roadmapCount },
+    { label: "Badges", to: "/badges", icon: BadgesIcon, count: "0/8" },
+  ];
+
   return (
     <div
-      className={cn(
-        "bg-background text-foreground selection:bg-primary-fixed selection:text-foreground flex min-h-screen flex-col",
-        className,
-      )}
+      className={cn("bg-paper text-ink flex min-h-screen flex-col md:flex-row", className)}
       data-slot="app-shell"
     >
-      <header className="border-outline-variant/40 bg-surface/90 sticky top-0 z-50 w-full border-b backdrop-blur-md">
-        <div className="mx-auto flex h-16 max-w-7xl items-center justify-between px-4 sm:px-6 lg:px-8">
-          <div className="flex items-center gap-6">
-            <Link
-              className="font-display text-foreground flex items-center gap-2.5 text-lg font-bold transition-opacity hover:opacity-90"
-              to="/"
-            >
-              <div className="bg-primary text-primary-foreground shadow-tactile flex size-9 items-center justify-center rounded-xl">
-                <Sparkles className="size-5" />
-              </div>
-              <span className="tracking-tight">tanstack-open-api</span>
-            </Link>
+      <aside className="bg-paper border-rule md:bg-paper-2 sticky top-0 z-10 flex h-[52px] items-center justify-between border-b px-4 md:h-screen md:w-[var(--sidebar)] md:shrink-0 md:flex-col md:items-stretch md:justify-start md:gap-6 md:border-r md:border-b-0 md:px-3 md:py-5">
+        <Wordmark />
+        {xpLabel ? (
+          <span className="font-mono text-sm font-medium tracking-normal tabular-nums md:hidden">
+            {xpLabel}
+          </span>
+        ) : null}
 
-            <nav className="hidden items-center gap-1 md:flex">
-              {navItems.map((item) => (
-                <Link
-                  key={item.href}
-                  activeProps={{
-                    className: "bg-surface-container text-foreground font-semibold shadow-2xs",
-                  }}
-                  className="text-muted-foreground hover:bg-surface-container hover:text-foreground inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-sm font-medium transition-colors"
-                  // biome-ignore lint/suspicious/noExplicitAny: Generic nav links typed via router paths
-                  to={item.href as any}
-                >
-                  {item.label}
-                  {item.badge && (
-                    <span className="bg-primary-fixed py-0.2 text-foreground rounded-full px-1.5 text-[10px] font-bold">
-                      {item.badge}
-                    </span>
-                  )}
-                </Link>
-              ))}
-            </nav>
-          </div>
+        <nav
+          aria-label="Primary"
+          className="bg-paper border-rule fixed inset-x-0 bottom-0 z-20 grid h-[var(--tabbar)] grid-cols-3 border-t pb-[env(safe-area-inset-bottom)] md:static md:z-auto md:flex md:h-auto md:flex-col md:border-t-0 md:bg-transparent md:pb-0"
+        >
+          {navItems.map((item) => {
+            const Icon = item.icon;
+            return (
+              <Link
+                key={item.to}
+                activeOptions={{ exact: item.to === "/" }}
+                activeProps={{ "aria-current": "page" }}
+                className="text-pencil md:text-graphite md:hover:bg-rule md:hover:text-ink aria-[current=page]:text-ink md:aria-[current=page]:text-ink flex min-h-[var(--hit)] flex-col items-center justify-center gap-[3px] text-xs font-medium no-underline md:h-[34px] md:min-h-0 md:flex-row md:justify-start md:gap-3 md:rounded-md md:px-2 md:text-sm"
+                to={item.to}
+              >
+                {({ isActive }) => (
+                  <>
+                    <Icon className={cn("size-5 shrink-0 md:size-4", isActive && "text-burp")} />
+                    <span>{item.label}</span>
+                    {item.count ? (
+                      <span className="text-pencil hidden font-mono text-xs font-medium tracking-normal tabular-nums md:ml-auto md:inline">
+                        {item.count}
+                      </span>
+                    ) : null}
+                  </>
+                )}
+              </Link>
+            );
+          })}
+        </nav>
+      </aside>
 
-          <div className="flex items-center gap-3">
-            <ThemeSwitcher />
-            {userMenuSlot}
-          </div>
+      <div className="min-w-0 flex-1 pb-[calc(var(--tabbar)+var(--s-10)+env(safe-area-inset-bottom))] md:pb-12">
+        <div className="mx-auto flex max-w-[calc(var(--column)+var(--ledger)+48px+64px)] gap-12 px-4 pt-5 md:px-8 md:pt-10">
+          <main className="max-w-[var(--column)] min-w-0 flex-1">{children}</main>
         </div>
-      </header>
-
-      <main className="flex-1">{children}</main>
-
-      <footer className="border-outline-variant/30 bg-surface-container-low/50 text-muted-foreground border-t py-6 text-center text-xs">
-        <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-2 px-4 sm:flex-row sm:px-6 lg:px-8">
-          <p>© 2026 tanstack-open-api. Single-source design system architecture.</p>
-          <div className="flex items-center gap-4">
-            <a
-              className="hover:text-foreground transition-colors"
-              href="https://github.com/Guiguerreiro39/tanstack-open-api"
-              rel="noreferrer"
-              target="_blank"
-            >
-              GitHub
-            </a>
-          </div>
-        </div>
-      </footer>
+      </div>
     </div>
   );
 }

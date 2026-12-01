@@ -244,8 +244,8 @@ drive_login_page() {
   local run_dir="$1"
 
   curl -sS -D "${run_dir}/headers.txt" "${WEB_URL}/login" > "${run_dir}/login.html" || return 1
-  if ! grep -q "Sign In" "${run_dir}/login.html"; then
-    echo "FAIL: login.html does not contain 'Sign In'" >&2
+  if ! grep -qi "sign in" "${run_dir}/login.html"; then
+    echo "FAIL: login.html does not contain 'Sign in'" >&2
     return 1
   fi
 
@@ -293,7 +293,7 @@ drive_session_redirect() {
   read -r http_code redirect_url < "${run_dir}/result.txt" || true
 
   local contains_sign_in="false"
-  if grep -q "Sign In" "${run_dir}/root.html"; then
+  if grep -qi "sign in" "${run_dir}/root.html"; then
     contains_sign_in="true"
   fi
 

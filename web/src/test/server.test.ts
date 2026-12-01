@@ -302,7 +302,7 @@ describe("Production Server (server.mjs)", () => {
       expect(res.statusCode).toBe(200);
       expect(res.headers["content-type"]).toMatch(/text\/html/);
       expect(res.body).toContain("<!DOCTYPE html>");
-      expect(res.body).toContain("Sign In");
+      expect(res.body).toContain("Sign in");
     });
 
     it("handles SSR execution error returning 500 status", async () => {

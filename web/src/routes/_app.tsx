@@ -1,6 +1,6 @@
 import { createFileRoute, Outlet, redirect } from "@tanstack/react-router";
 import { authSessionQueryOptions } from "@/features/auth/api/session";
-import { UserMenu } from "@/features/auth/ui/user-menu";
+import { getGetApiV1ProgressQueryOptions } from "@/shared/api/generated/endpoints";
 import { AppShell } from "@/shared/ui/app-shell";
 
 export const Route = createFileRoute("/_app")({
@@ -20,14 +20,17 @@ export const Route = createFileRoute("/_app")({
       session: sessionData.session,
     };
   },
+  loader: async ({ context }) => {
+    if (typeof window !== "undefined") {
+      await context.queryClient.prefetchQuery(getGetApiV1ProgressQueryOptions());
+    }
+  },
   component: AppLayout,
 });
 
 function AppLayout() {
-  const { user } = Route.useRouteContext();
-
   return (
-    <AppShell user={user} userMenuSlot={<UserMenu user={user} />}>
+    <AppShell>
       <Outlet />
     </AppShell>
   );

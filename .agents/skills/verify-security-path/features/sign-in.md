@@ -1,4 +1,4 @@
-# Feature: Sign In (`sign-in`)
+# Feature: Sign in (`sign-in`)
 
 ## Sub-features
 

@@ -3,7 +3,7 @@
 ## Sub-features
 
 - Pathless `_app` layout guard (`web/src/routes/_app.tsx`) checking `authSessionQueryOptions` in `beforeLoad`.
-- Unauthenticated redirect from `/` to `/login?redirect=/` (HTTP 3xx `Location` header, or HTTP 200 SSR HTML containing `Sign In` if rendered inline).
+- Unauthenticated redirect from `/` to `/login?redirect=/` (HTTP 3xx `Location` header, or HTTP 200 SSR HTML containing `Sign in` if rendered inline).
 
 ## How to get to it (user POV)
 
@@ -21,7 +21,7 @@ Artifacts written to `$EVIDENCE_DIR/<UTC>-session-redirect/`:
 - `root.html`: Raw response body from `GET /`.
 - `analysis.txt`: Records `http_code`, `redirect_url`, and `contains_sign_in` (`true`/`false`).
 
-Passes when either `http_code` is `3xx` pointing to `/login` or `http_code` is `200` and `root.html` contains `Sign In`.
+Passes when either `http_code` is `3xx` pointing to `/login` or `http_code` is `200` and `root.html` contains `Sign in`.
 
 ## Gotchas
 

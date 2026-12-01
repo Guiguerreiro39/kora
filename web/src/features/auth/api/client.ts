@@ -13,5 +13,3 @@ export const authClient = createAuthClient({
     refetchInterval: 0,
   },
 });
-
-export const { signIn, signUp, signOut, useSession } = authClient;
