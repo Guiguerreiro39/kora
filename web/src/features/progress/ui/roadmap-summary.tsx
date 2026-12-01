@@ -34,11 +34,8 @@ export function RoadmapSummary({ totals, className }: RoadmapSummaryProps) {
         <Progress.Indicator className="bg-burp block h-full" style={{ width: `${percent}%` }} />
       </Progress.Root>
       <p className="text-graphite mt-2 text-sm text-pretty">
-        <span aria-hidden="true">
-          <span className="font-mono font-medium tracking-normal tabular-nums">{totals.xp}</span>
-          {" XP so far."}
-        </span>
-        <span className="sr-only">{`${totals.xp} XP so far.`}</span>
+        <span className="font-mono font-medium tracking-normal tabular-nums">{totals.xp}</span> XP
+        so far.
       </p>
     </section>
   );
