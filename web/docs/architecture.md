@@ -133,10 +133,10 @@ matchEffect(result, {
 
 ### Isomorphic SSR Header Forwarding
 
-Authentication relies on Better Auth (`authClient`). During server-side rendering, session cookies or bearer tokens must be forwarded from the incoming browser request to the upstream API.
+Authentication relies on Better Auth (`authClient`). During server-side rendering, session cookies must be forwarded from the incoming browser request to the upstream API.
 
 - `authSessionQueryOptions` (`src/features/auth/api/session.ts`) wraps the session lookup in TanStack Start's `createIsomorphicFn`.
-- On the server, it extracts the `cookie` and `authorization` headers from the SSR request and passes them to the internal API call.
+- On the server, it extracts the `cookie` header from the SSR request and passes it to the internal API call.
 - On the client, credentials are managed automatically via `credentials: "include"`.
 
 ### Pathless Route Guards (`src/routes/_app.tsx`)

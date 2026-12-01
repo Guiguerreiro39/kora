@@ -16,7 +16,7 @@ Configured at the repo root. See [../AGENTS.md](../AGENTS.md).
 
 - **Orval and Effect contracts.** Bind endpoints through `defineContract` (`src/shared/api/contracts.ts`) paired with generated `@orval/effect` schemas (`src/shared/api/generated/`) and `useEffectQuery`, `useEffectMutation`, and `matchEffect`. Regenerate `src/shared/api/generated/**` via `pnpm generate:api` or `pnpm sync:api` rather than editing generated files or writing duplicate DTO schemas.
 
-- **Auth and SSR guards.** Use `authSessionQueryOptions` (`src/features/auth/api/session.ts`) as the single session cache (`createIsomorphicFn` forwarding SSR `cookie` and `authorization` headers), guard protected routes under `src/routes/_app.tsx`, and reset session state on `401` (`UnauthorizedError`) while rendering `403` (`ForbiddenError`) refusals in place.
+- **Auth and SSR guards.** Use `authSessionQueryOptions` (`src/features/auth/api/session.ts`) as the single session cache (`createIsomorphicFn` forwarding the SSR `cookie` header), guard protected routes under `src/routes/_app.tsx`, and reset session state on `401` (`UnauthorizedError`) while rendering `403` (`ForbiddenError`) refusals in place.
 
 - **Observability and defect discipline.** Call `ObservabilityPort` (`src/shared/observability/port.ts`) rather than vendor SDKs directly. Report only unexpected `Defect`s (`500`/`503`, `UnknownError`, `SchemaDecodeError`, uncaught React 19 errors) via `captureDefect` / `captureReactError`, record expected `4xx` domain errors as PII-safe breadcrumbs via `recordBreadcrumb`, and preserve outbound `X-Request-Id` and W3C `traceparent` headers.
 

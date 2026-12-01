@@ -12,7 +12,7 @@ Production-ready Node.js backend starter built on Hono, Zod OpenAPI, Better Auth
 
 - HTTP and OpenAPI 3.0.0: [hono](https://hono.dev/) and [@hono/zod-openapi](https://github.com/honojs/middleware/tree/main/packages/zod-openapi) with typed RPC `AppType`
 - API reference UI: [@scalar/hono-api-reference](https://github.com/scalar/scalar/tree/main/packages/hono-api-reference) combining `/doc` and Better Auth schemas
-- Authentication and RBAC: [better-auth](https://www.better-auth.com/) (`admin`, `bearer`, `openAPI`) behind `AuthPort`
+- Authentication: [better-auth](https://www.better-auth.com/) (`openAPI`, public sign-up disabled, single Learner) behind `AuthPort`
 - Database and migrations: [drizzle-orm](https://orm.drizzle.team/) with `@libsql/client` (SQLite/libSQL) and SQL migrations
 - Rate limiting: `hono-rate-limiter` behind `RateLimiterPort` with an in-memory adapter
 - Observability: `pino`, `hono-pino`, and W3C `traceparent` context
@@ -26,7 +26,7 @@ Production-ready Node.js backend starter built on Hono, Zod OpenAPI, Better Auth
 cp .env.example .env
 pnpm install
 pnpm db:migrate
-pnpm db:seed   # optional: seeds admin@example.com and user@example.com
+pnpm db:seed   # seeds the single Learner from LEARNER_EMAIL/LEARNER_PASSWORD (idempotent)
 pnpm dev
 ```
 
@@ -39,6 +39,7 @@ docker compose up --build -d --wait
 ```
 
 This starts one-shot `migrate` and `api` on `http://localhost:9999`.
+Set `LEARNER_EMAIL` and `LEARNER_PASSWORD` before running `docker compose up`, because the `migrate` step seeds the Learner and fails fast without them.
 
 ## Scripts
 
@@ -55,14 +56,14 @@ This starts one-shot `migrate` and `api` on `http://localhost:9999`.
 | `pnpm build`         | Build production bundle via `tsconfig.build.json`           |
 | `pnpm db:generate`   | Generate Drizzle SQL migrations from `src/infra/db/schema/` |
 | `pnpm db:migrate`    | Apply SQL migrations to `DATABASE_URL`                      |
-| `pnpm db:seed`       | Seed default dev users (requires `--force` in `production`) |
+| `pnpm db:seed`       | Seed the Learner from `LEARNER_EMAIL`/`LEARNER_PASSWORD`    |
 
 ## Endpoint groups
 
 | Group           | Endpoints                                                          | Notes                                                                                   |
 | --------------- | ------------------------------------------------------------------ | --------------------------------------------------------------------------------------- |
 | System and docs | `GET /`, `GET /health`, `GET /ready`, `GET /doc`, `GET /reference` | Service metadata, liveness/readiness probes, OpenAPI spec, and Scalar UI                |
-| Better Auth     | `/api/auth/*`                                                      | Sign-up, sign-in, admin (`/api/auth/admin/*`), and `/api/auth/open-api/generate-schema` |
+| Better Auth     | `/api/auth/*`                                                      | Sign-in, sign-out, session, and `/api/auth/open-api/generate-schema` (sign-up disabled) |
 | Profile         | `GET /api/v1/me`, `PATCH /api/v1/me`                               | Authenticated self-service profile read and update                                      |
 
 ## Documentation

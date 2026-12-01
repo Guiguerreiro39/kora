@@ -21,7 +21,7 @@ pnpm install
 ```sh
 cp .env.example .env
 pnpm db:migrate
-pnpm db:seed   # optional: creates admin@example.com and user@example.com
+pnpm db:seed   # seeds the single Learner from LEARNER_EMAIL/LEARNER_PASSWORD (idempotent)
 pnpm dev
 ```
 
@@ -42,7 +42,7 @@ Schema files live in `src/infra/db/schema/` and SQL migrations live in `src/infr
 1. Edit or add tables in `src/infra/db/schema/` using `uuidPk()` and `timestamps()` from `src/infra/db/helpers.ts`.
 2. Generate committed SQL migrations: `pnpm db:generate`.
 3. Apply migrations to `DATABASE_URL`: `pnpm db:migrate`.
-4. Seed default dev accounts (`admin@example.com` / `AdminPassword123!` and `user@example.com` / `UserPassword123!`): `pnpm db:seed`. In `NODE_ENV=production`, `src/infra/db/seed.ts` refuses to run unless `--force` is passed (`pnpm db:seed -- --force`).
+4. Seed the single Learner from `LEARNER_EMAIL` and `LEARNER_PASSWORD`: `pnpm db:seed`. The script is idempotent (skips if the Learner already exists) and fails fast when either variable is unset.
 
 ### PostgreSQL cutover path
 
@@ -59,14 +59,13 @@ Follow the vertical-slice layout when adding `src/modules/<feature>/`:
 
 1. Define pure `@hono/zod-openapi` DTOs in `<feature>.schema.ts` (use `z.uuid()` and `z.iso.datetime()`).
 2. Define domain interfaces and the repository `Port` in `<feature>.repository.ts` without Drizzle imports.
-3. Implement orchestration in `<feature>.service.ts` accepting narrowed `PlatformDeps` fields plus `<Feature>Repository`. Enforce ownership and `:any` bypass permissions via `AuthPort.hasPermission`, returning `NotFoundError` (`404`) on foreign IDs for non-privileged callers.
+3. Implement orchestration in `<feature>.service.ts` accepting narrowed `PlatformDeps` fields plus `<Feature>Repository`.
 4. Declare OpenAPI routes in `<feature>.routes.ts` using `createRoute`, `AUTH_SECURITY` from `src/core/openapi.ts`, and `createErrorResponses(...)`.
 5. Implement handlers in `<feature>.handlers.ts` using `AppRouteHandler<typeof route>`.
-6. Assemble `create<Feature>Module(deps)` in `<feature>.index.ts`, wrapping `.use(...)` chains with `$()` and attaching `requireAuth(deps.auth)` and `requirePermission(...)`.
-7. Add any module RBAC resources and actions to `RBAC_STATEMENTS` and `ROLE_STATEMENTS` in `src/core/auth/permissions.ts`.
-8. Add the Drizzle table in `src/infra/db/schema/<feature>.ts`, export it in `src/infra/db/schema/index.ts`, implement `src/infra/db/repositories/drizzle-<feature>.repository.ts`, and run `pnpm db:generate && pnpm db:migrate`.
-9. Mount the module under `/api/v1` in `src/app.ts` and expose the repository on `Container` in `src/infra/container.ts`.
-10. Add a repository `Contract Suite` in `tests/contracts/` and behavioral tests in `<feature>.test.ts` using `createTestApp` from `tests/helpers/test-app.ts`.
+6. Assemble `create<Feature>Module(deps)` in `<feature>.index.ts`, wrapping any `.use(...)` chains with `$()`. `requireAuth` is already applied to all of `/api/v1` in `src/app.ts`, so new modules need no auth middleware.
+7. Add the Drizzle table in `src/infra/db/schema/<feature>.ts`, export it in `src/infra/db/schema/index.ts`, implement `src/infra/db/repositories/drizzle-<feature>.repository.ts`, and run `pnpm db:generate && pnpm db:migrate`.
+8. Mount the module under `/api/v1` in `src/app.ts` and expose the repository on `Container` in `src/infra/container.ts`.
+9. Add a repository `Contract Suite` in `tests/contracts/` and behavioral tests in `<feature>.test.ts` using `createTestApp` from `tests/helpers/test-app.ts`.
 
 ## Testing and verification
 
@@ -81,13 +80,13 @@ Follow the vertical-slice layout when adding `src/modules/<feature>/`:
 
 Key testing utilities and patterns ([ADR-0011](./adr/0011-testing-strategy-and-contract-suites.md)):
 
-- **`createTestApp(overrides?)` (`tests/helpers/test-app.ts`).** Builds the real `createApp(container)` over `:memory:` libSQL and returns `{ app, client, container, env, seedUser, seedAdmin, seedBannedUser, cleanup }`.
+- **`createTestApp(overrides?)` (`tests/helpers/test-app.ts`).** Builds the real `createApp(container)` over `:memory:` libSQL and returns `{ app, client, container, env, seedUser, cleanup }`. `seedUser` signs up a Learner through a server-side `allowSignUp: true` Better Auth instance and returns its session cookie.
 - **`Contract Suite`s (`tests/contracts/`).** `defineRateLimiterContract` verifies `RateLimiterPort` adapters in `pnpm test`.
 - **Migration drift check.** CI runs `pnpm db:generate` and asserts `git diff --exit-code src/infra/db/migrations` and no untracked migration files.
 
 ## Environment variable reference
 
-All 15 environment variables validated by `EnvSchema` in [src/env.ts](../src/env.ts):
+All 17 environment variables validated by `EnvSchema` in [src/env.ts](../src/env.ts):
 
 ### Core and HTTP
 
@@ -113,6 +112,8 @@ All 15 environment variables validated by `EnvSchema` in [src/env.ts](../src/env
 | -------------------- | ---------------------------------- | --------------------------------------------------------- | --------------------------------------------------------- |
 | `BETTER_AUTH_SECRET` | Non-empty string                   | `"secret"` (`dev`/`test`), required (`prod`)              | In `production`, must be `>= 32` chars and not `"secret"` |
 | `BETTER_AUTH_URL`    | `http://` or `https://` origin URL | `http://localhost:9999` (`dev`/`test`), required (`prod`) | Base URL for Better Auth                                  |
+| `LEARNER_EMAIL`      | Valid email address                | Unset                                                     | Required by `pnpm db:seed` to create the single Learner   |
+| `LEARNER_PASSWORD`   | String (`>= 12` chars)             | Unset                                                     | Required by `pnpm db:seed` to create the single Learner   |
 
 ### Rate limiting
 
