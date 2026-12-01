@@ -25,14 +25,6 @@ export default defineConfig({
           environment: "node",
         },
       },
-      {
-        extends: true,
-        test: {
-          name: "integration",
-          include: ["tests/integration/**/*.integration.test.ts"],
-          environment: "node",
-        },
-      },
     ],
   },
 });

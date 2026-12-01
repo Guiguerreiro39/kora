@@ -9,13 +9,7 @@ import { createApp } from "@/app";
 import { createLogger } from "@/core/logger";
 import { AUTH_SECURITY } from "@/core/openapi";
 import { parseEnv } from "@/env";
-import { NoopMetricsAdapter, PromMetricsAdapter } from "@/infra/observability";
-import {
-  MemoryCacheAdapter,
-  MemoryRateLimiterAdapter,
-  RedisCacheAdapter,
-  RedisRateLimiterAdapter,
-} from "@/infra/redis";
+import { MemoryRateLimiterAdapter } from "@/infra/rate-limit/memory-rate-limiter";
 import { createTestApp } from "../tests/helpers/test-app";
 
 function collectTsFiles(dir: string): string[] {
@@ -113,7 +107,6 @@ describe("createApp global middleware stack", () => {
     const app = createApp({
       env,
       logger: createLogger(env),
-      metrics: new NoopMetricsAdapter(),
       auth: {
         getSession: async () => null,
         hasPermission: async () => false,
@@ -122,7 +115,6 @@ describe("createApp global middleware stack", () => {
         },
         handler: async () => new Response("Not implemented", { status: 501 }),
       },
-      cache: new MemoryCacheAdapter(),
       rateLimiter: new MemoryRateLimiterAdapter(),
       checkDb: () => new Promise(() => {}),
       isShuttingDown: () => false,
@@ -181,7 +173,7 @@ describe("createApp global middleware stack", () => {
     expect(body.status).toBe("ok");
   });
 
-  it("correlates requestId and traceparent into HTTP logs and skips SSE durations in createApp", async () => {
+  it("correlates requestId and traceparent into HTTP logs in createApp", async () => {
     const lines: string[] = [];
     const sink = new Writable({
       write(chunk, _encoding, callback) {
@@ -191,7 +183,6 @@ describe("createApp global middleware stack", () => {
     });
     const env = parseEnv({ NODE_ENV: "test", LOG_LEVEL: "info" });
     const logger = createLogger(env, sink);
-    const metrics = new PromMetricsAdapter({ collectDefaultMetrics: false });
     const ac = new AbortController();
     cleanups.push(async () => {
       ac.abort();
@@ -200,7 +191,6 @@ describe("createApp global middleware stack", () => {
     const app = createApp({
       env,
       logger,
-      metrics,
       auth: {
         getSession: async () => null,
         hasPermission: async () => false,
@@ -212,7 +202,6 @@ describe("createApp global middleware stack", () => {
           headers: { "Content-Type": "text/event-stream" },
         }),
       },
-      cache: new MemoryCacheAdapter(),
       rateLimiter: new MemoryRateLimiterAdapter(),
       checkDb: async () => {},
       isShuttingDown: () => false,
@@ -253,11 +242,6 @@ describe("createApp global middleware stack", () => {
 
     expect(entries[1].trace_id).toMatch(/^[0-9a-f]{32}$/);
     expect(entries[1].span_id).toMatch(/^[0-9a-f]{16}$/);
-
-    const metricsRes = await app.request("/metrics");
-    const metricsBody = await metricsRes.text();
-    expect(metricsBody).toContain("http_requests_total{method=\"GET\",route=\"/api/auth/*\",status=\"200\"} 1");
-    expect(metricsBody).not.toContain("http_request_duration_seconds_count{method=\"GET\",route=\"/api/auth/*\"");
   });
 
   it("keeps src/core and src/modules free of ioredis and hono-rate-limiter imports", () => {
@@ -273,20 +257,6 @@ describe("createApp global middleware stack", () => {
       expect(source).not.toMatch(/\bfrom\s+["'](?:ioredis|hono-rate-limiter)/);
       expect(source).not.toMatch(/\bimport\s*\(\s*["'](?:ioredis|hono-rate-limiter)/);
     }
-  });
-
-  it("wires Memory adapters when REDIS_URL is unset and Redis adapters when REDIS_URL is set", async () => {
-    const memCtx = await createTestApp();
-    cleanups.push(memCtx.cleanup);
-    expect(memCtx.container.cache).toBeInstanceOf(MemoryCacheAdapter);
-    expect(memCtx.container.rateLimiter).toBeInstanceOf(MemoryRateLimiterAdapter);
-    expect(memCtx.container.checkRedis).toBeUndefined();
-
-    const redisCtx = await createTestApp({ REDIS_URL: "redis://127.0.0.1:6399" });
-    cleanups.push(redisCtx.cleanup);
-    expect(redisCtx.container.cache).toBeInstanceOf(RedisCacheAdapter);
-    expect(redisCtx.container.rateLimiter).toBeInstanceOf(RedisRateLimiterAdapter);
-    expect(typeof redisCtx.container.checkRedis).toBe("function");
   });
 
   it("enforces tiered rate limits, TRUST_PROXY IP resolution, user keying, and exemptions when RATE_LIMIT_ENABLED=true", async () => {
@@ -334,7 +304,6 @@ describe("createApp global middleware stack", () => {
     const exemptPaths = [
       "/health",
       "/ready",
-      "/metrics",
       "/doc",
       "/reference",
       "/api/auth/open-api/generate-schema",

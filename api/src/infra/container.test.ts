@@ -79,13 +79,6 @@ describe("createContainer lifecycle and teardown", () => {
           },
         },
         {
-          name: "redis",
-          close: async () => {
-            order.push("redis");
-            throw new Error("redis boom");
-          },
-        },
-        {
           name: "db",
           close: async () => {
             order.push("db");
@@ -96,10 +89,9 @@ describe("createContainer lifecycle and teardown", () => {
       { warn },
     );
 
-    expect(order).toEqual(["rateLimiter", "redis", "db"]);
+    expect(order).toEqual(["rateLimiter", "db"]);
     expect(warnings.map(w => w.step)).toEqual([
       "rateLimiter",
-      "redis",
       "db",
     ]);
   });

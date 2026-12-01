@@ -11,7 +11,6 @@ export const GENERAL_API_RATE_LIMIT = 100;
 export const RATE_LIMIT_EXEMPT_PATHS = new Set([
   "/health",
   "/ready",
-  "/metrics",
   "/doc",
   "/reference",
   "/api/auth/open-api/generate-schema",

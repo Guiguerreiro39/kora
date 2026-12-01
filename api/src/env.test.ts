@@ -486,7 +486,6 @@ describe("parseEnv", () => {
         status: "ok",
         checks: {
           db: { status: "ok" },
-          redis: { status: "skipped" },
         },
       });
     }

@@ -18,11 +18,10 @@ export const ProbeCheckSchema = z.object({
 
 export const ReadinessChecksSchema = z.object({
   db: ProbeCheckSchema,
-  redis: ProbeCheckSchema,
 });
 
 export const ReadyOkResponseSchema = z.object({
-  status: z.enum(["ok", "degraded"]),
+  status: z.literal("ok"),
   timestamp: z.iso.datetime(),
   checks: ReadinessChecksSchema,
 });

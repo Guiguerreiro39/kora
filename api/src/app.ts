@@ -11,7 +11,6 @@ import { timeout } from "hono/timeout";
 import { createErrorHandler, notFoundHandler, PayloadTooLargeError } from "@/core/errors";
 import { createRouter } from "@/core/http";
 import { createHttpLogger } from "@/core/logger";
-import { metricsMiddleware } from "@/core/observability/metrics";
 import { traceContext } from "@/core/observability/trace";
 import { createOpenAPIDocumentConfig, registerOpenAPISecuritySchemes } from "@/core/openapi";
 import { createApiRateLimiter, createAuthRateLimiter } from "@/core/rate-limit";
@@ -51,7 +50,6 @@ export function createApp(deps: PlatformDeps) {
       .use("*", requestId())
       .use("*", traceContext())
       .use("*", createHttpLogger(deps.logger))
-      .use("*", metricsMiddleware(deps.metrics))
       .use("*", cors({ origin: deps.env.CORS_ORIGINS, credentials: true }))
       .use("*", async (c, next) => {
         if (c.req.path === "/reference") {

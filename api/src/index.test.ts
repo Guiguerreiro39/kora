@@ -130,7 +130,6 @@ describe("api process lifecycle and drain order (src/index.ts)", () => {
       status: "unhealthy",
       checks: {
         db: { status: "skipped" },
-        redis: { status: "skipped" },
       },
     });
     expect(server.close).not.toHaveBeenCalled();

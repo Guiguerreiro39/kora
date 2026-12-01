@@ -3,7 +3,6 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { parseEnv } from "@/env";
-import { getIntegrationEnv } from "../../tests/integration/env";
 
 const REPO_ROOT = path.resolve(__dirname, "../..");
 
@@ -45,53 +44,6 @@ function extractServiceBlock(composeYaml: string, serviceName: string): string {
   return block.join("\n");
 }
 
-describe("integration env defaults", () => {
-  it("provides local Compose Redis and RustFS S3 defaults", () => {
-    const env = getIntegrationEnv({}, {});
-
-    expect(env).toEqual({
-      REDIS_URL: "redis://localhost:6379",
-      STORAGE_DRIVER: "s3",
-      S3_BUCKET: "app-uploads",
-      S3_REGION: "us-east-1",
-      S3_ENDPOINT: "http://localhost:9000",
-      S3_PUBLIC_ENDPOINT: "http://localhost:9000",
-      S3_ACCESS_KEY_ID: "rustfsadmin",
-      S3_SECRET_ACCESS_KEY: "rustfsadmin",
-      S3_FORCE_PATH_STYLE: "true",
-    });
-  });
-
-  it("layers baseEnv and explicit overrides without mutating inputs", () => {
-    const baseEnv: Record<string, string | undefined> = {
-      REDIS_URL: "redis://ci-redis:6379",
-      S3_BUCKET: "",
-      UNRELATED_SHELL_VAR: "ignored",
-    };
-    const overrides: Record<string, string | undefined> = {
-      S3_BUCKET: "custom-bucket",
-      S3_PUBLIC_ENDPOINT: undefined,
-      CACHE_PREFIX: "int-test",
-    };
-
-    const env = getIntegrationEnv(overrides, baseEnv);
-
-    expect(env.REDIS_URL).toBe("redis://ci-redis:6379");
-    expect(env.S3_BUCKET).toBe("custom-bucket");
-    expect(env.S3_PUBLIC_ENDPOINT).toBeUndefined();
-    expect(env.CACHE_PREFIX).toBe("int-test");
-    expect(env).not.toHaveProperty("UNRELATED_SHELL_VAR");
-    expect(baseEnv.S3_BUCKET).toBe("");
-    expect(baseEnv.CACHE_PREFIX).toBeUndefined();
-  });
-
-  it("keeps empty baseEnv strings from erasing integration defaults", () => {
-    const env = getIntegrationEnv({}, { S3_BUCKET: "" });
-
-    expect(env.S3_BUCKET).toBe("app-uploads");
-  });
-});
-
 describe("compose infra scaffold", () => {
   it("keeps .env.test isolated without REDIS_URL or S3_BUCKET", () => {
     const envTest = readFileSync(path.join(REPO_ROOT, ".env.test"), "utf8");
@@ -103,7 +55,11 @@ describe("compose infra scaffold", () => {
 
   it("defines redis, rustfs s3, and idempotent s3-init matching integration defaults", () => {
     const composeYaml = readFileSync(path.join(REPO_ROOT, "docker-compose.yml"), "utf8");
-    const env = getIntegrationEnv({}, {});
+    const env = {
+      S3_BUCKET: "app-uploads",
+      S3_ACCESS_KEY_ID: "rustfsadmin",
+      S3_SECRET_ACCESS_KEY: "rustfsadmin",
+    };
 
     const redisBlock = extractServiceBlock(composeYaml, "redis");
     expect(redisBlock).toContain("image: redis:");
@@ -183,34 +139,5 @@ describe("compose infra scaffold", () => {
     expect(apiBlock).toContain("service_healthy");
 
     expect(composeYaml).toMatch(/^ {2}db_data:$/m);
-  });
-
-  it("configures observability profile with Prometheus scraping api:9999 and worker:9091 and Grafana datasource", () => {
-    const composeYaml = readFileSync(path.join(REPO_ROOT, "docker-compose.yml"), "utf8");
-
-    const prometheusBlock = extractServiceBlock(composeYaml, "prometheus");
-    expect(prometheusBlock).toContain("image: prom/prometheus");
-    expect(prometheusBlock).toContain("observability");
-    expect(prometheusBlock).toContain("./docker/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro");
-
-    const grafanaBlock = extractServiceBlock(composeYaml, "grafana");
-    expect(grafanaBlock).toContain("image: grafana/grafana");
-    expect(grafanaBlock).toContain("observability");
-    expect(grafanaBlock).toContain("./docker/grafana/provisioning:/etc/grafana/provisioning:ro");
-
-    const prometheusConfig = readFileSync(
-      path.join(REPO_ROOT, "docker/prometheus/prometheus.yml"),
-      "utf8",
-    );
-    expect(prometheusConfig).toContain("api:9999");
-    expect(prometheusConfig).toContain("worker:9091");
-    expect(prometheusConfig).toContain("metrics_path: /metrics");
-
-    const grafanaDatasource = readFileSync(
-      path.join(REPO_ROOT, "docker/grafana/provisioning/datasources/prometheus.yml"),
-      "utf8",
-    );
-    expect(grafanaDatasource).toContain("type: prometheus");
-    expect(grafanaDatasource).toContain("http://prometheus:9090");
   });
 });
