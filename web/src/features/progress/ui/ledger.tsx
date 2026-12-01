@@ -1,4 +1,3 @@
-import { RoadmapSummary } from "@/features/progress/ui/roadmap-summary";
 import type { ProgressTotals } from "@/shared/api/generated/models/progressTotals";
 
 export interface LedgerProps {
@@ -16,8 +15,11 @@ export function Ledger({ totals }: LedgerProps) {
         <dd className="border-rule text-ink border-b py-[9px] text-right font-mono text-sm font-medium tracking-normal tabular-nums">
           {totals.xp}
         </dd>
+        <dt className="border-rule text-graphite border-b py-[9px] text-sm">Roadmap</dt>
+        <dd className="border-rule text-ink border-b py-[9px] text-right font-mono text-sm font-medium tracking-normal tabular-nums">
+          {totals.done}/{totals.total}
+        </dd>
       </dl>
-      <RoadmapSummary totals={totals} variant="ledger" />
     </aside>
   );
 }

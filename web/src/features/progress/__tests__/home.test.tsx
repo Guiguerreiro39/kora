@@ -1,4 +1,5 @@
-import { screen, waitFor } from "@testing-library/react";
+import { QueryClient } from "@tanstack/react-query";
+import { screen, waitFor, within } from "@testing-library/react";
 import { HttpResponse, http } from "msw";
 import { describe, expect, it } from "vitest";
 import type { ProgressView } from "@/shared/api/generated/models/progressView";
@@ -33,6 +34,46 @@ function deferredProgress(view: ProgressView) {
     return HttpResponse.json(view);
   });
   return { release };
+}
+
+const OUT_OF_ORDER_DONE_IDS = [
+  "apprentice-sql-injection",
+  "apprentice-authentication",
+  "apprentice-path-traversal",
+  "apprentice-os-command-injection",
+  "apprentice-business-logic",
+  "apprentice-information-disclosure",
+  "apprentice-access-control",
+  "apprentice-file-upload",
+  "apprentice-xxe",
+  "apprentice-xss",
+] as const;
+
+/** Steps 1–8, 10 and 11 are ticked; current is still Step 9. */
+function outOfOrderProgress(): ProgressView {
+  const doneIds = new Set<string>(OUT_OF_ORDER_DONE_IDS);
+  return {
+    ...progressFixture,
+    totals: {
+      ...progressFixture.totals,
+      done: doneIds.size,
+      xp: doneIds.size * 50,
+    },
+    current: { phaseId: "p1-learn-the-attacks", stepId: "apprentice-ssrf" },
+    phases: progressFixture.phases.map((phase) =>
+      phase.id !== "p1-learn-the-attacks"
+        ? phase
+        : {
+            ...phase,
+            done: doneIds.size,
+            isCurrent: true,
+            steps: phase.steps.map((step) => ({
+              ...step,
+              completedAt: doneIds.has(step.id) ? "2026-11-19T12:00:00.000Z" : null,
+            })),
+          },
+    ),
+  };
 }
 
 async function renderHome() {
@@ -70,6 +111,9 @@ describe("Home progress", () => {
     expect(resource).toHaveTextContent("portswigger.net");
 
     expect(screen.getByRole("button", { name: "Mark complete" })).toBeDisabled();
+    for (const box of screen.getAllByRole("checkbox")) {
+      expect(box).toBeDisabled();
+    }
 
     expect(screen.getByRole("heading", { name: /Then/i })).toBeInTheDocument();
     expect(screen.getByText("19 left in phase 1")).toBeInTheDocument();
@@ -83,8 +127,12 @@ describe("Home progress", () => {
     const totals = screen.getByRole("complementary", { name: "Totals" });
     expect(totals).toHaveTextContent("400");
     expect(totals).toHaveTextContent("XP");
+    expect(within(totals).getByText("Roadmap")).toBeInTheDocument();
     expect(totals).toHaveTextContent("8/48");
+    expect(totals).not.toHaveTextContent(/XP so far/);
+    expect(within(totals).queryByRole("progressbar")).not.toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Roadmap" })).toBeInTheDocument();
+    expect(screen.getByText("400 XP so far.")).toBeInTheDocument();
   });
 
   it("shows No Resources for this Step when the current Step has none", async () => {
@@ -132,6 +180,9 @@ describe("Home progress", () => {
     expect(go).toHaveAttribute("href", "https://portswigger.net/web-security/sql-injection");
     expect(go).toHaveAttribute("target", "_blank");
     expect(go).toHaveAttribute("rel", "noopener");
+
+    expect(screen.queryByRole("heading", { name: "Roadmap" })).not.toBeInTheDocument();
+    expect(screen.getByRole("complementary", { name: "Totals" })).toBeInTheDocument();
   });
 
   it("shows a minimal Roadmap complete line when current is null", async () => {
@@ -176,6 +227,7 @@ describe("Home progress", () => {
       { timeout: 200 },
     );
     expect(document.querySelector("[aria-busy='true']")).not.toBeNull();
+    expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
 
     release();
     expect(
@@ -196,5 +248,48 @@ describe("Home progress", () => {
       await screen.findByRole("heading", { level: 1, name: "Learn the attacks" }),
     ).toBeInTheDocument();
     expect(screen.queryByText("Loading your Roadmap")).not.toBeInTheDocument();
+  });
+
+  it("omits already ticked Steps from Then and shows 17 left in phase 1", async () => {
+    stubProgress(() => HttpResponse.json(outOfOrderProgress()));
+    await renderHome();
+
+    expect(
+      await screen.findByRole("heading", { name: "Apprentice labs: SSRF" }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("17 left in phase 1")).toBeInTheDocument();
+    expect(screen.getByText("Apprentice labs: CSRF")).toBeInTheDocument();
+    expect(screen.getByText("Apprentice labs: Clickjacking")).toBeInTheDocument();
+    expect(screen.getByText("Apprentice labs: CORS")).toBeInTheDocument();
+    expect(screen.queryByText("Apprentice labs: XXE injection")).not.toBeInTheDocument();
+    expect(screen.queryByText("Apprentice labs: XSS")).not.toBeInTheDocument();
+  });
+
+  it("reaches the load error after the app default of 1 retry", async () => {
+    let attempts = 0;
+    stubProgress(() => {
+      attempts += 1;
+      return honoErrorResponse(500, "INTERNAL", "boom");
+    });
+    const queryClient = new QueryClient({
+      defaultOptions: {
+        queries: {
+          retry: 1,
+          gcTime: Number.POSITIVE_INFINITY,
+          staleTime: 0,
+          retryDelay: 1,
+        },
+      },
+    });
+    await renderAppRoutes({
+      initialEntries: ["/"],
+      user: learner,
+      queryClient,
+    });
+
+    expect(
+      await screen.findByText("Couldn’t load your Roadmap", {}, { timeout: 4000 }),
+    ).toBeInTheDocument();
+    expect(attempts).toBe(2);
   });
 });

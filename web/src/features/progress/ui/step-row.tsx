@@ -14,7 +14,8 @@ export function StepRow({ step }: StepRowProps) {
         <Checkbox.Root
           aria-label={`Tick off “${step.title}”`}
           checked={false}
-          className="grid size-[var(--hit)] cursor-pointer place-items-center border-0 bg-transparent p-0"
+          className="grid size-[var(--hit)] cursor-pointer place-items-center border-0 bg-transparent p-0 disabled:cursor-not-allowed"
+          disabled
         >
           <span className="border-rule-strong bg-paper text-on-burp grid size-[18px] place-items-center rounded-[4px] border-[1.5px] transition-colors duration-[var(--t-press)] ease-out motion-reduce:transition-none">
             <svg

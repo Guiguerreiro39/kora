@@ -1,5 +1,6 @@
-import { SegmentedProgress } from "@/features/progress/ui/segmented-progress";
 import { cn } from "@/shared/lib/utils";
+
+const SKELETON_SEGMENTS = Array.from({ length: 28 }, (_, index) => `seg-${index + 1}`);
 
 const SKELETON_ROWS = [
   { id: "row-1", titleWidth: "w-[70%]" },
@@ -14,7 +15,11 @@ export function HomeSkeleton() {
         <div className="bg-rule h-5 w-[55%] rounded-[2px]" />
         <div className="bg-rule h-[10px] w-[35%] rounded-[2px]" />
         <div className="h-1.5" />
-        <SegmentedProgress className="mt-0" done={0} label="Loading" showCount={false} total={28} />
+        <div aria-hidden="true" className="grid h-2 auto-cols-fr grid-flow-col gap-[3px]">
+          {SKELETON_SEGMENTS.map((segment) => (
+            <div key={segment} className="bg-rule rounded-[1px]" />
+          ))}
+        </div>
       </div>
       <ul className="mt-4 list-none p-0">
         {SKELETON_ROWS.map((row) => (

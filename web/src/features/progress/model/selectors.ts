@@ -41,13 +41,19 @@ export function selectThenSteps(progress: ProgressView, count = 3): StepView[] {
   const steps = allSteps(progress);
   const index = steps.findIndex((step) => step.id === current.id);
   if (index < 0) return [];
-  return steps.slice(index + 1, index + 1 + count);
+  return steps
+    .slice(index + 1)
+    .filter((step) => step.completedAt === null)
+    .slice(0, count);
 }
 
 export function selectRemainingInPhaseLabel(progress: ProgressView): string | null {
   const phase = selectCurrentPhase(progress);
   const current = selectCurrentStep(progress);
   if (!phase || !current) return null;
-  const left = phase.total - current.number;
+  const left = Math.max(0, phase.total - phase.done - 1);
+  if (left === 0) {
+    return `last step in phase ${phase.number}`;
+  }
   return `${left} left in phase ${phase.number}`;
 }

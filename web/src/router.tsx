@@ -18,6 +18,7 @@ export function getRouter(options: RouterOptions = {}) {
       defaultOptions: {
         queries: {
           staleTime: 1000 * 60,
+          retry: 1,
         },
       },
     });

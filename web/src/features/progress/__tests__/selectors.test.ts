@@ -40,6 +40,46 @@ function clearCompletions(progress: ProgressView): ProgressView {
   };
 }
 
+const OUT_OF_ORDER_DONE_IDS = [
+  "apprentice-sql-injection",
+  "apprentice-authentication",
+  "apprentice-path-traversal",
+  "apprentice-os-command-injection",
+  "apprentice-business-logic",
+  "apprentice-information-disclosure",
+  "apprentice-access-control",
+  "apprentice-file-upload",
+  "apprentice-xxe",
+  "apprentice-xss",
+] as const;
+
+/** Steps 1–8, 10 and 11 are ticked; current is still Step 9 (first unticked). */
+function withOutOfOrderTicks(): ProgressView {
+  const doneIds = new Set<string>(OUT_OF_ORDER_DONE_IDS);
+  return {
+    ...progressFixture,
+    totals: {
+      ...progressFixture.totals,
+      done: doneIds.size,
+      xp: doneIds.size * 50,
+    },
+    current: { phaseId: "p1-learn-the-attacks", stepId: "apprentice-ssrf" },
+    phases: progressFixture.phases.map((phase) =>
+      phase.id !== "p1-learn-the-attacks"
+        ? phase
+        : {
+            ...phase,
+            done: doneIds.size,
+            isCurrent: true,
+            steps: phase.steps.map((step) => ({
+              ...step,
+              completedAt: doneIds.has(step.id) ? "2026-11-19T12:00:00.000Z" : null,
+            })),
+          },
+    ),
+  };
+}
+
 describe("progress home selectors", () => {
   it("detects the empty Home (no Completions)", () => {
     expect(isEmptyHome(progressFixture)).toBe(false);
@@ -107,5 +147,40 @@ describe("progress home selectors", () => {
     const then = selectThenSteps(view);
     expect(then).toHaveLength(3);
     expect(then[0]?.id).toBe(progressFixture.phases[1].steps[0].id);
+  });
+
+  it("skips ticked Steps in Then and labels leftovers as phase.total - phase.done - 1", () => {
+    const view = withOutOfOrderTicks();
+    // 28 - 10 - 1 = 17 (steps 1–8, 10 and 11 done; current is 9)
+    expect(view.phases[0]?.done).toBe(10);
+    expect(selectThenSteps(view).map((s) => s.id)).toEqual([
+      "apprentice-csrf",
+      "apprentice-clickjacking",
+      "apprentice-cors",
+    ]);
+    expect(selectThenSteps(view).every((s) => s.completedAt === null)).toBe(true);
+    expect(selectRemainingInPhaseLabel(view)).toBe("17 left in phase 1");
+  });
+
+  it("labels the last unticked Step in a Phase as 'last step in phase N'", () => {
+    const phase = progressFixture.phases[0];
+    const current = phase.steps[0];
+    const view: ProgressView = {
+      ...progressFixture,
+      current: { phaseId: phase.id, stepId: current.id },
+      phases: progressFixture.phases.map((item) =>
+        item.id !== phase.id
+          ? item
+          : {
+              ...item,
+              done: item.total - 1,
+              steps: item.steps.map((step) => ({
+                ...step,
+                completedAt: step.id === current.id ? null : "2026-11-19T12:00:00.000Z",
+              })),
+            },
+      ),
+    };
+    expect(selectRemainingInPhaseLabel(view)).toBe("last step in phase 1");
   });
 });

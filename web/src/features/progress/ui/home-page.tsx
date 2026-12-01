@@ -70,7 +70,7 @@ export function HomePage() {
           <h1 className="text-ink text-xl font-semibold tracking-[-0.02em] text-balance md:text-2xl">
             Roadmap complete
           </h1>
-          <RoadmapSummary totals={progress.totals} variant="section" />
+          <RoadmapSummary totals={progress.totals} />
         </main>
         <Ledger totals={progress.totals} />
       </>
@@ -82,7 +82,6 @@ export function HomePage() {
       <>
         <main className={MAIN_COLUMN_CLASS}>
           <EmptyHome firstStep={selectFirstStep(progress)} />
-          <RoadmapSummary totals={progress.totals} variant="section" />
         </main>
         <Ledger totals={progress.totals} />
       </>
@@ -96,17 +95,7 @@ export function HomePage() {
   const remainingLabel = selectRemainingInPhaseLabel(progress);
 
   if (!phase || !currentStep) {
-    return (
-      <>
-        <main className={MAIN_COLUMN_CLASS}>
-          <h1 className="text-ink text-xl font-semibold tracking-[-0.02em] text-balance md:text-2xl">
-            Roadmap complete
-          </h1>
-          <RoadmapSummary totals={progress.totals} variant="section" />
-        </main>
-        <Ledger totals={progress.totals} />
-      </>
-    );
+    return null;
   }
 
   return (
@@ -123,7 +112,7 @@ export function HomePage() {
         />
         <NextStep phaseTotal={phase.total} step={currentStep} />
         <ThenList remainingLabel={remainingLabel} steps={thenSteps} />
-        <RoadmapSummary totals={progress.totals} variant="section" />
+        <RoadmapSummary totals={progress.totals} />
       </main>
       <Ledger totals={progress.totals} />
     </>
