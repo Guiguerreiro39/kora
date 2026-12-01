@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 
 import { parseEnv } from "@/env";
-import { createAuthAdapter } from "@/infra/auth";
+import { createBetterAuth } from "@/infra/auth";
 import { createDb } from "@/infra/db/client";
 import { migrateDatabase } from "@/infra/db/migrate";
 import { user as userTable } from "@/infra/db/schema";
@@ -32,7 +32,7 @@ describe("database seeding", () => {
     const { db, close } = createDb(prodEnv);
     cleanups.push(close);
     await migrateDatabase(db);
-    const { auth } = createAuthAdapter(prodEnv, db);
+    const auth = createBetterAuth(prodEnv, db, { allowSignUp: true });
 
     await expect(seedDatabase({ env: prodEnv, db, auth })).rejects.toThrow(/--force/);
     const rowsBefore = await db.select().from(userTable);
@@ -48,7 +48,7 @@ describe("database seeding", () => {
     const { db, close } = createDb(env);
     cleanups.push(close);
     await migrateDatabase(db);
-    const { auth } = createAuthAdapter(env, db);
+    const auth = createBetterAuth(env, db, { allowSignUp: true });
 
     const firstRun = await seedDatabase({ env, db, auth });
     expect(firstRun.created).toEqual(DEFAULT_SEED_USERS.map(u => u.email));
@@ -62,7 +62,8 @@ describe("database seeding", () => {
     expect(allUsers).toHaveLength(DEFAULT_SEED_USERS.length);
 
     // Verify seeded credentials work for real Better Auth sign-in
-    const signIn = await auth.api.signInEmail({
+    const appAuth = createBetterAuth(env, db);
+    const signIn = await appAuth.api.signInEmail({
       body: {
         email: DEFAULT_SEED_USERS[0].email,
         password: DEFAULT_SEED_USERS[0].password,

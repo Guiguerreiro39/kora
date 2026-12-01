@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 
 import { parseEnv } from "@/env";
-import { createAuthAdapter } from "@/infra/auth";
+import { createAuthAdapter, createBetterAuth } from "@/infra/auth";
 import { createDb } from "@/infra/db/client";
 import { migrateDatabase } from "@/infra/db/migrate";
 
@@ -35,7 +35,16 @@ describe("better auth adapter", () => {
       "https://api.example.com",
     ]));
 
-    const signUpRes = await port.handler(new Request("https://api.example.com/api/auth/sign-up/email", {
+    const seedAuth = createBetterAuth(prodEnv, db, { allowSignUp: true });
+    await seedAuth.api.signUpEmail({
+      body: {
+        email: "hardened@example.com",
+        password: "Password123!",
+        name: "Hardened User",
+      },
+    });
+
+    const signInRes = await port.handler(new Request("https://api.example.com/api/auth/sign-in/email", {
       method: "POST",
       headers: {
         "content-type": "application/json",
@@ -44,11 +53,10 @@ describe("better auth adapter", () => {
       body: JSON.stringify({
         email: "hardened@example.com",
         password: "Password123!",
-        name: "Hardened User",
       }),
     }));
-    expect(signUpRes.status).toBe(200);
-    const setCookies = signUpRes.headers.getSetCookie();
+    expect(signInRes.status).toBe(200);
+    const setCookies = signInRes.headers.getSetCookie();
     const sessionCookie = setCookies.find(cookie =>
       cookie.startsWith("__Secure-better-auth.session_token=")
       || cookie.startsWith("better-auth.session_token="),
@@ -60,7 +68,7 @@ describe("better auth adapter", () => {
     expect(setCookies.some(cookie => cookie.includes("session_data="))).toBe(false);
   });
 
-  it("supports cookie sessions, profile updates, UUID IDs, and disables built-in /api/auth/reference", async () => {
+  it("supports cookie sessions, profile updates, UUID IDs, blocks default sign-up, and disables built-in /api/auth/reference", async () => {
     const testEnv = parseEnv({
       NODE_ENV: "test",
       DATABASE_URL: ":memory:",
@@ -69,9 +77,18 @@ describe("better auth adapter", () => {
     cleanups.push(close);
     await migrateDatabase(db);
 
-    const { auth, port } = createAuthAdapter(testEnv, db);
+    const { port } = createAuthAdapter(testEnv, db);
 
-    const signUp = await auth.api.signUpEmail({
+    await expect(createBetterAuth(testEnv, db).api.signUpEmail({
+      body: {
+        email: "blocked@example.com",
+        password: "Password123!",
+        name: "Blocked User",
+      },
+    })).rejects.toThrow(/sign up.*not enabled/i);
+
+    const seedAuth = createBetterAuth(testEnv, db, { allowSignUp: true });
+    const signUp = await seedAuth.api.signUpEmail({
       body: {
         email: "user@example.com",
         password: "Password123!",

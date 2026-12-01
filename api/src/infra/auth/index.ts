@@ -8,9 +8,17 @@ import { openAPI } from "better-auth/plugins";
 import { UnauthorizedError } from "@/core/errors";
 import * as schema from "@/infra/db/schema";
 
+const SESSION_EXPIRES_IN_SECONDS = 60 * 60 * 24 * 90;
+const SESSION_UPDATE_AGE_SECONDS = 60 * 60 * 24;
+
+interface CreateBetterAuthOptions {
+  allowSignUp?: boolean;
+}
+
 export function createBetterAuth(
   env: Pick<Env, "APP_NAME" | "BETTER_AUTH_SECRET" | "BETTER_AUTH_URL" | "CORS_ORIGINS" | "NODE_ENV">,
   db: AppDatabase,
+  { allowSignUp = false }: CreateBetterAuthOptions = {},
 ) {
   const trustedOrigins = Array.from(
     new Set([
@@ -33,9 +41,12 @@ export function createBetterAuth(
     trustedOrigins,
     emailAndPassword: {
       enabled: true,
+      disableSignUp: !allowSignUp,
       requireEmailVerification: false,
     },
     session: {
+      expiresIn: SESSION_EXPIRES_IN_SECONDS,
+      updateAge: SESSION_UPDATE_AGE_SECONDS,
       cookieCache: {
         enabled: false,
       },

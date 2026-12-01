@@ -5,6 +5,7 @@ import { testClient } from "hono/testing";
 
 import { createApp } from "@/app";
 import { parseEnv } from "@/env";
+import { createBetterAuth } from "@/infra/auth";
 import { createContainer } from "@/infra/container";
 import { migrateDatabase } from "@/infra/db/migrate";
 import { user as userTable } from "@/infra/db/schema";
@@ -58,13 +59,14 @@ export async function createTestApp(
 
   const app = createApp(deps);
   const client = testClient(app);
+  const seedAuth = createBetterAuth(env, container.db, { allowSignUp: true });
 
   async function seedUser(options?: SeedUserOptions): Promise<SeededUserResult> {
     const email = options?.email ?? `user-${crypto.randomUUID()}@example.com`;
     const password = options?.password ?? "Password123!";
     const name = options?.name ?? "Test User";
 
-    const signUp = await container.betterAuth.api.signUpEmail({
+    const signUp = await seedAuth.api.signUpEmail({
       body: {
         email,
         password,

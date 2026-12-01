@@ -5,6 +5,7 @@ import { hc } from "hono/client";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { AUTH_SECURITY } from "@/core/openapi";
+import { user } from "@/infra/db/schema";
 import { createTestApp } from "../../../tests/helpers/test-app";
 
 function collectTsFiles(dir: string): string[] {
@@ -71,11 +72,10 @@ describe("auth module, better auth endpoints, and scalar docs", () => {
     }
   });
 
-  it("serves /api/auth/* sign-up, sign-in, cookie session, and sign-out flows", async () => {
+  it("rejects public sign-up and serves /api/auth/* sign-in, cookie session, and sign-out flows", async () => {
     const ctx = await createTestApp();
     cleanups.push(ctx.cleanup);
 
-    // Sign-up via raw HTTP without clonedReq
     const signUpRes = await ctx.app.request("/api/auth/sign-up/email", {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -85,13 +85,13 @@ describe("auth module, better auth endpoints, and scalar docs", () => {
         name: "Alice",
       }),
     });
-    expect(signUpRes.status).toBe(200);
-    const signUpBody = await signUpRes.json() as {
-      token: string;
-      user: { id: string; email: string; name: string };
-    };
-    expect(signUpBody.user.email).toBe("alice@example.com");
-    expect(signUpBody.token).toBeTruthy();
+    expect(signUpRes.status).toBe(400);
+    expect(await ctx.container.db.select().from(user)).toHaveLength(0);
+
+    await ctx.seedUser({
+      email: "alice@example.com",
+      password: "Password123!",
+    });
 
     // Sign-in with invalid password -> 401
     const badSignInRes = await ctx.app.request("/api/auth/sign-in/email", {
@@ -135,6 +135,69 @@ describe("auth module, better auth endpoints, and scalar docs", () => {
       headers: { cookie: cookieHeader },
     });
     expect(signedOutMe.status).toBe(401);
+  });
+
+  it("issues 90-day sessions on sign-in", async () => {
+    const ctx = await createTestApp();
+    cleanups.push(ctx.cleanup);
+
+    await ctx.seedUser({
+      email: "learner@example.com",
+      password: "Password123!",
+    });
+
+    const beforeSignInMs = Date.now();
+    const signInRes = await ctx.app.request("/api/auth/sign-in/email", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        email: "learner@example.com",
+        password: "Password123!",
+      }),
+    });
+    expect(signInRes.status).toBe(200);
+    const cookieHeader = extractCookieHeader(signInRes);
+
+    const sessionRes = await ctx.app.request("/api/auth/get-session", {
+      headers: { cookie: cookieHeader },
+    });
+    expect(sessionRes.status).toBe(200);
+    const sessionBody = await sessionRes.json() as {
+      session: { expiresAt: string };
+    };
+
+    const ninetyDaysMs = 90 * 24 * 60 * 60 * 1000;
+    const oneMinuteMs = 60 * 1000;
+    const expiresAtMs = Date.parse(sessionBody.session.expiresAt);
+    expect(Number.isNaN(expiresAtMs)).toBe(false);
+    expect(Math.abs(expiresAtMs - (beforeSignInMs + ninetyDaysMs))).toBeLessThanOrEqual(oneMinuteMs);
+  });
+
+  it("guards all /api/v1/* routes with requireAuth and returns 401 envelope without a cookie", async () => {
+    const ctx = await createTestApp();
+    cleanups.push(ctx.cleanup);
+
+    const expectedUnauthorized = {
+      error: {
+        code: "UNAUTHORIZED",
+        message: expect.any(String),
+        requestId: expect.any(String),
+      },
+    };
+
+    const unauthMe = await ctx.app.request("/api/v1/me");
+    expect(unauthMe.status).toBe(401);
+    expect(await unauthMe.json()).toMatchObject(expectedUnauthorized);
+
+    const unauthUnknown = await ctx.app.request("/api/v1/does-not-exist");
+    expect(unauthUnknown.status).toBe(401);
+    expect(await unauthUnknown.json()).toMatchObject(expectedUnauthorized);
+
+    const seeded = await ctx.seedUser({ email: "authed@example.com" });
+    const authedMe = await ctx.app.request("/api/v1/me", {
+      headers: seeded.cookieHeaders,
+    });
+    expect(authedMe.status).toBe(200);
   });
 
   it("exposes GET and PATCH /api/v1/me with RPC typing, cookie auth, 401/422 guards, and AUTH_SECURITY", async () => {
