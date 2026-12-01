@@ -38,6 +38,5 @@ Serves `http://localhost:3001` and proxies `/api` to `:9999`.
 
 ## Git hooks
 
-- Lefthook is installed by `pnpm install` in either project.
-- Commit messages must follow Conventional Commits.
-- Direct pushes to `main` are blocked.
+- Run `cd api && pnpm install` before your first commit. It installs Lefthook and the `commitlint` binary that the `commit-msg` hook runs from `api/`.
+- Commit messages must follow Conventional Commits, and direct pushes to `main` are blocked.
