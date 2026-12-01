@@ -1,4 +1,3 @@
-import type { AppRole } from "@/core/auth/permissions";
 import type { Env } from "@/env";
 import type { AppAuth } from "@/infra/auth";
 import type { AppDatabase } from "@/infra/db/client";
@@ -16,7 +15,6 @@ export interface SeedUserInput {
   email: string;
   password: string;
   name: string;
-  role: AppRole;
 }
 
 export const DEFAULT_SEED_USERS: readonly SeedUserInput[] = [
@@ -24,13 +22,11 @@ export const DEFAULT_SEED_USERS: readonly SeedUserInput[] = [
     email: "admin@example.com",
     password: "AdminPassword123!",
     name: "Seed Admin",
-    role: "admin",
   },
   {
     email: "user@example.com",
     password: "UserPassword123!",
     name: "Seed User",
-    role: "user",
   },
 ];
 
@@ -74,15 +70,11 @@ export async function seedDatabase(options: SeedDatabaseOptions): Promise<SeedRe
       continue;
     }
 
-    await auth.api.createUser({
+    await auth.api.signUpEmail({
       body: {
         email,
         password: seedUser.password,
         name: seedUser.name,
-        role: seedUser.role,
-        data: {
-          emailVerified: true,
-        },
       },
     });
     created.push(email);

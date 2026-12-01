@@ -16,16 +16,9 @@ export interface SeedUserOptions {
   image?: string | null;
 }
 
-export interface SeedBannedUserOptions extends SeedUserOptions {
-  banReason?: string;
-  banExpires?: Date | null;
-}
-
 export interface SeededUserResult {
   user: AuthUser;
-  token: string;
   cookie: string;
-  headers: Record<string, string>;
   cookieHeaders: Record<string, string>;
 }
 
@@ -66,15 +59,10 @@ export async function createTestApp(
   const app = createApp(deps);
   const client = testClient(app);
 
-  async function seedAccount(
-    defaultPrefix: string,
-    defaultName: string,
-    options?: SeedUserOptions,
-    dbUpdates?: Partial<typeof userTable.$inferInsert>,
-  ): Promise<SeededUserResult> {
-    const email = options?.email ?? `${defaultPrefix}-${crypto.randomUUID()}@example.com`;
+  async function seedUser(options?: SeedUserOptions): Promise<SeededUserResult> {
+    const email = options?.email ?? `user-${crypto.randomUUID()}@example.com`;
     const password = options?.password ?? "Password123!";
-    const name = options?.name ?? defaultName;
+    const name = options?.name ?? "Test User";
 
     const signUp = await container.betterAuth.api.signUpEmail({
       body: {
@@ -87,21 +75,16 @@ export async function createTestApp(
     });
 
     const userId = signUp.response.user.id;
-    if (dbUpdates || options?.image === null) {
+    if (options?.image === null) {
       await container.db
         .update(userTable)
-        .set({
-          ...dbUpdates,
-          ...(options?.image === null ? { image: null } : {}),
-        })
+        .set({ image: null })
         .where(eq(userTable.id, userId));
     }
 
-    const token = signUp.response.token ?? "";
     const cookie = extractCookieHeader(signUp.headers);
-    const headers = { authorization: `Bearer ${token}` };
     const cookieHeaders = { cookie };
-    const session = await container.auth.getSession(new Headers(headers));
+    const session = await container.auth.getSession(new Headers(cookieHeaders));
 
     if (!session) {
       throw new Error(`Failed to resolve seeded session for ${email}`);
@@ -109,9 +92,7 @@ export async function createTestApp(
 
     return {
       user: session.user,
-      token,
       cookie,
-      headers,
       cookieHeaders,
     };
   }
@@ -121,14 +102,7 @@ export async function createTestApp(
     client,
     container,
     env,
-    seedUser: (options?: SeedUserOptions) => seedAccount("user", "Test User", options),
-    seedAdmin: (options?: SeedUserOptions) => seedAccount("admin", "Admin User", options, { role: "admin" }),
-    seedBannedUser: (options?: SeedBannedUserOptions) =>
-      seedAccount("banned", "Banned User", options, {
-        banned: true,
-        banReason: options?.banReason ?? "Banned in test",
-        banExpires: options?.banExpires ?? null,
-      }),
+    seedUser,
     cleanup: async () => {
       await container.close();
     },

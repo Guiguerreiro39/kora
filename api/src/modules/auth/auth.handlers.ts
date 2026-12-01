@@ -14,7 +14,6 @@ function formatMe(user: AuthUser): MeDto {
     email: user.email,
     emailVerified: user.emailVerified,
     image: user.image,
-    role: user.role,
     createdAt: user.createdAt.toISOString(),
     updatedAt: user.updatedAt.toISOString(),
   };

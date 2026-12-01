@@ -1,4 +1,3 @@
-import { eq } from "drizzle-orm";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { parseEnv } from "@/env";
@@ -44,7 +43,7 @@ describe("database seeding", () => {
     expect(forced.skipped).toEqual([]);
   });
 
-  it("seeds admin and user idempotently with working Better Auth credentials", async () => {
+  it("seeds default users idempotently with working Better Auth credentials", async () => {
     const env = parseEnv({ NODE_ENV: "test", DATABASE_URL: ":memory:" });
     const { db, close } = createDb(env);
     cleanups.push(close);
@@ -61,13 +60,6 @@ describe("database seeding", () => {
 
     const allUsers = await db.select().from(userTable);
     expect(allUsers).toHaveLength(DEFAULT_SEED_USERS.length);
-
-    const [adminRow] = await db
-      .select()
-      .from(userTable)
-      .where(eq(userTable.email, DEFAULT_SEED_USERS[0].email));
-    expect(adminRow.role).toBe("admin");
-    expect(adminRow.emailVerified).toBe(true);
 
     // Verify seeded credentials work for real Better Auth sign-in
     const signIn = await auth.api.signInEmail({

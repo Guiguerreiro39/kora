@@ -8,6 +8,13 @@
       "when": 1796137707816,
       "tag": "0000_thick_maginty",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "6",
+      "when": 1796143683563,
+      "tag": "0001_perfect_invaders",
+      "breakpoints": true
     }
   ]
 }

@@ -37,16 +37,17 @@ describe("database kernel", () => {
       "id",
       "email",
       "email_verified",
-      "role",
-      "banned",
-      "ban_reason",
-      "ban_expires",
       "created_at",
       "updated_at",
     ]));
 
     const sessionColumns = await client.execute("PRAGMA table_info('session')");
-    expect(sessionColumns.rows.map(row => row.name)).toContain("impersonated_by");
+    expect(sessionColumns.rows.map(row => row.name)).toEqual(expect.arrayContaining([
+      "id",
+      "token",
+      "user_id",
+      "expires_at",
+    ]));
 
     await close();
     await expect(ping()).rejects.toThrow();

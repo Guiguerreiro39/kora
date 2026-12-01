@@ -1,11 +1,9 @@
-import { eq } from "drizzle-orm";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { parseEnv } from "@/env";
 import { createAuthAdapter } from "@/infra/auth";
 import { createDb } from "@/infra/db/client";
 import { migrateDatabase } from "@/infra/db/migrate";
-import { user as userTable } from "@/infra/db/schema";
 
 describe("better auth adapter", () => {
   const cleanups: Array<() => Promise<void>> = [];
@@ -62,7 +60,7 @@ describe("better auth adapter", () => {
     expect(setCookies.some(cookie => cookie.includes("session_data="))).toBe(false);
   });
 
-  it("supports RBAC hasPermission, profile updates, and admin impersonation with UUID IDs", async () => {
+  it("supports cookie sessions, profile updates, UUID IDs, and disables built-in /api/auth/reference", async () => {
     const testEnv = parseEnv({
       NODE_ENV: "test",
       DATABASE_URL: ":memory:",
@@ -73,53 +71,35 @@ describe("better auth adapter", () => {
 
     const { auth, port } = createAuthAdapter(testEnv, db);
 
-    const regular = await auth.api.signUpEmail({
+    const signUp = await auth.api.signUpEmail({
       body: {
         email: "user@example.com",
         password: "Password123!",
         name: "Regular User",
       },
+      returnHeaders: true,
     });
-    const admin = await auth.api.signUpEmail({
-      body: {
-        email: "admin@example.com",
-        password: "Password123!",
-        name: "Admin User",
-      },
-    });
-    await db.update(userTable).set({ role: "admin" }).where(eq(userTable.id, admin.user.id));
 
     const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-    expect(regular.user.id).toMatch(uuidRegex);
-    expect(admin.user.id).toMatch(uuidRegex);
+    expect(signUp.response.user.id).toMatch(uuidRegex);
 
-    expect(await port.hasPermission({
-      userId: regular.user.id,
-      role: "user",
-      permissions: { user: ["ban"] },
-    })).toBe(false);
-    expect(await port.hasPermission({
-      userId: admin.user.id,
-      role: "admin",
-      permissions: { user: ["ban", "impersonate"] },
-    })).toBe(true);
+    const cookie = signUp.headers
+      .getSetCookie()
+      .map(entry => entry.split(";")[0])
+      .filter(Boolean)
+      .join("; ");
+    const cookieHeaders = new Headers({ cookie });
+
+    const session = await port.getSession(cookieHeaders);
+    expect(session?.user.id).toBe(signUp.response.user.id);
+    expect(session?.user.email).toBe("user@example.com");
 
     const updated = await port.updateProfile(
-      new Headers({ authorization: `Bearer ${regular.token}` }),
+      cookieHeaders,
       { name: "Updated Name", image: "https://example.com/avatar.png" },
     );
     expect(updated.name).toBe("Updated Name");
     expect(updated.image).toBe("https://example.com/avatar.png");
-
-    const imp = await auth.api.impersonateUser({
-      headers: new Headers({ authorization: `Bearer ${admin.token}` }),
-      body: { userId: regular.user.id },
-    });
-    const impSession = await port.getSession(
-      new Headers({ authorization: `Bearer ${imp.session.token}` }),
-    );
-    expect(impSession?.user.id).toBe(regular.user.id);
-    expect(impSession?.session.impersonatedBy).toBe(admin.user.id);
 
     // openAPI plugin disables its built-in /api/auth/reference when disableDefaultReference: true
     const defaultRefRes = await port.handler(new Request("http://localhost:9999/api/auth/reference"));

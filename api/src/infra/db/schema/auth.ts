@@ -9,10 +9,6 @@ export const user = sqliteTable("user", {
   email: text().notNull().unique(),
   emailVerified: integer({ mode: "boolean" }).notNull().default(false),
   image: text(),
-  role: text().notNull().default("user"),
-  banned: integer({ mode: "boolean" }).notNull().default(false),
-  banReason: text(),
-  banExpires: integer({ mode: "timestamp_ms" }),
   ...timestamps(),
 });
 
@@ -26,7 +22,6 @@ export const session = sqliteTable("session", {
   userId: text()
     .notNull()
     .references(() => user.id, { onDelete: "cascade" }),
-  impersonatedBy: text(),
 }, table => [
   index("session_user_id_idx").on(table.userId),
 ]);

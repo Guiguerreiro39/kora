@@ -1,15 +1,9 @@
-import type { RbacPermissionMap } from "@/core/auth/permissions";
-
 export interface AuthUser {
   id: string;
   name: string;
   email: string;
   emailVerified: boolean;
   image: string | null;
-  role: string | null;
-  banned: boolean;
-  banReason: string | null;
-  banExpires: Date | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -21,7 +15,6 @@ export interface AuthSession {
   expiresAt: Date;
   ipAddress: string | null;
   userAgent: string | null;
-  impersonatedBy: string | null;
 }
 
 export interface AuthSessionResult {
@@ -36,11 +29,6 @@ export interface AuthProfileUpdate {
 
 export interface AuthPort {
   getSession: (headers: Headers) => Promise<AuthSessionResult | null>;
-  hasPermission: (params: {
-    userId: string;
-    role?: string | null;
-    permissions: RbacPermissionMap;
-  }) => Promise<boolean>;
   updateProfile: (headers: Headers, input: AuthProfileUpdate) => Promise<AuthUser>;
   handler: (req: Request) => Promise<Response>;
 }

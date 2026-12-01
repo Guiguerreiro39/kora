@@ -71,7 +71,7 @@ describe("auth module, better auth endpoints, and scalar docs", () => {
     }
   });
 
-  it("serves /api/auth/* sign-up, sign-in, session, bearer, cookie, and admin impersonation/ban flows", async () => {
+  it("serves /api/auth/* sign-up, sign-in, cookie session, and sign-out flows", async () => {
     const ctx = await createTestApp();
     cleanups.push(ctx.cleanup);
 
@@ -135,54 +135,9 @@ describe("auth module, better auth endpoints, and scalar docs", () => {
       headers: { cookie: cookieHeader },
     });
     expect(signedOutMe.status).toBe(401);
-
-    // Admin endpoints over HTTP: list-users, impersonate-user, ban-user
-    const admin = await ctx.seedAdmin({ email: "root-admin@example.com" });
-
-    const forbiddenListRes = await ctx.app.request("/api/auth/admin/list-users", {
-      headers: { authorization: `Bearer ${signUpBody.token}` },
-    });
-    expect(forbiddenListRes.status).toBe(403);
-
-    const adminListRes = await ctx.app.request("/api/auth/admin/list-users", {
-      headers: admin.headers,
-    });
-    expect(adminListRes.status).toBe(200);
-    const listData = await adminListRes.json() as { users: Array<{ email: string }> };
-    expect(listData.users.some(u => u.email === "alice@example.com")).toBe(true);
-
-    const impersonateRes = await ctx.app.request("/api/auth/admin/impersonate-user", {
-      method: "POST",
-      headers: {
-        ...admin.headers,
-        "content-type": "application/json",
-      },
-      body: JSON.stringify({ userId: signUpBody.user.id }),
-    });
-    expect(impersonateRes.status).toBe(200);
-    const impCookie = extractCookieHeader(impersonateRes);
-    const impSession = await ctx.container.auth.getSession(new Headers({ cookie: impCookie }));
-    expect(impSession?.user.id).toBe(signUpBody.user.id);
-    expect(impSession?.session.impersonatedBy).toBe(admin.user.id);
-
-    // Better Auth banUser revokes sessions, yielding 401 on subsequent /api/v1/me
-    const banRes = await ctx.app.request("/api/auth/admin/ban-user", {
-      method: "POST",
-      headers: {
-        ...admin.headers,
-        "content-type": "application/json",
-      },
-      body: JSON.stringify({ userId: signUpBody.user.id, banReason: "Policy violation" }),
-    });
-    expect(banRes.status).toBe(200);
-
-    const revokedMe = await ctx.client.api.v1.me.$get(undefined, {
-      headers: { authorization: `Bearer ${signUpBody.token}` },
-    });
-    expect(revokedMe.status).toBe(401);
   });
 
-  it("exposes GET and PATCH /api/v1/me with RPC typing, Bearer & cookie auth, 401/403/422 guards, and AUTH_SECURITY", async () => {
+  it("exposes GET and PATCH /api/v1/me with RPC typing, cookie auth, 401/422 guards, and AUTH_SECURITY", async () => {
     const ctx = await createTestApp();
     cleanups.push(ctx.cleanup);
 
@@ -190,55 +145,37 @@ describe("auth module, better auth endpoints, and scalar docs", () => {
       fetch: (input: RequestInfo | URL, init?: RequestInit) => ctx.app.request(input, init),
     });
 
-    // Unauthenticated or invalid Bearer -> 401
+    // Unauthenticated or invalid cookie -> 401
     const unauthGet = await ctx.client.api.v1.me.$get();
     expect(unauthGet.status).toBe(401);
 
-    const invalidBearerGet = await ctx.client.api.v1.me.$get(undefined, {
-      headers: { authorization: "Bearer invalid-token" },
+    const invalidCookieGet = await ctx.client.api.v1.me.$get(undefined, {
+      headers: { cookie: "better-auth.session_token=invalid-token" },
     });
-    expect(invalidBearerGet.status).toBe(401);
+    expect(invalidCookieGet.status).toBe(401);
 
     const unauthPatch = await ctx.client.api.v1.me.$patch({
       json: { name: "Hacker" },
     });
     expect(unauthPatch.status).toBe(401);
 
-    // Active session with user.banned === true -> 403
-    const banned = await ctx.seedBannedUser();
-    const bannedGet = await ctx.client.api.v1.me.$get(undefined, {
-      headers: banned.headers,
-    });
-    expect(bannedGet.status).toBe(403);
-    expect(await bannedGet.json()).toMatchObject({
-      error: { code: "FORBIDDEN" },
-    });
-
-    const bannedPatch = await ctx.client.api.v1.me.$patch({
-      json: { name: "Still Banned" },
-    }, {
-      headers: banned.headers,
-    });
-    expect(bannedPatch.status).toBe(403);
-
-    // Valid user with Bearer and cookie auth
+    // Valid user with cookie auth
     const seeded = await ctx.seedUser({
       email: "profile@example.com",
       name: "Original Name",
     });
 
-    const bearerMeRes = await ctx.client.api.v1.me.$get(undefined, {
-      headers: seeded.headers,
+    const meRes = await ctx.client.api.v1.me.$get(undefined, {
+      headers: seeded.cookieHeaders,
     });
-    expect(bearerMeRes.status).toBe(200);
-    if (bearerMeRes.status === 200) {
-      const me = await bearerMeRes.json();
+    expect(meRes.status).toBe(200);
+    if (meRes.status === 200) {
+      const me = await meRes.json();
       expect(me).toMatchObject({
         id: seeded.user.id,
         email: "profile@example.com",
         name: "Original Name",
         image: null,
-        role: "user",
       });
     }
 
@@ -251,7 +188,7 @@ describe("auth module, better auth endpoints, and scalar docs", () => {
     const emptyPatchRes = await ctx.client.api.v1.me.$patch({
       json: {},
     }, {
-      headers: seeded.headers,
+      headers: seeded.cookieHeaders,
     });
     expect(emptyPatchRes.status).toBe(422);
     expect(await emptyPatchRes.json()).toMatchObject({
@@ -277,7 +214,7 @@ describe("auth module, better auth endpoints, and scalar docs", () => {
     const clearedRes = await ctx.client.api.v1.me.$patch({
       json: { image: null },
     }, {
-      headers: seeded.headers,
+      headers: seeded.cookieHeaders,
     });
     expect(clearedRes.status).toBe(200);
     if (clearedRes.status === 200) {
