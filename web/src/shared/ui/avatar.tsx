@@ -6,7 +6,7 @@ export function Avatar({ className, ...props }: React.ComponentProps<typeof Avat
   return (
     <AvatarPrimitive.Root
       className={cn(
-        "border-outline-variant/60 relative flex size-10 shrink-0 overflow-hidden rounded-full border shadow-2xs",
+        "border-outline-variant/60 relative flex size-10 shrink-0 overflow-hidden rounded-full border",
         className,
       )}
       data-slot="avatar"

@@ -4,31 +4,17 @@ import type * as React from "react";
 import { cn } from "@/shared/lib/utils";
 
 const buttonVariants = cva(
-  "focus-visible:ring-ring inline-flex items-center justify-center gap-2 text-sm font-semibold whitespace-nowrap transition-colors select-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-none disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0",
+  "inline-flex h-[var(--hit)] cursor-pointer items-center justify-center gap-2 rounded-md border border-transparent px-5 text-base font-medium whitespace-nowrap no-underline transition-colors duration-[var(--t-press)] ease-out select-none disabled:cursor-not-allowed disabled:opacity-45 motion-reduce:transition-none md:h-9 md:px-4 md:text-sm [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0",
   {
     variants: {
       variant: {
-        default:
-          "bg-primary text-primary-foreground interactive-tactile hover:bg-primary-container rounded-xl font-bold",
-        secondary:
-          "bg-secondary-container text-on-secondary-container hover:bg-secondary-container/80 rounded-xl font-semibold",
-        outline:
-          "border-outline-variant/60 bg-surface-container-lowest text-foreground interactive-tactile hover:bg-surface-container rounded-xl border",
-        destructive:
-          "bg-destructive text-destructive-foreground interactive-tactile hover:bg-destructive/90 rounded-xl font-bold",
-        ghost: "text-foreground hover:bg-surface-container hover:text-foreground rounded-xl",
-        link: "text-primary underline-offset-4 hover:underline",
-      },
-      size: {
-        default: "h-10 px-4 py-2",
-        sm: "h-8 rounded-lg px-3 text-xs",
-        lg: "h-12 rounded-2xl px-6 text-base",
-        icon: "size-10 rounded-xl",
+        go: "bg-burp text-on-burp hover:bg-burp-hover disabled:hover:bg-burp",
+        line: "border-rule-strong text-ink hover:bg-paper-2 bg-transparent disabled:hover:bg-transparent",
+        text: "text-graphite hover:text-ink bg-transparent px-2 underline-offset-4 hover:underline md:px-2",
       },
     },
     defaultVariants: {
-      variant: "default",
-      size: "default",
+      variant: "go",
     },
   },
 );
@@ -37,14 +23,25 @@ export interface ButtonProps
   extends React.ComponentProps<"button">,
     VariantProps<typeof buttonVariants> {
   asChild?: boolean;
+  busy?: boolean;
 }
 
-export function Button({ className, variant, size, asChild = false, ...props }: ButtonProps) {
+export function Button({
+  className,
+  variant,
+  asChild = false,
+  busy = false,
+  disabled,
+  "aria-busy": ariaBusy,
+  ...props
+}: ButtonProps) {
   const Comp = asChild ? Slot.Root : "button";
   return (
     <Comp
-      className={cn(buttonVariants({ variant, size, className }))}
+      aria-busy={busy ? true : ariaBusy}
+      className={cn(buttonVariants({ variant, className }))}
       data-slot="button"
+      disabled={disabled ?? busy}
       {...props}
     />
   );

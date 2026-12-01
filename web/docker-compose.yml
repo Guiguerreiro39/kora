@@ -1,6 +1,6 @@
 services:
   web:
-    image: tanstack-open-api-starter:local
+    image: security-path-web:local
     build:
       context: .
       args:

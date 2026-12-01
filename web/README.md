@@ -1,4 +1,4 @@
-# tanstack-open-api
+# Security Path
 
 Production-ready full-stack React 19 frontend starter kit built on TanStack Start, Effect, and OpenAPI contracts, pairing directly with [`hono-open-api`](https://github.com/Guiguerreiro39/hono-open-api).
 

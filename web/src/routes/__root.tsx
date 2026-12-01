@@ -8,23 +8,6 @@ export interface RouterAppContext {
   runtime: AppRuntime;
 }
 
-const THEME_SCRIPT = `
-(function() {
-  try {
-    var mode = localStorage.getItem("theme-mode") || "system";
-    var preset = localStorage.getItem("theme-preset") || "warm-tactile";
-    var isDark = mode === "dark" || (mode === "system" && window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches);
-    var root = document.documentElement;
-    root.setAttribute("data-theme", preset);
-    if (isDark) {
-      root.classList.add("dark");
-    } else {
-      root.classList.remove("dark");
-    }
-  } catch (e) {}
-})();
-`;
-
 export const Route = createRootRouteWithContext<RouterAppContext>()({
   head: () => ({
     meta: [
@@ -33,38 +16,20 @@ export const Route = createRootRouteWithContext<RouterAppContext>()({
       },
       {
         name: "viewport",
-        content: "width=device-width, initial-scale=1",
+        content: "width=device-width, initial-scale=1, viewport-fit=cover",
       },
       {
         name: "color-scheme",
         content: "light dark",
       },
       {
-        title: "tanstack-open-api",
+        title: "Security Path",
       },
     ],
     links: [
       {
-        rel: "preconnect",
-        href: "https://fonts.googleapis.com",
-      },
-      {
-        rel: "preconnect",
-        href: "https://fonts.gstatic.com",
-        crossOrigin: "anonymous",
-      },
-      {
-        rel: "stylesheet",
-        href: "https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Quicksand:wght@500;600;700&display=swap",
-      },
-      {
         rel: "stylesheet",
         href: appCss || "/src/styles/index.css",
-      },
-    ],
-    scripts: [
-      {
-        children: THEME_SCRIPT,
       },
     ],
   }),
@@ -74,11 +39,11 @@ export const Route = createRootRouteWithContext<RouterAppContext>()({
 
 function RootDocument() {
   return (
-    <html lang="en" suppressHydrationWarning>
+    <html lang="en">
       <head>
         <HeadContent />
       </head>
-      <body className="bg-background text-foreground min-h-screen font-sans antialiased">
+      <body className="bg-paper text-ink min-h-screen font-sans antialiased">
         <Outlet />
         <Scripts />
       </body>

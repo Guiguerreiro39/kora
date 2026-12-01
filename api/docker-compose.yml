@@ -8,7 +8,7 @@ x-app-env: &app-env
 
 services:
   migrate:
-    image: hono-open-api-starter:local
+    image: security-path-api:local
     build: .
     command: [sh, -c, "node dist/src/infra/db/migrate.js && node dist/src/infra/db/seed.js"]
     restart: no
@@ -20,7 +20,7 @@ services:
       - db_data:/data
 
   api:
-    image: hono-open-api-starter:local
+    image: security-path-api:local
     build: .
     ports:
       - "9999:9999"

@@ -31,12 +31,7 @@ export function UserMenu({ user }: UserMenuProps) {
 
   if (!user) {
     return (
-      <Button
-        className="rounded-xl font-semibold"
-        onClick={() => navigate({ to: "/login" })}
-        size="sm"
-        variant="outline"
-      >
+      <Button onClick={() => navigate({ to: "/login" })} variant="line">
         Sign In
       </Button>
     );
@@ -69,7 +64,7 @@ export function UserMenu({ user }: UserMenuProps) {
       <DropdownMenuTrigger asChild>
         <button
           aria-label="User account menu"
-          className="border-outline-variant/60 bg-surface-container-lowest hover:bg-surface-container text-foreground shadow-tactile flex h-9 cursor-pointer items-center gap-2 rounded-xl border px-2.5 text-xs font-semibold transition-all select-none focus:outline-none"
+          className="border-rule-strong bg-paper hover:bg-paper-2 text-ink flex h-9 cursor-pointer items-center gap-2 rounded-md border px-2.5 text-xs font-medium transition-colors select-none"
           type="button"
         >
           <Avatar className="size-6 border-0">
@@ -84,7 +79,7 @@ export function UserMenu({ user }: UserMenuProps) {
           <ChevronDown className="text-muted-foreground size-3.5" />
         </button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-56 p-1.5 shadow-md">
+      <DropdownMenuContent align="end" className="w-56 p-1.5">
         <DropdownMenuGroup>
           <DropdownMenuLabel className="px-2 py-1.5">
             <div className="flex flex-col gap-1">

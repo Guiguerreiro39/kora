@@ -17,7 +17,7 @@ export function ThemeSwitcher() {
     <div className="flex items-center gap-1.5" data-slot="theme-switcher">
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button aria-label="Toggle theme mode" className="size-8 p-0" size="sm" variant="ghost">
+          <Button aria-label="Toggle theme mode" className="size-8 p-0" variant="text">
             {resolvedMode === "dark" ? (
               <Moon className="text-foreground size-4" />
             ) : (
@@ -63,7 +63,7 @@ export function ThemeSwitcher() {
 
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button aria-label="Select theme preset" className="gap-2" size="sm" variant="outline">
+          <Button aria-label="Select theme preset" className="gap-2" variant="line">
             <Palette className="text-primary size-3.5" />
             <span className="hidden capitalize sm:inline">{preset.replace("-", " ")}</span>
           </Button>

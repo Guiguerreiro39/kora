@@ -3,13 +3,13 @@
 ## Sub-features
 
 - Public SSR rendering of `/login` (`web/src/routes/login.tsx`) without requiring an active session.
-- `SignInForm` (`web/src/features/auth/ui/sign-in-form.tsx`) rendering the `"Sign In"` heading and controlled inputs with `name="email"` and `name="password"`.
+- `SignInForm` (`web/src/features/auth/ui/sign-in-form.tsx`) rendering the `"Sign in"` heading and controlled inputs with `name="email"` and `name="password"`.
 - Headless browser render verification (screenshot + hydrated DOM dump) when `google-chrome` or `chromium` is available on `PATH`.
 
 ## How to get to it (user POV)
 
 1. Open `http://localhost:3001/login` in a browser while signed out.
-2. Observe the `Sign In` heading, `Email` (`name="email"`) and `Password` (`name="password"`) fields, and the `Sign In` submit button.
+2. Observe the `Sign in` heading, `Email` (`name="email"`) and `Password` (`name="password"`) fields, and the `Sign in` submit button.
 
 ## Driving it with verify.sh
 
@@ -18,7 +18,7 @@
 ```
 
 Artifacts written to `$EVIDENCE_DIR/<UTC>-login-page/`:
-- `headers.txt` and `login.html` from `curl -sS -D headers.txt http://localhost:3001/login` (asserted to contain `Sign In`).
+- `headers.txt` and `login.html` from `curl -sS -D headers.txt http://localhost:3001/login` (asserted to contain `Sign in`).
 - When Chrome/Chromium is present on `PATH`: `login.png` (`1280x900` headless screenshot) and `login.dom.html` (asserted to contain `name="email"` and `name="password"`).
 
 ## Gotchas
