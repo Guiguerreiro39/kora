@@ -27,7 +27,7 @@ export function PhaseSection({ phase, currentStepId, forceOpen = false }: PhaseS
   if (phase.isCurrent && !expanded) {
     setExpanded(true);
   }
-  const isOpen = phase.isCurrent || expanded || forceOpen;
+  const isOpen = expanded || forceOpen;
   const stepCountLabel = `${phase.steps.length} ${phase.steps.length === 1 ? "Step" : "Steps"}`;
 
   return (

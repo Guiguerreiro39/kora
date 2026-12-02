@@ -52,6 +52,10 @@ describe("ticking a Step", () => {
     expect(totals).toHaveTextContent("450");
     expect(totals).toHaveTextContent("+50");
     expect(totals).toHaveTextContent("9/48");
+    const xpCell = within(totals).getByText((_, element) => {
+      return element?.tagName === "DD" && (element.textContent ?? "").includes("450");
+    });
+    expect(xpCell).toHaveClass("text-burp");
 
     const hud = screen.getByRole("status");
     expect(hud).toHaveTextContent("Step 9 done");
@@ -62,6 +66,25 @@ describe("ticking a Step", () => {
     await settled(queryClient);
     expect(server.calls).toEqual([{ method: "PUT", stepId: "apprentice-ssrf", body: {} }]);
     expect(screen.getByRole("checkbox", { name: `Untick “${SSRF}”` })).toBeChecked();
+  });
+
+  it("ignores a second Mark complete click so only Step 9 is ticked", async () => {
+    const { user, server, queryClient, cached } = await renderPage("/");
+    const button = await screen.findByRole("button", { name: "Mark complete" });
+
+    await user.click(button);
+    await user.click(button);
+
+    expect(button).not.toBeDisabled();
+    expect(button).toHaveAttribute("aria-disabled", "true");
+    expect(button).toHaveFocus();
+    await settled(queryClient);
+
+    expect(server.calls).toEqual([{ method: "PUT", stepId: "apprentice-ssrf", body: {} }]);
+    expect(cached()?.current?.stepId).toBe("apprentice-xxe");
+    expect(cached()?.totals.done).toBe(9);
+    expect(screen.getByRole("status")).toHaveTextContent("Step 9 done");
+    expect(screen.getByRole("heading", { name: "Apprentice labs: XXE injection" })).toBeVisible();
   });
 
   it("ticks a Then row without moving the next Step and keeps focus on the box", async () => {

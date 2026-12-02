@@ -1,6 +1,7 @@
 import * as React from "react";
 import {
   useCompletionActions,
+  useIsAnyCompletionSaving,
   useIsStepSaving,
 } from "@/features/progress/model/progress-mutations";
 import { useSessionFeedback } from "@/features/progress/model/session-feedback";
@@ -8,6 +9,8 @@ import { CompletionError } from "@/features/progress/ui/completion-error";
 import { ResourceLine } from "@/features/progress/ui/resource-line";
 import type { StepView } from "@/shared/api/generated/models/stepView";
 import { Button } from "@/shared/ui/button";
+
+const DOUBLE_CLICK_GUARD_MS = 500;
 
 export interface NextStepProps {
   step: StepView;
@@ -19,7 +22,40 @@ export function NextStep({ step, phaseTotal }: NextStepProps) {
   const { tick, retry } = useCompletionActions();
   const { failure } = useSessionFeedback();
   const isSaving = useIsStepSaving(step.id);
+  const isAnySaving = useIsAnyCompletionSaving();
+  const [coolingDown, setCoolingDown] = React.useState(false);
+  const lastTickAtRef = React.useRef<number | null>(null);
+  const cooldownTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
   const stepFailure = failure?.stepId === step.id ? failure : null;
+  const isGuarded = isAnySaving || coolingDown;
+
+  React.useEffect(() => {
+    return () => {
+      if (cooldownTimerRef.current !== null) {
+        clearTimeout(cooldownTimerRef.current);
+      }
+    };
+  }, []);
+
+  const handleMarkComplete = () => {
+    const now = Date.now();
+    if (
+      isAnySaving ||
+      (lastTickAtRef.current !== null && now - lastTickAtRef.current < DOUBLE_CLICK_GUARD_MS)
+    ) {
+      return;
+    }
+    lastTickAtRef.current = now;
+    setCoolingDown(true);
+    if (cooldownTimerRef.current !== null) {
+      clearTimeout(cooldownTimerRef.current);
+    }
+    cooldownTimerRef.current = setTimeout(() => {
+      cooldownTimerRef.current = null;
+      setCoolingDown(false);
+    }, DOUBLE_CLICK_GUARD_MS);
+    tick(step.id);
+  };
 
   return (
     <section aria-labelledby={headingId} className="border-ink mt-6 border-t pt-5">
@@ -44,10 +80,9 @@ export function NextStep({ step, phaseTotal }: NextStepProps) {
       <div className="mt-4 flex flex-wrap items-center gap-2">
         <Button
           aria-busy={isSaving || undefined}
+          aria-disabled={isGuarded || undefined}
           className="max-md:w-full"
-          onClick={() => {
-            tick(step.id);
-          }}
+          onClick={handleMarkComplete}
           type="button"
           variant="go"
         >

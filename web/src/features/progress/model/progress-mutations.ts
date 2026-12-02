@@ -75,6 +75,7 @@ export function useCompletionActions(): CompletionActions {
       >(queryClient, {
         mutationKey: [...COMPLETION_MUTATION_KEY, variables.stepId],
         scope: { id: variables.stepId },
+        gcTime: 0,
         mutationFn: ({ action, stepId, completedAt }) => {
           if (action === "tick") {
             return putApiV1CompletionsStepId(stepId, completedAt ? { completedAt } : {});
@@ -164,7 +165,12 @@ export function useCompletionActions(): CompletionActions {
         },
       });
 
-      void observer.mutate(variables).catch(() => undefined);
+      void observer
+        .mutate(variables)
+        .catch(() => undefined)
+        .finally(() => {
+          observer.reset();
+        });
     },
     [queryClient],
   );
@@ -225,4 +231,8 @@ export function useCompletionActions(): CompletionActions {
 
 export function useIsStepSaving(stepId: string): boolean {
   return useIsMutating({ mutationKey: [...COMPLETION_MUTATION_KEY, stepId] }) > 0;
+}
+
+export function useIsAnyCompletionSaving(): boolean {
+  return useIsMutating({ mutationKey: COMPLETION_MUTATION_KEY }) > 0;
 }
