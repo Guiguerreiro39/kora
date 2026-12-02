@@ -47,7 +47,8 @@ async function warnOrphanedCompletions(container: Container): Promise<void> {
   try {
     completions = await container.completionRepository.list();
   }
-  catch {
+  catch (err) {
+    container.logger.warn({ err }, "could not check for orphaned completions");
     return;
   }
 

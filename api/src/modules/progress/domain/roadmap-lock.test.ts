@@ -1,4 +1,3 @@
-/* eslint-disable node/no-process-env */
 import type { StepId } from "./roadmap";
 import type { Completion } from "./types";
 import { execFileSync } from "node:child_process";
@@ -12,7 +11,6 @@ import {
   findOrphanedCompletionStepIds,
   formatOrphanedCompletionsWarning,
   parseRoadmapLock,
-  parseRoadmapLockFromBase,
 } from "./roadmap-lock";
 
 interface RawRoadmapFixture {
@@ -144,44 +142,6 @@ describe("parseRoadmapLock", () => {
     expect(error.message).toMatch(/active/i);
     expect(error.message).toMatch(/retired/i);
     expect(error.message).toMatch(/remove/i);
-  });
-});
-
-describe("parseRoadmapLockFromBase", () => {
-  it("accepts a legacy string array as active with empty retired, preserving order", () => {
-    const lock = parseRoadmapLockFromBase(["beta-one", "alpha-one", "alpha-two"]);
-
-    expect(lock).toEqual({
-      active: ["beta-one", "alpha-one", "alpha-two"],
-      retired: [],
-    });
-  });
-
-  it("accepts a current lock object and preserves order", () => {
-    const lock = parseRoadmapLockFromBase({
-      active: ["beta-one", "alpha-one"],
-      retired: ["old-step"],
-    });
-
-    expect(lock).toEqual({
-      active: ["beta-one", "alpha-one"],
-      retired: ["old-step"],
-    });
-  });
-
-  it.each([
-    { label: "null", input: null },
-    { label: "non-string in legacy array", input: ["alpha-one", 123] },
-    { label: "extra key on object", input: { active: ["alpha-one"], retired: [], extra: [] } },
-    { label: "overlap between active and retired", input: { active: ["alpha-one"], retired: ["alpha-one"] } },
-  ])("rejects invalid base lock ($label)", ({ input }) => {
-    expect(() => parseRoadmapLockFromBase(input)).toThrow();
-  });
-
-  it("rejects duplicate Step ids in a legacy array", () => {
-    const error = captureError(() => parseRoadmapLockFromBase(["alpha-one", "alpha-one"]));
-
-    expect(error.message).toContain("alpha-one");
   });
 });
 
@@ -427,19 +387,21 @@ describe("committed roadmap.lock.json", () => {
   });
 });
 
+// eslint-disable-next-line node/no-process-env
+const { ROADMAP_LOCK_BASE_PATH, ROADMAP_LOCK_BASE_REF, GITHUB_BASE_REF, GITHUB_ACTIONS } = process.env;
+
 function readBaseLockRaw(repoRoot: string): string | null {
-  const basePath = process.env.ROADMAP_LOCK_BASE_PATH;
-  if (basePath) {
+  if (ROADMAP_LOCK_BASE_PATH) {
     try {
-      return readFileSync(basePath, "utf8");
+      return readFileSync(ROADMAP_LOCK_BASE_PATH, "utf8");
     }
     catch {
       return null;
     }
   }
 
-  const ref = process.env.ROADMAP_LOCK_BASE_REF
-    || (process.env.GITHUB_BASE_REF ? `origin/${process.env.GITHUB_BASE_REF}` : "origin/main");
+  const ref = ROADMAP_LOCK_BASE_REF
+    || (GITHUB_BASE_REF ? `origin/${GITHUB_BASE_REF}` : "origin/main");
 
   try {
     return execFileSync("git", ["show", `${ref}:api/roadmap.lock.json`], {
@@ -459,7 +421,7 @@ describe("committed roadmap.lock.json append-only", () => {
     const baseRaw = readBaseLockRaw(repoRoot);
 
     if (baseRaw === null) {
-      if (process.env.GITHUB_ACTIONS) {
+      if (GITHUB_ACTIONS) {
         throw new Error("could not read base lock; set ROADMAP_LOCK_BASE_PATH or fetch origin/main");
       }
       console.warn("skipping roadmap lock append-only check: could not read base lock; set ROADMAP_LOCK_BASE_PATH or fetch origin/main");
@@ -467,7 +429,7 @@ describe("committed roadmap.lock.json append-only", () => {
     }
 
     const lockPath = path.join(import.meta.dirname, "../../../../roadmap.lock.json");
-    const previous = parseRoadmapLockFromBase(JSON.parse(baseRaw));
+    const previous = parseRoadmapLock(JSON.parse(baseRaw));
     const current = parseRoadmapLock(JSON.parse(readFileSync(lockPath, "utf8")));
 
     expect(() => assertLockAppendOnly(previous, current)).not.toThrow();

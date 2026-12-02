@@ -76,13 +76,6 @@ export function parseRoadmapLock(json: unknown): RoadmapLock {
   return { active, retired };
 }
 
-export function parseRoadmapLockFromBase(json: unknown): RoadmapLock {
-  if (Array.isArray(json)) {
-    return parseRoadmapLock({ active: json, retired: [] });
-  }
-  return parseRoadmapLock(json);
-}
-
 export function assertRoadmapMatchesLock(roadmap: Roadmap, lock: RoadmapLock): void {
   const roadmapStepIds = collectRoadmapStepIds(roadmap);
   const activeSet = new Set<string>(lock.active);

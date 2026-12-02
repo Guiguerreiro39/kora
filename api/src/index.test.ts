@@ -381,4 +381,39 @@ describe("api process lifecycle and drain order (src/index.ts)", () => {
     );
     expect(orphanWarnings).toEqual([]);
   });
+
+  it("warns with the error and keeps booting when the Completions cannot be listed", async () => {
+    const env = parseEnv({
+      NODE_ENV: "test",
+      DATABASE_URL: ":memory:",
+      LOG_LEVEL: "silent",
+      PORT: 0,
+    });
+    const container = createContainer(env);
+
+    const warnSpy = vi.spyOn(container.logger, "warn");
+    const proc = createTestProcessTarget();
+    const server = createFakeServer();
+
+    const runtime = await startApiRuntime({
+      env,
+      container,
+      processTarget: proc.target,
+      serveFn: (_opts, onListen) => {
+        onListen?.({ port: 9999 });
+        return server;
+      },
+    });
+    cleanups.push(async () => {
+      runtime.lifecycle.dispose();
+      await container.close();
+    });
+
+    expect(runtime.server).toBe(server);
+    expect(warnSpy).toHaveBeenCalledTimes(1);
+    expect(warnSpy).toHaveBeenCalledWith(
+      expect.objectContaining({ err: expect.any(Error) }),
+      "could not check for orphaned completions",
+    );
+  });
 });
