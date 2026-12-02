@@ -57,7 +57,7 @@ Env and secret names used in production:
 | api | `NODE_ENV`, `PORT` | fly.toml env | `production`, `9999` |
 | web | `API_INTERNAL_URL` | fly.toml env | `http://security-path-api.internal:9999` |
 | web | `NODE_ENV`, `PORT` | fly.toml env | `production`, `3000` |
-| repo | `FLY_API_TOKEN` | GitHub Actions secret | Fly deploy token (you create it) |
+| repo | `FLY_API_TOKEN` | GitHub Actions secret | Org-scoped Fly token (you create it) |
 
 A merged `api/roadmap.json` change reaches production when release-please cuts an api release, the Release workflow pushes a new GHCR image, and Deploy ships that image to Fly. You can also run the Deploy workflow by hand.
 

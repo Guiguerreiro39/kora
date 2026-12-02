@@ -34,11 +34,12 @@ If the api has a public IPv4 or IPv6 address, release it. The web app reaches th
 
 ### 2. Create the Turso database
 
-Pick the Turso region closest to Madrid when the CLI asks. Madrid itself may not be available. A nearby European region is fine.
+List the available Turso regions and pick the code closest to Madrid. Madrid itself may not be available. A nearby European region is fine.
 
 ```sh
 turso auth login
-turso db create security-path
+turso db locations
+turso db create security-path --location <code>
 turso db show security-path --url
 turso db tokens create security-path
 ```
@@ -64,16 +65,18 @@ fly secrets set -a security-path-api \
   LEARNER_PASSWORD="<12-or-more-characters>"
 ```
 
+Leave `LEARNER_EMAIL` and `LEARNER_PASSWORD` set as Fly secrets for as long as you deploy the api. The seed runs in every `release_command`, and it exits 1 if either secret is missing.
+
 `api/fly.toml` already sets `BETTER_AUTH_URL` and `CORS_ORIGINS` to `https://security-path-web.fly.dev`. If you use a different web app name or a custom domain, change those two values in `api/fly.toml` to the public origin of the web app, then deploy the api again.
 
 The web app has no Fly secrets. `web/fly.toml` sets `API_INTERNAL_URL=http://security-path-api.internal:9999`, plus `NODE_ENV=production` and `PORT=3000`.
 
 ### 4. Add the GitHub Actions deploy token
 
-Create a Fly deploy token and store it only as the repository secret `FLY_API_TOKEN`:
+Create an organization-scoped Fly token and store it only as the repository secret `FLY_API_TOKEN`. A deploy token is scoped to a single app, and this workflow must deploy both `security-path-api` and `security-path-web`.
 
 ```sh
-fly tokens create deploy -x 999999h
+fly tokens create org -x 999999h
 ```
 
 Add the token in the GitHub repository under Settings, Secrets and variables, Actions, as `FLY_API_TOKEN`. Do not commit it.
@@ -82,7 +85,9 @@ The repository is private, so GHCR images are private too. The Deploy workflow l
 
 ### 5. Run the first deploy
 
-Images must already exist on GHCR. They are published by the Release workflow when release-please creates an `api` or `web` GitHub release. If no release has been published yet, merge to `main` and let Release finish, or wait until the first component tags exist (`api-v…` and `web-v…`).
+GHCR images are published automatically when release-please creates an `api` or `web` GitHub release. The first deploy usually happens before any such release, so there is no image yet.
+
+Build and push both images from `main` without creating a release or deploying: Actions, Release, Run workflow. Leave **ref** set to `main`. The workflow tags each image with the short commit sha and with `latest`.
 
 Then run Deploy by hand: Actions, Deploy, Run workflow. Set **app** to `both`, leave **tag** empty to use `latest`, and run it from `main`.
 
@@ -103,13 +108,13 @@ If `FLY_API_TOKEN` is missing, the workflow prints `FLY_API_TOKEN is not set. Sk
 | api | `NODE_ENV`, `PORT` | fly.toml env | `production`, `9999` |
 | web | `API_INTERNAL_URL` | fly.toml env | `http://security-path-api.internal:9999` |
 | web | `NODE_ENV`, `PORT` | fly.toml env | `production`, `3000` |
-| repo | `FLY_API_TOKEN` | GitHub Actions secret | Fly deploy token |
+| repo | `FLY_API_TOKEN` | GitHub Actions secret | Org-scoped Fly token |
 
 Every production key also appears, with an empty value, in `api/.env.example` and `web/.env.example`. Those files are templates. They are not used by Fly.
 
 ## How the Learner is seeded
 
-The api image's `release_command` runs `node dist/src/infra/db/migrate.js` and then `node dist/src/infra/db/seed.js`. The seed reads `LEARNER_EMAIL` and `LEARNER_PASSWORD` from the Fly secrets.
+The api image's `release_command` runs `node dist/src/infra/db/migrate.js` and then `node dist/src/infra/db/seed.js`. The seed reads `LEARNER_EMAIL` and `LEARNER_PASSWORD` from the Fly secrets. Those secrets must stay set, because the seed runs on every api deploy and exits 1 if either one is missing.
 
 The seed is idempotent:
 

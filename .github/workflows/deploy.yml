@@ -44,7 +44,7 @@ permissions:
   packages: read
 
 concurrency:
-  group: deploy-${{ inputs.app }}-${{ github.repository }}
+  group: deploy-${{ github.repository }}
   cancel-in-progress: false
 
 jobs:
@@ -58,7 +58,7 @@ jobs:
           FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
         run: |
           if [ -z "$FLY_API_TOKEN" ]; then
-            echo "::notice::FLY_API_TOKEN is not set. Skipping deploy. Add a Fly deploy token to the repository secrets after the Fly apps exist."
+            echo "::notice::FLY_API_TOKEN is not set. Skipping deploy. Add an org-scoped Fly token to the repository secrets after the Fly apps exist."
             echo "present=false" >> "$GITHUB_OUTPUT"
           else
             echo "present=true" >> "$GITHUB_OUTPUT"
