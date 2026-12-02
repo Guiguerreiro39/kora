@@ -1,5 +1,5 @@
 app = "security-path-web"
-primary_region = "mad"
+primary_region = "lhr"
 
 [env]
 NODE_ENV = "production"
