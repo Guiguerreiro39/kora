@@ -247,6 +247,26 @@
   }
 }
 
+@keyframes band-open {
+  from {
+    grid-template-rows: 0fr;
+    opacity: 0;
+  }
+  to {
+    grid-template-rows: 1fr;
+    opacity: 1;
+  }
+}
+
+@keyframes ring-close {
+  from {
+    stroke-dashoffset: 7;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
 .hud-pill {
   animation: hud-in var(--t-ui) var(--ease-out) 120ms both;
 }
@@ -260,6 +280,17 @@
   animation: week-fill var(--t-fill) var(--ease-out) 60ms both;
 }
 
+.band-open {
+  display: grid;
+  grid-template-rows: 1fr;
+  animation: band-open var(--t-ui) var(--ease-out) both;
+}
+
+.ring-close {
+  stroke-dasharray: 100 100;
+  animation: ring-close var(--t-ring) var(--ease-out) both;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .hud-pill {
     animation: hud-fade 120ms linear both;
@@ -270,6 +301,14 @@
   }
 
   .week-fill {
+    animation: hud-fade 120ms linear both;
+  }
+
+  .band-open {
+    animation: hud-fade 120ms linear both;
+  }
+
+  .ring-close {
     animation: hud-fade 120ms linear both;
   }
 }

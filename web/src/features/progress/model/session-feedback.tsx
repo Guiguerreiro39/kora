@@ -2,6 +2,7 @@ import * as React from "react";
 import type { HudItem } from "@/shared/ui/hud";
 
 const GAIN_DURATION_MS = 3000;
+const NO_BADGES: readonly string[] = [];
 
 export type HudUndo =
   | { action: "untick"; stepId: string }
@@ -28,13 +29,20 @@ export interface UntickedInput {
   previousCompletedAt: string;
 }
 
+export interface BadgesUnlockedInput {
+  stepId: string;
+  badgeIds: readonly string[];
+}
+
 export interface SessionFeedbackContextValue {
   justId: string | null;
   gain: number | null;
   hud: SessionHudItem | null;
   failure: CompletionFailure | null;
+  unlockedBadgeIds: readonly string[];
   ticked: (input: TickedInput) => void;
   unticked: (input: UntickedInput) => void;
+  badgesUnlocked: (input: BadgesUnlockedInput) => void;
   failed: (failure: CompletionFailure) => void;
   clearFailure: () => void;
   dismissHud: () => void;
@@ -47,11 +55,13 @@ interface FeedbackState {
   gain: { id: number; amount: number } | null;
   hud: SessionHudItem | null;
   failure: CompletionFailure | null;
+  unlockedBadgeIds: readonly string[];
 }
 
 type FeedbackAction =
   | { type: "ticked"; input: TickedInput }
   | { type: "unticked"; input: UntickedInput }
+  | { type: "badgesUnlocked"; input: BadgesUnlockedInput }
   | { type: "failed"; failure: CompletionFailure }
   | { type: "clearFailure" }
   | { type: "dismissHud" }
@@ -64,6 +74,7 @@ const INITIAL_STATE: FeedbackState = {
   gain: null,
   hud: null,
   failure: null,
+  unlockedBadgeIds: NO_BADGES,
 };
 
 function reducer(state: FeedbackState, action: FeedbackAction): FeedbackState {
@@ -83,6 +94,7 @@ function reducer(state: FeedbackState, action: FeedbackAction): FeedbackState {
           undo: { action: "untick", stepId },
         },
         failure: null,
+        unlockedBadgeIds: NO_BADGES,
       };
     }
     case "unticked": {
@@ -98,6 +110,17 @@ function reducer(state: FeedbackState, action: FeedbackAction): FeedbackState {
           undo: { action: "tick", stepId, completedAt: previousCompletedAt },
         },
         failure: null,
+        unlockedBadgeIds: NO_BADGES,
+      };
+    }
+    case "badgesUnlocked": {
+      const { stepId, badgeIds } = action.input;
+      if (state.justId !== stepId || badgeIds.length === 0) {
+        return state;
+      }
+      return {
+        ...state,
+        unlockedBadgeIds: badgeIds,
       };
     }
     case "failed":
@@ -107,6 +130,7 @@ function reducer(state: FeedbackState, action: FeedbackAction): FeedbackState {
         hud: null,
         gain: null,
         justId: null,
+        unlockedBadgeIds: NO_BADGES,
       };
     case "clearFailure":
       return {
@@ -123,6 +147,7 @@ function reducer(state: FeedbackState, action: FeedbackAction): FeedbackState {
         ...state,
         justId: null,
         gain: null,
+        unlockedBadgeIds: NO_BADGES,
       };
     case "clearGain":
       return {
@@ -163,6 +188,10 @@ export function SessionFeedbackProvider({ children }: SessionFeedbackProviderPro
     dispatch({ type: "unticked", input });
   }, []);
 
+  const badgesUnlocked = React.useCallback((input: BadgesUnlockedInput) => {
+    dispatch({ type: "badgesUnlocked", input });
+  }, []);
+
   const failed = React.useCallback((failure: CompletionFailure) => {
     dispatch({ type: "failed", failure });
   }, []);
@@ -187,8 +216,10 @@ export function SessionFeedbackProvider({ children }: SessionFeedbackProviderPro
       gain,
       hud: state.hud,
       failure: state.failure,
+      unlockedBadgeIds: state.unlockedBadgeIds,
       ticked,
       unticked,
+      badgesUnlocked,
       failed,
       clearFailure,
       dismissHud,
@@ -199,8 +230,10 @@ export function SessionFeedbackProvider({ children }: SessionFeedbackProviderPro
       gain,
       state.hud,
       state.failure,
+      state.unlockedBadgeIds,
       ticked,
       unticked,
+      badgesUnlocked,
       failed,
       clearFailure,
       dismissHud,

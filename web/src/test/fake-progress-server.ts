@@ -1,7 +1,7 @@
 import { HttpResponse, http } from "msw";
 import type { CompletionResult } from "@/shared/api/generated/models/completionResult";
 import type { ProgressView } from "@/shared/api/generated/models/progressView";
-import { progressFixture } from "@/test/fixtures/progress.fixture";
+import { badgesFor, progressFixture } from "@/test/fixtures/progress.fixture";
 import { honoErrorResponse, server } from "@/test/msw-server";
 
 const BASES = [
@@ -83,7 +83,13 @@ export function installFakeProgressServer(initial: ProgressView = progressFixtur
       },
       current,
       streak: streakOf(allSteps),
+      badges: badgesFor(phases, initial.badges),
     };
+  }
+
+  function newlyEarned(before: ProgressView, after: ProgressView): string[] {
+    const had = new Set(before.badges.filter((badge) => badge.earnedAt).map((badge) => badge.id));
+    return after.badges.filter((badge) => badge.earnedAt && !had.has(badge.id)).map((b) => b.id);
   }
 
   async function handle(method: FakeCall["method"], request: Request, stepId: string) {
@@ -100,7 +106,7 @@ export function installFakeProgressServer(initial: ProgressView = progressFixtur
       return honoErrorResponse(500, "INTERNAL", "boom");
     }
     if (!knownIds.has(stepId)) return honoErrorResponse(404, "NOT_FOUND", "Unknown step");
-    const before = view().totals.xp;
+    const before = view();
     if (method === "PUT") {
       const requested = (text ? JSON.parse(text) : {}).completedAt as string | undefined;
       if (requested || !completed.has(stepId)) {
@@ -112,8 +118,8 @@ export function installFakeProgressServer(initial: ProgressView = progressFixtur
     const after = view();
     const result: CompletionResult = {
       view: after,
-      xpDelta: after.totals.xp - before,
-      newlyEarnedBadgeIds: [],
+      xpDelta: after.totals.xp - before.totals.xp,
+      newlyEarnedBadgeIds: newlyEarned(before, after),
       streakChanged: false,
     };
     if (gate?.afterApply) await gate.wait;

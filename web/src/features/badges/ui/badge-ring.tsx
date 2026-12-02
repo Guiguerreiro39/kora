@@ -7,6 +7,7 @@ export interface BadgeRingProps {
   glyph: BadgeViewGlyph;
   numeral?: number;
   earned?: boolean;
+  closing?: boolean;
   progress?: BadgeProgress | null;
   size?: 40 | 64;
 }
@@ -30,7 +31,14 @@ const LINE_GLYPHS: Record<LineGlyph, React.ReactNode> = {
   pen: <path d="M5 19h4L19 9l-4-4L5 15z" />,
 };
 
-export function BadgeRing({ glyph, numeral, earned = false, progress, size = 40 }: BadgeRingProps) {
+export function BadgeRing({
+  glyph,
+  numeral,
+  earned = false,
+  closing = false,
+  progress,
+  size = 40,
+}: BadgeRingProps) {
   const fraction =
     !earned && progress && progress.total > 0 && progress.done > 0
       ? Math.min(progress.done / progress.total, 1)
@@ -54,6 +62,20 @@ export function BadgeRing({ glyph, numeral, earned = false, progress, size = 40 
         r={17}
         strokeWidth={3}
       />
+      {earned && closing ? (
+        <circle
+          className="stroke-burp ring-close"
+          cx={20}
+          cy={20}
+          data-slot="closing-arc"
+          fill="none"
+          pathLength={100}
+          r={17}
+          strokeLinecap="round"
+          strokeWidth={3}
+          transform="rotate(-90 20 20)"
+        />
+      ) : null}
       {fraction !== null ? (
         <circle
           className="stroke-burp"

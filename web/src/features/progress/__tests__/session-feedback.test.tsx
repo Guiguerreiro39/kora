@@ -25,6 +25,7 @@ describe("session feedback", () => {
     expect(result.current.gain).toBeNull();
     expect(result.current.hud).toBeNull();
     expect(result.current.failure).toBeNull();
+    expect(result.current.unlockedBadgeIds).toEqual([]);
   });
 
   it("shows the +N for 3 seconds and keeps the just row", () => {
@@ -127,6 +128,109 @@ describe("session feedback", () => {
       message: "Step 9 done",
       accent: "+50 XP",
       streakCurrent: 5,
+    });
+  });
+
+  describe("Badge-unlock band", () => {
+    const tick = (result: ReturnType<typeof setup>["result"], stepId = "apprentice-ssrf") =>
+      act(() => result.current.ticked({ stepId, stepNumber: 9, xp: 50 }));
+
+    it("opens with the Badges the tick unlocked, in the order given", () => {
+      const { result } = setup();
+      tick(result);
+
+      act(() =>
+        result.current.badgesUnlocked({
+          stepId: "apprentice-ssrf",
+          badgeIds: ["proved-it", "bscp-passed"],
+        }),
+      );
+
+      expect(result.current.unlockedBadgeIds).toEqual(["proved-it", "bscp-passed"]);
+    });
+
+    it("ignores an unlock for a Step that is no longer the latest tick", () => {
+      const { result } = setup();
+      tick(result, "apprentice-ssrf");
+      tick(result, "apprentice-xxe");
+
+      act(() =>
+        result.current.badgesUnlocked({ stepId: "apprentice-ssrf", badgeIds: ["first-step"] }),
+      );
+
+      expect(result.current.unlockedBadgeIds).toEqual([]);
+    });
+
+    it("ignores an unlock that arrives after Undo or leaving Home", () => {
+      const { result } = setup();
+      tick(result);
+      act(() => result.current.clearJust());
+
+      act(() =>
+        result.current.badgesUnlocked({ stepId: "apprentice-ssrf", badgeIds: ["first-step"] }),
+      );
+
+      expect(result.current.unlockedBadgeIds).toEqual([]);
+    });
+
+    it("ignores an unlock for a tick that has not been announced", () => {
+      const { result } = setup();
+
+      act(() =>
+        result.current.badgesUnlocked({ stepId: "apprentice-ssrf", badgeIds: ["first-step"] }),
+      );
+
+      expect(result.current.unlockedBadgeIds).toEqual([]);
+    });
+
+    it("stays open when the HUD times out", () => {
+      const { result } = setup();
+      tick(result);
+      act(() =>
+        result.current.badgesUnlocked({ stepId: "apprentice-ssrf", badgeIds: ["first-step"] }),
+      );
+
+      act(() => result.current.dismissHud());
+
+      expect(result.current.hud).toBeNull();
+      expect(result.current.unlockedBadgeIds).toEqual(["first-step"]);
+    });
+
+    it.each([
+      [
+        "ticking another Step",
+        (r: ReturnType<typeof setup>["result"]) => tick(r, "apprentice-xxe"),
+      ],
+      [
+        "unticking a Step",
+        (r: ReturnType<typeof setup>["result"]) =>
+          act(() =>
+            r.current.unticked({
+              stepId: "apprentice-ssrf",
+              stepNumber: 9,
+              previousCompletedAt: "2026-11-20T10:00:00.000Z",
+            }),
+          ),
+      ],
+      [
+        "Undo or leaving Home",
+        (r: ReturnType<typeof setup>["result"]) => act(() => r.current.clearJust()),
+      ],
+      [
+        "a failed save",
+        (r: ReturnType<typeof setup>["result"]) =>
+          act(() => r.current.failed({ action: "tick", stepId: "apprentice-ssrf" })),
+      ],
+    ])("closes on %s", (_name, close) => {
+      const { result } = setup();
+      tick(result);
+      act(() =>
+        result.current.badgesUnlocked({ stepId: "apprentice-ssrf", badgeIds: ["first-step"] }),
+      );
+
+      close(result);
+
+      expect(result.current.unlockedBadgeIds).toEqual([]);
     });
   });
 });

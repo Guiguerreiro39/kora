@@ -158,7 +158,10 @@ export function useCompletionActions(): CompletionActions {
             skippedSuccess.add(queryClient);
           }
         },
-        onSuccess: (result) => {
+        onSuccess: (result, { action, stepId, announce }) => {
+          if (announce && action === "tick" && result.newlyEarnedBadgeIds.length > 0) {
+            feedbackRef.current.badgesUnlocked({ stepId, badgeIds: result.newlyEarnedBadgeIds });
+          }
           if (queryClient.isMutating({ mutationKey: COMPLETION_MUTATION_KEY }) <= 1) {
             queryClient.setQueryData<ProgressView>(progressKey, result.view);
             if (skippedSuccess.delete(queryClient)) {
