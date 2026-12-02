@@ -89,4 +89,21 @@ export const ProgressViewSchema = z.object({
   badges: z.array(BadgeViewSchema),
 }).openapi("ProgressView");
 
+export const CompletionParamsSchema = z.object({
+  stepId: z.string().min(1),
+});
+
+export const PutCompletionBodySchema = z.object({
+  completedAt: z.iso.datetime({ offset: true }).optional(),
+});
+
+export const CompletionResultSchema = z.object({
+  view: ProgressViewSchema,
+  xpDelta: z.number().int(),
+  newlyEarnedBadgeIds: z.array(z.string()),
+  streakChanged: z.boolean(),
+}).openapi("CompletionResult");
+
 export type ProgressViewDto = z.infer<typeof ProgressViewSchema>;
+export type PutCompletionBodyDto = z.infer<typeof PutCompletionBodySchema>;
+export type CompletionResultDto = z.infer<typeof CompletionResultSchema>;

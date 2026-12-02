@@ -20,6 +20,9 @@ import type {
 } from '@tanstack/react-query';
 
 import type {
+  CompletionResult,
+  DeleteApiV1CompletionsStepId401,
+  DeleteApiV1CompletionsStepId404,
   Get200,
   GetApiV1Me200,
   GetApiV1Me401,
@@ -33,7 +36,11 @@ import type {
   PatchApiV1Me403,
   PatchApiV1Me422,
   PatchApiV1MeBody,
-  ProgressView
+  ProgressView,
+  PutApiV1CompletionsStepId401,
+  PutApiV1CompletionsStepId404,
+  PutApiV1CompletionsStepId422,
+  PutApiV1CompletionsStepIdBody
 } from './models';
 
 import { customFetch } from '../client.ts';
@@ -622,6 +629,215 @@ export function useGetApiV1Progress<TData = Awaited<ReturnType<typeof getApiV1Pr
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
   const queryOptions = getGetApiV1ProgressQueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getPutApiV1CompletionsStepIdUrl = (stepId: string,) => {
+
+
+
+
+  return `/api/v1/completions/${stepId}`
+}
+
+export const putApiV1CompletionsStepId = async (stepId: string,
+    putApiV1CompletionsStepIdBody?: PutApiV1CompletionsStepIdBody, options?: RequestInit): Promise<CompletionResult> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<CompletionResult>(getPutApiV1CompletionsStepIdUrl(stepId),
+  {
+    ...options,
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(putApiV1CompletionsStepIdBody)
+  }
+);}
+
+
+
+
+
+export const getPutApiV1CompletionsStepIdQueryKey = (stepId: string,
+    putApiV1CompletionsStepIdBody?: PutApiV1CompletionsStepIdBody,) => {
+    return [
+    'PUT', `/api/v1/completions/${stepId}`, putApiV1CompletionsStepIdBody
+    ] as const;
+    }
+
+
+export const getPutApiV1CompletionsStepIdQueryOptions = <TData = Awaited<ReturnType<typeof putApiV1CompletionsStepId>>, TError = PutApiV1CompletionsStepId401 | PutApiV1CompletionsStepId404 | PutApiV1CompletionsStepId422>(stepId: string,
+    putApiV1CompletionsStepIdBody?: PutApiV1CompletionsStepIdBody, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof putApiV1CompletionsStepId>>, TError, TData>>, }
+) => {
+
+const {query: queryOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getPutApiV1CompletionsStepIdQueryKey(stepId,putApiV1CompletionsStepIdBody);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof putApiV1CompletionsStepId>>> = ({ signal }) => putApiV1CompletionsStepId(stepId,putApiV1CompletionsStepIdBody, { signal });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: stepId !== null && stepId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof putApiV1CompletionsStepId>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type PutApiV1CompletionsStepIdQueryResult = NonNullable<Awaited<ReturnType<typeof putApiV1CompletionsStepId>>>
+export type PutApiV1CompletionsStepIdQueryError = PutApiV1CompletionsStepId401 | PutApiV1CompletionsStepId404 | PutApiV1CompletionsStepId422
+
+
+export function usePutApiV1CompletionsStepId<TData = Awaited<ReturnType<typeof putApiV1CompletionsStepId>>, TError = PutApiV1CompletionsStepId401 | PutApiV1CompletionsStepId404 | PutApiV1CompletionsStepId422>(
+ stepId: string,
+    putApiV1CompletionsStepIdBody: undefined |  PutApiV1CompletionsStepIdBody, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof putApiV1CompletionsStepId>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof putApiV1CompletionsStepId>>,
+          TError,
+          Awaited<ReturnType<typeof putApiV1CompletionsStepId>>
+        > , 'initialData'
+      >, }
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function usePutApiV1CompletionsStepId<TData = Awaited<ReturnType<typeof putApiV1CompletionsStepId>>, TError = PutApiV1CompletionsStepId401 | PutApiV1CompletionsStepId404 | PutApiV1CompletionsStepId422>(
+ stepId: string,
+    putApiV1CompletionsStepIdBody?: PutApiV1CompletionsStepIdBody, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof putApiV1CompletionsStepId>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof putApiV1CompletionsStepId>>,
+          TError,
+          Awaited<ReturnType<typeof putApiV1CompletionsStepId>>
+        > , 'initialData'
+      >, }
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function usePutApiV1CompletionsStepId<TData = Awaited<ReturnType<typeof putApiV1CompletionsStepId>>, TError = PutApiV1CompletionsStepId401 | PutApiV1CompletionsStepId404 | PutApiV1CompletionsStepId422>(
+ stepId: string,
+    putApiV1CompletionsStepIdBody?: PutApiV1CompletionsStepIdBody, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof putApiV1CompletionsStepId>>, TError, TData>>, }
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function usePutApiV1CompletionsStepId<TData = Awaited<ReturnType<typeof putApiV1CompletionsStepId>>, TError = PutApiV1CompletionsStepId401 | PutApiV1CompletionsStepId404 | PutApiV1CompletionsStepId422>(
+ stepId: string,
+    putApiV1CompletionsStepIdBody?: PutApiV1CompletionsStepIdBody, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof putApiV1CompletionsStepId>>, TError, TData>>, }
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getPutApiV1CompletionsStepIdQueryOptions(stepId,putApiV1CompletionsStepIdBody,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getDeleteApiV1CompletionsStepIdUrl = (stepId: string,) => {
+
+
+
+
+  return `/api/v1/completions/${stepId}`
+}
+
+export const deleteApiV1CompletionsStepId = async (stepId: string, options?: RequestInit): Promise<CompletionResult> => {
+
+  return customFetch<CompletionResult>(getDeleteApiV1CompletionsStepIdUrl(stepId),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
+
+
+
+export const getDeleteApiV1CompletionsStepIdQueryKey = (stepId: string,) => {
+    return [
+    'DELETE', `/api/v1/completions/${stepId}`
+    ] as const;
+    }
+
+
+export const getDeleteApiV1CompletionsStepIdQueryOptions = <TData = Awaited<ReturnType<typeof deleteApiV1CompletionsStepId>>, TError = DeleteApiV1CompletionsStepId401 | DeleteApiV1CompletionsStepId404>(stepId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof deleteApiV1CompletionsStepId>>, TError, TData>>, }
+) => {
+
+const {query: queryOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getDeleteApiV1CompletionsStepIdQueryKey(stepId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof deleteApiV1CompletionsStepId>>> = ({ signal }) => deleteApiV1CompletionsStepId(stepId, { signal });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: stepId !== null && stepId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof deleteApiV1CompletionsStepId>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type DeleteApiV1CompletionsStepIdQueryResult = NonNullable<Awaited<ReturnType<typeof deleteApiV1CompletionsStepId>>>
+export type DeleteApiV1CompletionsStepIdQueryError = DeleteApiV1CompletionsStepId401 | DeleteApiV1CompletionsStepId404
+
+
+export function useDeleteApiV1CompletionsStepId<TData = Awaited<ReturnType<typeof deleteApiV1CompletionsStepId>>, TError = DeleteApiV1CompletionsStepId401 | DeleteApiV1CompletionsStepId404>(
+ stepId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof deleteApiV1CompletionsStepId>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof deleteApiV1CompletionsStepId>>,
+          TError,
+          Awaited<ReturnType<typeof deleteApiV1CompletionsStepId>>
+        > , 'initialData'
+      >, }
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useDeleteApiV1CompletionsStepId<TData = Awaited<ReturnType<typeof deleteApiV1CompletionsStepId>>, TError = DeleteApiV1CompletionsStepId401 | DeleteApiV1CompletionsStepId404>(
+ stepId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof deleteApiV1CompletionsStepId>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof deleteApiV1CompletionsStepId>>,
+          TError,
+          Awaited<ReturnType<typeof deleteApiV1CompletionsStepId>>
+        > , 'initialData'
+      >, }
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useDeleteApiV1CompletionsStepId<TData = Awaited<ReturnType<typeof deleteApiV1CompletionsStepId>>, TError = DeleteApiV1CompletionsStepId401 | DeleteApiV1CompletionsStepId404>(
+ stepId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof deleteApiV1CompletionsStepId>>, TError, TData>>, }
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useDeleteApiV1CompletionsStepId<TData = Awaited<ReturnType<typeof deleteApiV1CompletionsStepId>>, TError = DeleteApiV1CompletionsStepId401 | DeleteApiV1CompletionsStepId404>(
+ stepId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof deleteApiV1CompletionsStepId>>, TError, TData>>, }
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getDeleteApiV1CompletionsStepIdQueryOptions(stepId,options)
 
   const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 

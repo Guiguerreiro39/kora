@@ -1,6 +1,7 @@
-import type { Roadmap } from "./domain/roadmap";
+import type { BadgeId, Roadmap, StepId } from "./domain/roadmap";
 import type { ProgressView } from "./domain/types";
 import type { CompletionRepository } from "./progress.repository";
+import { NotFoundError, ValidationError } from "@/core/errors";
 import { deriveProgress } from "./domain/derive";
 
 export interface ProgressServiceDeps {
@@ -8,15 +9,83 @@ export interface ProgressServiceDeps {
   completions: CompletionRepository;
 }
 
+export interface CompletionResult {
+  view: ProgressView;
+  xpDelta: number;
+  newlyEarnedBadgeIds: BadgeId[];
+  streakChanged: boolean;
+}
+
 export interface ProgressService {
   get: (now: Date) => Promise<ProgressView>;
+  tick: (stepId: string, now: Date, completedAt?: Date) => Promise<CompletionResult>;
+  untick: (stepId: string, now: Date) => Promise<CompletionResult>;
 }
 
 export function createProgressService(deps: ProgressServiceDeps): ProgressService {
+  const knownStepIds = new Map<string, StepId>(
+    deps.roadmap.phases.flatMap(phase => phase.steps.map(step => [step.id, step.id] as const)),
+  );
+
+  function resolveStepId(stepId: string): StepId {
+    const known = knownStepIds.get(stepId);
+    if (known === undefined) {
+      throw new NotFoundError(`Unknown step "${stepId}"`);
+    }
+    return known;
+  }
+
   return {
     async get(now) {
       const completions = await deps.completions.list();
       return deriveProgress(deps.roadmap, completions, now);
+    },
+    async tick(stepId, now, completedAt) {
+      const knownStepId = resolveStepId(stepId);
+      if (completedAt !== undefined) {
+        if (Number.isNaN(completedAt.getTime())) {
+          throw new ValidationError("completedAt must be a valid date");
+        }
+        if (completedAt.getTime() > now.getTime()) {
+          throw new ValidationError("completedAt cannot be in the future");
+        }
+      }
+
+      const beforeCompletions = await deps.completions.list();
+      const before = deriveProgress(deps.roadmap, beforeCompletions, now);
+
+      const exists = beforeCompletions.some(entry => entry.stepId === knownStepId);
+      if (!exists || completedAt !== undefined) {
+        await deps.completions.upsert(knownStepId, completedAt ?? now);
+      }
+
+      const afterCompletions = await deps.completions.list();
+      const after = deriveProgress(deps.roadmap, afterCompletions, now);
+
+      return {
+        view: after,
+        xpDelta: after.totals.xp - before.totals.xp,
+        newlyEarnedBadgeIds: [],
+        streakChanged: false,
+      };
+    },
+    async untick(stepId, now) {
+      const knownStepId = resolveStepId(stepId);
+
+      const beforeCompletions = await deps.completions.list();
+      const before = deriveProgress(deps.roadmap, beforeCompletions, now);
+
+      await deps.completions.remove(knownStepId);
+
+      const afterCompletions = await deps.completions.list();
+      const after = deriveProgress(deps.roadmap, afterCompletions, now);
+
+      return {
+        view: after,
+        xpDelta: after.totals.xp - before.totals.xp,
+        newlyEarnedBadgeIds: [],
+        streakChanged: false,
+      };
     },
   };
 }
