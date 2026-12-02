@@ -11,7 +11,7 @@ export interface BadgeListProps {
   phases: readonly PhaseView[];
 }
 
-function findPhaseNumber(rule: BadgeRule, phases: readonly PhaseView[]): number | undefined {
+export function findPhaseNumber(rule: BadgeRule, phases: readonly PhaseView[]): number | undefined {
   if (rule.kind === "phaseComplete") {
     return phases.find((phase) => phase.id === rule.phaseId)?.number;
   }

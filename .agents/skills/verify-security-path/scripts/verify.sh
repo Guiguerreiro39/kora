@@ -30,7 +30,7 @@ Usage: verify.sh <command> [args]
 Commands:
   launch            Migrate, seed, and start api (:9999) and web (:3001)
   doctor            Read-only check of api/web pids, ports, and endpoints
-  drive <feature>   Run feature check: login-page | session-redirect | sign-in | home | roadmap | completions | tick-undo | streak | badges
+  drive <feature>   Run feature check: login-page | session-redirect | sign-in | home | roadmap | completions | tick-undo | streak | badges | unlock-band
   cleanup           Stop recorded api/web process groups and remove state DB/pids
 EOF
   exit 2
@@ -1162,6 +1162,143 @@ if earned(undo["view"]):
 PY
 }
 
+drive_unlock_band() {
+  local run_dir="$1"
+  mkdir -p "$STATE_DIR"
+  local cookie_jar="${STATE_DIR}/cookies.txt"
+  local raw_sign_in="${STATE_DIR}/sign-in.raw.json"
+  rm -f "$cookie_jar" "$raw_sign_in"
+
+  local sign_in_body=""
+  sign_in_body="$(printf '{"email":"%s","password":"%s"}' "$LEARNER_EMAIL" "$LEARNER_PASSWORD")"
+  local sign_in_code=""
+  sign_in_code="$(curl -sS \
+    -c "$cookie_jar" \
+    -H "Content-Type: application/json" \
+    -H "Origin: ${WEB_URL}" \
+    -d "$sign_in_body" \
+    -o "$raw_sign_in" \
+    -w '%{http_code}' \
+    "${WEB_URL}/api/auth/sign-in/email")" || { rm -f "$raw_sign_in"; return 1; }
+  rm -f "$raw_sign_in"
+  if [[ "$sign_in_code" != "200" ]]; then
+    echo "FAIL: POST ${WEB_URL}/api/auth/sign-in/email returned HTTP ${sign_in_code}" >&2
+    return 1
+  fi
+
+  local home_code=""
+  home_code="$(curl -sS -b "$cookie_jar" -o "${run_dir}/home.html" -w '%{http_code}' "${WEB_URL}/")" || return 1
+  if [[ "$home_code" != "200" ]]; then
+    echo "FAIL: GET ${WEB_URL}/ returned HTTP ${home_code}" >&2
+    return 1
+  fi
+
+  python3 - "$run_dir" "$cookie_jar" "$WEB_URL" <<'PY' || return 1
+import json, sys, urllib.error, urllib.request
+from pathlib import Path
+
+run, jar, web = Path(sys.argv[1]), sys.argv[2], sys.argv[3]
+cookie = "; ".join(
+    f"{f[5]}={f[6]}"
+    for f in (line.rstrip("\n").replace("#HttpOnly_", "").split("\t") for line in open(jar))
+    if len(f) == 7
+)
+
+def call(method, path):
+    request = urllib.request.Request(
+        f"{web}{path}",
+        method=method,
+        data=(b"{}" if method == "PUT" else None),
+        headers={"Cookie": cookie, "Origin": web, "Content-Type": "application/json"},
+    )
+    try:
+        with urllib.request.urlopen(request) as response:
+            return json.loads(response.read())
+    except urllib.error.HTTPError as error:
+        hint = " (rate limited: about 85 requests per run against 100 per minute; wait a minute)" if error.code == 429 else ""
+        fail(f"{method} {path} returned HTTP {error.code}{hint}")
+
+def fail(message):
+    print(f"FAIL: {message}", file=sys.stderr)
+    sys.exit(1)
+
+def tick(step_id):
+    return call("PUT", f"/api/v1/completions/{step_id}")
+
+def untick(step_id):
+    return call("DELETE", f"/api/v1/completions/{step_id}")
+
+def earned(view):
+    return [b["id"] for b in view["badges"] if b["earnedAt"] is not None]
+
+progress = call("GET", "/api/v1/progress")
+phases = progress["phases"]
+(run / "progress-before.json").write_text(json.dumps(progress))
+if progress["totals"]["done"] != 0:
+    fail("needs a fresh seed (0 Completions); run launch again")
+
+p1 = [s["id"] for s in phases[0]["steps"]]
+p2 = [s["id"] for s in phases[1]["steps"]]
+if len(p1) != 28 or len(p2) != 9 or p2[3] != "pass-bscp-exam":
+    fail(f"unexpected roadmap shape {len(p1)}/{len(p2)}")
+
+done = []
+try:
+    for step_id in p1[:-1]:
+        tick(step_id)
+        done.append(step_id)
+
+    last = tick(p1[-1])
+    done.append(p1[-1])
+    (run / "last-p1-tick.json").write_text(json.dumps(last))
+    if last["newlyEarnedBadgeIds"] != ["learned-the-attacks"]:
+        fail(f"last Phase 1 tick newlyEarnedBadgeIds {last['newlyEarnedBadgeIds']}")
+    view = last["view"]
+    if view["current"]["phaseId"] != phases[1]["id"] or phases[1]["title"] != "Prove it":
+        fail(f"Home should move to Phase 2 'Prove it', current {view['current']}")
+    if view["phases"][0]["done"] != 28:
+        fail("Phase 1 is not 28/28 after the last tick")
+
+    undo = untick(p1[-1])
+    done.remove(p1[-1])
+    (run / "undo-p1.json").write_text(json.dumps(undo))
+    if "learned-the-attacks" in earned(undo["view"]):
+        fail("Undo left 'Learned the attacks' earned")
+    if undo["newlyEarnedBadgeIds"] != []:
+        fail(f"Undo newlyEarnedBadgeIds {undo['newlyEarnedBadgeIds']}")
+
+    tick(p1[-1])
+    done.append(p1[-1])
+    for step_id in p2:
+        if step_id == "pass-bscp-exam":
+            continue
+        tick(step_id)
+        done.append(step_id)
+
+    both = tick("pass-bscp-exam")
+    done.append("pass-bscp-exam")
+    (run / "two-badges-tick.json").write_text(json.dumps(both))
+    if both["newlyEarnedBadgeIds"] != ["proved-it", "bscp-passed"]:
+        fail(f"BSCP tick newlyEarnedBadgeIds {both['newlyEarnedBadgeIds']}")
+    order = [b["id"] for b in both["view"]["badges"] if b["id"] in both["newlyEarnedBadgeIds"]]
+    if order != both["newlyEarnedBadgeIds"]:
+        fail(f"newly earned Badges are not in file order {order}")
+
+    undo = untick("pass-bscp-exam")
+    done.remove("pass-bscp-exam")
+    if {"proved-it", "bscp-passed"} & set(earned(undo["view"])):
+        fail(f"Undo of the two-Badge tick left {earned(undo['view'])}")
+finally:
+    for step_id in done:
+        untick(step_id)
+    left = call("GET", "/api/v1/progress")
+    (run / "progress-after.json").write_text(json.dumps(left))
+    if left["totals"]["done"] != 0 or earned(left):
+        print("FAIL: cleanup left Completions or Badges behind", file=sys.stderr)
+        sys.exit(1)
+PY
+}
+
 cmd_drive() {
   local feature="${1:-}"
   if [[ -z "$feature" ]]; then
@@ -1169,9 +1306,9 @@ cmd_drive() {
   fi
 
   case "$feature" in
-    login-page|session-redirect|sign-in|home|roadmap|completions|tick-undo|streak|badges) ;;
+    login-page|session-redirect|sign-in|home|roadmap|completions|tick-undo|streak|badges|unlock-band) ;;
     *)
-      echo "ERROR: Unknown feature '${feature}'. Expected: login-page, session-redirect, sign-in, home, roadmap, completions, tick-undo, streak, or badges." >&2
+      echo "ERROR: Unknown feature '${feature}'. Expected: login-page, session-redirect, sign-in, home, roadmap, completions, tick-undo, streak, badges, or unlock-band." >&2
       exit 2
       ;;
   esac
@@ -1210,6 +1347,9 @@ cmd_drive() {
       ;;
     badges)
       drive_badges "$run_dir" || rc=$?
+      ;;
+    unlock-band)
+      drive_unlock_band "$run_dir" || rc=$?
       ;;
   esac
 

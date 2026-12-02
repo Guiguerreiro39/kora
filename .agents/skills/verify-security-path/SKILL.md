@@ -56,6 +56,7 @@ Exercise each feature flow (see [features/README.md](./features/README.md) for p
 .agents/skills/verify-security-path/scripts/verify.sh drive tick-undo
 .agents/skills/verify-security-path/scripts/verify.sh drive streak
 .agents/skills/verify-security-path/scripts/verify.sh drive badges
+.agents/skills/verify-security-path/scripts/verify.sh drive unlock-band
 ```
 
 Feature guides:
@@ -68,6 +69,7 @@ Feature guides:
 - [features/tick-undo.md](./features/tick-undo.md) — Tick, untick and Undo from the UI's side: a JSON body on PUT, DELETE to undo a tick, PUT with the previous completedAt to undo an untick.
 - [features/streak.md](./features/streak.md) — Weekly Streak: 12 weeks, Monday 00:00 Lisbon close, first tick of the week sets thisWeekCounted and streakChanged.
 - [features/badges.md](./features/badges.md) — Badges page: eight Badges in file order, none earned on a fresh seed, the first tick earns First Step and moves Phase 1 to 1/28, and an untick revokes it.
+- [features/unlock-band.md](./features/unlock-band.md) — Badge-unlock band: the last Phase 1 tick returns `newlyEarnedBadgeIds: ["learned-the-attacks"]` and moves Home to Phase 2, Undo locks it again, and the BSCP tick unlocks two Badges in file order.
 
 ## Evidence
 

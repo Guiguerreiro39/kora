@@ -1,4 +1,5 @@
 import * as React from "react";
+import { UnlockBand } from "@/features/badges/ui/unlock-band";
 import {
   isEmptyHome,
   isRoadmapComplete,
@@ -48,7 +49,7 @@ function useDelayedPending(isPending: boolean, delayMs: number): boolean {
 
 export function HomePage() {
   const { data: progress, isError, isPending, refetch } = useGetApiV1Progress();
-  const { justId, clearJust } = useSessionFeedback();
+  const { justId, clearJust, unlockedBadgeIds } = useSessionFeedback();
   const showSkeleton = useDelayedPending(isPending, SKELETON_DELAY_MS);
 
   React.useEffect(() => {
@@ -73,10 +74,13 @@ export function HomePage() {
     return <main className={MAIN_COLUMN_CLASS}>{showSkeleton ? <HomeSkeleton /> : null}</main>;
   }
 
+  const unlockedBadges = progress.badges.filter((badge) => unlockedBadgeIds.includes(badge.id));
+
   if (isRoadmapComplete(progress)) {
     return (
       <>
         <main className={MAIN_COLUMN_CLASS}>
+          <UnlockBand badges={unlockedBadges} phases={progress.phases} />
           <h1 className="text-ink text-xl font-semibold tracking-[-0.02em] text-balance md:text-2xl">
             Roadmap complete
           </h1>
@@ -109,14 +113,13 @@ export function HomePage() {
   }
 
   const justStep = justId
-    ? progress.phases
-        .flatMap((entry) => entry.steps)
-        .find((step) => step.id === justId && step.completedAt !== null)
+    ? phase.steps.find((step) => step.id === justId && step.completedAt !== null)
     : undefined;
 
   return (
     <>
       <main className={MAIN_COLUMN_CLASS}>
+        <UnlockBand badges={unlockedBadges} phases={progress.phases} />
         <h1 className="text-ink text-xl font-semibold tracking-[-0.02em] text-balance md:text-2xl">
           {phase.title}
         </h1>

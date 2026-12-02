@@ -1,4 +1,5 @@
 import type { BadgeView } from "@/shared/api/generated/models/badgeView";
+import type { PhaseView } from "@/shared/api/generated/models/phaseView";
 import type { ProgressView } from "@/shared/api/generated/models/progressView";
 
 /** Mockup 05-badges: First Step earned on 2 Nov 2026, the other seven locked in file order. */
@@ -813,3 +814,75 @@ export const completeProgressFixture: ProgressView = {
   current: null,
   phases: progressFixture.phases.map((phase) => ({ ...phase, isCurrent: false })),
 };
+
+/**
+ * Badges as the API derives them from the Steps' Completions: a Badge stays earned
+ * (keeping its date) while its rule holds, and locks again once it stops holding.
+ */
+export function badgesFor(
+  phases: PhaseView[],
+  badges: BadgeView[],
+  earnedAt = "2026-11-20T10:00:00.000Z",
+): BadgeView[] {
+  const steps = phases.flatMap((phase) => phase.steps);
+  return badges.map((badge) => {
+    const rule = badge.rule;
+    const phase =
+      rule.kind === "phaseComplete" ? phases.find((entry) => entry.id === rule.phaseId) : undefined;
+    const held =
+      rule.kind === "firstCompletion"
+        ? steps.some((step) => step.completedAt)
+        : rule.kind === "phaseComplete"
+          ? phase?.steps.every((step) => step.completedAt) === true
+          : steps.some((step) => step.id === rule.stepId && step.completedAt);
+    return {
+      ...badge,
+      earnedAt: held ? (badge.earnedAt ?? earnedAt) : null,
+      progress: phase
+        ? { done: phase.steps.filter((step) => step.completedAt).length, total: phase.steps.length }
+        : badge.progress,
+    };
+  });
+}
+
+/** The mockup Home state, but with exactly these Steps done and everything else open. */
+export function progressWithDone(doneStepIds: readonly string[]): ProgressView {
+  const done = new Set(doneStepIds);
+  const phases = progressFixture.phases.map((phase) => {
+    const steps = phase.steps.map((step) => ({
+      ...step,
+      completedAt: done.has(step.id) ? "2026-11-20T10:00:00.000Z" : null,
+    }));
+    return { ...phase, steps, done: steps.filter((step) => step.completedAt).length };
+  });
+  const open = phases
+    .flatMap((phase) => phase.steps.map((step) => ({ phase, step })))
+    .find(({ step }) => step.completedAt === null);
+  const completed = phases.flatMap((phase) => phase.steps).filter((step) => step.completedAt);
+  return {
+    ...progressFixture,
+    phases: phases.map((phase) => ({ ...phase, isCurrent: phase.id === open?.phase.id })),
+    totals: {
+      ...progressFixture.totals,
+      done: completed.length,
+      xp: completed.reduce((sum, step) => sum + step.xp, 0),
+    },
+    current: open ? { phaseId: open.phase.id, stepId: open.step.id } : null,
+    badges: badgesFor(phases, noBadgesEarnedFixture),
+  };
+}
+
+const allStepIds = progressFixture.phases.flatMap((phase) => phase.steps.map((step) => step.id));
+const phaseOneIds = progressFixture.phases[0]?.steps.map((step) => step.id) ?? [];
+const phaseTwoIds = progressFixture.phases[1]?.steps.map((step) => step.id) ?? [];
+
+/** Mockup 04: 27 of 28 Phase 1 Steps done, one tick from "Learned the attacks". */
+export const lastPhaseOneStepFixture: ProgressView = progressWithDone(phaseOneIds.slice(0, -1));
+
+/** One tick from "Proved it" and "BSCP passed" at once: Pass the BSCP exam is the last open Step in phase 2. */
+export const lastPhaseTwoStepFixture: ProgressView = progressWithDone(
+  [...phaseOneIds, ...phaseTwoIds].filter((id) => id !== "pass-bscp-exam"),
+);
+
+/** One tick from finishing the whole Roadmap, and from the final Badge. */
+export const lastStepOfRoadmapFixture: ProgressView = progressWithDone(allStepIds.slice(0, -1));

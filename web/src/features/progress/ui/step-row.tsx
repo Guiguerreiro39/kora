@@ -16,6 +16,7 @@ export type StepRowState = "todo" | "cur" | "done" | "just";
 export interface StepRowProps {
   step: StepView;
   state?: StepRowState;
+  fromHome?: boolean;
 }
 
 function formatCurrentMeta(resourceCount: number): string {
@@ -25,7 +26,7 @@ function formatCurrentMeta(resourceCount: number): string {
   return `Next Step, ${resourceCount} ${resourceCount === 1 ? "Resource" : "Resources"}`;
 }
 
-export function StepRow({ step, state = "todo" }: StepRowProps) {
+export function StepRow({ step, state = "todo", fromHome = false }: StepRowProps) {
   const { tick, untick, retry } = useCompletionActions();
   const { failure } = useSessionFeedback();
   const isSaving = useIsStepSaving(step.id);
@@ -60,7 +61,7 @@ export function StepRow({ step, state = "todo" }: StepRowProps) {
           className="grid size-[var(--hit)] cursor-pointer place-items-center border-0 bg-transparent p-0 disabled:cursor-not-allowed"
           onCheckedChange={(checked) => {
             if (checked === true) {
-              tick(step.id);
+              tick(step.id, fromHome ? { fromHome: true } : undefined);
             } else {
               untick(step.id);
             }
