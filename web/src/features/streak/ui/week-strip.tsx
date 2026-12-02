@@ -14,7 +14,7 @@ function getWeekStatus(isCurrent: boolean, counted: boolean) {
   return counted ? "counted" : "empty";
 }
 
-export function WeekStrip({ streak, growThisWeek = true, className }: WeekStripProps) {
+export function WeekStrip({ streak, growThisWeek = false, className }: WeekStripProps) {
   const label = streak.thisWeekCounted
     ? `Last 12 weeks; ${streak.current} in a row, this week counted`
     : `Last 12 weeks; ${streak.current} in a row, this week not yet`;

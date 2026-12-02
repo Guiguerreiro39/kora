@@ -1,4 +1,5 @@
 import * as React from "react";
+import { useSessionFeedback } from "@/features/progress/model/session-feedback";
 import { WeekStrip } from "@/features/streak/ui/week-strip";
 import type { StreakView } from "@/shared/api/generated/models/streakView";
 import { formatWeekClose } from "@/shared/lib/format";
@@ -11,7 +12,9 @@ export interface StreakSectionProps {
 
 export function StreakSection({ streak, className }: StreakSectionProps) {
   const headingId = React.useId();
+  const { hud } = useSessionFeedback();
   const { weekday, time } = formatWeekClose(streak.weekClosesAt);
+  const growThisWeek = typeof hud?.streakCurrent === "number";
 
   return (
     <section aria-labelledby={headingId} className={cn("wide:hidden mt-8", className)}>
@@ -27,7 +30,7 @@ export function StreakSection({ streak, className }: StreakSectionProps) {
           weeks
         </span>
       </h2>
-      <WeekStrip className="mt-3" streak={streak} />
+      <WeekStrip className="mt-3" growThisWeek={growThisWeek} streak={streak} />
       <p className="text-graphite mt-2 text-sm text-pretty">
         {streak.thisWeekCounted ? (
           <>

@@ -11,8 +11,9 @@ export interface LedgerProps {
 }
 
 export function Ledger({ totals, streak }: LedgerProps) {
-  const { gain } = useSessionFeedback();
+  const { gain, hud } = useSessionFeedback();
   const { weekday, time } = formatWeekClose(streak.weekClosesAt);
+  const growThisWeek = typeof hud?.streakCurrent === "number";
 
   return (
     <aside
@@ -51,7 +52,7 @@ export function Ledger({ totals, streak }: LedgerProps) {
       </dl>
       <div className="mt-6">
         <h2 className="text-ink mb-2 text-sm font-semibold">Last 12 weeks</h2>
-        <WeekStrip streak={streak} />
+        <WeekStrip growThisWeek={growThisWeek} streak={streak} />
         <p className="text-graphite mt-2 text-sm text-pretty">
           {streak.thisWeekCounted
             ? "This week counts."

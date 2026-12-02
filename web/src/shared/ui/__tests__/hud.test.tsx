@@ -42,6 +42,7 @@ describe("hud", () => {
     expect(status).toHaveTextContent("Step 9 done");
     expect(status).toHaveTextContent("+50 XP");
     expect(status).toHaveTextContent("Streak 5 weeks");
+    expect(status.querySelector(".truncate")).toBeNull();
     const count = status.querySelector("span.font-mono");
     expect(count).toHaveTextContent("5");
   });

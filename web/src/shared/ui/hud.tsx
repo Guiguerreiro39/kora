@@ -88,14 +88,14 @@ function HudPill({ item, onUndo, onDismiss }: HudPillProps) {
       >
         <path d="m5 12.5 4.5 4.5L19 7.5" />
       </svg>
-      <span className="min-w-0 truncate">{item.message}</span>
+      <span className="shrink-0">{item.message}</span>
       {item.accent ? (
         <span className="text-hud-accent shrink-0 font-mono font-medium tracking-normal tabular-nums">
           {item.accent}
         </span>
       ) : null}
       {typeof item.streakCurrent === "number" ? (
-        <span className="min-w-0 truncate">
+        <span className="shrink-0">
           Streak{" "}
           <span className="font-mono font-medium tracking-normal tabular-nums">
             {item.streakCurrent}

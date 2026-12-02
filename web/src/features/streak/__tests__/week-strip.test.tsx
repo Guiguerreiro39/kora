@@ -51,6 +51,16 @@ describe("week strip", () => {
     const weeks = strip.querySelectorAll("[data-week]");
     expect(weeks[11]).toHaveAttribute("data-week", "current-counted");
     expect(weeks[11]).toHaveAttribute("title", "This week");
-    expect(weeks[11]).toHaveClass("week-fill");
+    expect(weeks[11]).not.toHaveClass("week-fill");
+  });
+
+  it("plays week-fill only when growThisWeek is set", () => {
+    const { rerender } = render(<WeekStrip streak={counted} />);
+    const square = () => screen.getByRole("img").querySelectorAll("[data-week]")[11];
+
+    expect(square()).not.toHaveClass("week-fill");
+
+    rerender(<WeekStrip growThisWeek streak={counted} />);
+    expect(square()).toHaveClass("week-fill");
   });
 });
