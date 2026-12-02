@@ -1,8 +1,17 @@
+import type { BadgeView } from "@/shared/api/generated/models/badgeView";
+
 const ONE_MINUTE_MS = 60_000;
 
 const doneDateFormatter = new Intl.DateTimeFormat("en-GB", {
   day: "numeric",
   month: "short",
+  timeZone: "Europe/Lisbon",
+});
+
+const badgeDateFormatter = new Intl.DateTimeFormat("en-GB", {
+  day: "numeric",
+  month: "short",
+  year: "numeric",
   timeZone: "Europe/Lisbon",
 });
 
@@ -20,6 +29,15 @@ const weekCloseTimeFormatter = new Intl.DateTimeFormat("en-GB", {
 
 export function formatDoneDate(iso: string): string {
   return `Done ${doneDateFormatter.format(new Date(iso))}`;
+}
+
+export function formatBadgeDate(iso: string): string {
+  return badgeDateFormatter.format(new Date(iso));
+}
+
+export function formatBadgeCount(badges: readonly Pick<BadgeView, "earnedAt">[]): string {
+  const earned = badges.filter((badge) => badge.earnedAt !== null).length;
+  return `${earned}/${badges.length}`;
 }
 
 export function formatWeekClose(iso: string): { weekday: string; time: string } {

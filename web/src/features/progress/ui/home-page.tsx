@@ -82,7 +82,7 @@ export function HomePage() {
           </h1>
           <RoadmapSummary totals={progress.totals} />
         </main>
-        <Ledger streak={progress.streak} totals={progress.totals} />
+        <Ledger badges={progress.badges} streak={progress.streak} totals={progress.totals} />
       </>
     );
   }
@@ -93,7 +93,7 @@ export function HomePage() {
         <main className={MAIN_COLUMN_CLASS}>
           <EmptyHome firstStep={selectFirstStep(progress)} />
         </main>
-        <Ledger streak={progress.streak} totals={progress.totals} />
+        <Ledger badges={progress.badges} streak={progress.streak} totals={progress.totals} />
       </>
     );
   }
@@ -137,7 +137,7 @@ export function HomePage() {
         <StreakSection streak={progress.streak} />
         <RoadmapSummary totals={progress.totals} />
       </main>
-      <Ledger streak={progress.streak} totals={progress.totals} />
+      <Ledger badges={progress.badges} streak={progress.streak} totals={progress.totals} />
     </>
   );
 }

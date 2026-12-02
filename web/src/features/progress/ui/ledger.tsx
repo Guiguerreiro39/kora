@@ -1,16 +1,18 @@
 import { useSessionFeedback } from "@/features/progress/model/session-feedback";
 import { WeekStrip } from "@/features/streak/ui/week-strip";
+import type { BadgeView } from "@/shared/api/generated/models/badgeView";
 import type { ProgressTotals } from "@/shared/api/generated/models/progressTotals";
 import type { StreakView } from "@/shared/api/generated/models/streakView";
-import { formatWeekClose, formatWeekUnit } from "@/shared/lib/format";
+import { formatBadgeCount, formatWeekClose, formatWeekUnit } from "@/shared/lib/format";
 import { cn } from "@/shared/lib/utils";
 
 export interface LedgerProps {
   totals: ProgressTotals;
   streak: StreakView;
+  badges: readonly BadgeView[];
 }
 
-export function Ledger({ totals, streak }: LedgerProps) {
+export function Ledger({ totals, streak, badges }: LedgerProps) {
   const { gain, hud } = useSessionFeedback();
   const { weekday, time } = formatWeekClose(streak.weekClosesAt);
   const growThisWeek = typeof hud?.streakCurrent === "number";
@@ -48,6 +50,10 @@ export function Ledger({ totals, streak }: LedgerProps) {
         <dt className="border-rule text-graphite border-b py-[9px] text-sm">Roadmap</dt>
         <dd className="border-rule text-ink border-b py-[9px] text-right font-mono text-sm font-medium tracking-normal tabular-nums">
           {totals.done}/{totals.total}
+        </dd>
+        <dt className="border-rule text-graphite border-b py-[9px] text-sm">Badges</dt>
+        <dd className="border-rule text-ink border-b py-[9px] text-right font-mono text-sm font-medium tracking-normal tabular-nums">
+          {formatBadgeCount(badges)}
         </dd>
       </dl>
       <div className="mt-6">

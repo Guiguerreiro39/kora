@@ -158,6 +158,8 @@ describe("Home progress", () => {
       return element?.tagName === "DD" && element.textContent === "4 weeks";
     });
     expect(streakValue).toHaveLength(2);
+    expect(within(totals).getByText("Badges")).toBeInTheDocument();
+    expect(within(totals).getByText("1/8")).toBeInTheDocument();
     expect(streakValue[0]?.querySelector(".font-mono")).toHaveTextContent("4");
     expect(within(totals).getByRole("heading", { name: "Last 12 weeks" })).toBeInTheDocument();
     expect(
