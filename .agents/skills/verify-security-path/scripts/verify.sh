@@ -30,7 +30,7 @@ Usage: verify.sh <command> [args]
 Commands:
   launch            Migrate, seed, and start api (:9999) and web (:3001)
   doctor            Read-only check of api/web pids, ports, and endpoints
-  drive <feature>   Run feature check: login-page | session-redirect | sign-in | home | roadmap | completions | tick-undo | streak
+  drive <feature>   Run feature check: login-page | session-redirect | sign-in | home | roadmap | completions | tick-undo | streak | badges
   cleanup           Stop recorded api/web process groups and remove state DB/pids
 EOF
   exit 2
@@ -996,6 +996,172 @@ PY
     -o "${run_dir}/cleanup.json" -X DELETE "$step_url" >/dev/null || true
 }
 
+drive_badges() {
+  local run_dir="$1"
+  mkdir -p "$STATE_DIR"
+  local cookie_jar="${STATE_DIR}/cookies.txt"
+  local raw_sign_in="${STATE_DIR}/sign-in.raw.json"
+  rm -f "$cookie_jar" "$raw_sign_in"
+
+  local sign_in_body=""
+  sign_in_body="$(printf '{"email":"%s","password":"%s"}' "$LEARNER_EMAIL" "$LEARNER_PASSWORD")"
+  local sign_in_code=""
+  sign_in_code="$(curl -sS \
+    -c "$cookie_jar" \
+    -H "Content-Type: application/json" \
+    -H "Origin: ${WEB_URL}" \
+    -d "$sign_in_body" \
+    -o "$raw_sign_in" \
+    -w '%{http_code}' \
+    "${WEB_URL}/api/auth/sign-in/email")" || { rm -f "$raw_sign_in"; return 1; }
+  rm -f "$raw_sign_in"
+  if [[ "$sign_in_code" != "200" ]]; then
+    echo "FAIL: POST ${WEB_URL}/api/auth/sign-in/email returned HTTP ${sign_in_code}" >&2
+    return 1
+  fi
+
+  local step_url="${WEB_URL}/api/v1/completions/apprentice-sql-injection"
+  curl -sS -b "$cookie_jar" -H "Content-Type: application/json" -H "Origin: ${WEB_URL}" \
+    -o /dev/null -X DELETE "$step_url" || true
+
+  local badges_page_code=""
+  badges_page_code="$(curl -sS \
+    -b "$cookie_jar" \
+    -o "${run_dir}/badges-page.html" \
+    -w '%{http_code}' \
+    "${WEB_URL}/badges")" || return 1
+  if [[ "$badges_page_code" != "200" ]]; then
+    echo "FAIL: GET ${WEB_URL}/badges returned HTTP ${badges_page_code}" >&2
+    return 1
+  fi
+
+  local progress_code=""
+  progress_code="$(curl -sS \
+    -b "$cookie_jar" \
+    -o "${run_dir}/progress-before.json" \
+    -w '%{http_code}' \
+    "${API_URL}/api/v1/progress")" || return 1
+  if [[ "$progress_code" != "200" ]]; then
+    echo "FAIL: GET progress before tick returned HTTP ${progress_code}" >&2
+    return 1
+  fi
+
+  local tick_code=""
+  tick_code="$(curl -sS \
+    -b "$cookie_jar" \
+    -H "Content-Type: application/json" \
+    -H "Origin: ${WEB_URL}" \
+    -d '{}' \
+    -o "${run_dir}/first-tick.json" \
+    -w '%{http_code}' \
+    -X PUT \
+    "$step_url")" || return 1
+  if [[ "$tick_code" != "200" ]]; then
+    echo "FAIL: first tick returned HTTP ${tick_code}" >&2
+    return 1
+  fi
+
+  local again_code=""
+  again_code="$(curl -sS \
+    -b "$cookie_jar" \
+    -H "Content-Type: application/json" \
+    -H "Origin: ${WEB_URL}" \
+    -d '{}' \
+    -o "${run_dir}/second-tick.json" \
+    -w '%{http_code}' \
+    -X PUT \
+    "$step_url")" || return 1
+  if [[ "$again_code" != "200" ]]; then
+    echo "FAIL: second tick returned HTTP ${again_code}" >&2
+    return 1
+  fi
+
+  local undo_code=""
+  undo_code="$(curl -sS \
+    -b "$cookie_jar" \
+    -H "Content-Type: application/json" \
+    -H "Origin: ${WEB_URL}" \
+    -o "${run_dir}/undo.json" \
+    -w '%{http_code}' \
+    -X DELETE \
+    "$step_url")" || return 1
+  if [[ "$undo_code" != "200" ]]; then
+    echo "FAIL: untick returned HTTP ${undo_code}" >&2
+    return 1
+  fi
+
+  python3 - "$run_dir" <<'PY' || return 1
+import json, sys
+from pathlib import Path
+
+run = Path(sys.argv[1])
+
+def load(name):
+    return json.loads((run / name).read_text())
+
+ORDER = [
+    "first-step",
+    "learned-the-attacks",
+    "proved-it",
+    "bscp-passed",
+    "first-report",
+    "first-write-up",
+    "got-the-title",
+    "kept-going",
+]
+
+def earned(view):
+    return [b["id"] for b in view["badges"] if b["earnedAt"] is not None]
+
+before = load("progress-before.json")
+badges = before.get("badges") or []
+if [b["id"] for b in badges] != ORDER:
+    print(f"FAIL: badge order {[b['id'] for b in badges]}", file=sys.stderr)
+    sys.exit(1)
+if earned(before):
+    print(f"FAIL: fresh seed already has earned badges {earned(before)}", file=sys.stderr)
+    sys.exit(1)
+by_id = {b["id"]: b for b in badges}
+if by_id["learned-the-attacks"]["progress"] != {"done": 0, "total": 28}:
+    print(f"FAIL: phase 1 badge progress {by_id['learned-the-attacks']['progress']}", file=sys.stderr)
+    sys.exit(1)
+if any(by_id[i]["progress"] is not None for i in ("first-step", "bscp-passed", "first-report", "first-write-up")):
+    print("FAIL: a milestone badge carries progress", file=sys.stderr)
+    sys.exit(1)
+if any(not b["ruleLabel"].startswith("Unlocks when you complete") for b in badges):
+    print("FAIL: a ruleLabel does not start with 'Unlocks when you complete'", file=sys.stderr)
+    sys.exit(1)
+
+first = load("first-tick.json")
+if first.get("newlyEarnedBadgeIds") != ["first-step"]:
+    print(f"FAIL: first tick newlyEarnedBadgeIds {first.get('newlyEarnedBadgeIds')}", file=sys.stderr)
+    sys.exit(1)
+after = first["view"]
+if earned(after) != ["first-step"]:
+    print(f"FAIL: first tick earned {earned(after)}", file=sys.stderr)
+    sys.exit(1)
+by_id = {b["id"]: b for b in after["badges"]}
+if by_id["learned-the-attacks"]["progress"] != {"done": 1, "total": 28}:
+    print(f"FAIL: phase 1 progress after tick {by_id['learned-the-attacks']['progress']}", file=sys.stderr)
+    sys.exit(1)
+first_earned_at = by_id["first-step"]["earnedAt"]
+
+second = load("second-tick.json")
+if second.get("newlyEarnedBadgeIds") != []:
+    print(f"FAIL: second tick newlyEarnedBadgeIds {second.get('newlyEarnedBadgeIds')}", file=sys.stderr)
+    sys.exit(1)
+second_by_id = {b["id"]: b for b in second["view"]["badges"]}
+if second_by_id["first-step"]["earnedAt"] != first_earned_at:
+    print("FAIL: second tick moved the First Step date", file=sys.stderr)
+    sys.exit(1)
+
+undo = load("undo.json")
+if earned(undo["view"]):
+    print(f"FAIL: untick left earned badges {earned(undo['view'])}", file=sys.stderr)
+    sys.exit(1)
+PY
+}
+
 cmd_drive() {
   local feature="${1:-}"
   if [[ -z "$feature" ]]; then
@@ -1003,9 +1169,9 @@ cmd_drive() {
   fi
 
   case "$feature" in
-    login-page|session-redirect|sign-in|home|roadmap|completions|tick-undo|streak) ;;
+    login-page|session-redirect|sign-in|home|roadmap|completions|tick-undo|streak|badges) ;;
     *)
-      echo "ERROR: Unknown feature '${feature}'. Expected: login-page, session-redirect, sign-in, home, roadmap, completions, tick-undo, or streak." >&2
+      echo "ERROR: Unknown feature '${feature}'. Expected: login-page, session-redirect, sign-in, home, roadmap, completions, tick-undo, streak, or badges." >&2
       exit 2
       ;;
   esac
@@ -1041,6 +1207,9 @@ cmd_drive() {
       ;;
     streak)
       drive_streak "$run_dir" || rc=$?
+      ;;
+    badges)
+      drive_badges "$run_dir" || rc=$?
       ;;
   esac
 

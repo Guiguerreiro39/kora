@@ -1,4 +1,96 @@
+import type { BadgeView } from "@/shared/api/generated/models/badgeView";
 import type { ProgressView } from "@/shared/api/generated/models/progressView";
+
+/** Mockup 05-badges: First Step earned on 2 Nov 2026, the other seven locked in file order. */
+export const badgesFixture: BadgeView[] = [
+  {
+    id: "first-step",
+    name: "First Step",
+    description: "Complete your first Step.",
+    glyph: "flag",
+    rule: { kind: "firstCompletion" },
+    ruleLabel: "Unlocks when you complete your first Step.",
+    earnedAt: "2026-11-02T12:00:00.000Z",
+    progress: null,
+  },
+  {
+    id: "learned-the-attacks",
+    name: "Learned the attacks",
+    description: "Complete all 28 Steps in phase 1.",
+    glyph: "numeral",
+    rule: { kind: "phaseComplete", phaseId: "p1-learn-the-attacks" },
+    ruleLabel: "Unlocks when you complete all 28 Steps in phase 1.",
+    earnedAt: null,
+    progress: { done: 8, total: 28 },
+  },
+  {
+    id: "proved-it",
+    name: "Proved it",
+    description: "Complete all 9 Steps in phase 2.",
+    glyph: "numeral",
+    rule: { kind: "phaseComplete", phaseId: "p2-prove-it" },
+    ruleLabel: "Unlocks when you complete all 9 Steps in phase 2.",
+    earnedAt: null,
+    progress: { done: 0, total: 9 },
+  },
+  {
+    id: "bscp-passed",
+    name: "BSCP passed",
+    description: "Complete “Pass the BSCP exam” in phase 2.",
+    glyph: "award",
+    rule: { kind: "stepComplete", stepId: "pass-bscp-exam" },
+    ruleLabel: "Unlocks when you complete “Pass the BSCP exam”, phase 2.",
+    earnedAt: null,
+    progress: null,
+  },
+  {
+    id: "first-report",
+    name: "First report",
+    description: "Complete “Submit your first bug bounty report” in phase 2.",
+    glyph: "bug",
+    rule: { kind: "stepComplete", stepId: "submit-first-bug-bounty-report" },
+    ruleLabel: "Unlocks when you complete “Submit your first bug bounty report”, phase 2.",
+    earnedAt: null,
+    progress: null,
+  },
+  {
+    id: "first-write-up",
+    name: "First write-up",
+    description: "Complete “Publish write-up #1” in phase 2.",
+    glyph: "pen",
+    rule: { kind: "stepComplete", stepId: "publish-write-up-1" },
+    ruleLabel: "Unlocks when you complete “Publish write-up #1”, phase 2.",
+    earnedAt: null,
+    progress: null,
+  },
+  {
+    id: "got-the-title",
+    name: "Got the title",
+    description: "Complete all 8 Steps in phase 3.",
+    glyph: "numeral",
+    rule: { kind: "phaseComplete", phaseId: "p3-get-the-title" },
+    ruleLabel: "Unlocks when you complete all 8 Steps in phase 3.",
+    earnedAt: null,
+    progress: { done: 0, total: 8 },
+  },
+  {
+    id: "kept-going",
+    name: "Kept going",
+    description: "Complete all 3 Steps in phase 4.",
+    glyph: "numeral",
+    rule: { kind: "phaseComplete", phaseId: "p4-if-still-blocked" },
+    ruleLabel: "Unlocks when you complete all 3 Steps in phase 4.",
+    earnedAt: null,
+    progress: { done: 0, total: 3 },
+  },
+];
+
+/** The same Badges before the first Completion: nothing earned, Phase 1 at 0/28. */
+export const noBadgesEarnedFixture: BadgeView[] = badgesFixture.map((badge) => ({
+  ...badge,
+  earnedAt: null,
+  progress: badge.id === "learned-the-attacks" ? { done: 0, total: 28 } : badge.progress,
+}));
 
 /** Mockup home state: first 8 apprentice Steps done, 400 XP, current is SSRF. */
 export const progressFixture: ProgressView = {
@@ -690,7 +782,7 @@ export const progressFixture: ProgressView = {
       { weekStart: "2026-11-30", counted: false },
     ],
   },
-  badges: [],
+  badges: badgesFixture,
 };
 
 export const emptyProgressFixture: ProgressView = {
@@ -713,7 +805,7 @@ export const emptyProgressFixture: ProgressView = {
     thisWeekCounted: false,
     weeks: progressFixture.streak.weeks.map((week) => ({ ...week, counted: false })),
   },
-  badges: [],
+  badges: noBadgesEarnedFixture,
 };
 
 export const completeProgressFixture: ProgressView = {

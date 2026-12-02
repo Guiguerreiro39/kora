@@ -1,6 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import type * as React from "react";
 import { useGetApiV1Progress } from "@/shared/api/generated/endpoints";
+import { formatBadgeCount } from "@/shared/lib/format";
 import { cn } from "@/shared/lib/utils";
 import { Wordmark } from "@/shared/ui/wordmark";
 
@@ -79,12 +80,13 @@ export function AppShell({ children, className }: AppShellProps) {
   const { data: progress } = useGetApiV1Progress();
 
   const roadmapCount = progress ? `${progress.totals.done}/${progress.totals.total}` : undefined;
+  const badgesCount = progress ? formatBadgeCount(progress.badges) : undefined;
   const xpLabel = progress ? `${progress.totals.xp} XP` : undefined;
 
   const navItems: NavDestination[] = [
     { label: "Home", to: "/", icon: HomeIcon },
     { label: "Roadmap", to: "/roadmap", icon: RoadmapIcon, count: roadmapCount },
-    { label: "Badges", to: "/badges", icon: BadgesIcon, count: "0/8" },
+    { label: "Badges", to: "/badges", icon: BadgesIcon, count: badgesCount },
   ];
 
   return (

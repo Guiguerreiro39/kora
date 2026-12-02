@@ -18,7 +18,9 @@ describe("app shell navigation", () => {
     await waitFor(() => {
       expect(roadmap).toHaveTextContent("8/48");
     });
-    expect(badges).toHaveTextContent("0/8");
+    await waitFor(() => {
+      expect(badges).toHaveTextContent("1/8");
+    });
 
     await waitFor(() => {
       expect(screen.getByText("400 XP")).toBeInTheDocument();

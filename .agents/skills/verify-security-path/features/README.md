@@ -12,6 +12,7 @@ Index of runtime feature flows driven by `.agents/skills/verify-security-path/sc
 | [completions](./completions.md)       | `verify.sh drive completions`   | Tick and untick a Step: 401, 404, PUT x2, future 422, DELETE x2 |
 | [tick-undo](./tick-undo.md)           | `verify.sh drive tick-undo`     | Tick, Undo after tick, and Undo after untick restore the exact `completedAt`, via the web origin |
 | [streak](./streak.md)                | `verify.sh drive streak`        | Fresh seed: 12 weeks, Monday 00:00 Lisbon close, first tick sets thisWeekCounted and streakChanged |
+| [badges](./badges.md)                | `verify.sh drive badges`        | `/badges` is served; 8 Badges in file order, 0 earned on a fresh seed; the first tick earns First Step and Phase 1 shows 1/28; untick revokes |
 
 ## Seeded Learner
 
