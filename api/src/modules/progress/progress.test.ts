@@ -229,7 +229,7 @@ describe("put and delete /api/v1/completions/{stepId}", () => {
     };
     expect(body.xpDelta).toBe(50);
     expect(body.newlyEarnedBadgeIds).toEqual([]);
-    expect(body.streakChanged).toBe(false);
+    expect(body.streakChanged).toBe(true);
     expect(body.view.totals).toEqual({ xp: 450, done: 9, total: 48 });
     expect(body.view.current).toEqual({
       phaseId: "p1-learn-the-attacks",
@@ -274,7 +274,7 @@ describe("put and delete /api/v1/completions/{stepId}", () => {
     };
     expect(body.xpDelta).toBe(-50);
     expect(body.newlyEarnedBadgeIds).toEqual([]);
-    expect(body.streakChanged).toBe(false);
+    expect(body.streakChanged).toBe(true);
     expect(body.view.totals).toEqual({ xp: 400, done: 8, total: 48 });
     expect(body.view.current).toEqual({
       phaseId: "p1-learn-the-attacks",
@@ -315,6 +315,50 @@ describe("put and delete /api/v1/completions/{stepId}", () => {
     expect(await rejected.json()).toMatchObject({
       error: { code: "VALIDATION_ERROR", requestId: expect.any(String) },
     });
+  });
+
+  it("returns 422 for a completedAt before 2020-01-01T00:00:00Z and accepts the first instant of 2020", async () => {
+    const ctx = await createTestApp();
+    cleanups.push(ctx.cleanup);
+    const seeded = await seedMockupState(ctx);
+
+    for (const completedAt of ["0001-01-01T00:00:00.000Z", "2019-12-31T23:59:59.999Z", "2020-01-01T00:00:00+01:00"]) {
+      const res = await requestCompletion(ctx, "PUT", SSRF_STEP_ID, {
+        cookieHeaders: seeded.cookieHeaders,
+        body: { completedAt },
+      });
+      expect(res.status, completedAt).toBe(422);
+      expect(await res.json()).toMatchObject({
+        error: { code: "VALIDATION_ERROR", requestId: expect.any(String) },
+      });
+    }
+
+    const ok = await requestCompletion(ctx, "PUT", SSRF_STEP_ID, {
+      cookieHeaders: seeded.cookieHeaders,
+      body: { completedAt: "2020-01-01T00:00:00.000Z" },
+    });
+    expect(ok.status).toBe(200);
+  });
+
+  it("fills the streak fields on a tick and reports streakChanged once", async () => {
+    const ctx = await createTestApp();
+    cleanups.push(ctx.cleanup);
+    const seeded = await seedMockupState(ctx);
+    interface Body {
+      streakChanged: boolean;
+      view: { streak: { current: number; thisWeekCounted: boolean; weekClosesAt: string; weeks: unknown[] } };
+    }
+
+    const first = await requestCompletion(ctx, "PUT", SSRF_STEP_ID, { cookieHeaders: seeded.cookieHeaders });
+    const firstBody = await first.json() as Body;
+    expect(firstBody.streakChanged).toBe(true);
+    expect(firstBody.view.streak.thisWeekCounted).toBe(true);
+    expect(firstBody.view.streak.current).toBeGreaterThanOrEqual(1);
+    expect(firstBody.view.streak.weeks).toHaveLength(12);
+    expect(new Date(firstBody.view.streak.weekClosesAt).getTime()).toBeGreaterThan(Date.now());
+
+    const second = await requestCompletion(ctx, "PUT", SSRF_STEP_ID, { cookieHeaders: seeded.cookieHeaders });
+    expect((await second.json() as Body).streakChanged).toBe(false);
   });
 
   it("registers the completion routes and CompletionResult in /doc", async () => {

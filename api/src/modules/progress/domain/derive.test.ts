@@ -6,6 +6,7 @@ import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { deriveProgress } from "@/modules/progress/domain/derive";
 import { parseRoadmap } from "@/modules/progress/domain/roadmap";
+import { addWeeks } from "@/modules/progress/domain/week";
 
 const fixturePath = path.join(import.meta.dirname, "__fixtures__", "valid-roadmap.json");
 const roadmap = parseRoadmap(JSON.parse(readFileSync(fixturePath, "utf8")));
@@ -97,8 +98,8 @@ describe("deriveProgress", () => {
         current: 0,
         longest: 0,
         thisWeekCounted: false,
-        weekClosesAt: "",
-        weeks: [],
+        weekClosesAt: "2026-12-07T00:00:00.000Z",
+        weeks: Array.from({ length: 12 }, (_, i) => ({ weekStart: addWeeks("2026-09-14", i), counted: false })),
       },
       badges: [
         {
@@ -202,18 +203,31 @@ describe("deriveProgress", () => {
     expect(view.phases[1].done).toBe(expected.phase1.done);
     expect(view.phases[1].total).toBe(expected.phase1.total);
     expect(view.phases[1].isCurrent).toBe(expected.phase1.isCurrent);
-    expect(view.streak).toEqual({
-      current: 0,
-      longest: 0,
-      thisWeekCounted: false,
-      weekClosesAt: "",
-      weeks: [],
-    });
+    expect(view.streak).toMatchObject({ current: 0, longest: 1, thisWeekCounted: false });
     expect(view.badges[0].earnedAt).toBeNull();
     expect(view.badges[1]).toMatchObject({
       earnedAt: null,
       progress: expected.badgeProgress,
     });
+  });
+
+  it("derives the streak from Completion dates, one week per Completion date, and ignores unknown Step ids", () => {
+    const [first, second] = roadmap.phases[0].steps;
+    const view = deriveProgress(
+      roadmap,
+      [
+        { stepId: first.id, completedAt: new Date("2026-11-25T10:00:00.000Z") },
+        { stepId: second.id, completedAt: new Date("2026-12-01T10:00:00.000Z") },
+        { stepId: "gone-from-roadmap" as StepId, completedAt: new Date("2026-11-18T10:00:00.000Z") },
+      ],
+      now,
+    );
+
+    expect(view.streak).toMatchObject({ current: 2, longest: 2, thisWeekCounted: true });
+    expect(view.streak.weeks.filter(week => week.counted).map(week => week.weekStart)).toEqual([
+      "2026-11-23",
+      "2026-11-30",
+    ]);
   });
 
   it("is pure: same inputs give a deep-equal output and nothing reads Date.now()", () => {
@@ -254,13 +268,7 @@ describe("deriveProgress on the real roadmap.json", () => {
       { id: "p3-get-the-title", done: 0, total: 8, isCurrent: false },
       { id: "p4-if-still-blocked", done: 0, total: 3, isCurrent: false },
     ]);
-    expect(empty.streak).toEqual({
-      current: 0,
-      longest: 0,
-      thisWeekCounted: false,
-      weekClosesAt: "",
-      weeks: [],
-    });
+    expect(empty.streak).toMatchObject({ current: 0, longest: 0, thisWeekCounted: false });
     expect(empty.badges.map(badge => [badge.id, badge.ruleLabel, badge.earnedAt, badge.progress])).toEqual([
       ["first-step", "First Step", null, null],
       ["learned-the-attacks", "Phase 1", null, { done: 0, total: 28 }],

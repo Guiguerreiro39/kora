@@ -93,8 +93,13 @@ export const CompletionParamsSchema = z.object({
   stepId: z.string().min(1),
 });
 
+const MIN_COMPLETED_AT_MS = Date.UTC(2020, 0, 1);
+
 export const PutCompletionBodySchema = z.object({
-  completedAt: z.iso.datetime({ offset: true }).optional(),
+  completedAt: z.iso.datetime({ offset: true }).refine(
+    value => Date.parse(value) >= MIN_COMPLETED_AT_MS,
+    { message: "completedAt must be on or after 2020-01-01T00:00:00Z" },
+  ).optional(),
 });
 
 export const CompletionResultSchema = z.object({
