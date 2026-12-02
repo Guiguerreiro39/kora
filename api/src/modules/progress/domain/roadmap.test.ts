@@ -295,17 +295,6 @@ describe("committed roadmap.json", () => {
       ["kept-going", "Kept going"],
     ]);
   });
-
-  it("roadmap.lock.json lists every Step id, sorted", () => {
-    const roadmapPath = path.join(import.meta.dirname, "../../../../roadmap.json");
-    const lockPath = path.join(import.meta.dirname, "../../../../roadmap.lock.json");
-
-    const roadmap = parseRoadmap(JSON.parse(readFileSync(roadmapPath, "utf8")));
-    const lockedIds: unknown = JSON.parse(readFileSync(lockPath, "utf8"));
-    const stepIds = roadmap.phases.flatMap(phase => phase.steps.map(step => step.id));
-
-    expect(lockedIds).toEqual([...stepIds].sort());
-  });
 });
 
 describe("loadRoadmap", () => {

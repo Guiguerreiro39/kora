@@ -127,7 +127,7 @@ All 17 environment variables validated by `EnvSchema` in [src/env.ts](../src/env
 | -------------- | --------------------------------------- | ---------------- | ------------------------------------------------------------------------------------------------ |
 | `ROADMAP_PATH` | File path (relative to the process cwd) | `./roadmap.json` | Authored Roadmap; validated by `parseRoadmap` at boot, an invalid file stops the api with exit 1 |
 
-Step ids are permanent keys for Completions. Keep `roadmap.lock.json` equal to the sorted Step ids; renaming or removing a Step id orphans its Completions.
+Step ids are permanent keys for Completions: never change a Step id, and move removed Step ids from `active` to `retired` in `api/roadmap.lock.json` instead of deleting them. See [docs/roadmap-editing.md](../../docs/roadmap-editing.md) for the full Roadmap editing and redeploy rules.
 
 ### Readiness and graceful shutdown
 

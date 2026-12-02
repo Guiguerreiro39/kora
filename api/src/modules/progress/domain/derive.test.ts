@@ -327,3 +327,210 @@ describe("deriveProgress on the real roadmap.json", () => {
     expect(allDone.phases.every(phase => phase.done === phase.total)).toBe(true);
   });
 });
+
+describe("deriveProgress across Roadmap edits", () => {
+  const alphaOne = roadmap.phases[0].steps[0];
+  const alphaTwo = roadmap.phases[0].steps[1];
+  const lastWeekIso = "2026-11-25T10:00:00.000Z";
+  const thisWeekIso = "2026-12-01T10:00:00.000Z";
+
+  function editRoadmap(mutate: (draft: typeof roadmap) => void, base = roadmap) {
+    const draft = structuredClone(base);
+    mutate(draft);
+    return parseRoadmap(draft);
+  }
+
+  function countedWeeks(view: ReturnType<typeof deriveProgress>) {
+    return view.streak.weeks.filter(week => week.counted).map(week => week.weekStart);
+  }
+
+  it("rewording Step and Resource titles keeps totals, dates, current, streak, and Badges unchanged", () => {
+    const completions: Completion[] = [
+      { stepId: alphaOne.id, completedAt: new Date(lastWeekIso) },
+    ];
+    const edited = editRoadmap((draft) => {
+      draft.phases[0].steps[0].title = "Alpha step one (revised)";
+      draft.phases[0].steps[0].resources[0].title = "OWASP Cheat Sheets";
+      draft.phases[0].steps[1].title = "Alpha step two (revised)";
+    });
+
+    const before = deriveProgress(roadmap, completions, now);
+    const after = deriveProgress(edited, completions, now);
+
+    expect(before.totals).toEqual({ xp: 100, done: 1, total: 3 });
+    expect(before.current).toEqual({ phaseId: "p1-alpha", stepId: "alpha-two" });
+    expect(before.phases[0].steps.map(step => step.completedAt)).toEqual([lastWeekIso, null]);
+    expect(before.streak).toMatchObject({ current: 1, longest: 1, thisWeekCounted: false });
+    expect(before.badges[0]).toMatchObject({ id: "first-step", earnedAt: lastWeekIso, progress: null });
+    expect(before.badges[1]).toMatchObject({ id: "phase-alpha", earnedAt: null, progress: { done: 1, total: 2 } });
+
+    expect(after.phases[0].steps[0].title).toBe("Alpha step one (revised)");
+    expect(after.phases[0].steps[0].resources[0].title).toBe("OWASP Cheat Sheets");
+    expect(after.phases[0].steps[1].title).toBe("Alpha step two (revised)");
+    expect(after.totals).toEqual(before.totals);
+    expect(after.current).toEqual(before.current);
+    expect(after.phases[0].steps.map(step => step.completedAt)).toEqual([lastWeekIso, null]);
+    expect(after.phases[1].steps.map(step => step.completedAt)).toEqual([null]);
+    expect(after.streak).toEqual(before.streak);
+    expect(after.badges).toEqual(before.badges);
+  });
+
+  it("reordering Phases moves current to the first unticked Step while keeping totals, dates, streak, and Badges", () => {
+    const completions: Completion[] = [
+      { stepId: alphaOne.id, completedAt: new Date(lastWeekIso) },
+    ];
+    const edited = editRoadmap((draft) => {
+      draft.phases.reverse();
+    });
+
+    const before = deriveProgress(roadmap, completions, now);
+    const after = deriveProgress(edited, completions, now);
+
+    expect(before.totals).toEqual({ xp: 100, done: 1, total: 3 });
+    expect(before.current).toEqual({ phaseId: "p1-alpha", stepId: "alpha-two" });
+    expect(before.phases[0].isCurrent).toBe(true);
+    expect(before.phases[0].steps.map(step => step.completedAt)).toEqual([lastWeekIso, null]);
+    expect(before.streak).toMatchObject({ current: 1, longest: 1, thisWeekCounted: false });
+    expect(before.badges[0]).toMatchObject({ id: "first-step", earnedAt: lastWeekIso, progress: null });
+    expect(before.badges[1]).toMatchObject({ id: "phase-alpha", earnedAt: null, progress: { done: 1, total: 2 } });
+
+    expect(after.totals).toEqual({ xp: 100, done: 1, total: 3 });
+    expect(after.current).toEqual({ phaseId: "p2-beta", stepId: "beta-one" });
+    expect(after.phases[0]).toMatchObject({ id: "p2-beta", number: 1, done: 0, total: 1, isCurrent: true });
+    expect(after.phases[0].steps.map(step => step.completedAt)).toEqual([null]);
+    expect(after.phases[1]).toMatchObject({ id: "p1-alpha", number: 2, done: 1, total: 2, isCurrent: false });
+    expect(after.phases[1].steps.map(step => step.completedAt)).toEqual([lastWeekIso, null]);
+    expect(after.streak).toEqual(before.streak);
+    expect(after.badges[0]).toMatchObject({ id: "first-step", earnedAt: lastWeekIso, progress: null });
+    expect(after.badges[1]).toMatchObject({ id: "phase-alpha", earnedAt: null, progress: { done: 1, total: 2 } });
+  });
+
+  it("removing a completed Step drops its XP and streak date while keeping remaining progress and Badges consistent", () => {
+    const completions: Completion[] = [
+      { stepId: alphaOne.id, completedAt: new Date(lastWeekIso) },
+      { stepId: alphaTwo.id, completedAt: new Date(thisWeekIso) },
+    ];
+    const edited = editRoadmap((draft) => {
+      draft.phases[0].steps = draft.phases[0].steps.filter(step => step.id !== alphaOne.id);
+    });
+
+    const before = deriveProgress(roadmap, completions, now);
+    const after = deriveProgress(edited, completions, now);
+
+    expect(before.totals).toEqual({ xp: 250, done: 2, total: 3 });
+    expect(before.current).toEqual({ phaseId: "p2-beta", stepId: "beta-one" });
+    expect(before.phases[0]).toMatchObject({ id: "p1-alpha", xpTotal: 250, done: 2, total: 2, isCurrent: false });
+    expect(before.phases[0].steps.map(step => step.completedAt)).toEqual([lastWeekIso, thisWeekIso]);
+    expect(before.streak).toMatchObject({ current: 2, longest: 2, thisWeekCounted: true });
+    expect(countedWeeks(before)).toEqual(["2026-11-23", "2026-11-30"]);
+    expect(before.badges[0]).toMatchObject({ id: "first-step", earnedAt: lastWeekIso, progress: null });
+    expect(before.badges[1]).toMatchObject({ id: "phase-alpha", earnedAt: thisWeekIso, progress: { done: 2, total: 2 } });
+
+    expect(after.totals).toEqual({ xp: 150, done: 1, total: 2 });
+    expect(after.current).toEqual({ phaseId: "p2-beta", stepId: "beta-one" });
+    expect(after.phases[0]).toMatchObject({ id: "p1-alpha", xpTotal: 150, done: 1, total: 1, isCurrent: false });
+    expect(after.phases[0].steps.map(step => ({ id: step.id, xp: step.xp, completedAt: step.completedAt }))).toEqual([
+      { id: "alpha-two", xp: 150, completedAt: thisWeekIso },
+    ]);
+    expect(after.streak).toMatchObject({ current: 1, longest: 1, thisWeekCounted: true });
+    expect(countedWeeks(after)).toEqual(["2026-11-30"]);
+    expect(after.badges[0]).toMatchObject({ id: "first-step", earnedAt: thisWeekIso, progress: null });
+    expect(after.badges[1]).toMatchObject({ id: "phase-alpha", earnedAt: thisWeekIso, progress: { done: 1, total: 1 } });
+  });
+
+  it("changing a completed Step's XP updates totals and Phase xpTotal without changing dates, current, streak, or Badges", () => {
+    const completions: Completion[] = [
+      { stepId: alphaOne.id, completedAt: new Date(lastWeekIso) },
+    ];
+    const edited = editRoadmap((draft) => {
+      draft.phases[0].steps[0].xp = 200;
+    });
+
+    const before = deriveProgress(roadmap, completions, now);
+    const after = deriveProgress(edited, completions, now);
+
+    expect(before.totals).toEqual({ xp: 100, done: 1, total: 3 });
+    expect(before.phases[0].xpTotal).toBe(250);
+    expect(before.current).toEqual({ phaseId: "p1-alpha", stepId: "alpha-two" });
+    expect(before.phases[0].steps.map(step => step.completedAt)).toEqual([lastWeekIso, null]);
+    expect(before.streak).toMatchObject({ current: 1, longest: 1, thisWeekCounted: false });
+    expect(before.badges[0]).toMatchObject({ id: "first-step", earnedAt: lastWeekIso, progress: null });
+    expect(before.badges[1]).toMatchObject({ id: "phase-alpha", earnedAt: null, progress: { done: 1, total: 2 } });
+
+    expect(after.totals).toEqual({ xp: 200, done: 1, total: 3 });
+    expect(after.phases[0].xpTotal).toBe(350);
+    expect(after.phases[0].steps[0].xp).toBe(200);
+    expect(after.current).toEqual(before.current);
+    expect(after.phases[0].steps.map(step => step.completedAt)).toEqual([lastWeekIso, null]);
+    expect(after.streak).toEqual(before.streak);
+    expect(after.badges).toEqual(before.badges);
+  });
+
+  it("adding a Step to a completed Phase locks that Phase Badge again and moves current back to it", () => {
+    const completions: Completion[] = [
+      { stepId: alphaOne.id, completedAt: new Date(lastWeekIso) },
+      { stepId: alphaTwo.id, completedAt: new Date(thisWeekIso) },
+    ];
+    const edited = editRoadmap((draft) => {
+      draft.phases[0].steps.push({
+        id: "alpha-three" as StepId,
+        title: "Alpha step three",
+        xp: 75,
+        resources: [],
+      });
+    });
+
+    const before = deriveProgress(roadmap, completions, now);
+    const after = deriveProgress(edited, completions, now);
+
+    expect(before.totals).toEqual({ xp: 250, done: 2, total: 3 });
+    expect(before.current).toEqual({ phaseId: "p2-beta", stepId: "beta-one" });
+    expect(before.phases[0]).toMatchObject({ id: "p1-alpha", done: 2, total: 2, isCurrent: false });
+    expect(before.phases[0].steps.map(step => step.completedAt)).toEqual([lastWeekIso, thisWeekIso]);
+    expect(before.streak).toMatchObject({ current: 2, longest: 2, thisWeekCounted: true });
+    expect(before.badges[0]).toMatchObject({ id: "first-step", earnedAt: lastWeekIso, progress: null });
+    expect(before.badges[1]).toMatchObject({ id: "phase-alpha", earnedAt: thisWeekIso, progress: { done: 2, total: 2 } });
+
+    expect(after.totals).toEqual({ xp: 250, done: 2, total: 4 });
+    expect(after.current).toEqual({ phaseId: "p1-alpha", stepId: "alpha-three" });
+    expect(after.phases[0]).toMatchObject({ id: "p1-alpha", xpTotal: 325, done: 2, total: 3, isCurrent: true });
+    expect(after.phases[0].steps.map(step => step.completedAt)).toEqual([lastWeekIso, thisWeekIso, null]);
+    expect(after.phases[1].isCurrent).toBe(false);
+    expect(after.streak).toEqual(before.streak);
+    expect(after.badges[0]).toMatchObject({ id: "first-step", earnedAt: lastWeekIso, progress: null });
+    expect(after.badges[1]).toMatchObject({ id: "phase-alpha", earnedAt: null, progress: { done: 2, total: 3 } });
+  });
+
+  it("re-adding a previously removed Step restores its XP, Completion date, streak week, and Badge progress", () => {
+    const completions: Completion[] = [
+      { stepId: alphaOne.id, completedAt: new Date(lastWeekIso) },
+      { stepId: alphaTwo.id, completedAt: new Date(thisWeekIso) },
+    ];
+    const withoutAlphaOne = editRoadmap((draft) => {
+      draft.phases[0].steps = draft.phases[0].steps.filter(step => step.id !== alphaOne.id);
+    });
+    const restored = editRoadmap((draft) => {
+      draft.phases[0].steps.unshift(structuredClone(alphaOne));
+    }, withoutAlphaOne);
+
+    const before = deriveProgress(withoutAlphaOne, completions, now);
+    const after = deriveProgress(restored, completions, now);
+
+    expect(before.totals).toEqual({ xp: 150, done: 1, total: 2 });
+    expect(before.current).toEqual({ phaseId: "p2-beta", stepId: "beta-one" });
+    expect(before.phases[0].steps.map(step => step.completedAt)).toEqual([thisWeekIso]);
+    expect(before.streak).toMatchObject({ current: 1, longest: 1, thisWeekCounted: true });
+    expect(countedWeeks(before)).toEqual(["2026-11-30"]);
+    expect(before.badges[0]).toMatchObject({ id: "first-step", earnedAt: thisWeekIso, progress: null });
+    expect(before.badges[1]).toMatchObject({ id: "phase-alpha", earnedAt: thisWeekIso, progress: { done: 1, total: 1 } });
+
+    expect(after.totals).toEqual({ xp: 250, done: 2, total: 3 });
+    expect(after.current).toEqual({ phaseId: "p2-beta", stepId: "beta-one" });
+    expect(after.phases[0]).toMatchObject({ id: "p1-alpha", xpTotal: 250, done: 2, total: 2, isCurrent: false });
+    expect(after.phases[0].steps.map(step => step.completedAt)).toEqual([lastWeekIso, thisWeekIso]);
+    expect(after.streak).toMatchObject({ current: 2, longest: 2, thisWeekCounted: true });
+    expect(countedWeeks(after)).toEqual(["2026-11-23", "2026-11-30"]);
+    expect(after.badges[0]).toMatchObject({ id: "first-step", earnedAt: lastWeekIso, progress: null });
+    expect(after.badges[1]).toMatchObject({ id: "phase-alpha", earnedAt: thisWeekIso, progress: { done: 2, total: 2 } });
+  });
+});
