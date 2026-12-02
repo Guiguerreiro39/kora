@@ -108,7 +108,7 @@ describe("deriveProgress", () => {
           description: "Complete your first step.",
           glyph: "flag",
           rule: { kind: "firstCompletion" },
-          ruleLabel: "First Step",
+          ruleLabel: "Unlocks when you complete your first Step.",
           earnedAt: null,
           progress: null,
         },
@@ -118,7 +118,7 @@ describe("deriveProgress", () => {
           description: "Complete every step in Phase Alpha.",
           glyph: "numeral",
           rule: { kind: "phaseComplete", phaseId: "p1-alpha" },
-          ruleLabel: "Phase 1",
+          ruleLabel: "Unlocks when you complete all 2 Steps in phase 1.",
           earnedAt: null,
           progress: { done: 0, total: 2 },
         },
@@ -136,6 +136,7 @@ describe("deriveProgress", () => {
         current: { phaseId: "p1-alpha", stepId: "alpha-two" },
         phase0: { done: 1, total: 2, isCurrent: true, completedAt: [completedAtIso, null] },
         phase1: { done: 0, total: 1, isCurrent: false },
+        badgeEarnedAt: null,
         badgeProgress: { done: 1, total: 2 },
       },
     },
@@ -148,6 +149,7 @@ describe("deriveProgress", () => {
         current: { phaseId: "p1-alpha", stepId: "alpha-two" },
         phase0: { done: 1, total: 2, isCurrent: true, completedAt: [completedAtIso, null] },
         phase1: { done: 0, total: 1, isCurrent: false },
+        badgeEarnedAt: null,
         badgeProgress: { done: 1, total: 2 },
       },
     },
@@ -160,6 +162,7 @@ describe("deriveProgress", () => {
         current: { phaseId: "p1-alpha", stepId: "alpha-one" },
         phase0: { done: 1, total: 2, isCurrent: true, completedAt: [null, completedAtIso] },
         phase1: { done: 0, total: 1, isCurrent: false },
+        badgeEarnedAt: null,
         badgeProgress: { done: 1, total: 2 },
       },
     },
@@ -172,6 +175,7 @@ describe("deriveProgress", () => {
         current: { phaseId: "p2-beta", stepId: "beta-one" },
         phase0: { done: 2, total: 2, isCurrent: false, completedAt: [completedAtIso, completedAtIso] },
         phase1: { done: 0, total: 1, isCurrent: true },
+        badgeEarnedAt: completedAtIso,
         badgeProgress: { done: 2, total: 2 },
       },
     },
@@ -188,6 +192,7 @@ describe("deriveProgress", () => {
         current: null,
         phase0: { done: 2, total: 2, isCurrent: false, completedAt: [completedAtIso, completedAtIso] },
         phase1: { done: 1, total: 1, isCurrent: false },
+        badgeEarnedAt: completedAtIso,
         badgeProgress: { done: 2, total: 2 },
       },
     },
@@ -204,9 +209,9 @@ describe("deriveProgress", () => {
     expect(view.phases[1].total).toBe(expected.phase1.total);
     expect(view.phases[1].isCurrent).toBe(expected.phase1.isCurrent);
     expect(view.streak).toMatchObject({ current: 0, longest: 1, thisWeekCounted: false });
-    expect(view.badges[0].earnedAt).toBeNull();
+    expect(view.badges[0].earnedAt).toBe(completedAtIso);
     expect(view.badges[1]).toMatchObject({
-      earnedAt: null,
+      earnedAt: expected.badgeEarnedAt,
       progress: expected.badgeProgress,
     });
   });
@@ -270,14 +275,14 @@ describe("deriveProgress on the real roadmap.json", () => {
     ]);
     expect(empty.streak).toMatchObject({ current: 0, longest: 0, thisWeekCounted: false });
     expect(empty.badges.map(badge => [badge.id, badge.ruleLabel, badge.earnedAt, badge.progress])).toEqual([
-      ["first-step", "First Step", null, null],
-      ["learned-the-attacks", "Phase 1", null, { done: 0, total: 28 }],
-      ["proved-it", "Phase 2", null, { done: 0, total: 9 }],
-      ["bscp-passed", "Pass the BSCP exam", null, null],
-      ["first-report", "Submit your first bug bounty report", null, null],
-      ["first-write-up", "Publish write-up #1", null, null],
-      ["got-the-title", "Phase 3", null, { done: 0, total: 8 }],
-      ["kept-going", "Phase 4", null, { done: 0, total: 3 }],
+      ["first-step", "Unlocks when you complete your first Step.", null, null],
+      ["learned-the-attacks", "Unlocks when you complete all 28 Steps in phase 1.", null, { done: 0, total: 28 }],
+      ["proved-it", "Unlocks when you complete all 9 Steps in phase 2.", null, { done: 0, total: 9 }],
+      ["bscp-passed", "Unlocks when you complete “Pass the BSCP exam”, phase 2.", null, null],
+      ["first-report", "Unlocks when you complete “Submit your first bug bounty report”, phase 2.", null, null],
+      ["first-write-up", "Unlocks when you complete “Publish write-up #1”, phase 2.", null, null],
+      ["got-the-title", "Unlocks when you complete all 8 Steps in phase 3.", null, { done: 0, total: 8 }],
+      ["kept-going", "Unlocks when you complete all 3 Steps in phase 4.", null, { done: 0, total: 3 }],
     ]);
 
     const firstEight = p1.steps.slice(0, 8).map(step => step.id);

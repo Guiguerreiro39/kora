@@ -1,11 +1,20 @@
 import type { BadgeId, Roadmap, StepId } from "./domain/roadmap";
-import type { ProgressView, StreakView } from "./domain/types";
+import type { BadgeView, ProgressView, StreakView } from "./domain/types";
 import type { CompletionRepository } from "./progress.repository";
 import { NotFoundError, ValidationError } from "@/core/errors";
 import { deriveProgress } from "./domain/derive";
 
 function hasStreakChanged(before: StreakView, after: StreakView): boolean {
   return after.current !== before.current || after.thisWeekCounted !== before.thisWeekCounted;
+}
+
+function findNewlyEarnedBadgeIds(before: readonly BadgeView[], after: readonly BadgeView[]): BadgeId[] {
+  const earnedBefore = new Set(
+    before.filter(badge => badge.earnedAt !== null).map(badge => badge.id),
+  );
+  return after
+    .filter(badge => badge.earnedAt !== null && !earnedBefore.has(badge.id))
+    .map(badge => badge.id);
 }
 
 export interface ProgressServiceDeps {
@@ -64,7 +73,7 @@ export function createProgressService(deps: ProgressServiceDeps): ProgressServic
       return {
         view: after,
         xpDelta: after.totals.xp - before.totals.xp,
-        newlyEarnedBadgeIds: [],
+        newlyEarnedBadgeIds: findNewlyEarnedBadgeIds(before.badges, after.badges),
         streakChanged: hasStreakChanged(before.streak, after.streak),
       };
     },
@@ -82,7 +91,7 @@ export function createProgressService(deps: ProgressServiceDeps): ProgressServic
       return {
         view: after,
         xpDelta: after.totals.xp - before.totals.xp,
-        newlyEarnedBadgeIds: [],
+        newlyEarnedBadgeIds: findNewlyEarnedBadgeIds(before.badges, after.badges),
         streakChanged: hasStreakChanged(before.streak, after.streak),
       };
     },

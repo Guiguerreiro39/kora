@@ -78,13 +78,13 @@ export const BadgeViewSchema = z.object({
   rule: BadgeRuleSchema,
   ruleLabel: z.string(),
   earnedAt: z.iso.datetime().nullable(),
-  progress: BadgeProgressSchema.nullable(),
+  progress: z.union([BadgeProgressSchema, z.null()]),
 }).openapi("BadgeView");
 
 export const ProgressViewSchema = z.object({
   phases: z.array(PhaseViewSchema),
   totals: ProgressTotalsSchema,
-  current: CurrentStepSchema.nullable(),
+  current: z.union([CurrentStepSchema, z.null()]),
   streak: StreakViewSchema,
   badges: z.array(BadgeViewSchema),
 }).openapi("ProgressView");

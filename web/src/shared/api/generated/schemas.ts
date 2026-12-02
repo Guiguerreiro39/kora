@@ -151,10 +151,10 @@ export const GetApiV1Progress200Response = S.Struct({
   "done": S.Number,
   "total": S.Number
 }),
-  "current": S.NullOr(S.Struct({
+  "current": S.Union(S.Struct({
   "phaseId": S.String,
   "stepId": S.String
-})),
+}), S.Null),
   "streak": S.Struct({
   "current": S.Number,
   "longest": S.Number,
@@ -181,10 +181,10 @@ export const GetApiV1Progress200Response = S.Struct({
 })),
   "ruleLabel": S.String,
   "earnedAt": S.NullOr(S.String.pipe(S.pattern(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:?\d{2})?$/))),
-  "progress": S.NullOr(S.Struct({
+  "progress": S.Union(S.Struct({
   "done": S.Number,
   "total": S.Number
-}))
+}), S.Null)
 }))
 })
 
@@ -238,10 +238,10 @@ export const PutApiV1CompletionsStepId200Response = S.Struct({
   "done": S.Number,
   "total": S.Number
 }),
-  "current": S.NullOr(S.Struct({
+  "current": S.Union(S.Struct({
   "phaseId": S.String,
   "stepId": S.String
-})),
+}), S.Null),
   "streak": S.Struct({
   "current": S.Number,
   "longest": S.Number,
@@ -268,10 +268,10 @@ export const PutApiV1CompletionsStepId200Response = S.Struct({
 })),
   "ruleLabel": S.String,
   "earnedAt": S.NullOr(S.String.pipe(S.pattern(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:?\d{2})?$/))),
-  "progress": S.NullOr(S.Struct({
+  "progress": S.Union(S.Struct({
   "done": S.Number,
   "total": S.Number
-}))
+}), S.Null)
 }))
 }),
   "xpDelta": S.Number,
@@ -343,10 +343,10 @@ export const DeleteApiV1CompletionsStepId200Response = S.Struct({
   "done": S.Number,
   "total": S.Number
 }),
-  "current": S.NullOr(S.Struct({
+  "current": S.Union(S.Struct({
   "phaseId": S.String,
   "stepId": S.String
-})),
+}), S.Null),
   "streak": S.Struct({
   "current": S.Number,
   "longest": S.Number,
@@ -373,10 +373,10 @@ export const DeleteApiV1CompletionsStepId200Response = S.Struct({
 })),
   "ruleLabel": S.String,
   "earnedAt": S.NullOr(S.String.pipe(S.pattern(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:?\d{2})?$/))),
-  "progress": S.NullOr(S.Struct({
+  "progress": S.Union(S.Struct({
   "done": S.Number,
   "total": S.Number
-}))
+}), S.Null)
 }))
 }),
   "xpDelta": S.Number,

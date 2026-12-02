@@ -707,7 +707,7 @@ first = load("put-1.json")
 if first.get("xpDelta") != 50 or first.get("view", {}).get("totals") != {"xp": 50, "done": 1, "total": 48}:
     print(f"FAIL: first PUT {first.get('xpDelta')} {first.get('view', {}).get('totals')}", file=sys.stderr)
     sys.exit(1)
-if first.get("newlyEarnedBadgeIds") != [] or first.get("streakChanged") is not True:
+if first.get("newlyEarnedBadgeIds") != ["first-step"] or first.get("streakChanged") is not True:
     print(f"FAIL: first PUT badges/streakChanged {first.get('newlyEarnedBadgeIds')} {first.get('streakChanged')}", file=sys.stderr)
     sys.exit(1)
 streak = first["view"]["streak"]
@@ -743,6 +743,13 @@ for step in second["view"]["phases"][0]["steps"]:
         break
 if second_date != stored:
     print(f"FAIL: second PUT changed completedAt from {stored} to {second_date}", file=sys.stderr)
+    sys.exit(1)
+if second.get("newlyEarnedBadgeIds") != []:
+    print(f"FAIL: second PUT newlyEarnedBadgeIds {second.get('newlyEarnedBadgeIds')}", file=sys.stderr)
+    sys.exit(1)
+first_step = next(b for b in first["view"]["badges"] if b["id"] == "first-step")
+if first_step["earnedAt"] != stored:
+    print(f"FAIL: first-step earnedAt {first_step['earnedAt']} != {stored}", file=sys.stderr)
     sys.exit(1)
 
 future = load("future.json")
