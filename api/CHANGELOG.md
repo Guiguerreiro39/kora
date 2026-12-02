@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.3.0](https://github.com/Guiguerreiro39/security-path/compare/api-v1.2.0...api-v1.3.0) (2026-12-02)
+
+
+### Features
+
+* update fly location ([c2e7465](https://github.com/Guiguerreiro39/security-path/commit/c2e74657f20f3c7f446dc690284a1e14d87d26dd))
+* update fly location ([8744b5c](https://github.com/Guiguerreiro39/security-path/commit/8744b5c5f24a29ca8a0f165e81db6952ecc42a61))
+
 ## [1.2.0](https://github.com/Guiguerreiro39/security-path/compare/api-v1.1.0...api-v1.2.0) (2026-12-02)
 
 
