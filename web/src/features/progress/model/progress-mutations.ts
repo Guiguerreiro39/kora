@@ -1,0 +1,228 @@
+import {
+  MutationObserver,
+  type QueryClient,
+  useIsMutating,
+  useQueryClient,
+} from "@tanstack/react-query";
+import * as React from "react";
+import { applyTick, applyUntick } from "@/features/progress/model/optimistic";
+import { useSessionFeedback } from "@/features/progress/model/session-feedback";
+import {
+  deleteApiV1CompletionsStepId,
+  getGetApiV1ProgressQueryKey,
+  putApiV1CompletionsStepId,
+} from "@/shared/api/generated/endpoints";
+import type { CompletionResult } from "@/shared/api/generated/models/completionResult";
+import type { ProgressView } from "@/shared/api/generated/models/progressView";
+import type { StepView } from "@/shared/api/generated/models/stepView";
+
+const COMPLETION_MUTATION_KEY = ["completion"] as const;
+const skippedSuccess = new WeakSet<QueryClient>();
+
+export interface CompletionActions {
+  tick: (stepId: string, completedAt?: string) => void;
+  untick: (stepId: string) => void;
+  undo: () => void;
+  retry: () => void;
+}
+
+interface CompletionMutationVariables {
+  action: "tick" | "untick";
+  stepId: string;
+  completedAt?: string;
+  announce: boolean;
+}
+
+interface CompletionMutationContext {
+  snapshot: ProgressView;
+  optimistic: ProgressView | undefined;
+  inverse?: (view: ProgressView) => ProgressView;
+}
+
+function findStepInView(
+  view: ProgressView,
+  stepId: string,
+): { step: StepView; stepNumber: number } | undefined {
+  for (const phase of view.phases) {
+    const index = phase.steps.findIndex((entry) => entry.id === stepId);
+    if (index >= 0) {
+      const step = phase.steps[index];
+      if (step) {
+        return { step, stepNumber: index + 1 };
+      }
+    }
+  }
+  return undefined;
+}
+
+export function useCompletionActions(): CompletionActions {
+  const queryClient = useQueryClient();
+  const feedback = useSessionFeedback();
+  const feedbackRef = React.useRef(feedback);
+
+  React.useEffect(() => {
+    feedbackRef.current = feedback;
+  }, [feedback]);
+
+  const run = React.useCallback(
+    (variables: CompletionMutationVariables) => {
+      const progressKey = getGetApiV1ProgressQueryKey();
+      const observer = new MutationObserver<
+        CompletionResult,
+        unknown,
+        CompletionMutationVariables,
+        CompletionMutationContext | undefined
+      >(queryClient, {
+        mutationKey: [...COMPLETION_MUTATION_KEY, variables.stepId],
+        scope: { id: variables.stepId },
+        mutationFn: ({ action, stepId, completedAt }) => {
+          if (action === "tick") {
+            return putApiV1CompletionsStepId(stepId, completedAt ? { completedAt } : {});
+          }
+          return deleteApiV1CompletionsStepId(stepId);
+        },
+        onMutate: async ({ action, stepId, completedAt, announce }) => {
+          await queryClient.cancelQueries({ queryKey: progressKey });
+          const snapshot = queryClient.getQueryData<ProgressView>(progressKey);
+          if (!snapshot) {
+            return undefined;
+          }
+
+          const found = findStepInView(snapshot, stepId);
+          if (!found) {
+            return undefined;
+          }
+
+          const { step, stepNumber } = found;
+
+          if (action === "tick") {
+            const at = completedAt ?? new Date().toISOString();
+            const optimistic = queryClient.setQueryData<ProgressView>(
+              progressKey,
+              applyTick(snapshot, stepId, at),
+            );
+            if (announce) {
+              feedbackRef.current.ticked({ stepId, stepNumber, xp: step.xp });
+            }
+            return {
+              snapshot,
+              optimistic,
+              inverse: (view: ProgressView) => applyUntick(view, stepId),
+            };
+          }
+
+          const previousCompletedAt = step.completedAt;
+          const optimistic = queryClient.setQueryData<ProgressView>(
+            progressKey,
+            applyUntick(snapshot, stepId),
+          );
+          if (announce && previousCompletedAt) {
+            feedbackRef.current.unticked({ stepId, stepNumber, previousCompletedAt });
+          }
+          return {
+            snapshot,
+            optimistic,
+            inverse: previousCompletedAt
+              ? (view: ProgressView) => applyTick(view, stepId, previousCompletedAt)
+              : undefined,
+          };
+        },
+        onError: (_error, { action, stepId, completedAt }, context) => {
+          feedbackRef.current.failed(
+            completedAt !== undefined ? { action, stepId, completedAt } : { action, stepId },
+          );
+
+          const onlyPending = queryClient.isMutating({ mutationKey: COMPLETION_MUTATION_KEY }) <= 1;
+
+          if (context) {
+            const current = queryClient.getQueryData<ProgressView>(progressKey);
+            if (onlyPending && current === context.optimistic) {
+              queryClient.setQueryData<ProgressView>(progressKey, context.snapshot);
+            } else if (context.inverse && current) {
+              queryClient.setQueryData<ProgressView>(progressKey, context.inverse(current));
+            } else if (onlyPending) {
+              queryClient.setQueryData<ProgressView>(progressKey, context.snapshot);
+            }
+          }
+
+          if (onlyPending) {
+            skippedSuccess.delete(queryClient);
+            void queryClient.invalidateQueries({ queryKey: progressKey });
+          } else {
+            skippedSuccess.add(queryClient);
+          }
+        },
+        onSuccess: (result) => {
+          if (queryClient.isMutating({ mutationKey: COMPLETION_MUTATION_KEY }) <= 1) {
+            queryClient.setQueryData<ProgressView>(progressKey, result.view);
+            if (skippedSuccess.delete(queryClient)) {
+              void queryClient.invalidateQueries({ queryKey: progressKey });
+            }
+          } else {
+            skippedSuccess.add(queryClient);
+          }
+        },
+      });
+
+      void observer.mutate(variables).catch(() => undefined);
+    },
+    [queryClient],
+  );
+
+  const tick = React.useCallback(
+    (stepId: string, completedAt?: string) => {
+      run({ action: "tick", stepId, completedAt, announce: true });
+    },
+    [run],
+  );
+
+  const untick = React.useCallback(
+    (stepId: string) => {
+      run({ action: "untick", stepId, announce: true });
+    },
+    [run],
+  );
+
+  const undo = React.useCallback(() => {
+    const pendingUndo = feedbackRef.current.hud?.undo;
+    if (!pendingUndo) {
+      return;
+    }
+    feedbackRef.current.dismissHud();
+    feedbackRef.current.clearJust();
+    if (pendingUndo.action === "tick") {
+      run({
+        action: "tick",
+        stepId: pendingUndo.stepId,
+        completedAt: pendingUndo.completedAt,
+        announce: false,
+      });
+    } else {
+      run({
+        action: "untick",
+        stepId: pendingUndo.stepId,
+        announce: false,
+      });
+    }
+  }, [run]);
+
+  const retry = React.useCallback(() => {
+    const currentFailure = feedbackRef.current.failure;
+    if (!currentFailure) {
+      return;
+    }
+    feedbackRef.current.clearFailure();
+    run({
+      action: currentFailure.action,
+      stepId: currentFailure.stepId,
+      completedAt: currentFailure.completedAt,
+      announce: true,
+    });
+  }, [run]);
+
+  return React.useMemo(() => ({ tick, untick, undo, retry }), [tick, untick, undo, retry]);
+}
+
+export function useIsStepSaving(stepId: string): boolean {
+  return useIsMutating({ mutationKey: [...COMPLETION_MUTATION_KEY, stepId] }) > 0;
+}

@@ -9,6 +9,7 @@ import {
   selectRemainingInPhaseLabel,
   selectThenSteps,
 } from "@/features/progress/model/selectors";
+import { useSessionFeedback } from "@/features/progress/model/session-feedback";
 import { EmptyHome } from "@/features/progress/ui/empty-home";
 import { HomeSkeleton } from "@/features/progress/ui/home-skeleton";
 import { Ledger } from "@/features/progress/ui/ledger";
@@ -16,6 +17,7 @@ import { LoadError } from "@/features/progress/ui/load-error";
 import { NextStep } from "@/features/progress/ui/next-step";
 import { RoadmapSummary } from "@/features/progress/ui/roadmap-summary";
 import { SegmentedProgress } from "@/features/progress/ui/segmented-progress";
+import { StepRow } from "@/features/progress/ui/step-row";
 import { ThenList } from "@/features/progress/ui/then-list";
 import { useGetApiV1Progress } from "@/shared/api/generated/endpoints";
 
@@ -45,7 +47,14 @@ function useDelayedPending(isPending: boolean, delayMs: number): boolean {
 
 export function HomePage() {
   const { data: progress, isError, isPending, refetch } = useGetApiV1Progress();
+  const { justId, clearJust } = useSessionFeedback();
   const showSkeleton = useDelayedPending(isPending, SKELETON_DELAY_MS);
+
+  React.useEffect(() => {
+    return () => {
+      clearJust();
+    };
+  }, [clearJust]);
 
   if (isError) {
     return (
@@ -98,6 +107,12 @@ export function HomePage() {
     return null;
   }
 
+  const justStep = justId
+    ? progress.phases
+        .flatMap((entry) => entry.steps)
+        .find((step) => step.id === justId && step.completedAt !== null)
+    : undefined;
+
   return (
     <>
       <main className={MAIN_COLUMN_CLASS}>
@@ -107,9 +122,15 @@ export function HomePage() {
         {lede ? <p className="text-graphite mt-1 text-pretty">{lede}</p> : null}
         <SegmentedProgress
           done={phase.done}
+          growIndex={justStep ? phase.done - 1 : undefined}
           label={`Phase ${phase.number} progress`}
           total={phase.total}
         />
+        {justStep ? (
+          <ul className="mt-4 list-none p-0">
+            <StepRow key={justStep.id} state="just" step={justStep} />
+          </ul>
+        ) : null}
         <NextStep phaseTotal={phase.total} step={currentStep} />
         <ThenList remainingLabel={remainingLabel} steps={thenSteps} />
         <RoadmapSummary totals={progress.totals} />

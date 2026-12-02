@@ -10,6 +10,7 @@ Index of runtime feature flows driven by `.agents/skills/verify-security-path/sc
 | [home](./home.md)                 | `verify.sh drive home`          | Fresh seed: signed-in progress is empty and current is Step 1           |
 | [roadmap](./roadmap.md)             | `verify.sh drive roadmap`       | Signed-in `/roadmap` stays in the shell; progress has 4 Phases (28/9/8/3) |
 | [completions](./completions.md)       | `verify.sh drive completions`   | Tick and untick a Step: 401, 404, PUT x2, future 422, DELETE x2 |
+| [tick-undo](./tick-undo.md)           | `verify.sh drive tick-undo`     | Tick, Undo after tick, and Undo after untick restore the exact `completedAt`, via the web origin |
 
 ## Seeded Learner
 

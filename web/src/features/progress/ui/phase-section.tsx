@@ -8,6 +8,7 @@ import { cn } from "@/shared/lib/utils";
 export interface PhaseSectionProps {
   phase: PhaseView;
   currentStepId: string | null;
+  forceOpen?: boolean;
 }
 
 function getStepRowState(step: StepView, currentStepId: string | null): StepRowState {
@@ -20,10 +21,13 @@ function getStepRowState(step: StepView, currentStepId: string | null): StepRowS
   return "todo";
 }
 
-export function PhaseSection({ phase, currentStepId }: PhaseSectionProps) {
+export function PhaseSection({ phase, currentStepId, forceOpen = false }: PhaseSectionProps) {
   const headingId = React.useId();
-  const [expanded, setExpanded] = React.useState(false);
-  const isOpen = phase.isCurrent || expanded;
+  const [expanded, setExpanded] = React.useState(phase.isCurrent);
+  if (phase.isCurrent && !expanded) {
+    setExpanded(true);
+  }
+  const isOpen = phase.isCurrent || expanded || forceOpen;
   const stepCountLabel = `${phase.steps.length} ${phase.steps.length === 1 ? "Step" : "Steps"}`;
 
   return (
@@ -70,7 +74,7 @@ export function PhaseSection({ phase, currentStepId }: PhaseSectionProps) {
           total={phase.total}
         />
       </div>
-      {!phase.isCurrent ? (
+      {!phase.isCurrent && !forceOpen ? (
         <button
           aria-expanded={expanded}
           className="border-rule text-graphite hover:text-ink flex min-h-[var(--hit)] w-full cursor-pointer items-center gap-2 border-x-0 border-t-0 border-b bg-transparent p-0 text-left text-sm"

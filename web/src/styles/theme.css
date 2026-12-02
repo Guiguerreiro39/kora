@@ -206,3 +206,51 @@
     color: var(--ink);
   }
 }
+
+@keyframes hud-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes hud-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes seg-grow {
+  from {
+    transform: scaleY(0.25);
+  }
+  to {
+    transform: scaleY(1);
+  }
+}
+
+.hud-pill {
+  animation: hud-in var(--t-ui) var(--ease-out) 120ms both;
+}
+
+.seg-grow {
+  transform-origin: bottom;
+  animation: seg-grow var(--t-fill) var(--ease-out) 60ms both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hud-pill {
+    animation: hud-fade 120ms linear both;
+  }
+
+  .seg-grow {
+    animation: hud-fade 120ms linear both;
+  }
+}

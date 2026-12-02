@@ -71,12 +71,12 @@ describe("Roadmap page", () => {
       name: "Untick “Apprentice labs: SQL injection”",
     });
     expect(doneSql).toBeChecked();
-    expect(doneSql).toBeDisabled();
+    expect(doneSql).toBeEnabled();
     expect(screen.getAllByText("Done 19 Nov").length).toBe(8);
 
     const current = screen.getByRole("checkbox", { name: "Tick off “Apprentice labs: SSRF”" });
     expect(current).not.toBeChecked();
-    expect(current).toBeDisabled();
+    expect(current).toBeEnabled();
     expect(screen.getByText("09")).toBeInTheDocument();
     expect(screen.getByText(/Next Step/)).toBeInTheDocument();
     expect(
@@ -157,9 +157,33 @@ describe("Roadmap page", () => {
       name: "Untick “Apprentice labs: CSRF”",
     });
     expect(csrf).toBeChecked();
-    expect(csrf).toBeDisabled();
+    expect(csrf).toBeEnabled();
     const csrfRow = csrf.closest("li");
     expect(csrfRow).not.toBeNull();
     expect(within(csrfRow as HTMLElement).getByText("Done 19 Nov")).toBeInTheDocument();
+  });
+  it("keeps the last Phase open and the others collapsed when every Step is done", async () => {
+    const everyId = progressFixture.phases.flatMap((phase) => phase.steps.map((step) => step.id));
+    const finished = withDoneSteps(everyId);
+    stubProgress(() =>
+      HttpResponse.json({
+        ...finished,
+        current: null,
+        phases: finished.phases.map((phase) => ({ ...phase, isCurrent: false })),
+      }),
+    );
+    await renderRoadmap();
+
+    const lastPhase = progressFixture.phases[progressFixture.phases.length - 1];
+    const lastStep = lastPhase.steps[lastPhase.steps.length - 1];
+    expect(
+      await screen.findByRole("checkbox", { name: `Untick “${lastStep.title}”` }),
+    ).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: /^Show \d+ Steps$/ })).toHaveLength(
+      progressFixture.phases.length - 1,
+    );
+    expect(
+      screen.queryByRole("button", { name: `Show ${lastPhase.steps.length} Steps` }),
+    ).toBeNull();
   });
 });

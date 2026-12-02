@@ -7,6 +7,7 @@ export interface SegmentedProgressProps {
   label: string;
   showCount?: boolean;
   compact?: boolean;
+  growIndex?: number;
   className?: string;
 }
 
@@ -16,6 +17,7 @@ export function SegmentedProgress({
   label,
   showCount = true,
   compact = false,
+  growIndex,
   className,
 }: SegmentedProgressProps) {
   const max = Math.max(1, total);
@@ -37,12 +39,19 @@ export function SegmentedProgress({
           compact ? "h-1 gap-[2px]" : "h-2 gap-[3px]",
         )}
       >
-        {segments.map((segment) => (
-          <span
-            key={segment}
-            className={cn("rounded-[1px]", segment <= done ? "bg-burp" : "bg-rule")}
-          />
-        ))}
+        {segments.map((segment, index) => {
+          const isFilled = segment <= done;
+          return (
+            <span
+              key={segment}
+              className={cn(
+                "rounded-[1px]",
+                isFilled ? "bg-burp" : "bg-rule",
+                isFilled && index === growIndex && "seg-grow",
+              )}
+            />
+          );
+        })}
       </div>
       {showCount ? (
         <span className="text-graphite font-mono text-sm font-medium tracking-normal tabular-nums">

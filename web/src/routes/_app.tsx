@@ -1,5 +1,7 @@
 import { createFileRoute, Outlet, redirect } from "@tanstack/react-router";
 import { authSessionQueryOptions } from "@/features/auth/api/session";
+import { SessionFeedbackProvider } from "@/features/progress/model/session-feedback";
+import { CompletionHud } from "@/features/progress/ui/completion-hud";
 import { getGetApiV1ProgressQueryOptions } from "@/shared/api/generated/endpoints";
 import { AppShell } from "@/shared/ui/app-shell";
 
@@ -31,7 +33,10 @@ export const Route = createFileRoute("/_app")({
 function AppLayout() {
   return (
     <AppShell>
-      <Outlet />
+      <SessionFeedbackProvider>
+        <Outlet />
+        <CompletionHud />
+      </SessionFeedbackProvider>
     </AppShell>
   );
 }

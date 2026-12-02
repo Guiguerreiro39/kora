@@ -110,9 +110,9 @@ describe("Home progress", () => {
     expect(resource).toHaveAttribute("rel", "noopener");
     expect(resource).toHaveTextContent("portswigger.net");
 
-    expect(screen.getByRole("button", { name: "Mark complete" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Mark complete" })).toBeEnabled();
     for (const box of screen.getAllByRole("checkbox")) {
-      expect(box).toBeDisabled();
+      expect(box).toBeEnabled();
     }
 
     expect(screen.getByRole("heading", { name: /Then/i })).toBeInTheDocument();
@@ -136,6 +136,9 @@ describe("Home progress", () => {
       return element?.tagName === "P" && element.textContent === "400 XP so far.";
     });
     expect(xpLine).toHaveTextContent("400 XP so far.");
+    const xpValue = xpLine.querySelector("span");
+    expect(xpValue).toHaveTextContent("400");
+    expect(xpValue).toHaveClass("font-mono");
   });
 
   it("shows No Resources for this Step when the current Step has none", async () => {

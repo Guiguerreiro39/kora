@@ -1,10 +1,17 @@
 import { Checkbox } from "radix-ui";
+import * as React from "react";
+import {
+  useCompletionActions,
+  useIsStepSaving,
+} from "@/features/progress/model/progress-mutations";
+import { useSessionFeedback } from "@/features/progress/model/session-feedback";
+import { CompletionError } from "@/features/progress/ui/completion-error";
 import { ResourceLine } from "@/features/progress/ui/resource-line";
 import type { StepView } from "@/shared/api/generated/models/stepView";
 import { formatDoneDate } from "@/shared/lib/format";
 import { cn } from "@/shared/lib/utils";
 
-export type StepRowState = "todo" | "cur" | "done";
+export type StepRowState = "todo" | "cur" | "done" | "just";
 
 export interface StepRowProps {
   step: StepView;
@@ -19,9 +26,23 @@ function formatCurrentMeta(resourceCount: number): string {
 }
 
 export function StepRow({ step, state = "todo" }: StepRowProps) {
+  const { tick, untick, retry } = useCompletionActions();
+  const { failure } = useSessionFeedback();
+  const isSaving = useIsStepSaving(step.id);
+  const checkboxRef = React.useRef<HTMLButtonElement>(null);
+
   const stepNumber = String(step.number).padStart(2, "0");
+  const isChecked = step.completedAt !== null;
   const isDone = state === "done";
+  const isJust = state === "just";
   const isCurrent = state === "cur";
+  const stepFailure = failure?.stepId === step.id ? failure : null;
+
+  React.useEffect(() => {
+    if (isJust && document.activeElement === document.body) {
+      checkboxRef.current?.focus();
+    }
+  }, [isJust]);
 
   return (
     <li
@@ -32,22 +53,30 @@ export function StepRow({ step, state = "todo" }: StepRowProps) {
     >
       <span className="grid size-[var(--hit)] place-items-center">
         <Checkbox.Root
-          aria-label={isDone ? `Untick “${step.title}”` : `Tick off “${step.title}”`}
-          checked={isDone}
+          ref={checkboxRef}
+          aria-busy={isSaving || undefined}
+          aria-label={isChecked ? `Untick “${step.title}”` : `Tick off “${step.title}”`}
+          checked={isChecked}
           className="grid size-[var(--hit)] cursor-pointer place-items-center border-0 bg-transparent p-0 disabled:cursor-not-allowed"
-          disabled
+          onCheckedChange={(checked) => {
+            if (checked === true) {
+              tick(step.id);
+            } else {
+              untick(step.id);
+            }
+          }}
         >
           <span
             className={cn(
               "text-on-burp grid size-[18px] place-items-center rounded-[4px] border-[1.5px] transition-colors duration-[var(--t-press)] ease-out motion-reduce:transition-none",
-              isDone && "border-burp bg-burp",
-              isCurrent && "border-burp bg-paper",
-              !isDone && !isCurrent && "border-rule-strong bg-paper",
+              isChecked && "border-burp bg-burp",
+              !isChecked && isCurrent && "border-burp bg-paper",
+              !isChecked && !isCurrent && "border-rule-strong bg-paper",
             )}
           >
             <svg
               aria-hidden="true"
-              className={cn("size-3", isDone ? "opacity-100" : "opacity-0")}
+              className={cn("size-3", isChecked ? "opacity-100" : "opacity-0")}
               fill="none"
               stroke="currentColor"
               strokeLinecap="round"
@@ -97,11 +126,18 @@ export function StepRow({ step, state = "todo" }: StepRowProps) {
       <span
         className={cn(
           "pt-[13px] pl-3 text-right font-mono text-xs font-medium tracking-normal whitespace-nowrap tabular-nums",
-          isCurrent ? "text-burp" : "text-pencil",
+          isCurrent || isJust ? "text-burp" : "text-pencil",
         )}
       >
-        <span>{step.xp}</span> XP
+        <span>{isJust ? `+${step.xp}` : step.xp}</span> XP
       </span>
+      {stepFailure ? (
+        <CompletionError
+          action={stepFailure.action}
+          className="col-span-full my-3"
+          onRetry={retry}
+        />
+      ) : null}
     </li>
   );
 }
