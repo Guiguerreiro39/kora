@@ -79,6 +79,18 @@ Defaults (override via environment variables):
 - `VERIFY_LEARNER_EMAIL` (default: `learner@example.com`)
 - `VERIFY_LEARNER_PASSWORD` (default: `verify-only-learner-password`)
 
+## Core loop e2e
+
+The PRD's single browser check of the core loop (sign in, Next Step 1, tick, HUD, `1/48`, reload, untick) lives in `e2e/`. It runs in CI on pull requests as the `e2e` job, and can be run locally with `E2E_LEARNER_EMAIL` and `E2E_LEARNER_PASSWORD` set (any password of 12+ characters):
+
+```bash
+docker compose -f docker-compose.e2e.yml up -d --build --wait
+pnpm --dir e2e exec playwright test
+docker compose -f docker-compose.e2e.yml down -v
+```
+
+It uses host port `E2E_WEB_PORT` (default `3000`) and keeps the API internal to the Compose network, so it does not collide with `verify.sh`'s `:9999` / `:3001`. It is a complement to `verify.sh drive` and does not replace it.
+
 ## Cleanup
 
 Always stop the launched servers when finished, even after a failed drive:

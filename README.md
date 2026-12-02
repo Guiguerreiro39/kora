@@ -11,6 +11,7 @@ Personal gamified tracker for the frontend to AppSec path
 
 - `api/`: Hono OpenAPI backend (independent pnpm project)
 - `web/`: TanStack Start frontend (independent pnpm project)
+- `e2e/`: Playwright check of the core loop (independent pnpm project)
 - `docs/`: PRD, architecture, and agent docs
 - [docs/roadmap-editing.md](./docs/roadmap-editing.md): rules for editing `api/roadmap.json` and `api/roadmap.lock.json`
 
@@ -36,6 +37,7 @@ Serves `http://localhost:3001` and proxies `/api` to `:9999`.
 
 - `api/`: `pnpm typecheck && pnpm lint && pnpm test && pnpm build`
 - `web/`: `pnpm typecheck && pnpm biome ci . && pnpm test && pnpm build`
+- `e2e/`: `docker compose -f docker-compose.e2e.yml up -d --build --wait` then `pnpm --dir e2e exec playwright test`, with `E2E_LEARNER_EMAIL` and `E2E_LEARNER_PASSWORD` set (any password of 12+ characters) and `docker compose -f docker-compose.e2e.yml down -v` afterwards
 
 ## Git hooks
 

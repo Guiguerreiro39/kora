@@ -108,6 +108,72 @@ jobs:
           git diff --exit-code src/routeTree.gen.ts
           test -z "$(git status --porcelain src/routeTree.gen.ts)"
 
+  e2e:
+    needs: [api, web]
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    env:
+      E2E_LEARNER_EMAIL: learner@example.com
+    defaults:
+      run:
+        working-directory: e2e
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          package_json_file: e2e/package.json
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: pnpm
+          cache-dependency-path: e2e/pnpm-lock.yaml
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      - name: Install Chromium
+        run: pnpm exec playwright install --with-deps chromium
+
+      - name: Generate Learner password
+        run: |
+          password="$(openssl rand -hex 16)"
+          echo "::add-mask::$password"
+          echo "E2E_LEARNER_PASSWORD=$password" >> "$GITHUB_ENV"
+
+      - name: Start the stack
+        working-directory: .
+        run: docker compose -f docker-compose.e2e.yml up -d --build --wait
+
+      - name: Run Playwright
+        run: pnpm test
+
+      - name: Upload Playwright report
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: |
+            e2e/playwright-report
+            e2e/test-results
+          retention-days: 7
+
+      - name: Show stack logs
+        if: failure()
+        working-directory: .
+        run: docker compose -f docker-compose.e2e.yml logs --no-color
+
+      - name: Stop the stack
+        if: always()
+        working-directory: .
+        run: docker compose -f docker-compose.e2e.yml down -v
 
   contract-drift:
     runs-on: ubuntu-latest
