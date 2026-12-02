@@ -1,0 +1,127 @@
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { Hud } from "@/shared/ui/hud";
+
+const item = { id: 1, message: "Step 9 done", accent: "+50 XP" };
+
+describe("hud", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("keeps an aria-live polite region mounted and shows nothing without an item", () => {
+    const { container } = render(<Hud item={null} onDismiss={vi.fn()} onUndo={vi.fn()} />);
+
+    expect(container.querySelector('[aria-live="polite"]')).not.toBeNull();
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+  });
+
+  it("renders one status inside the live region with the message, accent and a 44px Undo", () => {
+    const { container } = render(<Hud item={item} onDismiss={vi.fn()} onUndo={vi.fn()} />);
+
+    const status = screen.getByRole("status");
+    expect(container.querySelector('[aria-live="polite"]')).toContainElement(status);
+    expect(status).toHaveTextContent("Step 9 done");
+    expect(status).toHaveTextContent("+50 XP");
+    expect(screen.getAllByRole("status")).toHaveLength(1);
+    expect(screen.getByRole("button", { name: "Undo" })).toHaveClass("h-[var(--hit)]");
+  });
+
+  it("calls onUndo when Undo is pressed", () => {
+    const onUndo = vi.fn();
+    render(<Hud item={item} onDismiss={vi.fn()} onUndo={onUndo} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+
+    expect(onUndo).toHaveBeenCalledTimes(1);
+  });
+
+  it("dismisses after 5 seconds", () => {
+    const onDismiss = vi.fn();
+    render(<Hud item={item} onDismiss={onDismiss} onUndo={vi.fn()} />);
+
+    act(() => {
+      vi.advanceTimersByTime(4999);
+    });
+    expect(onDismiss).not.toHaveBeenCalled();
+
+    act(() => {
+      vi.advanceTimersByTime(1);
+    });
+    expect(onDismiss).toHaveBeenCalledTimes(1);
+  });
+
+  it("pauses while hovered and resumes with the time left", () => {
+    const onDismiss = vi.fn();
+    render(<Hud item={item} onDismiss={onDismiss} onUndo={vi.fn()} />);
+    const status = screen.getByRole("status");
+
+    act(() => {
+      vi.advanceTimersByTime(3000);
+    });
+    fireEvent.mouseEnter(status);
+    act(() => {
+      vi.advanceTimersByTime(60_000);
+    });
+    expect(onDismiss).not.toHaveBeenCalled();
+
+    fireEvent.mouseLeave(status);
+    act(() => {
+      vi.advanceTimersByTime(1999);
+    });
+    expect(onDismiss).not.toHaveBeenCalled();
+    act(() => {
+      vi.advanceTimersByTime(1);
+    });
+    expect(onDismiss).toHaveBeenCalledTimes(1);
+  });
+
+  it("pauses while Undo has focus", () => {
+    const onDismiss = vi.fn();
+    render(<Hud item={item} onDismiss={onDismiss} onUndo={vi.fn()} />);
+    const undo = screen.getByRole("button", { name: "Undo" });
+
+    fireEvent.focus(undo);
+    act(() => {
+      vi.advanceTimersByTime(30_000);
+    });
+    expect(onDismiss).not.toHaveBeenCalled();
+
+    fireEvent.blur(undo);
+    act(() => {
+      vi.advanceTimersByTime(5000);
+    });
+    expect(onDismiss).toHaveBeenCalledTimes(1);
+  });
+
+  it("restarts the 5 seconds when a new item replaces the old one", () => {
+    const onDismiss = vi.fn();
+    const { rerender } = render(<Hud item={item} onDismiss={onDismiss} onUndo={vi.fn()} />);
+
+    act(() => {
+      vi.advanceTimersByTime(3000);
+    });
+    rerender(
+      <Hud
+        item={{ id: 2, message: "Step 10 done", accent: "+50 XP" }}
+        onDismiss={onDismiss}
+        onUndo={vi.fn()}
+      />,
+    );
+    expect(screen.getAllByRole("status")).toHaveLength(1);
+    expect(screen.getByRole("status")).toHaveTextContent("Step 10 done");
+
+    act(() => {
+      vi.advanceTimersByTime(4999);
+    });
+    expect(onDismiss).not.toHaveBeenCalled();
+    act(() => {
+      vi.advanceTimersByTime(1);
+    });
+    expect(onDismiss).toHaveBeenCalledTimes(1);
+  });
+});

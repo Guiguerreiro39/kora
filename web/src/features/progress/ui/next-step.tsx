@@ -1,7 +1,16 @@
 import * as React from "react";
+import {
+  useCompletionActions,
+  useIsAnyCompletionSaving,
+  useIsStepSaving,
+} from "@/features/progress/model/progress-mutations";
+import { useSessionFeedback } from "@/features/progress/model/session-feedback";
+import { CompletionError } from "@/features/progress/ui/completion-error";
 import { ResourceLine } from "@/features/progress/ui/resource-line";
 import type { StepView } from "@/shared/api/generated/models/stepView";
 import { Button } from "@/shared/ui/button";
+
+const DOUBLE_CLICK_GUARD_MS = 500;
 
 export interface NextStepProps {
   step: StepView;
@@ -10,6 +19,43 @@ export interface NextStepProps {
 
 export function NextStep({ step, phaseTotal }: NextStepProps) {
   const headingId = React.useId();
+  const { tick, retry } = useCompletionActions();
+  const { failure } = useSessionFeedback();
+  const isSaving = useIsStepSaving(step.id);
+  const isAnySaving = useIsAnyCompletionSaving();
+  const [coolingDown, setCoolingDown] = React.useState(false);
+  const lastTickAtRef = React.useRef<number | null>(null);
+  const cooldownTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+  const stepFailure = failure?.stepId === step.id ? failure : null;
+  const isGuarded = isAnySaving || coolingDown;
+
+  React.useEffect(() => {
+    return () => {
+      if (cooldownTimerRef.current !== null) {
+        clearTimeout(cooldownTimerRef.current);
+      }
+    };
+  }, []);
+
+  const handleMarkComplete = () => {
+    const now = Date.now();
+    if (
+      isAnySaving ||
+      (lastTickAtRef.current !== null && now - lastTickAtRef.current < DOUBLE_CLICK_GUARD_MS)
+    ) {
+      return;
+    }
+    lastTickAtRef.current = now;
+    setCoolingDown(true);
+    if (cooldownTimerRef.current !== null) {
+      clearTimeout(cooldownTimerRef.current);
+    }
+    cooldownTimerRef.current = setTimeout(() => {
+      cooldownTimerRef.current = null;
+      setCoolingDown(false);
+    }, DOUBLE_CLICK_GUARD_MS);
+    tick(step.id);
+  };
 
   return (
     <section aria-labelledby={headingId} className="border-ink mt-6 border-t pt-5">
@@ -32,7 +78,14 @@ export function NextStep({ step, phaseTotal }: NextStepProps) {
         <p className="text-pencil mt-2 text-sm">No Resources for this Step.</p>
       )}
       <div className="mt-4 flex flex-wrap items-center gap-2">
-        <Button className="max-md:w-full" disabled type="button" variant="go">
+        <Button
+          aria-busy={isSaving || undefined}
+          aria-disabled={isGuarded || undefined}
+          className="max-md:w-full"
+          onClick={handleMarkComplete}
+          type="button"
+          variant="go"
+        >
           <svg
             aria-hidden="true"
             fill="none"
@@ -47,6 +100,9 @@ export function NextStep({ step, phaseTotal }: NextStepProps) {
           Mark complete
         </Button>
       </div>
+      {stepFailure ? (
+        <CompletionError action={stepFailure.action} className="mt-3" onRetry={retry} />
+      ) : null}
     </section>
   );
 }

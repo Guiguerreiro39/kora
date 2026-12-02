@@ -30,7 +30,7 @@ Usage: verify.sh <command> [args]
 Commands:
   launch            Migrate, seed, and start api (:9999) and web (:3001)
   doctor            Read-only check of api/web pids, ports, and endpoints
-  drive <feature>   Run feature check: login-page | session-redirect | sign-in | home | roadmap | completions
+  drive <feature>   Run feature check: login-page | session-redirect | sign-in | home | roadmap | completions | tick-undo
   cleanup           Stop recorded api/web process groups and remove state DB/pids
 EOF
   exit 2
@@ -779,6 +779,102 @@ PY
 }
 
 
+drive_tick_undo() {
+  local run_dir="$1"
+  mkdir -p "$STATE_DIR"
+  local cookie_jar="${STATE_DIR}/cookies.txt"
+  local raw_sign_in="${STATE_DIR}/sign-in.raw.json"
+  rm -f "$cookie_jar" "$raw_sign_in"
+
+  local sign_in_body=""
+  sign_in_body="$(printf '{"email":"%s","password":"%s"}' "$LEARNER_EMAIL" "$LEARNER_PASSWORD")"
+  local sign_in_code=""
+  sign_in_code="$(curl -sS \
+    -c "$cookie_jar" \
+    -H "Content-Type: application/json" \
+    -H "Origin: ${WEB_URL}" \
+    -d "$sign_in_body" \
+    -o "$raw_sign_in" \
+    -w '%{http_code}' \
+    "${WEB_URL}/api/auth/sign-in/email")" || { rm -f "$raw_sign_in"; return 1; }
+  rm -f "$raw_sign_in"
+  if [[ "$sign_in_code" != "200" ]]; then
+    echo "FAIL: POST ${WEB_URL}/api/auth/sign-in/email returned HTTP ${sign_in_code}" >&2
+    return 1
+  fi
+
+  # Same origin and headers the browser sends: JSON content type through the web proxy.
+  local step_url="${WEB_URL}/api/v1/completions/apprentice-sql-injection"
+  local original="2026-11-19T08:30:00.000Z"
+  local code=""
+
+  completion_call() {
+    local name="$1" method="$2" body="${3-}"
+    local args=(-sS -b "$cookie_jar" -H "Content-Type: application/json" -H "Origin: ${WEB_URL}" -o "${run_dir}/${name}.json" -w '%{http_code}' -X "$method")
+    if [[ -n "$body" ]]; then args+=(-d "$body"); fi
+    curl "${args[@]}" "$step_url"
+  }
+
+  code="$(completion_call clean DELETE)" || return 1
+  [[ "$code" == "200" ]] || { echo "FAIL: clean DELETE returned HTTP ${code}" >&2; return 1; }
+
+  code="$(completion_call tick PUT '{}')" || return 1
+  [[ "$code" == "200" ]] || { echo "FAIL: tick (PUT with {}) returned HTTP ${code}" >&2; return 1; }
+
+  code="$(completion_call empty-body PUT)" || return 1
+  [[ "$code" == "400" ]] || { echo "FAIL: PUT with a JSON content type and no body returned HTTP ${code} (expected 400, which is why the UI always sends a body)" >&2; return 1; }
+
+  code="$(completion_call undo-tick DELETE)" || return 1
+  [[ "$code" == "200" ]] || { echo "FAIL: undo-after-tick DELETE returned HTTP ${code}" >&2; return 1; }
+
+  code="$(completion_call dated-tick PUT "{\"completedAt\":\"${original}\"}")" || return 1
+  [[ "$code" == "200" ]] || { echo "FAIL: dated tick returned HTTP ${code}" >&2; return 1; }
+
+  code="$(completion_call untick DELETE)" || return 1
+  [[ "$code" == "200" ]] || { echo "FAIL: untick DELETE returned HTTP ${code}" >&2; return 1; }
+
+  code="$(completion_call undo-untick PUT "{\"completedAt\":\"${original}\"}")" || return 1
+  [[ "$code" == "200" ]] || { echo "FAIL: undo-after-untick PUT returned HTTP ${code}" >&2; return 1; }
+
+  local rc=0
+  python3 - "$run_dir" "$original" <<'PY' || rc=$?
+import json, sys
+from pathlib import Path
+run = Path(sys.argv[1])
+original = sys.argv[2]
+
+def load(name):
+    return json.loads((run / name).read_text())
+
+def step(view):
+    return next(s for p in view["phases"] for s in p["steps"] if s["id"] == "apprentice-sql-injection")
+
+tick = load("tick.json")
+if tick["xpDelta"] != 50 or not step(tick["view"])["completedAt"]:
+    print(f"FAIL: tick {tick['xpDelta']} {step(tick['view'])}", file=sys.stderr)
+    sys.exit(1)
+if load("empty-body.json").get("error", {}).get("code") != "BAD_REQUEST":
+    print("FAIL: empty-body error code is not BAD_REQUEST", file=sys.stderr)
+    sys.exit(1)
+undo = load("undo-tick.json")
+if undo["xpDelta"] != -50 or step(undo["view"])["completedAt"] is not None:
+    print(f"FAIL: undo-after-tick {undo['xpDelta']} {step(undo['view'])}", file=sys.stderr)
+    sys.exit(1)
+if step(load("dated-tick.json")["view"])["completedAt"] != original:
+    print("FAIL: dated tick did not store the given completedAt", file=sys.stderr)
+    sys.exit(1)
+if step(load("untick.json")["view"])["completedAt"] is not None:
+    print("FAIL: untick left a completedAt", file=sys.stderr)
+    sys.exit(1)
+restored = load("undo-untick.json")
+if step(restored["view"])["completedAt"] != original or restored["xpDelta"] != 50:
+    print(f"FAIL: undo-after-untick {restored['xpDelta']} {step(restored['view'])}", file=sys.stderr)
+    sys.exit(1)
+PY
+  completion_call cleanup DELETE >/dev/null || true
+  return "$rc"
+}
+
 cmd_drive() {
   local feature="${1:-}"
   if [[ -z "$feature" ]]; then
@@ -786,9 +882,9 @@ cmd_drive() {
   fi
 
   case "$feature" in
-    login-page|session-redirect|sign-in|home|roadmap|completions) ;;
+    login-page|session-redirect|sign-in|home|roadmap|completions|tick-undo) ;;
     *)
-      echo "ERROR: Unknown feature '${feature}'. Expected: login-page, session-redirect, sign-in, home, roadmap, or completions." >&2
+      echo "ERROR: Unknown feature '${feature}'. Expected: login-page, session-redirect, sign-in, home, roadmap, completions, or tick-undo." >&2
       exit 2
       ;;
   esac
@@ -818,6 +914,9 @@ cmd_drive() {
       ;;
     completions)
       drive_completions "$run_dir" || rc=$?
+      ;;
+    tick-undo)
+      drive_tick_undo "$run_dir" || rc=$?
       ;;
   esac
 

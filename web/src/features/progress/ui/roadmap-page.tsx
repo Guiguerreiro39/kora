@@ -36,10 +36,11 @@ export function RoadmapPage() {
         </div>
         <OverallProgress totals={progress.totals} />
       </div>
-      {progress.phases.map((phase) => (
+      {progress.phases.map((phase, index) => (
         <PhaseSection
           key={phase.id}
           currentStepId={progress.current?.stepId ?? null}
+          forceOpen={progress.current === null && index === progress.phases.length - 1}
           phase={phase}
         />
       ))}
