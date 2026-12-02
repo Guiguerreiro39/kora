@@ -1,0 +1,59 @@
+# Changelog
+
+## [1.2.0](https://github.com/Guiguerreiro39/security-path/compare/api-v1.1.0...api-v1.2.0) (2026-12-02)
+
+
+### Features
+
+* **api:** add a completion table, repository and GET /api/v1/progress ([33a6f8b](https://github.com/Guiguerreiro39/security-path/commit/33a6f8b84ca8760d66aa99af3fe0d1912792cfa1))
+* **api:** add a completion table, repository and GET /api/v1/progress ([57a80e0](https://github.com/Guiguerreiro39/security-path/commit/57a80e0444d452fd52cfc5c36589275dd32d006f))
+* **api:** add a pure deriveProgress for XP, Phase and overall progress, and the current Step ([e70c98a](https://github.com/Guiguerreiro39/security-path/commit/e70c98a2ed3fdafa3a1b085709f7a9be9e2f25e0))
+* **api:** add a pure deriveProgress for XP, Phase and overall progress, and the current Step ([67131ae](https://github.com/Guiguerreiro39/security-path/commit/67131aec80f8f95fdea8f1ae74ca68e7aba8ffa0))
+* **api:** add roadmap.json seed, lock file and parseRoadmap validation ([28ea257](https://github.com/Guiguerreiro39/security-path/commit/28ea2571a55d88a0c92971f2ce8088bcd113ebe0))
+* **api:** derive badges from completions ([dff0cfc](https://github.com/Guiguerreiro39/security-path/commit/dff0cfc08e041c8f4ba884afed5c0d98a88e5f16))
+* **api:** derive badges from completions ([0b3d501](https://github.com/Guiguerreiro39/security-path/commit/0b3d5016c119783448ecc1cf02d9d30dcc04711b)), closes [#23](https://github.com/Guiguerreiro39/security-path/issues/23)
+* **api:** derive weekly streaks in lisbon time ([d288905](https://github.com/Guiguerreiro39/security-path/commit/d288905e66a9ce5a4c015b382f88b690e7ec4ff3))
+* **api:** derive weekly streaks in lisbon time ([24ee09e](https://github.com/Guiguerreiro39/security-path/commit/24ee09e161e3c5345e95eb1cc3855e4ffaec9ac4))
+* **api:** disable sign-up, guard /api/v1/* and use 90-day sessions ([34792b0](https://github.com/Guiguerreiro39/security-path/commit/34792b07a15ba2642f51679a2f13e66a9fa3e8dc))
+* **api:** learner-only auth (sign-up disabled, seeded learner, guarded /api/v1) ([e574920](https://github.com/Guiguerreiro39/security-path/commit/e574920bf1f683408108473607d4bd3236600abd))
+* **api:** load the roadmap at boot via ROADMAP_PATH and fail fast on an invalid file ([07b5706](https://github.com/Guiguerreiro39/security-path/commit/07b5706ce74bf8a44aa5be5bb3808a2bf4bf30c4))
+* **api:** lock roadmap step ids so edits keep completions ([25f5937](https://github.com/Guiguerreiro39/security-path/commit/25f59372eb20a9dd50bfced6f1d0b4e96f3a86b3))
+* **api:** lock roadmap step ids so edits keep completions ([4196c40](https://github.com/Guiguerreiro39/security-path/commit/4196c40d94eb24a0595b7ead1cd92ca9deb0bff8))
+* **api:** roadmap.json schema, loader and seeded plan ([5807fb7](https://github.com/Guiguerreiro39/security-path/commit/5807fb7537965247ffdd3e8fa0c871651f3c6b80))
+* **api:** seed the single Learner from LEARNER_EMAIL and LEARNER_PASSWORD ([a155ac3](https://github.com/Guiguerreiro39/security-path/commit/a155ac35430456a8a1b628c9b77f60d4117108b8))
+* **api:** tick and untick a step via completions ([c3a664b](https://github.com/Guiguerreiro39/security-path/commit/c3a664b652a9d9fbc18b4d685b0e4e10fe328a78))
+* **api:** tick and untick a step via completions ([36cc56d](https://github.com/Guiguerreiro39/security-path/commit/36cc56d8f28f5d42e92aec912e1921af2f502e30))
+* **web:** add the app shell, login, and design tokens ([e21f978](https://github.com/Guiguerreiro39/security-path/commit/e21f978a0f76518e1b4d0db02c8531266bf04391))
+* **web:** add the app shell, login, and design tokens ([971fede](https://github.com/Guiguerreiro39/security-path/commit/971fede1981484d66e5fcd07142ecc422efb20d7))
+
+
+### Bug Fixes
+
+* **api:** refuse a second learner and close unused auth paths ([dba016b](https://github.com/Guiguerreiro39/security-path/commit/dba016bb51c51f3cf052dd5a7ff6fc382a5dc454))
+
+
+### Refactoring & Architecture
+
+* **api:** drop redis, storage, worker and metrics env keys and compose services ([e65503d](https://github.com/Guiguerreiro39/security-path/commit/e65503dd1b78c689bd473c39967e4746ff642d9e))
+* **api:** drop sse-only shutdown signal and idle sweep from container and runtime ([fa03c1a](https://github.com/Guiguerreiro39/security-path/commit/fa03c1aeee761944ac3c36f02d314914e4d57577))
+* **api:** drop the admin plugin, RBAC and bearer auth ([930a33f](https://github.com/Guiguerreiro39/security-path/commit/930a33f64b01a606c66eabcd9b7f9e4dc699a700))
+* **api:** regenerate a fresh auth-only initial migration ([a652209](https://github.com/Guiguerreiro39/security-path/commit/a65220902555b4c82488a5607107ddf847e4fcc3))
+* **api:** remove redis, cache and prometheus metrics ([ee45a16](https://github.com/Guiguerreiro39/security-path/commit/ee45a16f7ba192d9b88d7fa6a58cd0480a00e4ea))
+* **api:** remove tasks, files, storage and realtime slices ([c25176e](https://github.com/Guiguerreiro39/security-path/commit/c25176ee6b4f27dc0aa77566d486d933c4a8f68f))
+* **api:** remove the queue, worker and auth prune job ([964d091](https://github.com/Guiguerreiro39/security-path/commit/964d091330cf6f51b5331f7abc1e21cfd5b0c4ac))
+* **api:** warn when boot cannot list completions and drop the legacy lock parser ([2327694](https://github.com/Guiguerreiro39/security-path/commit/2327694dac759c715e036c87a4f7aea35f4c8de8))
+* remove dead composite adapter, rate-limit options and cursor helper ([172d7c2](https://github.com/Guiguerreiro39/security-path/commit/172d7c228a743c09c1ec5fbcc3b3d190d3ec8beb))
+
+
+### Documentation
+
+* **api:** describe only the db, auth and logger template ([e6c1daf](https://github.com/Guiguerreiro39/security-path/commit/e6c1daf4e1a1af1c5bf789d9b03c2e915bb5c20e))
+* configure agent skills for the security-path tracker ([fbf22ae](https://github.com/Guiguerreiro39/security-path/commit/fbf22ae9b63798c9b5737ec6f297169c68d788cf))
+* describe single-Learner auth and the LEARNER_* seed keys ([cecd72d](https://github.com/Guiguerreiro39/security-path/commit/cecd72dc2d9173012208b4f771e8116e3c9c9556))
+
+
+### CI/CD & Governance
+
+* add fly deploy config and release images ([49fcd54](https://github.com/Guiguerreiro39/security-path/commit/49fcd54ad179c34f8208af509d043cbecf0e6d4c))
+* add fly deploy config and release images ([e05e365](https://github.com/Guiguerreiro39/security-path/commit/e05e365ab5f5ba27575f362e3d0a8086ce4116b6))
+* hoist CI, lefthook, commitlint and release-please to the repo root ([b1ee892](https://github.com/Guiguerreiro39/security-path/commit/b1ee8925cb542d0904a02d9f9186fd9d10863a6d))
