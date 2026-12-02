@@ -13,10 +13,10 @@ import { createTestQueryClient, renderAppRoutes } from "@/test/render";
 
 const learner = { id: "u-1", name: "Learner", email: "learner@example.com" };
 
-async function renderHome(initial: ProgressView) {
+async function renderPage(path: "/" | "/roadmap", initial: ProgressView) {
   const server = installFakeProgressServer(initial);
   const queryClient = createTestQueryClient();
-  const view = await renderAppRoutes({ initialEntries: ["/"], user: learner, queryClient });
+  const view = await renderAppRoutes({ initialEntries: [path], user: learner, queryClient });
   return {
     ...view,
     server,
@@ -25,7 +25,7 @@ async function renderHome(initial: ProgressView) {
   };
 }
 
-async function markComplete(view: Awaited<ReturnType<typeof renderHome>>) {
+async function markComplete(view: Awaited<ReturnType<typeof renderPage>>) {
   await view.user.click(await screen.findByRole("button", { name: "Mark complete" }));
   await waitFor(() => expect(view.queryClient.isMutating()).toBe(0));
 }
@@ -38,7 +38,7 @@ const bandTitles = () =>
 
 describe("Badge-unlock band on Home", () => {
   it("opens at the top of Home after the last Phase 1 Step, matching mockup 04", async () => {
-    const view = await renderHome(lastPhaseOneStepFixture);
+    const view = await renderPage("/", lastPhaseOneStepFixture);
 
     await markComplete(view);
 
@@ -57,7 +57,7 @@ describe("Badge-unlock band on Home", () => {
   });
 
   it("does not carry the ticked Phase 1 Step into Phase 2's Home", async () => {
-    const view = await renderHome(lastPhaseOneStepFixture);
+    const view = await renderPage("/", lastPhaseOneStepFixture);
 
     await markComplete(view);
 
@@ -70,7 +70,7 @@ describe("Badge-unlock band on Home", () => {
   });
 
   it("stacks both Badges in file order when one tick unlocks two", async () => {
-    const view = await renderHome(lastPhaseTwoStepFixture);
+    const view = await renderPage("/", lastPhaseTwoStepFixture);
 
     await markComplete(view);
 
@@ -85,7 +85,7 @@ describe("Badge-unlock band on Home", () => {
   });
 
   it("opens on the Roadmap complete Home too", async () => {
-    const view = await renderHome(lastStepOfRoadmapFixture);
+    const view = await renderPage("/", lastStepOfRoadmapFixture);
 
     await markComplete(view);
 
@@ -95,7 +95,7 @@ describe("Badge-unlock band on Home", () => {
   });
 
   it("stays away when the tick unlocks nothing", async () => {
-    const view = await renderHome(progressFixture);
+    const view = await renderPage("/", progressFixture);
 
     await markComplete(view);
 
@@ -104,7 +104,7 @@ describe("Badge-unlock band on Home", () => {
   });
 
   it("goes to /badges from See Badges", async () => {
-    const view = await renderHome(lastPhaseOneStepFixture);
+    const view = await renderPage("/", lastPhaseOneStepFixture);
     await markComplete(view);
 
     await view.user.click(await screen.findByRole("link", { name: "See Badges" }));
@@ -114,7 +114,7 @@ describe("Badge-unlock band on Home", () => {
   });
 
   it("closes when another Step is ticked", async () => {
-    const view = await renderHome(lastPhaseOneStepFixture);
+    const view = await renderPage("/", lastPhaseOneStepFixture);
     await markComplete(view);
     await screen.findByText("Badge earned: Learned the attacks");
 
@@ -126,7 +126,7 @@ describe("Badge-unlock band on Home", () => {
   });
 
   it("closes when the Learner leaves Home, and is not back on return", async () => {
-    const view = await renderHome(lastPhaseOneStepFixture);
+    const view = await renderPage("/", lastPhaseOneStepFixture);
     await markComplete(view);
     await screen.findByText("Badge earned: Learned the attacks");
 
@@ -147,7 +147,7 @@ describe("Badge-unlock band on Home", () => {
   });
 
   it("Undo removes the band and locks the Badge again", async () => {
-    const view = await renderHome(lastPhaseOneStepFixture);
+    const view = await renderPage("/", lastPhaseOneStepFixture);
     await markComplete(view);
     await screen.findByText("Badge earned: Learned the attacks");
     expect(
@@ -163,7 +163,7 @@ describe("Badge-unlock band on Home", () => {
   });
 
   it("does not open if Undo comes before the tick's response", async () => {
-    const view = await renderHome(lastPhaseOneStepFixture);
+    const view = await renderPage("/", lastPhaseOneStepFixture);
     const release = view.server.holdNext("PUT", { afterApply: true });
 
     await view.user.click(await screen.findByRole("button", { name: "Mark complete" }));
@@ -173,6 +173,41 @@ describe("Badge-unlock band on Home", () => {
     release();
     await waitFor(() => expect(view.queryClient.isMutating()).toBe(0));
 
+    expect(bandTitles()).toEqual([]);
+    expect(view.cached()?.badges.find((b) => b.id === "learned-the-attacks")?.earnedAt).toBeNull();
+  });
+
+  it("does not open the band after a Roadmap tick that earns a Badge, even once Home is opened", async () => {
+    const view = await renderPage("/roadmap", lastPhaseOneStepFixture);
+
+    await view.user.click(
+      await screen.findByRole("checkbox", {
+        name: "Tick off “Tell your manager you want security work”",
+      }),
+    );
+    await waitFor(() => expect(view.queryClient.isMutating()).toBe(0));
+    expect(
+      view.cached()?.badges.find((b) => b.id === "learned-the-attacks")?.earnedAt,
+    ).not.toBeNull();
+
+    await view.user.click(
+      within(screen.getByRole("navigation", { name: "Primary" })).getByRole("link", {
+        name: /^Home/,
+      }),
+    );
+
+    await screen.findByRole("heading", { level: 1, name: "Prove it" });
+    expect(bandTitles()).toEqual([]);
+  });
+
+  it("never shows the band when a tick that would unlock a Badge rolls back", async () => {
+    const view = await renderPage("/", lastPhaseOneStepFixture);
+    view.server.failNext("PUT");
+
+    await view.user.click(await screen.findByRole("button", { name: "Mark complete" }));
+    await waitFor(() => expect(view.queryClient.isMutating()).toBe(0));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Completion not saved.");
     expect(bandTitles()).toEqual([]);
     expect(view.cached()?.badges.find((b) => b.id === "learned-the-attacks")?.earnedAt).toBeNull();
   });

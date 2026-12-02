@@ -27,7 +27,7 @@ export function ThenList({ steps, remainingLabel }: ThenListProps) {
       </h2>
       <ul className="list-none p-0">
         {steps.map((step) => (
-          <StepRow key={step.id} step={step} />
+          <StepRow key={step.id} fromHome step={step} />
         ))}
       </ul>
     </section>

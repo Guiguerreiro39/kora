@@ -14,6 +14,7 @@ export interface CompletionFailure {
   action: "tick" | "untick";
   stepId: string;
   completedAt?: string;
+  fromHome?: boolean;
 }
 
 export interface TickedInput {

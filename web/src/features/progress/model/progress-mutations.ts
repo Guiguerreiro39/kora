@@ -20,7 +20,7 @@ const COMPLETION_MUTATION_KEY = ["completion"] as const;
 const skippedSuccess = new WeakSet<QueryClient>();
 
 export interface CompletionActions {
-  tick: (stepId: string, completedAt?: string) => void;
+  tick: (stepId: string, options?: { completedAt?: string; fromHome?: boolean }) => void;
   untick: (stepId: string) => void;
   undo: () => void;
   retry: () => void;
@@ -30,6 +30,7 @@ interface CompletionMutationVariables {
   action: "tick" | "untick";
   stepId: string;
   completedAt?: string;
+  fromHome?: boolean;
   announce: boolean;
 }
 
@@ -133,10 +134,13 @@ export function useCompletionActions(): CompletionActions {
               : undefined,
           };
         },
-        onError: (_error, { action, stepId, completedAt }, context) => {
-          feedbackRef.current.failed(
-            completedAt !== undefined ? { action, stepId, completedAt } : { action, stepId },
-          );
+        onError: (_error, { action, stepId, completedAt, fromHome }, context) => {
+          feedbackRef.current.failed({
+            action,
+            stepId,
+            ...(completedAt !== undefined ? { completedAt } : {}),
+            ...(fromHome ? { fromHome: true } : {}),
+          });
 
           const onlyPending = queryClient.isMutating({ mutationKey: COMPLETION_MUTATION_KEY }) <= 1;
 
@@ -158,8 +162,8 @@ export function useCompletionActions(): CompletionActions {
             skippedSuccess.add(queryClient);
           }
         },
-        onSuccess: (result, { action, stepId, announce }) => {
-          if (announce && action === "tick" && result.newlyEarnedBadgeIds.length > 0) {
+        onSuccess: (result, { action, stepId, announce, fromHome }) => {
+          if (announce && fromHome && action === "tick" && result.newlyEarnedBadgeIds.length > 0) {
             feedbackRef.current.badgesUnlocked({ stepId, badgeIds: result.newlyEarnedBadgeIds });
           }
           if (queryClient.isMutating({ mutationKey: COMPLETION_MUTATION_KEY }) <= 1) {
@@ -184,8 +188,14 @@ export function useCompletionActions(): CompletionActions {
   );
 
   const tick = React.useCallback(
-    (stepId: string, completedAt?: string) => {
-      run({ action: "tick", stepId, completedAt, announce: true });
+    (stepId: string, options?: { completedAt?: string; fromHome?: boolean }) => {
+      run({
+        action: "tick",
+        stepId,
+        completedAt: options?.completedAt,
+        fromHome: options?.fromHome,
+        announce: true,
+      });
     },
     [run],
   );
@@ -230,6 +240,7 @@ export function useCompletionActions(): CompletionActions {
       action: currentFailure.action,
       stepId: currentFailure.stepId,
       completedAt: currentFailure.completedAt,
+      fromHome: currentFailure.fromHome,
       announce: true,
     });
   }, [run]);

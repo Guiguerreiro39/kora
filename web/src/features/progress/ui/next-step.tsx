@@ -54,7 +54,7 @@ export function NextStep({ step, phaseTotal }: NextStepProps) {
       cooldownTimerRef.current = null;
       setCoolingDown(false);
     }, DOUBLE_CLICK_GUARD_MS);
-    tick(step.id);
+    tick(step.id, { fromHome: true });
   };
 
   return (
