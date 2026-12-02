@@ -47,6 +47,13 @@ describe("hud", () => {
     expect(count).toHaveTextContent("5");
   });
 
+  it("reads Streak 1 week when the count is 1", () => {
+    render(<Hud item={{ ...item, streakCurrent: 1 }} onDismiss={vi.fn()} onUndo={vi.fn()} />);
+
+    expect(screen.getByRole("status")).toHaveTextContent(/Streak 1 week(?!s)/);
+    expect(screen.getByRole("status")).not.toHaveTextContent("weeks");
+  });
+
   it("calls onUndo when Undo is pressed", () => {
     const onUndo = vi.fn();
     render(<Hud item={item} onDismiss={vi.fn()} onUndo={onUndo} />);

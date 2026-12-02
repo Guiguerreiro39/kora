@@ -2,7 +2,7 @@ import * as React from "react";
 import { useSessionFeedback } from "@/features/progress/model/session-feedback";
 import { WeekStrip } from "@/features/streak/ui/week-strip";
 import type { StreakView } from "@/shared/api/generated/models/streakView";
-import { formatWeekClose } from "@/shared/lib/format";
+import { formatWeekClose, formatWeekUnit } from "@/shared/lib/format";
 import { cn } from "@/shared/lib/utils";
 
 export interface StreakSectionProps {
@@ -27,7 +27,7 @@ export function StreakSection({ streak, className }: StreakSectionProps) {
           <span className="font-mono font-medium tracking-normal tabular-nums">
             {streak.current}
           </span>{" "}
-          weeks
+          {formatWeekUnit(streak.current)}
         </span>
       </h2>
       <WeekStrip className="mt-3" growThisWeek={growThisWeek} streak={streak} />
@@ -38,7 +38,7 @@ export function StreakSection({ streak, className }: StreakSectionProps) {
             <span className="font-mono font-medium tracking-normal tabular-nums">
               {streak.longest}
             </span>{" "}
-            weeks.
+            {formatWeekUnit(streak.longest)}.
           </>
         ) : (
           <>
@@ -47,7 +47,7 @@ export function StreakSection({ streak, className }: StreakSectionProps) {
             <span className="font-mono font-medium tracking-normal tabular-nums">
               {streak.longest}
             </span>{" "}
-            weeks.
+            {formatWeekUnit(streak.longest)}.
           </>
         )}
       </p>

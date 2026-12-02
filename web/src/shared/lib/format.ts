@@ -29,3 +29,7 @@ export function formatWeekClose(iso: string): { weekday: string; time: string } 
     time: weekCloseTimeFormatter.format(closeInstant),
   };
 }
+
+export function formatWeekUnit(count: number): "week" | "weeks" {
+  return count === 1 ? "week" : "weeks";
+}

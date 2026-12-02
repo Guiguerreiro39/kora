@@ -22,7 +22,6 @@ export function WeekStrip({ streak, growThisWeek = false, className }: WeekStrip
 
   return (
     <div className={className}>
-      {/* biome-ignore lint/a11y/useSemanticElements: 12-week strip is a composite CSS grid */}
       <div aria-label={label} className="grid max-w-[264px] grid-cols-12 gap-[3px]" role="img">
         {streak.weeks.map((week, index) => {
           const isCurrent = index === lastIndex;

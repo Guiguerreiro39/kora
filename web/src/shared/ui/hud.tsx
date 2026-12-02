@@ -1,4 +1,5 @@
 import * as React from "react";
+import { formatWeekUnit } from "@/shared/lib/format";
 import { cn } from "@/shared/lib/utils";
 
 const DISMISS_DELAY_MS = 5000;
@@ -100,7 +101,7 @@ function HudPill({ item, onUndo, onDismiss }: HudPillProps) {
           <span className="font-mono font-medium tracking-normal tabular-nums">
             {item.streakCurrent}
           </span>{" "}
-          weeks
+          {formatWeekUnit(item.streakCurrent)}
         </span>
       ) : null}
       <button

@@ -2,7 +2,7 @@ import { useSessionFeedback } from "@/features/progress/model/session-feedback";
 import { WeekStrip } from "@/features/streak/ui/week-strip";
 import type { ProgressTotals } from "@/shared/api/generated/models/progressTotals";
 import type { StreakView } from "@/shared/api/generated/models/streakView";
-import { formatWeekClose } from "@/shared/lib/format";
+import { formatWeekClose, formatWeekUnit } from "@/shared/lib/format";
 import { cn } from "@/shared/lib/utils";
 
 export interface LedgerProps {
@@ -36,14 +36,14 @@ export function Ledger({ totals, streak }: LedgerProps) {
           <span className="font-mono font-medium tracking-normal tabular-nums">
             {streak.current}
           </span>{" "}
-          weeks
+          {formatWeekUnit(streak.current)}
         </dd>
         <dt className="border-rule text-graphite border-b py-[9px] text-sm">Longest Streak</dt>
         <dd className="border-rule text-ink border-b py-[9px] text-right text-sm">
           <span className="font-mono font-medium tracking-normal tabular-nums">
             {streak.longest}
           </span>{" "}
-          weeks
+          {formatWeekUnit(streak.longest)}
         </dd>
         <dt className="border-rule text-graphite border-b py-[9px] text-sm">Roadmap</dt>
         <dd className="border-rule text-ink border-b py-[9px] text-right font-mono text-sm font-medium tracking-normal tabular-nums">

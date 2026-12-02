@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatDoneDate, formatWeekClose } from "@/shared/lib/format";
+import { formatDoneDate, formatWeekClose, formatWeekUnit } from "@/shared/lib/format";
 
 describe("formatDoneDate", () => {
   it("formats a Lisbon winter evening as Done 1 Nov", () => {
@@ -25,5 +25,13 @@ describe("formatWeekClose", () => {
       weekday: "Sunday",
       time: "23:59",
     });
+  });
+});
+
+describe("formatWeekUnit", () => {
+  it("is weeks at 0, week at 1, and weeks at 2", () => {
+    expect(formatWeekUnit(0)).toBe("weeks");
+    expect(formatWeekUnit(1)).toBe("week");
+    expect(formatWeekUnit(2)).toBe("weeks");
   });
 });
