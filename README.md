@@ -12,6 +12,7 @@ Personal gamified tracker for the frontend to AppSec path
 - `api/`: Hono OpenAPI backend (independent pnpm project)
 - `web/`: TanStack Start frontend (independent pnpm project)
 - `docs/`: PRD, architecture, and agent docs
+- [docs/roadmap-editing.md](./docs/roadmap-editing.md): rules for editing `api/roadmap.json` and `api/roadmap.lock.json`
 
 ## Run locally
 

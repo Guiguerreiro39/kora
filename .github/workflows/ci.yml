@@ -23,6 +23,11 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Fetch base branch for roadmap lock append-only check
+        if: github.event_name == 'pull_request'
+        working-directory: .
+        run: git fetch --no-tags --depth=1 origin ${{ github.base_ref }}
+
       - name: Setup pnpm
         uses: pnpm/action-setup@v4
         with:
