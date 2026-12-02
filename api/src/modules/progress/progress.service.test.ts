@@ -143,7 +143,7 @@ describe("tick and untick", () => {
 
     expect(result.xpDelta).toBe(50);
     expect(result.newlyEarnedBadgeIds).toEqual([]);
-    expect(result.streakChanged).toBe(false);
+    expect(result.streakChanged).toBe(true);
     expect(result.view.totals).toEqual({ xp: 450, done: 9, total: 48 });
     expect(result.view.current).toEqual({
       phaseId: "p1-learn-the-attacks",
@@ -177,7 +177,7 @@ describe("tick and untick", () => {
     const first = await harness.service.untick(SSRF, now);
     expect(first.xpDelta).toBe(-50);
     expect(first.newlyEarnedBadgeIds).toEqual([]);
-    expect(first.streakChanged).toBe(false);
+    expect(first.streakChanged).toBe(true);
     expect(first.view.totals).toEqual({ xp: 400, done: 8, total: 48 });
     expect(first.view.current).toEqual({
       phaseId: "p1-learn-the-attacks",
@@ -222,5 +222,107 @@ describe("tick and untick", () => {
     await expect(harness.service.untick(unknown, now)).rejects.toSatisfy((err: unknown) => {
       return err instanceof NotFoundError && err.status === 404;
     });
+  });
+});
+
+describe("streakChanged", () => {
+  const wednesday = new Date("2026-12-02T10:00:00.000Z");
+  const [step1, step2, step3, step4] = [
+    "apprentice-sql-injection",
+    "apprentice-authentication",
+    "apprentice-path-traversal",
+    "apprentice-os-command-injection",
+  ] as StepId[];
+
+  function inWeek(weekStart: string): Date {
+    return new Date(`${weekStart}T12:00:00.000Z`);
+  }
+
+  function serviceWith(initial: Completion[]) {
+    return createProgressService({ roadmap, completions: createFakeCompletionRepository(initial) });
+  }
+
+  const lastThreeWeeks: Completion[] = [
+    { stepId: step1, completedAt: inWeek("2026-11-09") },
+    { stepId: step2, completedAt: inWeek("2026-11-16") },
+    { stepId: step3, completedAt: inWeek("2026-11-23") },
+  ];
+
+  it("ticking this week takes current from 3 to 4 and reports a change, and a second tick the same week does not", async () => {
+    const service = serviceWith(lastThreeWeeks);
+    expect((await service.get(wednesday)).streak).toMatchObject({ current: 3, thisWeekCounted: false });
+
+    const first = await service.tick(step4, wednesday);
+    expect(first.view.streak).toMatchObject({ current: 4, thisWeekCounted: true });
+    expect(first.streakChanged).toBe(true);
+
+    const again = await service.tick(step4, new Date("2026-12-02T15:00:00.000Z"));
+    expect(again.streakChanged).toBe(false);
+
+    const other = await service.tick("apprentice-business-logic" as StepId, new Date("2026-12-03T10:00:00.000Z"));
+    expect(other.view.streak.current).toBe(4);
+    expect(other.streakChanged).toBe(false);
+  });
+
+  it("unticking the only completion this week takes current back to 3 and reports a change", async () => {
+    const service = serviceWith(lastThreeWeeks);
+    await service.tick(step4, wednesday);
+
+    const result = await service.untick(step4, wednesday);
+
+    expect(result.view.streak).toMatchObject({ current: 3, thisWeekCounted: false });
+    expect(result.streakChanged).toBe(true);
+  });
+
+  it("unticking one of two completions this week leaves the streak alone", async () => {
+    const service = serviceWith(lastThreeWeeks);
+    await service.tick(step4, wednesday);
+    await service.tick("apprentice-business-logic" as StepId, wednesday);
+
+    const result = await service.untick(step4, wednesday);
+
+    expect(result.view.streak).toMatchObject({ current: 4, thisWeekCounted: true });
+    expect(result.streakChanged).toBe(false);
+  });
+
+  it("a back-dated tick that fills a gap joins two runs and reports a change", async () => {
+    const service = serviceWith([lastThreeWeeks[1], lastThreeWeeks[2]]);
+
+    const result = await service.tick(step1, wednesday, inWeek("2026-11-09"));
+
+    expect(result.view.streak.current).toBe(3);
+    expect(result.streakChanged).toBe(true);
+  });
+
+  it("a back-dated tick that only changes longest does not report a change", async () => {
+    const service = serviceWith(lastThreeWeeks);
+
+    const result = await service.tick(step4, wednesday, inWeek("2026-06-01"));
+
+    expect(result.view.streak).toMatchObject({ current: 3, longest: 3 });
+    expect(result.streakChanged).toBe(false);
+
+    const second = await service.tick("apprentice-business-logic" as StepId, wednesday, inWeek("2026-06-08"));
+    expect(second.view.streak.longest).toBe(3);
+    const third = await service.tick("apprentice-information-disclosure" as StepId, wednesday, inWeek("2026-06-15"));
+    expect(third.view.streak.longest).toBe(3);
+    const fourth = await service.tick("apprentice-access-control" as StepId, wednesday, inWeek("2026-06-22"));
+    expect(fourth.view.streak.longest).toBe(4);
+    expect(fourth.streakChanged).toBe(false);
+  });
+
+  it("unticking the only completion in a record week drops longest to the next-best run", async () => {
+    const record = ["2026-02-02", "2026-02-09", "2026-02-16", "2026-02-23", "2026-03-02"].map((weekStart, i) => ({
+      stepId: roadmap.phases[0].steps[i + 4].id,
+      completedAt: inWeek(weekStart),
+    }));
+    const service = serviceWith([...record, ...lastThreeWeeks]);
+    expect((await service.get(wednesday)).streak.longest).toBe(5);
+
+    const result = await service.untick(record[2].stepId, wednesday);
+
+    expect(result.view.streak.longest).toBe(3);
+    expect(result.view.streak.current).toBe(3);
+    expect(result.streakChanged).toBe(false);
   });
 });

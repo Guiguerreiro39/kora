@@ -5,8 +5,9 @@
 - Unauthenticated `PUT /api/v1/completions/{stepId}` returns 401.
 - Authenticated PUT or DELETE of an unknown `stepId` returns 404.
 - On a fresh seed, PUT of Step 1 (`apprentice-sql-injection`) returns 200, `xpDelta: 50`, and totals 50 / 1/48. A second PUT returns `xpDelta: 0` and keeps `completedAt`.
-- PUT with a future `completedAt` returns 422.
-- DELETE of that Step returns `xpDelta: -50` and empty totals. A second DELETE is a 200 no-op (`xpDelta: 0`).
+- The first PUT reports `streakChanged: true`, `streak.current` 1, `thisWeekCounted: true` and a 12-week strip whose last week is counted. The second PUT reports `streakChanged: false`.
+- PUT with a future `completedAt` returns 422. PUT with a `completedAt` before 2020-01-01 returns 422.
+- DELETE of that Step returns `xpDelta: -50`, empty totals, `streakChanged: true` and `streak.current` 0. A second DELETE is a 200 no-op (`xpDelta: 0`).
 
 ## How to get to it (user POV)
 
@@ -18,7 +19,7 @@ The Learner ticks and unticks a Step. The UI for that lands in a later ticket; t
 .agents/skills/verify-security-path/scripts/verify.sh drive completions
 ```
 
-Artifacts in `$EVIDENCE_DIR/<UTC>-completions/`: `unauth.json`, `unknown.json`, `put-1.json`, `put-2.json`, `future.json`, `delete-1.json`, `delete-2.json`.
+Artifacts in `$EVIDENCE_DIR/<UTC>-completions/`: `unauth.json`, `unknown.json`, `put-1.json`, `put-2.json`, `future.json`, `too-old.json`, `delete-1.json`, `delete-2.json`.
 
 ## Gotchas
 

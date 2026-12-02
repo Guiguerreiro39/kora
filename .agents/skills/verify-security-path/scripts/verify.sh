@@ -647,6 +647,20 @@ drive_completions() {
     return 1
   fi
 
+  local old_code=""
+  old_code="$(curl -sS \
+    -b "$cookie_jar" \
+    -H "Content-Type: application/json" \
+    -d '{"completedAt":"0001-01-01T00:00:00.000Z"}' \
+    -o "${run_dir}/too-old.json" \
+    -w '%{http_code}' \
+    -X PUT \
+    "${API_URL}/api/v1/completions/apprentice-sql-injection")" || return 1
+  if [[ "$old_code" != "422" ]]; then
+    echo "FAIL: completedAt before 2020 PUT returned HTTP ${old_code} (expected 422)" >&2
+    return 1
+  fi
+
   local del1_code=""
   del1_code="$(curl -sS \
     -b "$cookie_jar" \
@@ -693,8 +707,18 @@ first = load("put-1.json")
 if first.get("xpDelta") != 50 or first.get("view", {}).get("totals") != {"xp": 50, "done": 1, "total": 48}:
     print(f"FAIL: first PUT {first.get('xpDelta')} {first.get('view', {}).get('totals')}", file=sys.stderr)
     sys.exit(1)
-if first.get("newlyEarnedBadgeIds") != [] or first.get("streakChanged") is not False:
-    print(f"FAIL: first PUT placeholder fields {first}", file=sys.stderr)
+if first.get("newlyEarnedBadgeIds") != [] or first.get("streakChanged") is not True:
+    print(f"FAIL: first PUT badges/streakChanged {first.get('newlyEarnedBadgeIds')} {first.get('streakChanged')}", file=sys.stderr)
+    sys.exit(1)
+streak = first["view"]["streak"]
+if (streak["current"], streak["longest"], streak["thisWeekCounted"]) != (1, 1, True):
+    print(f"FAIL: first PUT streak {streak}", file=sys.stderr)
+    sys.exit(1)
+if len(streak["weeks"]) != 12 or not streak["weeks"][-1]["counted"] or any(w["counted"] for w in streak["weeks"][:-1]):
+    print(f"FAIL: first PUT streak weeks {streak['weeks']}", file=sys.stderr)
+    sys.exit(1)
+if not streak["weekClosesAt"].endswith(("T00:00:00.000Z", "T23:00:00.000Z")):
+    print(f"FAIL: first PUT weekClosesAt {streak['weekClosesAt']}", file=sys.stderr)
     sys.exit(1)
 stored = None
 for step in first["view"]["phases"][0]["steps"]:
@@ -708,6 +732,9 @@ if not stored:
 second = load("put-2.json")
 if second.get("xpDelta") != 0 or second.get("view", {}).get("totals") != {"xp": 50, "done": 1, "total": 48}:
     print(f"FAIL: second PUT {second.get('xpDelta')} {second.get('view', {}).get('totals')}", file=sys.stderr)
+    sys.exit(1)
+if second.get("streakChanged") is not False:
+    print(f"FAIL: second PUT streakChanged {second.get('streakChanged')}", file=sys.stderr)
     sys.exit(1)
 second_date = None
 for step in second["view"]["phases"][0]["steps"]:
@@ -728,9 +755,18 @@ if delete1.get("xpDelta") != -50 or delete1.get("view", {}).get("totals") != {"x
     print(f"FAIL: first DELETE {delete1.get('xpDelta')} {delete1.get('view', {}).get('totals')}", file=sys.stderr)
     sys.exit(1)
 
+if delete1.get("streakChanged") is not True or delete1["view"]["streak"]["current"] != 0 or delete1["view"]["streak"]["thisWeekCounted"]:
+    print(f"FAIL: first DELETE streak {delete1.get('streakChanged')} {delete1['view']['streak']}", file=sys.stderr)
+    sys.exit(1)
+
+too_old = load("too-old.json")
+if too_old.get("error", {}).get("code") != "VALIDATION_ERROR":
+    print(f"FAIL: too-old body {too_old}", file=sys.stderr)
+    sys.exit(1)
+
 delete2 = load("delete-2.json")
-if delete2.get("xpDelta") != 0 or delete2.get("view", {}).get("totals") != {"xp": 0, "done": 0, "total": 48}:
-    print(f"FAIL: second DELETE {delete2.get('xpDelta')} {delete2.get('view', {}).get('totals')}", file=sys.stderr)
+if delete2.get("xpDelta") != 0 or delete2.get("view", {}).get("totals") != {"xp": 0, "done": 0, "total": 48} or delete2.get("streakChanged") is not False:
+    print(f"FAIL: second DELETE {delete2.get('xpDelta')} {delete2.get('view', {}).get('totals')} {delete2.get('streakChanged')}", file=sys.stderr)
     sys.exit(1)
 PY
 }

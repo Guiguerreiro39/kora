@@ -1,8 +1,12 @@
 import type { BadgeId, Roadmap, StepId } from "./domain/roadmap";
-import type { ProgressView } from "./domain/types";
+import type { ProgressView, StreakView } from "./domain/types";
 import type { CompletionRepository } from "./progress.repository";
 import { NotFoundError, ValidationError } from "@/core/errors";
 import { deriveProgress } from "./domain/derive";
+
+function hasStreakChanged(before: StreakView, after: StreakView): boolean {
+  return after.current !== before.current || after.thisWeekCounted !== before.thisWeekCounted;
+}
 
 export interface ProgressServiceDeps {
   roadmap: Roadmap;
@@ -42,13 +46,8 @@ export function createProgressService(deps: ProgressServiceDeps): ProgressServic
     },
     async tick(stepId, now, completedAt) {
       const knownStepId = resolveStepId(stepId);
-      if (completedAt !== undefined) {
-        if (Number.isNaN(completedAt.getTime())) {
-          throw new ValidationError("completedAt must be a valid date");
-        }
-        if (completedAt.getTime() > now.getTime()) {
-          throw new ValidationError("completedAt cannot be in the future");
-        }
+      if (completedAt !== undefined && completedAt.getTime() > now.getTime()) {
+        throw new ValidationError("completedAt cannot be in the future");
       }
 
       const beforeCompletions = await deps.completions.list();
@@ -66,7 +65,7 @@ export function createProgressService(deps: ProgressServiceDeps): ProgressServic
         view: after,
         xpDelta: after.totals.xp - before.totals.xp,
         newlyEarnedBadgeIds: [],
-        streakChanged: false,
+        streakChanged: hasStreakChanged(before.streak, after.streak),
       };
     },
     async untick(stepId, now) {
@@ -84,7 +83,7 @@ export function createProgressService(deps: ProgressServiceDeps): ProgressServic
         view: after,
         xpDelta: after.totals.xp - before.totals.xp,
         newlyEarnedBadgeIds: [],
-        streakChanged: false,
+        streakChanged: hasStreakChanged(before.streak, after.streak),
       };
     },
   };

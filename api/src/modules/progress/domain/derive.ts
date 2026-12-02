@@ -1,5 +1,6 @@
 import type { BadgeDef, PhaseId, Roadmap, StepId } from "./roadmap";
 import type { BadgeView, Completion, CurrentStep, PhaseView, ProgressView, StepView } from "./types";
+import { deriveStreak } from "./streak";
 
 function resolveBadgeDetails(
   badge: BadgeDef,
@@ -41,7 +42,7 @@ function resolveBadgeDetails(
 export function deriveProgress(
   roadmap: Roadmap,
   completions: readonly Completion[],
-  _now: Date,
+  now: Date,
 ): ProgressView {
   const completionByStepId = new Map<StepId, Completion>();
   for (const completion of completions) {
@@ -56,6 +57,7 @@ export function deriveProgress(
   const phases: PhaseView[] = [];
   const phaseById = new Map<PhaseId, PhaseView>();
   const stepTitleById = new Map<StepId, string>();
+  const knownCompletedAts: Date[] = [];
 
   for (const [phaseIndex, phase] of roadmap.phases.entries()) {
     let phaseXpTotal = 0;
@@ -70,6 +72,7 @@ export function deriveProgress(
       if (completion) {
         phaseDone += 1;
         totalXp += step.xp;
+        knownCompletedAts.push(completion.completedAt);
       }
       else if (current === null) {
         current = { phaseId: phase.id, stepId: step.id };
@@ -125,13 +128,7 @@ export function deriveProgress(
       total: totalSteps,
     },
     current,
-    streak: {
-      current: 0,
-      longest: 0,
-      thisWeekCounted: false,
-      weekClosesAt: "",
-      weeks: [],
-    },
+    streak: deriveStreak(knownCompletedAts, now),
     badges,
   };
 }
