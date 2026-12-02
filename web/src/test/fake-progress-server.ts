@@ -30,6 +30,35 @@ export function installFakeProgressServer(initial: ProgressView = progressFixtur
   const failures: Array<{ method: FakeCall["method"]; stepId?: string }> = [];
   const gates: Array<{ method: FakeCall["method"]; wait: Promise<void>; afterApply: boolean }> = [];
 
+  function streakOf(allSteps: ProgressView["phases"][number]["steps"]) {
+    const base = initial.streak;
+    const thisWeek = base.weeks[base.weeks.length - 1];
+    if (!thisWeek) return base;
+    const thisWeekStart = `${thisWeek.weekStart}T00:00:00.000Z`;
+    const countedThisWeek = allSteps.some((step) => {
+      const at = step.completedAt;
+      return at !== null && at >= thisWeekStart && at < base.weekClosesAt;
+    });
+    if (countedThisWeek === base.thisWeekCounted) {
+      return {
+        ...base,
+        weeks: base.weeks.map((week, index) =>
+          index === base.weeks.length - 1 ? { ...week, counted: countedThisWeek } : week,
+        ),
+      };
+    }
+    const current = countedThisWeek ? base.current + 1 : base.current;
+    return {
+      ...base,
+      current,
+      longest: Math.max(base.longest, current),
+      thisWeekCounted: countedThisWeek,
+      weeks: base.weeks.map((week, index) =>
+        index === base.weeks.length - 1 ? { ...week, counted: countedThisWeek } : week,
+      ),
+    };
+  }
+
   function view(): ProgressView {
     let current: ProgressView["current"] = null;
     const phases = initial.phases.map((phase) => {
@@ -53,6 +82,7 @@ export function installFakeProgressServer(initial: ProgressView = progressFixtur
         xp: allSteps.reduce((sum, step) => sum + (step.completedAt ? step.xp : 0), 0),
       },
       current,
+      streak: streakOf(allSteps),
     };
   }
 

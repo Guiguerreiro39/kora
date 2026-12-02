@@ -98,12 +98,17 @@ export function useCompletionActions(): CompletionActions {
 
           if (action === "tick") {
             const at = completedAt ?? new Date().toISOString();
-            const optimistic = queryClient.setQueryData<ProgressView>(
-              progressKey,
-              applyTick(snapshot, stepId, at),
-            );
+            const next = applyTick(snapshot, stepId, at);
+            const optimistic = queryClient.setQueryData<ProgressView>(progressKey, next);
             if (announce) {
-              feedbackRef.current.ticked({ stepId, stepNumber, xp: step.xp });
+              const streakChanged =
+                next.streak.current !== snapshot.streak.current ||
+                next.streak.thisWeekCounted !== snapshot.streak.thisWeekCounted;
+              feedbackRef.current.ticked(
+                streakChanged
+                  ? { stepId, stepNumber, xp: step.xp, streakCurrent: next.streak.current }
+                  : { stepId, stepNumber, xp: step.xp },
+              );
             }
             return {
               snapshot,

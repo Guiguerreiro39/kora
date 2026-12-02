@@ -36,6 +36,15 @@ describe("applyTick", () => {
     expect(next.totals).toEqual({ ...progressFixture.totals, done: 9, xp: 450 });
     expect(next.current).toEqual({ phaseId: "p1-learn-the-attacks", stepId: "apprentice-xxe" });
     expect(next.phases[0].isCurrent).toBe(true);
+    expect(next.streak).toEqual({
+      ...progressFixture.streak,
+      current: 5,
+      longest: 5,
+      thisWeekCounted: true,
+      weeks: progressFixture.streak.weeks.map((week, index) =>
+        index === progressFixture.streak.weeks.length - 1 ? { ...week, counted: true } : week,
+      ),
+    });
   });
 
   it("does not mutate its input", () => {
@@ -140,5 +149,47 @@ describe("applyUntick", () => {
     const snapshot = structuredClone(completeProgressFixture);
     applyUntick(completeProgressFixture, "apprentice-sql-injection");
     expect(completeProgressFixture).toEqual(snapshot);
+  });
+});
+
+describe("applyTick streak", () => {
+  it("leaves the Streak alone when this week already counts", () => {
+    const already = applyTick(progressFixture, "apprentice-ssrf", AT);
+    const again = applyTick(already, "apprentice-xxe", AT);
+    expect(again.streak).toEqual(already.streak);
+  });
+
+  it("starts a Streak at 1 when no recent week counted", () => {
+    const broken = {
+      ...progressFixture,
+      streak: {
+        ...progressFixture.streak,
+        current: 0,
+        thisWeekCounted: false,
+        weeks: progressFixture.streak.weeks.map((week, index) => ({
+          ...week,
+          counted: index === 4,
+        })),
+      },
+    };
+    const next = applyTick(broken, "apprentice-ssrf", AT);
+    expect(next.streak.current).toBe(1);
+    expect(next.streak.thisWeekCounted).toBe(true);
+    expect(next.streak.longest).toBe(4);
+  });
+});
+
+describe("applyUntick streak", () => {
+  it("restores the Streak when the last Completion of this week is removed", () => {
+    const ticked = applyTick(progressFixture, "apprentice-ssrf", AT);
+    expect(applyUntick(ticked, "apprentice-ssrf").streak).toEqual(progressFixture.streak);
+  });
+
+  it("keeps this week counted when another Completion remains in the week", () => {
+    const first = applyTick(progressFixture, "apprentice-ssrf", AT);
+    const second = applyTick(first, "apprentice-xxe", AT);
+    const next = applyUntick(second, "apprentice-ssrf");
+    expect(next.streak).toEqual(second.streak);
+    expect(next.streak.thisWeekCounted).toBe(true);
   });
 });

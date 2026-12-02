@@ -19,6 +19,7 @@ import { RoadmapSummary } from "@/features/progress/ui/roadmap-summary";
 import { SegmentedProgress } from "@/features/progress/ui/segmented-progress";
 import { StepRow } from "@/features/progress/ui/step-row";
 import { ThenList } from "@/features/progress/ui/then-list";
+import { StreakSection } from "@/features/streak/ui/streak-section";
 import { useGetApiV1Progress } from "@/shared/api/generated/endpoints";
 
 const SKELETON_DELAY_MS = 300;
@@ -81,7 +82,7 @@ export function HomePage() {
           </h1>
           <RoadmapSummary totals={progress.totals} />
         </main>
-        <Ledger totals={progress.totals} />
+        <Ledger streak={progress.streak} totals={progress.totals} />
       </>
     );
   }
@@ -92,7 +93,7 @@ export function HomePage() {
         <main className={MAIN_COLUMN_CLASS}>
           <EmptyHome firstStep={selectFirstStep(progress)} />
         </main>
-        <Ledger totals={progress.totals} />
+        <Ledger streak={progress.streak} totals={progress.totals} />
       </>
     );
   }
@@ -133,9 +134,10 @@ export function HomePage() {
         ) : null}
         <NextStep phaseTotal={phase.total} step={currentStep} />
         <ThenList remainingLabel={remainingLabel} steps={thenSteps} />
+        <StreakSection streak={progress.streak} />
         <RoadmapSummary totals={progress.totals} />
       </main>
-      <Ledger totals={progress.totals} />
+      <Ledger streak={progress.streak} totals={progress.totals} />
     </>
   );
 }

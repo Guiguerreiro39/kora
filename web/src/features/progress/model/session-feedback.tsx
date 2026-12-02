@@ -19,6 +19,7 @@ export interface TickedInput {
   stepId: string;
   stepNumber: number;
   xp: number;
+  streakCurrent?: number;
 }
 
 export interface UntickedInput {
@@ -69,7 +70,7 @@ function reducer(state: FeedbackState, action: FeedbackAction): FeedbackState {
   switch (action.type) {
     case "ticked": {
       const id = state.nextId;
-      const { stepId, stepNumber, xp } = action.input;
+      const { stepId, stepNumber, xp, streakCurrent } = action.input;
       return {
         nextId: id + 1,
         justId: stepId,
@@ -78,6 +79,7 @@ function reducer(state: FeedbackState, action: FeedbackAction): FeedbackState {
           id,
           message: `Step ${stepNumber} done`,
           accent: `+${xp} XP`,
+          ...(streakCurrent !== undefined ? { streakCurrent } : {}),
           undo: { action: "untick", stepId },
         },
         failure: null,

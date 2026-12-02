@@ -115,4 +115,18 @@ describe("session feedback", () => {
     act(() => result.current.clearFailure());
     expect(result.current.failure).toBeNull();
   });
+
+  it("puts the new Streak count on the HUD when the Streak changed", () => {
+    const { result } = setup();
+
+    act(() =>
+      result.current.ticked({ stepId: "apprentice-ssrf", stepNumber: 9, xp: 50, streakCurrent: 5 }),
+    );
+
+    expect(result.current.hud).toMatchObject({
+      message: "Step 9 done",
+      accent: "+50 XP",
+      streakCurrent: 5,
+    });
+  });
 });

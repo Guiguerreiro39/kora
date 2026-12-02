@@ -61,7 +61,24 @@ describe("ticking a Step", () => {
     expect(hud).toHaveTextContent("Step 9 done");
     expect(hud).toHaveTextContent("+50 XP");
     expect(within(hud).getByRole("button", { name: "Undo" })).toBeInTheDocument();
-    expect(screen.queryByText(/streak/i)).not.toBeInTheDocument();
+    expect(hud).toHaveTextContent("Streak 5 weeks");
+
+    expect(within(totals).getByText("Streak").closest("dt")?.nextElementSibling).toHaveTextContent(
+      "5 weeks",
+    );
+    expect(
+      within(totals).getByText("Longest Streak").closest("dt")?.nextElementSibling,
+    ).toHaveTextContent("5 weeks");
+    expect(
+      within(totals).getByRole("img", { name: "Last 12 weeks; 5 in a row, this week counted" }),
+    ).toBeInTheDocument();
+    expect(totals).toHaveTextContent("This week counts.");
+    expect(totals).not.toHaveTextContent("Nothing ticked this week yet");
+
+    const mobileStreak = screen.getByRole("heading", { name: "Streak 5 weeks" }).closest("section");
+    expect(mobileStreak).toHaveTextContent(
+      "This week counts. The next one starts Monday. Longest Streak: 5 weeks.",
+    );
 
     await settled(queryClient);
     expect(server.calls).toEqual([{ method: "PUT", stepId: "apprentice-ssrf", body: {} }]);

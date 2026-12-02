@@ -673,57 +673,21 @@ export const progressFixture: ProgressView = {
   streak: {
     current: 4,
     longest: 4,
-    thisWeekCounted: true,
-    weekClosesAt: "2026-11-22T23:59:59.000Z",
+    thisWeekCounted: false,
+    weekClosesAt: "2026-12-07T00:00:00.000Z",
     weeks: [
-      {
-        weekStart: "2026-08-31",
-        counted: false,
-      },
-      {
-        weekStart: "2026-09-07",
-        counted: false,
-      },
-      {
-        weekStart: "2026-09-14",
-        counted: false,
-      },
-      {
-        weekStart: "2026-09-21",
-        counted: false,
-      },
-      {
-        weekStart: "2026-09-28",
-        counted: false,
-      },
-      {
-        weekStart: "2026-10-05",
-        counted: false,
-      },
-      {
-        weekStart: "2026-10-12",
-        counted: false,
-      },
-      {
-        weekStart: "2026-10-19",
-        counted: false,
-      },
-      {
-        weekStart: "2026-10-26",
-        counted: true,
-      },
-      {
-        weekStart: "2026-11-02",
-        counted: true,
-      },
-      {
-        weekStart: "2026-11-09",
-        counted: true,
-      },
-      {
-        weekStart: "2026-11-16",
-        counted: true,
-      },
+      { weekStart: "2026-09-14", counted: false },
+      { weekStart: "2026-09-21", counted: false },
+      { weekStart: "2026-09-28", counted: false },
+      { weekStart: "2026-10-05", counted: false },
+      { weekStart: "2026-10-12", counted: true },
+      { weekStart: "2026-10-19", counted: false },
+      { weekStart: "2026-10-26", counted: false },
+      { weekStart: "2026-11-02", counted: true },
+      { weekStart: "2026-11-09", counted: true },
+      { weekStart: "2026-11-16", counted: true },
+      { weekStart: "2026-11-23", counted: true },
+      { weekStart: "2026-11-30", counted: false },
     ],
   },
   badges: [],
