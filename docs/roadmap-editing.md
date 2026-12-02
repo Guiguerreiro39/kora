@@ -19,5 +19,5 @@ The Roadmap lives in `api/roadmap.json` (Phases, Steps, Resources, and Badges). 
 
 `api/roadmap.json` is copied into the API container image at build time (`api/Dockerfile`).
 
-- **Production:** After merging the change, redeploy the API the usual way (release or manual dispatch) so a new image is built and shipped. See [docs/architecture.md](./architecture.md) for the hosting plan (Fly.io + Turso).
+- **Production:** After merging the change, redeploy the API the usual way (release or manual dispatch) so a new image is built and shipped. The steps are in [docs/deploy.md](./deploy.md).
 - **Local or Docker Compose:** If the Learner is running the API locally or via Docker Compose, rebuild or restart the API so it reloads `ROADMAP_PATH` (default `./roadmap.json`). See [api/README.md](../api/README.md) and [api/docs/development.md](../api/docs/development.md).

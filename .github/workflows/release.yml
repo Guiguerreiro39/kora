@@ -12,11 +12,20 @@ concurrency:
 permissions:
   contents: write
   pull-requests: write
+  packages: write
 
 jobs:
   release:
     name: Evaluate Release
     runs-on: ubuntu-latest
+    outputs:
+      releases_created: ${{ steps.release-please.outputs.releases_created }}
+      api_release_created: ${{ steps.release-please.outputs.api--release_created }}
+      api_tag_name: ${{ steps.release-please.outputs.api--tag_name }}
+      api_version: ${{ steps.release-please.outputs.api--version }}
+      web_release_created: ${{ steps.release-please.outputs.web--release_created }}
+      web_tag_name: ${{ steps.release-please.outputs.web--tag_name }}
+      web_version: ${{ steps.release-please.outputs.web--version }}
     steps:
       - name: Run Release-Please
         id: release-please
@@ -24,3 +33,91 @@ jobs:
         with:
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
+
+  publish-api:
+    name: Publish api image
+    needs: release
+    if: needs.release.outputs.api_release_created == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build and push api image
+        uses: docker/build-push-action@v6
+        with:
+          context: api
+          file: api/Dockerfile
+          push: true
+          tags: |
+            ghcr.io/guiguerreiro39/security-path-api:${{ needs.release.outputs.api_version }}
+            ghcr.io/guiguerreiro39/security-path-api:${{ needs.release.outputs.api_tag_name }}
+            ghcr.io/guiguerreiro39/security-path-api:latest
+          cache-from: type=gha,scope=security-path-api
+          cache-to: type=gha,mode=max,scope=security-path-api
+
+  publish-web:
+    name: Publish web image
+    needs: release
+    if: needs.release.outputs.web_release_created == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build and push web image
+        uses: docker/build-push-action@v6
+        with:
+          context: web
+          file: web/Dockerfile
+          push: true
+          tags: |
+            ghcr.io/guiguerreiro39/security-path-web:${{ needs.release.outputs.web_version }}
+            ghcr.io/guiguerreiro39/security-path-web:${{ needs.release.outputs.web_tag_name }}
+            ghcr.io/guiguerreiro39/security-path-web:latest
+          cache-from: type=gha,scope=security-path-web
+          cache-to: type=gha,mode=max,scope=security-path-web
+
+  deploy:
+    name: Deploy released images
+    needs: [release, publish-api, publish-web]
+    if: >-
+      always()
+      && !cancelled()
+      && needs.release.result == 'success'
+      && needs.release.outputs.releases_created == 'true'
+      && (needs.publish-api.result == 'success' || needs.publish-api.result == 'skipped')
+      && (needs.publish-web.result == 'success' || needs.publish-web.result == 'skipped')
+      && (needs.publish-api.result == 'success' || needs.publish-web.result == 'success')
+    uses: ./.github/workflows/deploy.yml
+    secrets: inherit
+    with:
+      app: ${{ needs.release.outputs.api_release_created == 'true' && needs.release.outputs.web_release_created == 'true' && 'both' || needs.release.outputs.api_release_created == 'true' && 'api' || 'web' }}
+      api_tag: ${{ needs.release.outputs.api_version }}
+      web_tag: ${{ needs.release.outputs.web_version }}

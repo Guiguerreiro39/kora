@@ -1,0 +1,26 @@
+app = "security-path-api"
+primary_region = "mad"
+
+[env]
+NODE_ENV = "production"
+PORT = "9999"
+BETTER_AUTH_URL = "https://security-path-web.fly.dev"
+CORS_ORIGINS = "https://security-path-web.fly.dev"
+
+[deploy]
+release_command = "sh -c 'node dist/src/infra/db/migrate.js && node dist/src/infra/db/seed.js'"
+
+[checks]
+
+[checks.health]
+type = "http"
+port = 9999
+path = "/health"
+method = "GET"
+interval = "15s"
+timeout = "2s"
+grace_period = "10s"
+
+[[vm]]
+size = "shared-cpu-1x"
+memory = "256mb"

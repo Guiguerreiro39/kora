@@ -1,0 +1,107 @@
+name: Deploy
+
+on:
+  workflow_dispatch:
+    inputs:
+      app:
+        description: Which Fly app to deploy
+        required: true
+        type: choice
+        options:
+          - api
+          - web
+          - both
+        default: both
+      tag:
+        description: Image tag to deploy (defaults to latest)
+        required: false
+        type: string
+  workflow_call:
+    inputs:
+      app:
+        description: Which Fly app to deploy (api, web, or both)
+        required: true
+        type: string
+      tag:
+        description: Image tag used when a component tag is omitted
+        required: false
+        type: string
+        default: latest
+      api_tag:
+        description: Image tag for security-path-api
+        required: false
+        type: string
+      web_tag:
+        description: Image tag for security-path-web
+        required: false
+        type: string
+    secrets:
+      FLY_API_TOKEN:
+        required: false
+
+permissions:
+  contents: read
+  packages: read
+
+concurrency:
+  group: deploy-${{ inputs.app }}-${{ github.repository }}
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check for FLY_API_TOKEN
+        id: token
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+        run: |
+          if [ -z "$FLY_API_TOKEN" ]; then
+            echo "::notice::FLY_API_TOKEN is not set. Skipping deploy. Add a Fly deploy token to the repository secrets after the Fly apps exist."
+            echo "present=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Checkout
+        if: steps.token.outputs.present == 'true'
+        uses: actions/checkout@v4
+
+      - name: Log in to GHCR
+        if: steps.token.outputs.present == 'true'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Setup flyctl
+        if: steps.token.outputs.present == 'true'
+        uses: superfly/flyctl-actions/setup-flyctl@master
+
+      - name: Deploy api
+        if: steps.token.outputs.present == 'true' && (inputs.app == 'api' || inputs.app == 'both')
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+          IMAGE_NAME: ghcr.io/guiguerreiro39/security-path-api
+          INPUT_API_TAG: ${{ inputs.api_tag }}
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          TAG="${INPUT_API_TAG:-${INPUT_TAG:-latest}}"
+          IMAGE="${IMAGE_NAME}:${TAG}"
+          docker pull "$IMAGE"
+          flyctl deploy --config api/fly.toml --image "$IMAGE" --local-only --ha=false
+
+      - name: Deploy web
+        if: steps.token.outputs.present == 'true' && (inputs.app == 'web' || inputs.app == 'both')
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+          IMAGE_NAME: ghcr.io/guiguerreiro39/security-path-web
+          INPUT_WEB_TAG: ${{ inputs.web_tag }}
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          TAG="${INPUT_WEB_TAG:-${INPUT_TAG:-latest}}"
+          IMAGE="${IMAGE_NAME}:${TAG}"
+          docker pull "$IMAGE"
+          flyctl deploy --config web/fly.toml --image "$IMAGE" --local-only --ha=false
