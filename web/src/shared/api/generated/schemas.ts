@@ -196,3 +196,208 @@ export const GetApiV1Progress401Response = S.Struct({
   "details": S.optional(S.Unknown)
 })
 })
+
+
+
+
+
+export const PutApiV1CompletionsStepIdParams = S.Struct({
+  "stepId": S.String.pipe(S.minLength(1))
+})
+
+export const PutApiV1CompletionsStepIdBody = S.Struct({
+  "completedAt": S.optional(S.String.pipe(S.pattern(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:?\d{2})?$/)))
+})
+
+export const PutApiV1CompletionsStepId200Response = S.Struct({
+  "view": S.Struct({
+  "phases": S.Array(S.Struct({
+  "id": S.String,
+  "number": S.Number,
+  "title": S.String,
+  "months": S.String,
+  "xpTotal": S.Number,
+  "done": S.Number,
+  "total": S.Number,
+  "isCurrent": S.Boolean,
+  "steps": S.Array(S.Struct({
+  "id": S.String,
+  "number": S.Number,
+  "title": S.String,
+  "xp": S.Number,
+  "resources": S.Array(S.Struct({
+  "title": S.String,
+  "url": S.String,
+  "domain": S.String
+})),
+  "completedAt": S.NullOr(S.String.pipe(S.pattern(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:?\d{2})?$/)))
+}))
+})),
+  "totals": S.Struct({
+  "xp": S.Number,
+  "done": S.Number,
+  "total": S.Number
+}),
+  "current": S.NullOr(S.Struct({
+  "phaseId": S.String,
+  "stepId": S.String
+})),
+  "streak": S.Struct({
+  "current": S.Number,
+  "longest": S.Number,
+  "thisWeekCounted": S.Boolean,
+  "weekClosesAt": S.String,
+  "weeks": S.Array(S.Struct({
+  "weekStart": S.String,
+  "counted": S.Boolean
+}))
+}),
+  "badges": S.Array(S.Struct({
+  "id": S.String,
+  "name": S.String,
+  "description": S.String,
+  "glyph": S.Literal('numeral', 'flag', 'award', 'bug', 'pen'),
+  "rule": S.Union(S.Struct({
+  "kind": S.Literal('firstCompletion')
+}), S.Struct({
+  "kind": S.Literal('phaseComplete'),
+  "phaseId": S.String
+}), S.Struct({
+  "kind": S.Literal('stepComplete'),
+  "stepId": S.String
+})),
+  "ruleLabel": S.String,
+  "earnedAt": S.NullOr(S.String.pipe(S.pattern(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:?\d{2})?$/))),
+  "progress": S.NullOr(S.Struct({
+  "done": S.Number,
+  "total": S.Number
+}))
+}))
+}),
+  "xpDelta": S.Number,
+  "newlyEarnedBadgeIds": S.Array(S.String),
+  "streakChanged": S.Boolean
+})
+
+export const PutApiV1CompletionsStepId401Response = S.Struct({
+  "error": S.Struct({
+  "code": S.String,
+  "message": S.String,
+  "requestId": S.String,
+  "details": S.optional(S.Unknown)
+})
+})
+
+export const PutApiV1CompletionsStepId404Response = S.Struct({
+  "error": S.Struct({
+  "code": S.String,
+  "message": S.String,
+  "requestId": S.String,
+  "details": S.optional(S.Unknown)
+})
+})
+
+export const PutApiV1CompletionsStepId422Response = S.Struct({
+  "error": S.Struct({
+  "code": S.String,
+  "message": S.String,
+  "requestId": S.String,
+  "details": S.optional(S.Unknown)
+})
+})
+
+
+
+
+
+export const DeleteApiV1CompletionsStepIdParams = S.Struct({
+  "stepId": S.String.pipe(S.minLength(1))
+})
+
+export const DeleteApiV1CompletionsStepId200Response = S.Struct({
+  "view": S.Struct({
+  "phases": S.Array(S.Struct({
+  "id": S.String,
+  "number": S.Number,
+  "title": S.String,
+  "months": S.String,
+  "xpTotal": S.Number,
+  "done": S.Number,
+  "total": S.Number,
+  "isCurrent": S.Boolean,
+  "steps": S.Array(S.Struct({
+  "id": S.String,
+  "number": S.Number,
+  "title": S.String,
+  "xp": S.Number,
+  "resources": S.Array(S.Struct({
+  "title": S.String,
+  "url": S.String,
+  "domain": S.String
+})),
+  "completedAt": S.NullOr(S.String.pipe(S.pattern(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:?\d{2})?$/)))
+}))
+})),
+  "totals": S.Struct({
+  "xp": S.Number,
+  "done": S.Number,
+  "total": S.Number
+}),
+  "current": S.NullOr(S.Struct({
+  "phaseId": S.String,
+  "stepId": S.String
+})),
+  "streak": S.Struct({
+  "current": S.Number,
+  "longest": S.Number,
+  "thisWeekCounted": S.Boolean,
+  "weekClosesAt": S.String,
+  "weeks": S.Array(S.Struct({
+  "weekStart": S.String,
+  "counted": S.Boolean
+}))
+}),
+  "badges": S.Array(S.Struct({
+  "id": S.String,
+  "name": S.String,
+  "description": S.String,
+  "glyph": S.Literal('numeral', 'flag', 'award', 'bug', 'pen'),
+  "rule": S.Union(S.Struct({
+  "kind": S.Literal('firstCompletion')
+}), S.Struct({
+  "kind": S.Literal('phaseComplete'),
+  "phaseId": S.String
+}), S.Struct({
+  "kind": S.Literal('stepComplete'),
+  "stepId": S.String
+})),
+  "ruleLabel": S.String,
+  "earnedAt": S.NullOr(S.String.pipe(S.pattern(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:?\d{2})?$/))),
+  "progress": S.NullOr(S.Struct({
+  "done": S.Number,
+  "total": S.Number
+}))
+}))
+}),
+  "xpDelta": S.Number,
+  "newlyEarnedBadgeIds": S.Array(S.String),
+  "streakChanged": S.Boolean
+})
+
+export const DeleteApiV1CompletionsStepId401Response = S.Struct({
+  "error": S.Struct({
+  "code": S.String,
+  "message": S.String,
+  "requestId": S.String,
+  "details": S.optional(S.Unknown)
+})
+})
+
+export const DeleteApiV1CompletionsStepId404Response = S.Struct({
+  "error": S.Struct({
+  "code": S.String,
+  "message": S.String,
+  "requestId": S.String,
+  "details": S.optional(S.Unknown)
+})
+})

@@ -121,3 +121,213 @@ describe("get /api/v1/progress", () => {
     expect(doc.components?.schemas?.ProgressView).toBeDefined();
   });
 });
+
+const SSRF_STEP_ID = "apprentice-ssrf";
+const XXE_STEP_ID = "apprentice-xxe";
+const MOCKUP_COMPLETED_AT = new Date("2026-11-19T12:00:00.000Z");
+
+async function seedMockupState(ctx: Awaited<ReturnType<typeof createTestApp>>) {
+  const seeded = await ctx.seedUser({ email: "learner@example.com" });
+  await ctx.container.db.insert(completion).values(
+    FIRST_EIGHT_P1_STEP_IDS.map(stepId => ({
+      stepId,
+      completedAt: MOCKUP_COMPLETED_AT,
+    })),
+  );
+  return seeded;
+}
+
+async function requestCompletion(
+  ctx: Awaited<ReturnType<typeof createTestApp>>,
+  method: "PUT" | "DELETE",
+  stepId: string,
+  options?: { cookieHeaders?: Record<string, string>; body?: unknown },
+) {
+  const headers = new Headers(options?.cookieHeaders);
+  const init: RequestInit = { method, headers };
+  if (options?.body !== undefined) {
+    headers.set("Content-Type", "application/json");
+    init.body = JSON.stringify(options.body);
+  }
+  return ctx.app.request(`/api/v1/completions/${stepId}`, init);
+}
+
+describe("put and delete /api/v1/completions/{stepId}", () => {
+  const cleanups: Array<() => Promise<void>> = [];
+
+  afterEach(async () => {
+    while (cleanups.length > 0) {
+      await cleanups.pop()?.();
+    }
+  });
+
+  it("returns 401 without a session", async () => {
+    const ctx = await createTestApp();
+    cleanups.push(ctx.cleanup);
+
+    const putRes = await requestCompletion(ctx, "PUT", SSRF_STEP_ID);
+    expect(putRes.status).toBe(401);
+    expect(await putRes.json()).toMatchObject({
+      error: {
+        code: "UNAUTHORIZED",
+        message: expect.any(String),
+        requestId: expect.any(String),
+      },
+    });
+
+    const deleteRes = await requestCompletion(ctx, "DELETE", SSRF_STEP_ID);
+    expect(deleteRes.status).toBe(401);
+    expect(await deleteRes.json()).toMatchObject({
+      error: {
+        code: "UNAUTHORIZED",
+        message: expect.any(String),
+        requestId: expect.any(String),
+      },
+    });
+  });
+
+  it("returns 404 for an unknown stepId", async () => {
+    const ctx = await createTestApp();
+    cleanups.push(ctx.cleanup);
+    const seeded = await ctx.seedUser({ email: "learner@example.com" });
+
+    const putRes = await requestCompletion(ctx, "PUT", "not-a-real-step", {
+      cookieHeaders: seeded.cookieHeaders,
+    });
+    expect(putRes.status).toBe(404);
+    expect(await putRes.json()).toMatchObject({
+      error: { code: "NOT_FOUND", requestId: expect.any(String) },
+    });
+
+    const deleteRes = await requestCompletion(ctx, "DELETE", "not-a-real-step", {
+      cookieHeaders: seeded.cookieHeaders,
+    });
+    expect(deleteRes.status).toBe(404);
+    expect(await deleteRes.json()).toMatchObject({
+      error: { code: "NOT_FOUND", requestId: expect.any(String) },
+    });
+  });
+
+  it("puts step 9 on the mockup state and returns xpDelta 50, totals 450 and 9/48, and current step 10", async () => {
+    const ctx = await createTestApp();
+    cleanups.push(ctx.cleanup);
+    const seeded = await seedMockupState(ctx);
+
+    const res = await requestCompletion(ctx, "PUT", SSRF_STEP_ID, {
+      cookieHeaders: seeded.cookieHeaders,
+    });
+    expect(res.status).toBe(200);
+    const body = await res.json() as {
+      xpDelta: number;
+      newlyEarnedBadgeIds: unknown;
+      streakChanged: boolean;
+      view: {
+        totals: { xp: number; done: number; total: number };
+        current: { phaseId: string; stepId: string } | null;
+        phases: Array<{ steps: Array<{ id: string; completedAt: string | null }> }>;
+      };
+    };
+    expect(body.xpDelta).toBe(50);
+    expect(body.newlyEarnedBadgeIds).toEqual([]);
+    expect(body.streakChanged).toBe(false);
+    expect(body.view.totals).toEqual({ xp: 450, done: 9, total: 48 });
+    expect(body.view.current).toEqual({
+      phaseId: "p1-learn-the-attacks",
+      stepId: XXE_STEP_ID,
+    });
+    const stored = body.view.phases[0].steps.find(step => step.id === SSRF_STEP_ID)?.completedAt;
+
+    const second = await requestCompletion(ctx, "PUT", SSRF_STEP_ID, {
+      cookieHeaders: seeded.cookieHeaders,
+    });
+    expect(second.status).toBe(200);
+    const secondBody = await second.json() as {
+      xpDelta: number;
+      view: {
+        totals: { xp: number; done: number; total: number };
+        phases: Array<{ steps: Array<{ id: string; completedAt: string | null }> }>;
+      };
+    };
+    expect(secondBody.xpDelta).toBe(0);
+    expect(secondBody.view.totals).toEqual({ xp: 450, done: 9, total: 48 });
+    expect(secondBody.view.phases[0].steps.find(step => step.id === SSRF_STEP_ID)?.completedAt).toBe(stored);
+  });
+
+  it("deletes step 9, restores the mockup, and treats a second delete as a 200 no-op", async () => {
+    const ctx = await createTestApp();
+    cleanups.push(ctx.cleanup);
+    const seeded = await seedMockupState(ctx);
+    await requestCompletion(ctx, "PUT", SSRF_STEP_ID, { cookieHeaders: seeded.cookieHeaders });
+
+    const res = await requestCompletion(ctx, "DELETE", SSRF_STEP_ID, {
+      cookieHeaders: seeded.cookieHeaders,
+    });
+    expect(res.status).toBe(200);
+    const body = await res.json() as {
+      xpDelta: number;
+      newlyEarnedBadgeIds: unknown;
+      streakChanged: boolean;
+      view: {
+        totals: { xp: number; done: number; total: number };
+        current: { phaseId: string; stepId: string } | null;
+      };
+    };
+    expect(body.xpDelta).toBe(-50);
+    expect(body.newlyEarnedBadgeIds).toEqual([]);
+    expect(body.streakChanged).toBe(false);
+    expect(body.view.totals).toEqual({ xp: 400, done: 8, total: 48 });
+    expect(body.view.current).toEqual({
+      phaseId: "p1-learn-the-attacks",
+      stepId: SSRF_STEP_ID,
+    });
+
+    const second = await requestCompletion(ctx, "DELETE", SSRF_STEP_ID, {
+      cookieHeaders: seeded.cookieHeaders,
+    });
+    expect(second.status).toBe(200);
+    const secondBody = await second.json() as { xpDelta: number; view: { totals: { xp: number; done: number; total: number } } };
+    expect(secondBody.xpDelta).toBe(0);
+    expect(secondBody.view.totals).toEqual({ xp: 400, done: 8, total: 48 });
+  });
+
+  it("stores a past completedAt exactly and returns 422 for a future completedAt", async () => {
+    const ctx = await createTestApp();
+    cleanups.push(ctx.cleanup);
+    const seeded = await seedMockupState(ctx);
+    const past = "2026-11-19T11:00:00.000Z";
+    const future = new Date(Date.now() + 60 * 60 * 1000).toISOString();
+
+    const stored = await requestCompletion(ctx, "PUT", SSRF_STEP_ID, {
+      cookieHeaders: seeded.cookieHeaders,
+      body: { completedAt: past },
+    });
+    expect(stored.status).toBe(200);
+    const storedBody = await stored.json() as {
+      view: { phases: Array<{ steps: Array<{ id: string; completedAt: string | null }> }> };
+    };
+    expect(storedBody.view.phases[0].steps.find(step => step.id === SSRF_STEP_ID)?.completedAt).toBe(past);
+
+    const rejected = await requestCompletion(ctx, "PUT", SSRF_STEP_ID, {
+      cookieHeaders: seeded.cookieHeaders,
+      body: { completedAt: future },
+    });
+    expect(rejected.status).toBe(422);
+    expect(await rejected.json()).toMatchObject({
+      error: { code: "VALIDATION_ERROR", requestId: expect.any(String) },
+    });
+  });
+
+  it("registers the completion routes and CompletionResult in /doc", async () => {
+    const ctx = await createTestApp();
+    cleanups.push(ctx.cleanup);
+    const res = await ctx.app.request("/doc");
+    expect(res.status).toBe(200);
+    const doc = await res.json() as {
+      paths?: Record<string, { put?: unknown; delete?: unknown }>;
+      components?: { schemas?: Record<string, unknown> };
+    };
+    expect(doc.paths?.["/api/v1/completions/{stepId}"]?.put).toBeDefined();
+    expect(doc.paths?.["/api/v1/completions/{stepId}"]?.delete).toBeDefined();
+    expect(doc.components?.schemas?.CompletionResult).toBeDefined();
+  });
+});

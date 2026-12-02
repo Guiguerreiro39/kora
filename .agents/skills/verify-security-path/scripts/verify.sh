@@ -30,7 +30,7 @@ Usage: verify.sh <command> [args]
 Commands:
   launch            Migrate, seed, and start api (:9999) and web (:3001)
   doctor            Read-only check of api/web pids, ports, and endpoints
-  drive <feature>   Run feature check: login-page | session-redirect | sign-in | home | roadmap
+  drive <feature>   Run feature check: login-page | session-redirect | sign-in | home | roadmap | completions
   cleanup           Stop recorded api/web process groups and remove state DB/pids
 EOF
   exit 2
@@ -558,6 +558,184 @@ PY
 }
 
 
+drive_completions() {
+  local run_dir="$1"
+  mkdir -p "$STATE_DIR"
+  local cookie_jar="${STATE_DIR}/cookies.txt"
+  local raw_sign_in="${STATE_DIR}/sign-in.raw.json"
+  rm -f "$cookie_jar" "$raw_sign_in"
+
+  local sign_in_body=""
+  sign_in_body="$(printf '{"email":"%s","password":"%s"}' "$LEARNER_EMAIL" "$LEARNER_PASSWORD")"
+
+  local sign_in_code=""
+  sign_in_code="$(curl -sS \
+    -c "$cookie_jar" \
+    -H "Content-Type: application/json" \
+    -H "Origin: ${WEB_URL}" \
+    -d "$sign_in_body" \
+    -o "$raw_sign_in" \
+    -w '%{http_code}' \
+    "${WEB_URL}/api/auth/sign-in/email")" || { rm -f "$raw_sign_in"; return 1; }
+  rm -f "$raw_sign_in"
+
+  if [[ "$sign_in_code" != "200" ]]; then
+    echo "FAIL: POST ${WEB_URL}/api/auth/sign-in/email returned HTTP ${sign_in_code}" >&2
+    return 1
+  fi
+
+  local unauth_code=""
+  unauth_code="$(curl -sS \
+    -o "${run_dir}/unauth.json" \
+    -w '%{http_code}' \
+    -X PUT \
+    "${API_URL}/api/v1/completions/apprentice-sql-injection")" || return 1
+  if [[ "$unauth_code" != "401" ]]; then
+    echo "FAIL: unauthenticated PUT returned HTTP ${unauth_code} (expected 401)" >&2
+    return 1
+  fi
+
+  local unknown_code=""
+  unknown_code="$(curl -sS \
+    -b "$cookie_jar" \
+    -o "${run_dir}/unknown.json" \
+    -w '%{http_code}' \
+    -X PUT \
+    "${API_URL}/api/v1/completions/not-a-real-step")" || return 1
+  if [[ "$unknown_code" != "404" ]]; then
+    echo "FAIL: unknown stepId PUT returned HTTP ${unknown_code} (expected 404)" >&2
+    return 1
+  fi
+
+  local first_code=""
+  first_code="$(curl -sS \
+    -b "$cookie_jar" \
+    -o "${run_dir}/put-1.json" \
+    -w '%{http_code}' \
+    -X PUT \
+    "${API_URL}/api/v1/completions/apprentice-sql-injection")" || return 1
+  if [[ "$first_code" != "200" ]]; then
+    echo "FAIL: first PUT returned HTTP ${first_code}" >&2
+    return 1
+  fi
+
+  local second_code=""
+  second_code="$(curl -sS \
+    -b "$cookie_jar" \
+    -o "${run_dir}/put-2.json" \
+    -w '%{http_code}' \
+    -X PUT \
+    "${API_URL}/api/v1/completions/apprentice-sql-injection")" || return 1
+  if [[ "$second_code" != "200" ]]; then
+    echo "FAIL: second PUT returned HTTP ${second_code}" >&2
+    return 1
+  fi
+
+  local future=""
+  future="$(python3 -c 'from datetime import datetime, timedelta, timezone; print((datetime.now(timezone.utc)+timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M:%S.000Z"))')"
+  local future_code=""
+  future_code="$(curl -sS \
+    -b "$cookie_jar" \
+    -H "Content-Type: application/json" \
+    -d "{\"completedAt\":\"${future}\"}" \
+    -o "${run_dir}/future.json" \
+    -w '%{http_code}' \
+    -X PUT \
+    "${API_URL}/api/v1/completions/apprentice-sql-injection")" || return 1
+  if [[ "$future_code" != "422" ]]; then
+    echo "FAIL: future completedAt PUT returned HTTP ${future_code} (expected 422)" >&2
+    return 1
+  fi
+
+  local del1_code=""
+  del1_code="$(curl -sS \
+    -b "$cookie_jar" \
+    -o "${run_dir}/delete-1.json" \
+    -w '%{http_code}' \
+    -X DELETE \
+    "${API_URL}/api/v1/completions/apprentice-sql-injection")" || return 1
+  if [[ "$del1_code" != "200" ]]; then
+    echo "FAIL: first DELETE returned HTTP ${del1_code}" >&2
+    return 1
+  fi
+
+  local del2_code=""
+  del2_code="$(curl -sS \
+    -b "$cookie_jar" \
+    -o "${run_dir}/delete-2.json" \
+    -w '%{http_code}' \
+    -X DELETE \
+    "${API_URL}/api/v1/completions/apprentice-sql-injection")" || return 1
+  if [[ "$del2_code" != "200" ]]; then
+    echo "FAIL: second DELETE returned HTTP ${del2_code}" >&2
+    return 1
+  fi
+
+  python3 - "$run_dir" <<'PY'
+import json, sys
+from pathlib import Path
+run = Path(sys.argv[1])
+
+def load(name):
+    return json.loads((run / name).read_text())
+
+unauth = load("unauth.json")
+if unauth.get("error", {}).get("code") != "UNAUTHORIZED":
+    print(f"FAIL: unauth body {unauth}", file=sys.stderr)
+    sys.exit(1)
+
+unknown = load("unknown.json")
+if unknown.get("error", {}).get("code") != "NOT_FOUND":
+    print(f"FAIL: unknown body {unknown}", file=sys.stderr)
+    sys.exit(1)
+
+first = load("put-1.json")
+if first.get("xpDelta") != 50 or first.get("view", {}).get("totals") != {"xp": 50, "done": 1, "total": 48}:
+    print(f"FAIL: first PUT {first.get('xpDelta')} {first.get('view', {}).get('totals')}", file=sys.stderr)
+    sys.exit(1)
+if first.get("newlyEarnedBadgeIds") != [] or first.get("streakChanged") is not False:
+    print(f"FAIL: first PUT placeholder fields {first}", file=sys.stderr)
+    sys.exit(1)
+stored = None
+for step in first["view"]["phases"][0]["steps"]:
+    if step["id"] == "apprentice-sql-injection":
+        stored = step["completedAt"]
+        break
+if not stored:
+    print("FAIL: first PUT did not store completedAt", file=sys.stderr)
+    sys.exit(1)
+
+second = load("put-2.json")
+if second.get("xpDelta") != 0 or second.get("view", {}).get("totals") != {"xp": 50, "done": 1, "total": 48}:
+    print(f"FAIL: second PUT {second.get('xpDelta')} {second.get('view', {}).get('totals')}", file=sys.stderr)
+    sys.exit(1)
+second_date = None
+for step in second["view"]["phases"][0]["steps"]:
+    if step["id"] == "apprentice-sql-injection":
+        second_date = step["completedAt"]
+        break
+if second_date != stored:
+    print(f"FAIL: second PUT changed completedAt from {stored} to {second_date}", file=sys.stderr)
+    sys.exit(1)
+
+future = load("future.json")
+if future.get("error", {}).get("code") != "VALIDATION_ERROR":
+    print(f"FAIL: future body {future}", file=sys.stderr)
+    sys.exit(1)
+
+delete1 = load("delete-1.json")
+if delete1.get("xpDelta") != -50 or delete1.get("view", {}).get("totals") != {"xp": 0, "done": 0, "total": 48}:
+    print(f"FAIL: first DELETE {delete1.get('xpDelta')} {delete1.get('view', {}).get('totals')}", file=sys.stderr)
+    sys.exit(1)
+
+delete2 = load("delete-2.json")
+if delete2.get("xpDelta") != 0 or delete2.get("view", {}).get("totals") != {"xp": 0, "done": 0, "total": 48}:
+    print(f"FAIL: second DELETE {delete2.get('xpDelta')} {delete2.get('view', {}).get('totals')}", file=sys.stderr)
+    sys.exit(1)
+PY
+}
+
+
 cmd_drive() {
   local feature="${1:-}"
   if [[ -z "$feature" ]]; then
@@ -565,9 +743,9 @@ cmd_drive() {
   fi
 
   case "$feature" in
-    login-page|session-redirect|sign-in|home|roadmap) ;;
+    login-page|session-redirect|sign-in|home|roadmap|completions) ;;
     *)
-      echo "ERROR: Unknown feature '${feature}'. Expected: login-page, session-redirect, sign-in, home, or roadmap." >&2
+      echo "ERROR: Unknown feature '${feature}'. Expected: login-page, session-redirect, sign-in, home, roadmap, or completions." >&2
       exit 2
       ;;
   esac
@@ -594,6 +772,9 @@ cmd_drive() {
       ;;
     roadmap)
       drive_roadmap "$run_dir" || rc=$?
+      ;;
+    completions)
+      drive_completions "$run_dir" || rc=$?
       ;;
   esac
 
