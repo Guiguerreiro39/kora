@@ -5,10 +5,7 @@
  * OpenAPI spec version: 1.0.0
  */
 
-/**
- * @nullable
- */
-export type CurrentStep = {
+export interface CurrentStep {
   phaseId: string;
   stepId: string;
-} | null;
+}

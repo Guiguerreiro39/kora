@@ -26,7 +26,14 @@
             "$ref": "#/components/schemas/ProgressTotals"
           },
           "current": {
-            "$ref": "#/components/schemas/CurrentStep"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CurrentStep"
+              },
+              {
+                "nullable": true
+              }
+            ]
           },
           "streak": {
             "$ref": "#/components/schemas/StreakView"
@@ -168,7 +175,6 @@
       },
       "CurrentStep": {
         "type": "object",
-        "nullable": true,
         "properties": {
           "phaseId": {
             "type": "string"
@@ -261,7 +267,14 @@
             "format": "date-time"
           },
           "progress": {
-            "$ref": "#/components/schemas/BadgeProgress"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BadgeProgress"
+              },
+              {
+                "nullable": true
+              }
+            ]
           }
         },
         "required": [
@@ -331,7 +344,6 @@
       },
       "BadgeProgress": {
         "type": "object",
-        "nullable": true,
         "properties": {
           "done": {
             "type": "integer"

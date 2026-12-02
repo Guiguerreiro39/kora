@@ -1,43 +1,7 @@
-import type { BadgeDef, PhaseId, Roadmap, StepId } from "./roadmap";
-import type { BadgeView, Completion, CurrentStep, PhaseView, ProgressView, StepView } from "./types";
+import type { Roadmap, StepId } from "./roadmap";
+import type { Completion, CurrentStep, PhaseView, ProgressView, StepView } from "./types";
+import { deriveBadges } from "./badges";
 import { deriveStreak } from "./streak";
-
-function resolveBadgeDetails(
-  badge: BadgeDef,
-  phaseById: ReadonlyMap<PhaseId, PhaseView>,
-  stepTitleById: ReadonlyMap<StepId, string>,
-): Pick<BadgeView, "rule" | "ruleLabel" | "progress"> {
-  switch (badge.rule.kind) {
-    case "firstCompletion":
-      return {
-        rule: { ...badge.rule },
-        ruleLabel: "First Step",
-        progress: null,
-      };
-    case "phaseComplete": {
-      const phase = phaseById.get(badge.rule.phaseId);
-      if (!phase) {
-        throw new Error(`Unknown Phase id "${badge.rule.phaseId}" in Badge "${badge.id}"`);
-      }
-      return {
-        rule: { ...badge.rule },
-        ruleLabel: `Phase ${phase.number}`,
-        progress: { done: phase.done, total: phase.total },
-      };
-    }
-    case "stepComplete": {
-      const stepTitle = stepTitleById.get(badge.rule.stepId);
-      if (stepTitle === undefined) {
-        throw new Error(`Unknown Step id "${badge.rule.stepId}" in Badge "${badge.id}"`);
-      }
-      return {
-        rule: { ...badge.rule },
-        ruleLabel: stepTitle,
-        progress: null,
-      };
-    }
-  }
-}
 
 export function deriveProgress(
   roadmap: Roadmap,
@@ -55,8 +19,6 @@ export function deriveProgress(
   let totalSteps = 0;
 
   const phases: PhaseView[] = [];
-  const phaseById = new Map<PhaseId, PhaseView>();
-  const stepTitleById = new Map<StepId, string>();
   const knownCompletedAts: Date[] = [];
 
   for (const [phaseIndex, phase] of roadmap.phases.entries()) {
@@ -65,7 +27,6 @@ export function deriveProgress(
     const steps: StepView[] = [];
 
     for (const [stepIndex, step] of phase.steps.entries()) {
-      stepTitleById.set(step.id, step.title);
       phaseXpTotal += step.xp;
 
       const completion = completionByStepId.get(step.id);
@@ -108,17 +69,7 @@ export function deriveProgress(
     };
 
     phases.push(phaseView);
-    phaseById.set(phase.id, phaseView);
   }
-
-  const badges: BadgeView[] = roadmap.badges.map(badge => ({
-    id: badge.id,
-    name: badge.name,
-    description: badge.description,
-    glyph: badge.glyph,
-    earnedAt: null,
-    ...resolveBadgeDetails(badge, phaseById, stepTitleById),
-  }));
 
   return {
     phases,
@@ -129,6 +80,6 @@ export function deriveProgress(
     },
     current,
     streak: deriveStreak(knownCompletedAts, now),
-    badges,
+    badges: deriveBadges(roadmap, completionByStepId),
   };
 }

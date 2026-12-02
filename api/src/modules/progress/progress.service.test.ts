@@ -326,3 +326,56 @@ describe("streakChanged", () => {
     expect(result.streakChanged).toBe(false);
   });
 });
+
+describe("newlyEarnedBadgeIds", () => {
+  const phase1StepIds = roadmap.phases[0].steps.map(step => step.id);
+  const lastPhase1StepId = phase1StepIds[phase1StepIds.length - 1];
+  const bscp = "pass-bscp-exam" as StepId;
+
+  function serviceWith(initial: Completion[]) {
+    return createProgressService({ roadmap, completions: createFakeCompletionRepository(initial) });
+  }
+
+  function phase1Completions(count: number): Completion[] {
+    return phase1StepIds.slice(0, count).map(stepId => ({ stepId, completedAt }));
+  }
+
+  it("the first tick ever earns First Step with the Completion date", async () => {
+    const result = await serviceWith([]).tick(phase1StepIds[0], now);
+
+    expect(result.newlyEarnedBadgeIds).toEqual(["first-step"]);
+    expect(result.view.badges.find(b => b.id === "first-step")?.earnedAt).toBe(now.toISOString());
+  });
+
+  it("ticking another Step after the first earns nothing", async () => {
+    const result = await serviceWith(phase1Completions(1)).tick(phase1StepIds[1], now);
+
+    expect(result.newlyEarnedBadgeIds).toEqual([]);
+  });
+
+  it("ticking the last Phase 1 Step earns the Phase Badge and moves current to Phase 2 Step 1", async () => {
+    const result = await serviceWith(phase1Completions(27)).tick(lastPhase1StepId, now);
+
+    expect(result.newlyEarnedBadgeIds).toEqual(["learned-the-attacks"]);
+    expect(result.view.current).toEqual({ phaseId: "p2-prove-it", stepId: "finish-practitioner-labs" });
+  });
+
+  it("ticking Pass the BSCP exam earns the milestone Badge", async () => {
+    const result = await serviceWith(phase1Completions(1)).tick(bscp, now);
+
+    expect(result.newlyEarnedBadgeIds).toEqual(["bscp-passed"]);
+  });
+
+  it("untick locks the Phase Badge at 27/28 and re-tick earns it again with the new date", async () => {
+    const service = serviceWith(phase1Completions(28));
+
+    const unticked = await service.untick(lastPhase1StepId, now);
+    const locked = unticked.view.badges.find(b => b.id === "learned-the-attacks");
+    expect(unticked.newlyEarnedBadgeIds).toEqual([]);
+    expect(locked).toMatchObject({ earnedAt: null, progress: { done: 27, total: 28 } });
+
+    const reticked = await service.tick(lastPhase1StepId, now);
+    expect(reticked.newlyEarnedBadgeIds).toEqual(["learned-the-attacks"]);
+    expect(reticked.view.badges.find(b => b.id === "learned-the-attacks")?.earnedAt).toBe(now.toISOString());
+  });
+});

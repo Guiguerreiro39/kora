@@ -374,4 +374,15 @@ describe("put and delete /api/v1/completions/{stepId}", () => {
     expect(doc.paths?.["/api/v1/completions/{stepId}"]?.delete).toBeDefined();
     expect(doc.components?.schemas?.CompletionResult).toBeDefined();
   });
+
+  it("keeps the BadgeProgress and CurrentStep components non-nullable", async () => {
+    const ctx = await createTestApp();
+    cleanups.push(ctx.cleanup);
+    const res = await ctx.app.request("/doc");
+    const doc = await res.json() as { components?: { schemas?: Record<string, { nullable?: boolean }> } };
+
+    expect(doc.components?.schemas?.BadgeProgress).toBeDefined();
+    expect(doc.components?.schemas?.BadgeProgress.nullable).toBeUndefined();
+    expect(doc.components?.schemas?.CurrentStep.nullable).toBeUndefined();
+  });
 });

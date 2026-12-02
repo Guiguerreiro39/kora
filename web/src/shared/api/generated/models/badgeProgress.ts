@@ -5,10 +5,7 @@
  * OpenAPI spec version: 1.0.0
  */
 
-/**
- * @nullable
- */
-export type BadgeProgress = {
+export interface BadgeProgress {
   done: number;
   total: number;
-} | null;
+}
