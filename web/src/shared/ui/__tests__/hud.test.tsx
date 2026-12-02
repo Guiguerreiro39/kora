@@ -29,6 +29,21 @@ describe("hud", () => {
     expect(status).toHaveTextContent("+50 XP");
     expect(screen.getAllByRole("status")).toHaveLength(1);
     expect(screen.getByRole("button", { name: "Undo" })).toHaveClass("h-[var(--hit)]");
+    expect(status).not.toHaveTextContent(/streak/i);
+  });
+
+  it("adds a Streak segment when streakChanged, with a mono count", () => {
+    const { container } = render(
+      <Hud item={{ ...item, streakCurrent: 5 }} onDismiss={vi.fn()} onUndo={vi.fn()} />,
+    );
+
+    const status = screen.getByRole("status");
+    expect(container.querySelector('[aria-live="polite"]')).toContainElement(status);
+    expect(status).toHaveTextContent("Step 9 done");
+    expect(status).toHaveTextContent("+50 XP");
+    expect(status).toHaveTextContent("Streak 5 weeks");
+    const count = status.querySelector("span.font-mono");
+    expect(count).toHaveTextContent("5");
   });
 
   it("calls onUndo when Undo is pressed", () => {

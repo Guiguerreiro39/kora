@@ -7,6 +7,7 @@ export interface HudItem {
   id: number;
   message: string;
   accent?: string;
+  streakCurrent?: number;
 }
 
 export interface HudProps {
@@ -91,6 +92,15 @@ function HudPill({ item, onUndo, onDismiss }: HudPillProps) {
       {item.accent ? (
         <span className="text-hud-accent shrink-0 font-mono font-medium tracking-normal tabular-nums">
           {item.accent}
+        </span>
+      ) : null}
+      {typeof item.streakCurrent === "number" ? (
+        <span className="min-w-0 truncate">
+          Streak{" "}
+          <span className="font-mono font-medium tracking-normal tabular-nums">
+            {item.streakCurrent}
+          </span>{" "}
+          weeks
         </span>
       ) : null}
       <button

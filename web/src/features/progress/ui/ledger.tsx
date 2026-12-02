@@ -1,13 +1,18 @@
 import { useSessionFeedback } from "@/features/progress/model/session-feedback";
+import { WeekStrip } from "@/features/streak/ui/week-strip";
 import type { ProgressTotals } from "@/shared/api/generated/models/progressTotals";
+import type { StreakView } from "@/shared/api/generated/models/streakView";
+import { formatWeekClose } from "@/shared/lib/format";
 import { cn } from "@/shared/lib/utils";
 
 export interface LedgerProps {
   totals: ProgressTotals;
+  streak: StreakView;
 }
 
-export function Ledger({ totals }: LedgerProps) {
+export function Ledger({ totals, streak }: LedgerProps) {
   const { gain } = useSessionFeedback();
+  const { weekday, time } = formatWeekClose(streak.weekClosesAt);
 
   return (
     <aside
@@ -25,11 +30,34 @@ export function Ledger({ totals }: LedgerProps) {
           {totals.xp}
           {gain !== null ? <span className="ml-1.5">+{gain}</span> : null}
         </dd>
+        <dt className="border-rule text-graphite border-b py-[9px] text-sm">Streak</dt>
+        <dd className="border-rule text-ink border-b py-[9px] text-right text-sm">
+          <span className="font-mono font-medium tracking-normal tabular-nums">
+            {streak.current}
+          </span>{" "}
+          weeks
+        </dd>
+        <dt className="border-rule text-graphite border-b py-[9px] text-sm">Longest Streak</dt>
+        <dd className="border-rule text-ink border-b py-[9px] text-right text-sm">
+          <span className="font-mono font-medium tracking-normal tabular-nums">
+            {streak.longest}
+          </span>{" "}
+          weeks
+        </dd>
         <dt className="border-rule text-graphite border-b py-[9px] text-sm">Roadmap</dt>
         <dd className="border-rule text-ink border-b py-[9px] text-right font-mono text-sm font-medium tracking-normal tabular-nums">
           {totals.done}/{totals.total}
         </dd>
       </dl>
+      <div className="mt-6">
+        <h2 className="text-ink mb-2 text-sm font-semibold">Last 12 weeks</h2>
+        <WeekStrip streak={streak} />
+        <p className="text-graphite mt-2 text-sm text-pretty">
+          {streak.thisWeekCounted
+            ? "This week counts."
+            : `Nothing ticked this week yet. Closes ${weekday} ${time}.`}
+        </p>
+      </div>
     </aside>
   );
 }

@@ -30,7 +30,7 @@ Usage: verify.sh <command> [args]
 Commands:
   launch            Migrate, seed, and start api (:9999) and web (:3001)
   doctor            Read-only check of api/web pids, ports, and endpoints
-  drive <feature>   Run feature check: login-page | session-redirect | sign-in | home | roadmap | completions | tick-undo
+  drive <feature>   Run feature check: login-page | session-redirect | sign-in | home | roadmap | completions | tick-undo | streak
   cleanup           Stop recorded api/web process groups and remove state DB/pids
 EOF
   exit 2
@@ -875,6 +875,127 @@ PY
   return "$rc"
 }
 
+drive_streak() {
+  local run_dir="$1"
+  mkdir -p "$STATE_DIR"
+  local cookie_jar="${STATE_DIR}/cookies.txt"
+  local raw_sign_in="${STATE_DIR}/sign-in.raw.json"
+  rm -f "$cookie_jar" "$raw_sign_in"
+
+  local sign_in_body=""
+  sign_in_body="$(printf '{"email":"%s","password":"%s"}' "$LEARNER_EMAIL" "$LEARNER_PASSWORD")"
+  local sign_in_code=""
+  sign_in_code="$(curl -sS \
+    -c "$cookie_jar" \
+    -H "Content-Type: application/json" \
+    -H "Origin: ${WEB_URL}" \
+    -d "$sign_in_body" \
+    -o "$raw_sign_in" \
+    -w '%{http_code}' \
+    "${WEB_URL}/api/auth/sign-in/email")" || { rm -f "$raw_sign_in"; return 1; }
+  rm -f "$raw_sign_in"
+  if [[ "$sign_in_code" != "200" ]]; then
+    echo "FAIL: POST ${WEB_URL}/api/auth/sign-in/email returned HTTP ${sign_in_code}" >&2
+    return 1
+  fi
+
+  local step_url="${WEB_URL}/api/v1/completions/apprentice-sql-injection"
+  curl -sS -b "$cookie_jar" -H "Content-Type: application/json" -H "Origin: ${WEB_URL}" \
+    -o /dev/null -X DELETE "$step_url" || true
+
+  local progress_code=""
+  progress_code="$(curl -sS \
+    -b "$cookie_jar" \
+    -o "${run_dir}/progress-before.json" \
+    -w '%{http_code}' \
+    "${API_URL}/api/v1/progress")" || return 1
+  if [[ "$progress_code" != "200" ]]; then
+    echo "FAIL: GET progress before tick returned HTTP ${progress_code}" >&2
+    return 1
+  fi
+
+  local tick_code=""
+  tick_code="$(curl -sS \
+    -b "$cookie_jar" \
+    -H "Content-Type: application/json" \
+    -H "Origin: ${WEB_URL}" \
+    -d '{}' \
+    -o "${run_dir}/first-tick.json" \
+    -w '%{http_code}' \
+    -X PUT \
+    "$step_url")" || return 1
+  if [[ "$tick_code" != "200" ]]; then
+    echo "FAIL: first tick returned HTTP ${tick_code}" >&2
+    return 1
+  fi
+
+  local again_code=""
+  again_code="$(curl -sS \
+    -b "$cookie_jar" \
+    -H "Content-Type: application/json" \
+    -H "Origin: ${WEB_URL}" \
+    -d '{}' \
+    -o "${run_dir}/second-tick.json" \
+    -w '%{http_code}' \
+    -X PUT \
+    "$step_url")" || return 1
+  if [[ "$again_code" != "200" ]]; then
+    echo "FAIL: second tick returned HTTP ${again_code}" >&2
+    return 1
+  fi
+
+  python3 - "$run_dir" <<'PY' || return 1
+import json, sys
+from datetime import datetime
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+run = Path(sys.argv[1])
+
+def load(name):
+    return json.loads((run / name).read_text())
+
+before = load("progress-before.json")
+streak = before.get("streak") or {}
+weeks = streak.get("weeks") or []
+if len(weeks) != 12:
+    print(f"FAIL: expected 12 weeks, got {len(weeks)}", file=sys.stderr)
+    sys.exit(1)
+if streak.get("thisWeekCounted") is not False:
+    print(f"FAIL: fresh seed thisWeekCounted={streak.get('thisWeekCounted')}", file=sys.stderr)
+    sys.exit(1)
+closes = datetime.fromisoformat(streak["weekClosesAt"].replace("Z", "+00:00")).astimezone(
+    ZoneInfo("Europe/Lisbon")
+)
+if closes.weekday() != 0 or closes.hour != 0 or closes.minute != 0 or closes.second != 0:
+    print(f"FAIL: weekClosesAt is not Monday 00:00 Lisbon: {closes.isoformat()}", file=sys.stderr)
+    sys.exit(1)
+
+first = load("first-tick.json")
+if first.get("streakChanged") is not True:
+    print(f"FAIL: first tick streakChanged={first.get('streakChanged')}", file=sys.stderr)
+    sys.exit(1)
+after = first.get("view", {}).get("streak") or {}
+if after.get("thisWeekCounted") is not True or after.get("current") < 1:
+    print(f"FAIL: first tick streak {after}", file=sys.stderr)
+    sys.exit(1)
+if len(after.get("weeks") or []) != 12 or not after["weeks"][-1]["counted"]:
+    print(f"FAIL: this week was not marked counted: {after.get('weeks')}", file=sys.stderr)
+    sys.exit(1)
+
+second = load("second-tick.json")
+if second.get("streakChanged") is not False:
+    print(f"FAIL: second tick streakChanged={second.get('streakChanged')}", file=sys.stderr)
+    sys.exit(1)
+if second.get("view", {}).get("streak") != after:
+    print("FAIL: second tick changed the Streak view", file=sys.stderr)
+    sys.exit(1)
+PY
+
+  curl -sS -b "$cookie_jar" -H "Content-Type: application/json" -H "Origin: ${WEB_URL}" \
+    -o "${run_dir}/cleanup.json" -X DELETE "$step_url" >/dev/null || true
+}
+
 cmd_drive() {
   local feature="${1:-}"
   if [[ -z "$feature" ]]; then
@@ -882,9 +1003,9 @@ cmd_drive() {
   fi
 
   case "$feature" in
-    login-page|session-redirect|sign-in|home|roadmap|completions|tick-undo) ;;
+    login-page|session-redirect|sign-in|home|roadmap|completions|tick-undo|streak) ;;
     *)
-      echo "ERROR: Unknown feature '${feature}'. Expected: login-page, session-redirect, sign-in, home, roadmap, completions, or tick-undo." >&2
+      echo "ERROR: Unknown feature '${feature}'. Expected: login-page, session-redirect, sign-in, home, roadmap, completions, tick-undo, or streak." >&2
       exit 2
       ;;
   esac
@@ -917,6 +1038,9 @@ cmd_drive() {
       ;;
     tick-undo)
       drive_tick_undo "$run_dir" || rc=$?
+      ;;
+    streak)
+      drive_streak "$run_dir" || rc=$?
       ;;
   esac
 

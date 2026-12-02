@@ -139,6 +139,31 @@ describe("Home progress", () => {
     const xpValue = xpLine.querySelector("span");
     expect(xpValue).toHaveTextContent("400");
     expect(xpValue).toHaveClass("font-mono");
+
+    const streakHeading = screen.getByRole("heading", { name: "Streak 4 weeks" });
+    const mobileStreak = streakHeading.closest("section");
+    expect(mobileStreak).not.toBeNull();
+    expect(
+      within(mobileStreak as HTMLElement).getByRole("img", {
+        name: "Last 12 weeks; 4 in a row, this week not yet",
+      }),
+    ).toBeInTheDocument();
+    expect(mobileStreak).toHaveTextContent(
+      "Nothing ticked this week yet. It closes Sunday at 23:59, Lisbon time. Longest Streak: 4 weeks.",
+    );
+
+    expect(within(totals).getByText("Streak")).toBeInTheDocument();
+    expect(within(totals).getByText("Longest Streak")).toBeInTheDocument();
+    const streakValue = within(totals).getAllByText((_, element) => {
+      return element?.tagName === "DD" && element.textContent === "4 weeks";
+    });
+    expect(streakValue).toHaveLength(2);
+    expect(streakValue[0]?.querySelector(".font-mono")).toHaveTextContent("4");
+    expect(within(totals).getByRole("heading", { name: "Last 12 weeks" })).toBeInTheDocument();
+    expect(
+      within(totals).getByRole("img", { name: "Last 12 weeks; 4 in a row, this week not yet" }),
+    ).toBeInTheDocument();
+    expect(totals).toHaveTextContent("Nothing ticked this week yet. Closes Sunday 23:59.");
   });
 
   it("shows No Resources for this Step when the current Step has none", async () => {

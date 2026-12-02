@@ -1,0 +1,53 @@
+import * as React from "react";
+import { WeekStrip } from "@/features/streak/ui/week-strip";
+import type { StreakView } from "@/shared/api/generated/models/streakView";
+import { formatWeekClose } from "@/shared/lib/format";
+import { cn } from "@/shared/lib/utils";
+
+export interface StreakSectionProps {
+  streak: StreakView;
+  className?: string;
+}
+
+export function StreakSection({ streak, className }: StreakSectionProps) {
+  const headingId = React.useId();
+  const { weekday, time } = formatWeekClose(streak.weekClosesAt);
+
+  return (
+    <section aria-labelledby={headingId} className={cn("wide:hidden mt-8", className)}>
+      <h2
+        className="border-rule text-ink flex items-baseline gap-2 border-b pb-2 text-base font-semibold tracking-[-0.01em]"
+        id={headingId}
+      >
+        Streak{" "}
+        <span className="text-pencil text-sm font-normal tracking-normal">
+          <span className="font-mono font-medium tracking-normal tabular-nums">
+            {streak.current}
+          </span>{" "}
+          weeks
+        </span>
+      </h2>
+      <WeekStrip className="mt-3" streak={streak} />
+      <p className="text-graphite mt-2 text-sm text-pretty">
+        {streak.thisWeekCounted ? (
+          <>
+            This week counts. The next one starts Monday. Longest Streak:{" "}
+            <span className="font-mono font-medium tracking-normal tabular-nums">
+              {streak.longest}
+            </span>{" "}
+            weeks.
+          </>
+        ) : (
+          <>
+            Nothing ticked this week yet. It closes {weekday} at {time}, Lisbon time. Longest
+            Streak:{" "}
+            <span className="font-mono font-medium tracking-normal tabular-nums">
+              {streak.longest}
+            </span>{" "}
+            weeks.
+          </>
+        )}
+      </p>
+    </section>
+  );
+}

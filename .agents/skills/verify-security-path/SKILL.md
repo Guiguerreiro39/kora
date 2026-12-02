@@ -54,6 +54,7 @@ Exercise each feature flow (see [features/README.md](./features/README.md) for p
 .agents/skills/verify-security-path/scripts/verify.sh drive roadmap
 .agents/skills/verify-security-path/scripts/verify.sh drive completions
 .agents/skills/verify-security-path/scripts/verify.sh drive tick-undo
+.agents/skills/verify-security-path/scripts/verify.sh drive streak
 ```
 
 Feature guides:
@@ -64,6 +65,7 @@ Feature guides:
 - [features/roadmap.md](./features/roadmap.md) — Signed-in `GET /roadmap` stays in the app shell; progress has four Phases (28, 9, 8, 3).
 - [features/completions.md](./features/completions.md) — Tick and untick a Step: 401 without a session, 404 for an unknown id, idempotent PUT/DELETE, and 422 for a future completedAt.
 - [features/tick-undo.md](./features/tick-undo.md) — Tick, untick and Undo from the UI's side: a JSON body on PUT, DELETE to undo a tick, PUT with the previous completedAt to undo an untick.
+- [features/streak.md](./features/streak.md) — Weekly Streak: 12 weeks, Monday 00:00 Lisbon close, first tick of the week sets thisWeekCounted and streakChanged.
 
 ## Evidence
 

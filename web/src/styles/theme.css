@@ -236,6 +236,17 @@
   }
 }
 
+@keyframes week-fill {
+  from {
+    opacity: 0.4;
+    transform: scale(0.75);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
 .hud-pill {
   animation: hud-in var(--t-ui) var(--ease-out) 120ms both;
 }
@@ -245,12 +256,20 @@
   animation: seg-grow var(--t-fill) var(--ease-out) 60ms both;
 }
 
+.week-fill {
+  animation: week-fill var(--t-fill) var(--ease-out) 60ms both;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .hud-pill {
     animation: hud-fade 120ms linear both;
   }
 
   .seg-grow {
+    animation: hud-fade 120ms linear both;
+  }
+
+  .week-fill {
     animation: hud-fade 120ms linear both;
   }
 }
