@@ -1,7 +1,7 @@
-import { Link } from "@tanstack/react-router";
-import type * as React from "react";
-import { useGetApiV1Progress } from "@/shared/api/generated/endpoints";
-import { formatBadgeCount } from "@/shared/lib/format";
+import { Link, useParams } from "@tanstack/react-router";
+import * as React from "react";
+import { useGetApiV1Paths } from "@/shared/api/generated/endpoints";
+import { formatWeekUnit } from "@/shared/lib/format";
 import { cn } from "@/shared/lib/utils";
 import { Wordmark } from "@/shared/ui/wordmark";
 
@@ -14,7 +14,7 @@ interface IconProps {
   className?: string;
 }
 
-function HomeIcon({ className }: IconProps) {
+function TodayIcon({ className }: IconProps) {
   return (
     <svg
       aria-hidden="true"
@@ -31,7 +31,7 @@ function HomeIcon({ className }: IconProps) {
   );
 }
 
-function RoadmapIcon({ className }: IconProps) {
+function PathIcon({ className }: IconProps) {
   return (
     <svg
       aria-hidden="true"
@@ -67,6 +67,23 @@ function BadgesIcon({ className }: IconProps) {
   );
 }
 
+function PlusIcon({ className }: IconProps) {
+  return (
+    <svg
+      aria-hidden="true"
+      className={className}
+      fill="none"
+      stroke="currentColor"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      strokeWidth={1.6}
+      viewBox="0 0 24 24"
+    >
+      <path d="M12 5v14M5 12h14" />
+    </svg>
+  );
+}
+
 function SettingsIcon({ className }: IconProps) {
   return (
     <svg
@@ -80,84 +97,290 @@ function SettingsIcon({ className }: IconProps) {
       viewBox="0 0 24 24"
     >
       <circle cx="12" cy="12" r="3" />
-      <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z" />
+      <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l-.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z" />
     </svg>
   );
 }
 
-type NavRoute = "/" | "/roadmap" | "/badges" | "/settings";
-
-interface NavDestination {
-  label: string;
-  to: NavRoute;
-  icon: (props: IconProps) => React.ReactNode;
-  count?: string;
-}
-
 export function AppShell({ children, className }: AppShellProps) {
-  const { data: progress } = useGetApiV1Progress();
+  const { data: pathList } = useGetApiV1Paths();
+  const params = useParams({ strict: false }) as { pathId?: string };
+  const [mobilePathsOpen, setMobilePathsOpen] = React.useState(false);
 
-  const roadmapCount = progress ? `${progress.totals.done}/${progress.totals.total}` : undefined;
-  const badgesCount = progress ? formatBadgeCount(progress.badges) : undefined;
-  const xpLabel = progress ? `${progress.totals.xp} XP` : undefined;
-
-  const navItems: NavDestination[] = [
-    { label: "Home", to: "/", icon: HomeIcon },
-    { label: "Roadmap", to: "/roadmap", icon: RoadmapIcon, count: roadmapCount },
-    { label: "Badges", to: "/badges", icon: BadgesIcon, count: badgesCount },
-    { label: "Settings", to: "/settings", icon: SettingsIcon },
-  ];
+  const activePaths = pathList?.paths ?? [];
+  const routePathId = params.pathId;
+  const resolvedPathId = routePathId ?? activePaths[0]?.id;
+  const totalXp = pathList?.totals.xp;
+  const streakCurrent = pathList?.streak.current;
+  const xpLabel = totalXp !== undefined ? `${totalXp} XP` : undefined;
 
   return (
     <div
       className={cn("bg-paper text-ink flex min-h-screen flex-col md:flex-row", className)}
       data-slot="app-shell"
     >
-      <aside className="bg-paper border-rule md:bg-paper-2 sticky top-0 z-10 flex h-[52px] items-center justify-between border-b px-4 md:h-screen md:w-[var(--sidebar)] md:shrink-0 md:flex-col md:items-stretch md:justify-start md:gap-6 md:border-r md:border-b-0 md:px-3 md:py-5">
-        <Wordmark />
+      <aside className="bg-paper border-rule md:bg-paper-2 sticky top-0 z-10 flex h-[52px] items-center justify-between border-b px-4 md:h-screen md:w-[var(--sidebar)] md:shrink-0 md:flex-col md:items-stretch md:justify-start md:gap-5 md:border-r md:border-b-0 md:px-3 md:py-5">
+        <div className="flex items-center gap-3 md:block">
+          <Wordmark />
+          {activePaths.length > 0 ? (
+            <button
+              aria-expanded={mobilePathsOpen}
+              aria-label="Switch Path"
+              className="border-rule text-graphite hover:text-ink flex min-h-[36px] cursor-pointer items-center gap-1 rounded-md border bg-transparent px-2 text-xs font-medium md:hidden"
+              onClick={() => {
+                setMobilePathsOpen((open) => !open);
+              }}
+              type="button"
+            >
+              <span className="max-w-[140px] truncate">
+                {activePaths.find((item) => item.id === resolvedPathId)?.title ?? "Paths"}
+              </span>
+              <svg
+                aria-hidden="true"
+                className={cn("size-3.5 shrink-0", mobilePathsOpen && "rotate-180")}
+                fill="none"
+                stroke="currentColor"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                strokeWidth={1.6}
+                viewBox="0 0 24 24"
+              >
+                <path d="m6 9 6 6 6-6" />
+              </svg>
+            </button>
+          ) : null}
+        </div>
+
         {xpLabel ? (
           <span className="font-mono text-sm font-medium tracking-normal tabular-nums md:hidden">
             {xpLabel}
           </span>
         ) : null}
 
+        {/* Desktop sidebar navigation */}
+        <div className="hidden md:flex md:min-h-0 md:flex-1 md:flex-col md:gap-4">
+          <nav aria-label="Paths" className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto">
+            {activePaths.length > 0 ? (
+              activePaths.map((item) => {
+                const isSelected = item.id === routePathId;
+                const percent = item.total > 0 ? Math.round((item.done / item.total) * 100) : 0;
+                return (
+                  <Link
+                    key={item.id}
+                    aria-current={isSelected ? "page" : undefined}
+                    className={cn(
+                      "hover:bg-rule flex flex-col gap-1.5 rounded-md px-2 py-2 text-sm no-underline transition-colors duration-[var(--t-press)]",
+                      isSelected ? "bg-rule text-ink font-medium" : "text-graphite hover:text-ink",
+                    )}
+                    params={{ pathId: item.id }}
+                    to="/paths/$pathId"
+                  >
+                    <span className="flex items-center justify-between gap-2">
+                      <span className="truncate">{item.title}</span>
+                      <span className="text-pencil shrink-0 font-mono text-xs font-medium tracking-normal tabular-nums">
+                        {item.done}/{item.total}
+                      </span>
+                    </span>
+                    <span
+                      aria-hidden="true"
+                      className="bg-paper block h-[2px] w-full overflow-hidden rounded-[1px]"
+                    >
+                      <span className="bg-accent block h-full" style={{ width: `${percent}%` }} />
+                    </span>
+                  </Link>
+                );
+              })
+            ) : (
+              <p className="text-pencil px-2 py-1 text-xs">No active Paths</p>
+            )}
+
+            <Link
+              activeOptions={{ exact: true }}
+              activeProps={{ "aria-current": "page" }}
+              className="text-graphite hover:bg-rule hover:text-ink aria-[current=page]:text-ink mt-1 flex h-[34px] items-center gap-2 rounded-md px-2 text-sm font-medium no-underline"
+              to="/new"
+            >
+              {({ isActive }) => (
+                <>
+                  <PlusIcon className={cn("size-4 shrink-0", isActive && "text-accent")} />
+                  <span>New Path</span>
+                </>
+              )}
+            </Link>
+          </nav>
+
+          {pathList ? (
+            <dl
+              aria-label="Global totals"
+              className="border-rule grid grid-cols-[1fr_auto] gap-y-1.5 border-t px-2 pt-3 text-xs"
+            >
+              <dt className="text-graphite">Total XP</dt>
+              <dd className="text-ink text-right font-mono font-medium tracking-normal tabular-nums">
+                {totalXp} XP
+              </dd>
+              <dt className="text-graphite">Streak</dt>
+              <dd className="text-ink text-right">
+                <span className="font-mono font-medium tracking-normal tabular-nums">
+                  {streakCurrent ?? 0}
+                </span>{" "}
+                {formatWeekUnit(streakCurrent ?? 0)}
+              </dd>
+            </dl>
+          ) : null}
+
+          <Link
+            activeOptions={{ exact: true }}
+            activeProps={{ "aria-current": "page" }}
+            className="text-graphite hover:bg-rule hover:text-ink aria-[current=page]:text-ink mt-auto flex h-[34px] items-center gap-3 rounded-md px-2 text-sm font-medium no-underline"
+            to="/settings"
+          >
+            {({ isActive }) => (
+              <>
+                <SettingsIcon className={cn("size-4 shrink-0", isActive && "text-accent")} />
+                <span>Settings</span>
+              </>
+            )}
+          </Link>
+        </div>
+
+        {/* Mobile bottom tab bar */}
         <nav
           aria-label="Primary"
-          className="bg-paper border-rule fixed inset-x-0 bottom-0 z-20 grid h-[var(--tabbar)] grid-cols-4 border-t pb-[env(safe-area-inset-bottom)] md:static md:z-auto md:flex md:h-auto md:flex-1 md:flex-col md:border-t-0 md:bg-transparent md:pb-0"
+          className={cn(
+            "bg-paper border-rule fixed inset-x-0 bottom-0 z-20 grid h-[var(--tabbar)] border-t pb-[env(safe-area-inset-bottom)] md:hidden",
+            resolvedPathId ? "grid-cols-4" : "grid-cols-3",
+          )}
         >
-          {navItems.map((item) => {
-            const Icon = item.icon;
-            const isSettings = item.to === "/settings";
-            return (
+          {resolvedPathId ? (
+            <>
               <Link
-                key={item.to}
-                activeOptions={{ exact: item.to === "/" }}
+                activeOptions={{ exact: true }}
                 activeProps={{ "aria-current": "page" }}
-                className={cn(
-                  "text-pencil md:text-graphite md:hover:bg-rule md:hover:text-ink aria-[current=page]:text-ink md:aria-[current=page]:text-ink flex min-h-[var(--hit)] flex-col items-center justify-center gap-[3px] text-xs font-medium no-underline md:h-[34px] md:min-h-0 md:flex-row md:justify-start md:gap-3 md:rounded-md md:px-2 md:text-sm",
-                  isSettings && "md:mt-auto",
-                )}
-                to={item.to}
+                className="text-pencil aria-[current=page]:text-ink flex min-h-[var(--hit)] flex-col items-center justify-center gap-[3px] text-xs font-medium no-underline"
+                params={{ pathId: resolvedPathId }}
+                to="/paths/$pathId"
               >
                 {({ isActive }) => (
                   <>
-                    <Icon className={cn("size-5 shrink-0 md:size-4", isActive && "text-accent")} />
-                    <span>{item.label}</span>
-                    {item.count ? (
-                      <span className="text-pencil hidden font-mono text-xs font-medium tracking-normal tabular-nums md:ml-auto md:inline">
-                        {item.count}
-                      </span>
-                    ) : null}
+                    <TodayIcon className={cn("size-5 shrink-0", isActive && "text-accent")} />
+                    <span>Today</span>
                   </>
                 )}
               </Link>
-            );
-          })}
+              <Link
+                activeOptions={{ exact: true }}
+                activeProps={{ "aria-current": "page" }}
+                className="text-pencil aria-[current=page]:text-ink flex min-h-[var(--hit)] flex-col items-center justify-center gap-[3px] text-xs font-medium no-underline"
+                params={{ pathId: resolvedPathId }}
+                to="/paths/$pathId/plan"
+              >
+                {({ isActive }) => (
+                  <>
+                    <PathIcon className={cn("size-5 shrink-0", isActive && "text-accent")} />
+                    <span>Path</span>
+                  </>
+                )}
+              </Link>
+              <Link
+                activeOptions={{ exact: true }}
+                activeProps={{ "aria-current": "page" }}
+                className="text-pencil aria-[current=page]:text-ink flex min-h-[var(--hit)] flex-col items-center justify-center gap-[3px] text-xs font-medium no-underline"
+                params={{ pathId: resolvedPathId }}
+                to="/paths/$pathId/badges"
+              >
+                {({ isActive }) => (
+                  <>
+                    <BadgesIcon className={cn("size-5 shrink-0", isActive && "text-accent")} />
+                    <span>Badges</span>
+                  </>
+                )}
+              </Link>
+            </>
+          ) : (
+            <>
+              <Link
+                activeOptions={{ exact: true }}
+                activeProps={{ "aria-current": "page" }}
+                className="text-pencil aria-[current=page]:text-ink flex min-h-[var(--hit)] flex-col items-center justify-center gap-[3px] text-xs font-medium no-underline"
+                to="/"
+              >
+                {({ isActive }) => (
+                  <>
+                    <PathIcon className={cn("size-5 shrink-0", isActive && "text-accent")} />
+                    <span>Paths</span>
+                  </>
+                )}
+              </Link>
+              <Link
+                activeOptions={{ exact: true }}
+                activeProps={{ "aria-current": "page" }}
+                className="text-pencil aria-[current=page]:text-ink flex min-h-[var(--hit)] flex-col items-center justify-center gap-[3px] text-xs font-medium no-underline"
+                to="/new"
+              >
+                {({ isActive }) => (
+                  <>
+                    <PlusIcon className={cn("size-5 shrink-0", isActive && "text-accent")} />
+                    <span>New Path</span>
+                  </>
+                )}
+              </Link>
+            </>
+          )}
+          <Link
+            activeOptions={{ exact: true }}
+            activeProps={{ "aria-current": "page" }}
+            className="text-pencil aria-[current=page]:text-ink flex min-h-[var(--hit)] flex-col items-center justify-center gap-[3px] text-xs font-medium no-underline"
+            to="/settings"
+          >
+            {({ isActive }) => (
+              <>
+                <SettingsIcon className={cn("size-5 shrink-0", isActive && "text-accent")} />
+                <span>Settings</span>
+              </>
+            )}
+          </Link>
         </nav>
       </aside>
 
+      {/* Mobile Paths switcher drawer */}
+      {mobilePathsOpen ? (
+        <div className="bg-paper-2 border-rule border-b px-4 py-3 md:hidden">
+          <div className="flex flex-col gap-1">
+            {activePaths.map((item) => (
+              <Link
+                key={item.id}
+                className={cn(
+                  "flex min-h-[var(--hit)] items-center justify-between rounded-md px-2 text-sm no-underline",
+                  item.id === routePathId ? "bg-rule text-ink font-medium" : "text-graphite",
+                )}
+                onClick={() => {
+                  setMobilePathsOpen(false);
+                }}
+                params={{ pathId: item.id }}
+                to="/paths/$pathId"
+              >
+                <span className="truncate">{item.title}</span>
+                <span className="text-pencil font-mono text-xs tabular-nums">
+                  {item.done}/{item.total}
+                </span>
+              </Link>
+            ))}
+            <Link
+              className="text-graphite flex min-h-[var(--hit)] items-center gap-2 px-2 text-sm font-medium no-underline"
+              onClick={() => {
+                setMobilePathsOpen(false);
+              }}
+              to="/new"
+            >
+              <PlusIcon className="size-4 shrink-0" />
+              <span>New Path</span>
+            </Link>
+          </div>
+        </div>
+      ) : null}
+
       <div className="min-w-0 flex-1 pb-[calc(var(--tabbar)+var(--s-10)+env(safe-area-inset-bottom))] md:pb-12">
-        <div className="mx-auto flex max-w-[calc(var(--column)+var(--ledger)+48px+64px)] gap-12 px-4 pt-5 md:px-8 md:pt-10">
+        <div className="mx-auto max-w-[calc(var(--column)+var(--ledger)+48px+64px)] px-4 pt-5 md:px-8 md:pt-10">
           {children}
         </div>
       </div>

@@ -6,16 +6,14 @@ import type { Logger } from "pino";
 import type { AuthPort, AuthSession, AuthUser } from "@/core/ports/auth";
 import type { RateLimiterPort } from "@/core/ports/rate-limit";
 import type { Env } from "@/env";
-import type { Roadmap } from "@/modules/progress/domain/roadmap";
-import type { CompletionRepository } from "@/modules/progress/progress.repository";
+import type { PathRepository } from "@/modules/paths/paths.repository";
 
 export interface PlatformDeps {
   env: Env;
   logger: Logger;
   auth: AuthPort;
   rateLimiter: RateLimiterPort;
-  roadmap: Roadmap;
-  completionRepository: CompletionRepository;
+  pathRepository: PathRepository;
   checkDb: () => Promise<void>;
   isShuttingDown?: () => boolean;
 }

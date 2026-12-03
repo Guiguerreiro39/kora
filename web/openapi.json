@@ -13,179 +13,124 @@
       }
     },
     "schemas": {
-      "ProgressView": {
+      "PathListView": {
         "type": "object",
         "properties": {
-          "phases": {
+          "paths": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/PhaseView"
+              "$ref": "#/components/schemas/PathSummaryView"
             }
           },
           "totals": {
-            "$ref": "#/components/schemas/ProgressTotals"
-          },
-          "current": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/CurrentStep"
-              },
-              {
-                "nullable": true
-              }
-            ]
+            "$ref": "#/components/schemas/LearnerTotals"
           },
           "streak": {
             "$ref": "#/components/schemas/StreakView"
-          },
-          "badges": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/BadgeView"
-            }
           }
         },
         "required": [
-          "phases",
+          "paths",
           "totals",
-          "current",
-          "streak",
-          "badges"
+          "streak"
         ]
       },
-      "PhaseView": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string"
+      "PathSummaryView": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/PathMetadataView"
           },
-          "number": {
-            "type": "integer"
-          },
-          "title": {
-            "type": "string"
-          },
-          "months": {
-            "type": "string"
-          },
-          "xpTotal": {
-            "type": "integer"
-          },
-          "done": {
-            "type": "integer"
-          },
-          "total": {
-            "type": "integer"
-          },
-          "isCurrent": {
-            "type": "boolean"
-          },
-          "steps": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/StepView"
-            }
+          {
+            "type": "object",
+            "properties": {
+              "done": {
+                "type": "integer"
+              },
+              "total": {
+                "type": "integer"
+              },
+              "xp": {
+                "type": "integer"
+              },
+              "xpTotal": {
+                "type": "integer"
+              },
+              "chapterCount": {
+                "type": "integer"
+              },
+              "currentStepTitle": {
+                "type": "string",
+                "nullable": true
+              }
+            },
+            "required": [
+              "done",
+              "total",
+              "xp",
+              "xpTotal",
+              "chapterCount",
+              "currentStepTitle"
+            ]
           }
-        },
-        "required": [
-          "id",
-          "number",
-          "title",
-          "months",
-          "xpTotal",
-          "done",
-          "total",
-          "isCurrent",
-          "steps"
         ]
       },
-      "StepView": {
+      "PathStatus": {
+        "type": "string",
+        "enum": [
+          "active",
+          "archived"
+        ]
+      },
+      "PathMetadataView": {
         "type": "object",
         "properties": {
           "id": {
             "type": "string"
           },
-          "number": {
-            "type": "integer"
-          },
           "title": {
             "type": "string"
           },
-          "xp": {
-            "type": "integer"
+          "description": {
+            "type": "string"
           },
-          "resources": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/ResourceView"
-            }
+          "status": {
+            "$ref": "#/components/schemas/PathStatus"
           },
-          "completedAt": {
+          "createdAt": {
             "type": "string",
-            "nullable": true,
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
             "format": "date-time"
           }
         },
         "required": [
           "id",
-          "number",
           "title",
-          "xp",
-          "resources",
-          "completedAt"
+          "description",
+          "status",
+          "createdAt",
+          "updatedAt"
         ]
       },
-      "ResourceView": {
-        "type": "object",
-        "properties": {
-          "title": {
-            "type": "string"
-          },
-          "url": {
-            "type": "string"
-          },
-          "domain": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "title",
-          "url",
-          "domain"
-        ]
-      },
-      "ProgressTotals": {
+      "LearnerTotals": {
         "type": "object",
         "properties": {
           "xp": {
             "type": "integer"
           },
-          "done": {
+          "activePathCount": {
             "type": "integer"
           },
-          "total": {
+          "archivedPathCount": {
             "type": "integer"
           }
         },
         "required": [
           "xp",
-          "done",
-          "total"
-        ]
-      },
-      "CurrentStep": {
-        "type": "object",
-        "properties": {
-          "phaseId": {
-            "type": "string"
-          },
-          "stepId": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "phaseId",
-          "stepId"
+          "activePathCount",
+          "archivedPathCount"
         ]
       },
       "StreakView": {
@@ -233,6 +178,242 @@
           "counted"
         ]
       },
+      "PathProgressView": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "$ref": "#/components/schemas/PathMetadataView"
+          },
+          "chapters": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ChapterView"
+            }
+          },
+          "totals": {
+            "$ref": "#/components/schemas/PathTotals"
+          },
+          "learnerTotals": {
+            "$ref": "#/components/schemas/LearnerTotals"
+          },
+          "current": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CurrentStep"
+              },
+              {
+                "nullable": true
+              }
+            ]
+          },
+          "streak": {
+            "$ref": "#/components/schemas/StreakView"
+          },
+          "badges": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BadgeView"
+            }
+          }
+        },
+        "required": [
+          "path",
+          "chapters",
+          "totals",
+          "learnerTotals",
+          "current",
+          "streak",
+          "badges"
+        ]
+      },
+      "ChapterView": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "number": {
+            "type": "integer"
+          },
+          "orderIndex": {
+            "type": "integer"
+          },
+          "title": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "xpTotal": {
+            "type": "integer"
+          },
+          "done": {
+            "type": "integer"
+          },
+          "total": {
+            "type": "integer"
+          },
+          "isCurrent": {
+            "type": "boolean"
+          },
+          "steps": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StepView"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "number",
+          "orderIndex",
+          "title",
+          "description",
+          "xpTotal",
+          "done",
+          "total",
+          "isCurrent",
+          "steps"
+        ]
+      },
+      "StepView": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "number": {
+            "type": "integer"
+          },
+          "orderIndex": {
+            "type": "integer"
+          },
+          "title": {
+            "type": "string"
+          },
+          "studyBriefMarkdown": {
+            "type": "string"
+          },
+          "xp": {
+            "type": "integer"
+          },
+          "completionMode": {
+            "$ref": "#/components/schemas/StepCompletionMode"
+          },
+          "resources": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ResourceView"
+            }
+          },
+          "completedAt": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time"
+          },
+          "completionMethod": {
+            "$ref": "#/components/schemas/CompletionMethod"
+          }
+        },
+        "required": [
+          "id",
+          "number",
+          "orderIndex",
+          "title",
+          "studyBriefMarkdown",
+          "xp",
+          "completionMode",
+          "resources",
+          "completedAt",
+          "completionMethod"
+        ]
+      },
+      "StepCompletionMode": {
+        "type": "string",
+        "enum": [
+          "quiz",
+          "manual"
+        ]
+      },
+      "ResourceView": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "orderIndex": {
+            "type": "integer"
+          },
+          "title": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "domain": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "orderIndex",
+          "title",
+          "url",
+          "kind",
+          "domain"
+        ]
+      },
+      "CompletionMethod": {
+        "type": "string",
+        "nullable": true,
+        "enum": [
+          "quiz",
+          "manual",
+          "override",
+          null
+        ]
+      },
+      "PathTotals": {
+        "type": "object",
+        "properties": {
+          "xp": {
+            "type": "integer"
+          },
+          "xpTotal": {
+            "type": "integer"
+          },
+          "done": {
+            "type": "integer"
+          },
+          "total": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "xp",
+          "xpTotal",
+          "done",
+          "total"
+        ]
+      },
+      "CurrentStep": {
+        "type": "object",
+        "properties": {
+          "chapterId": {
+            "type": "string"
+          },
+          "stepId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "chapterId",
+          "stepId"
+        ]
+      },
       "BadgeView": {
         "type": "object",
         "properties": {
@@ -250,9 +431,7 @@
             "enum": [
               "numeral",
               "flag",
-              "award",
-              "bug",
-              "pen"
+              "award"
             ]
           },
           "rule": {
@@ -310,16 +489,16 @@
               "kind": {
                 "type": "string",
                 "enum": [
-                  "phaseComplete"
+                  "chapterComplete"
                 ]
               },
-              "phaseId": {
+              "chapterId": {
                 "type": "string"
               }
             },
             "required": [
               "kind",
-              "phaseId"
+              "chapterId"
             ]
           },
           {
@@ -328,16 +507,12 @@
               "kind": {
                 "type": "string",
                 "enum": [
-                  "stepComplete"
+                  "pathComplete"
                 ]
-              },
-              "stepId": {
-                "type": "string"
               }
             },
             "required": [
-              "kind",
-              "stepId"
+              "kind"
             ]
           }
         ]
@@ -361,7 +536,7 @@
         "type": "object",
         "properties": {
           "view": {
-            "$ref": "#/components/schemas/ProgressView"
+            "$ref": "#/components/schemas/PathProgressView"
           },
           "xpDelta": {
             "type": "integer"
@@ -943,29 +1118,190 @@
         }
       }
     },
-    "/api/v1/progress": {
+    "/api/v1/paths": {
       "get": {
         "tags": [
-          "Progress"
+          "Paths"
         ],
         "security": [
           {
             "cookieAuth": []
           }
         ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "active",
+                "archived",
+                "all"
+              ]
+            },
+            "required": false,
+            "name": "status",
+            "in": "query"
+          }
+        ],
         "responses": {
           "200": {
-            "description": "Current Learner progress",
+            "description": "Learner's Paths with summary progress, global XP, and global Streak",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ProgressView"
+                  "$ref": "#/components/schemas/PathListView"
                 }
               }
             }
           },
           "401": {
             "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "nullable": true
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "requestId"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "nullable": true
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "requestId"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/paths/{pathId}": {
+      "get": {
+        "tags": [
+          "Paths"
+        ],
+        "security": [
+          {
+            "cookieAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": true,
+            "name": "pathId",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Derived Path progress view including Chapters, Steps, Badges, and global Streak",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PathProgressView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "nullable": true
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "requestId"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
             "content": {
               "application/json": {
                 "schema": {
@@ -1007,7 +1343,7 @@
     "/api/v1/completions/{stepId}": {
       "put": {
         "tags": [
-          "Progress"
+          "Completions"
         ],
         "security": [
           {
@@ -1043,7 +1379,7 @@
         },
         "responses": {
           "200": {
-            "description": "Updated Learner progress after ticking a Step",
+            "description": "Updated Path progress after recording a Step Completion",
             "content": {
               "application/json": {
                 "schema": {
@@ -1167,7 +1503,7 @@
       },
       "delete": {
         "tags": [
-          "Progress"
+          "Completions"
         ],
         "security": [
           {
@@ -1187,7 +1523,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Updated Learner progress after unticking a Step",
+            "description": "Updated Path progress after removing a Step Completion",
             "content": {
               "application/json": {
                 "schema": {

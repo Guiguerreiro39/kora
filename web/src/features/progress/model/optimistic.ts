@@ -1,6 +1,6 @@
+import type { ChapterView } from "@/shared/api/generated/models/chapterView";
 import type { CurrentStep } from "@/shared/api/generated/models/currentStep";
-import type { PhaseView } from "@/shared/api/generated/models/phaseView";
-import type { ProgressView } from "@/shared/api/generated/models/progressView";
+import type { PathProgressView } from "@/shared/api/generated/models/pathProgressView";
 import type { StepView } from "@/shared/api/generated/models/stepView";
 import type { StreakView } from "@/shared/api/generated/models/streakView";
 import { DEFAULT_TIME_ZONE } from "@/shared/lib/format";
@@ -55,7 +55,7 @@ function tickStreak(streak: StreakView): StreakView {
   };
 }
 
-function untickStreak(streak: StreakView, phases: PhaseView[], timeZone: string): StreakView {
+function untickStreak(streak: StreakView, chapters: ChapterView[], timeZone: string): StreakView {
   if (!streak.thisWeekCounted || streak.weeks.length === 0) {
     return streak;
   }
@@ -66,8 +66,8 @@ function untickStreak(streak: StreakView, phases: PhaseView[], timeZone: string)
     return streak;
   }
 
-  const hasRemainingInThisWeek = phases.some((phase) =>
-    phase.steps.some(
+  const hasRemainingInThisWeek = chapters.some((chapter) =>
+    chapter.steps.some(
       (step) =>
         step.completedAt !== null &&
         isInThisWeek(step.completedAt, thisWeek.weekStart, streak.weekClosesAt, timeZone),
@@ -91,9 +91,9 @@ function untickStreak(streak: StreakView, phases: PhaseView[], timeZone: string)
   };
 }
 
-function findStep(phases: PhaseView[], stepId: string): StepView | undefined {
-  for (const phase of phases) {
-    const step = phase.steps.find((entry) => entry.id === stepId);
+function findStep(chapters: ChapterView[], stepId: string): StepView | undefined {
+  for (const chapter of chapters) {
+    const step = chapter.steps.find((entry) => entry.id === stepId);
     if (step) {
       return step;
     }
@@ -101,23 +101,23 @@ function findStep(phases: PhaseView[], stepId: string): StepView | undefined {
   return undefined;
 }
 
-function findCurrentStep(phases: PhaseView[]): CurrentStep | null {
-  for (const phase of phases) {
-    const step = phase.steps.find((entry) => entry.completedAt === null);
+function findCurrentStep(chapters: ChapterView[]): CurrentStep | null {
+  for (const chapter of chapters) {
+    const step = chapter.steps.find((entry) => entry.completedAt === null);
     if (step) {
-      return { phaseId: phase.id, stepId: step.id };
+      return { chapterId: chapter.id, stepId: step.id };
     }
   }
   return null;
 }
 
 function updateStepCompletion(
-  view: ProgressView,
+  view: PathProgressView,
   stepId: string,
   completedAt: string | null,
   timeZone: string,
-): ProgressView {
-  const target = findStep(view.phases, stepId);
+): PathProgressView {
+  const target = findStep(view.chapters, stepId);
   if (!target) {
     return view;
   }
@@ -127,53 +127,63 @@ function updateStepCompletion(
     return view;
   }
 
-  const phasesWithStep = view.phases.map((phase) => {
-    const steps = phase.steps.map((step) => {
+  const chaptersWithStep = view.chapters.map((chapter) => {
+    const steps = chapter.steps.map((step) => {
       if (step.id !== stepId) {
         return step;
       }
-      return { ...step, completedAt };
+      return {
+        ...step,
+        completedAt,
+        completionMethod: isTick ? ("manual" as const) : null,
+      };
     });
     const done = steps.filter((step) => step.completedAt !== null).length;
-    return { ...phase, steps, done };
+    return { ...chapter, steps, done };
   });
 
-  const current = findCurrentStep(phasesWithStep);
-  const phases = phasesWithStep.map((phase) => ({
-    ...phase,
-    isCurrent: current !== null && phase.id === current.phaseId,
+  const current = findCurrentStep(chaptersWithStep);
+  const chapters = chaptersWithStep.map((chapter) => ({
+    ...chapter,
+    isCurrent: current !== null && chapter.id === current.chapterId,
   }));
 
-  const done = phases.reduce((sum, phase) => sum + phase.done, 0);
-  const xp = view.totals.xp + (isTick ? target.xp : -target.xp);
-  const streak = isTick ? tickStreak(view.streak) : untickStreak(view.streak, phases, timeZone);
+  const done = chapters.reduce((sum, chapter) => sum + chapter.done, 0);
+  const delta = isTick ? target.xp : -target.xp;
+  const xp = view.totals.xp + delta;
+  const learnerXp = Math.max(0, view.learnerTotals.xp + delta);
+  const streak = isTick ? tickStreak(view.streak) : untickStreak(view.streak, chapters, timeZone);
 
   return {
     ...view,
-    phases,
+    chapters,
     current,
     totals: {
       ...view.totals,
       done,
       xp,
     },
+    learnerTotals: {
+      ...view.learnerTotals,
+      xp: learnerXp,
+    },
     streak,
   };
 }
 
 export function applyTick(
-  view: ProgressView,
+  view: PathProgressView,
   stepId: string,
   at: string,
   timeZone: string = DEFAULT_TIME_ZONE,
-): ProgressView {
+): PathProgressView {
   return updateStepCompletion(view, stepId, at, timeZone);
 }
 
 export function applyUntick(
-  view: ProgressView,
+  view: PathProgressView,
   stepId: string,
   timeZone: string = DEFAULT_TIME_ZONE,
-): ProgressView {
+): PathProgressView {
   return updateStepCompletion(view, stepId, null, timeZone);
 }

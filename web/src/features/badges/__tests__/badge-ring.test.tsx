@@ -35,16 +35,13 @@ describe("badge ring", () => {
     expect(screen.getByRole("img", { name: "Locked" })).toHaveTextContent("3");
   });
 
-  it.each(["flag", "award", "bug", "pen"] as const)(
-    "draws a line glyph for %s, not a numeral",
-    (glyph) => {
-      render(<BadgeRing glyph={glyph} />);
+  it.each(["flag", "award"] as const)("draws a line glyph for %s, not a numeral", (glyph) => {
+    render(<BadgeRing glyph={glyph} />);
 
-      const ring = screen.getByRole("img", { name: "Locked" });
-      expect(ring.querySelector('[data-slot="glyph"]')).not.toBeNull();
-      expect(ring).not.toHaveTextContent(/\d/);
-    },
-  );
+    const ring = screen.getByRole("img", { name: "Locked" });
+    expect(ring.querySelector('[data-slot="glyph"]')).not.toBeNull();
+    expect(ring).not.toHaveTextContent(/\d/);
+  });
 
   it("closes the ring when earned, with no arc", () => {
     render(<BadgeRing earned glyph="flag" progress={null} />);
@@ -56,7 +53,7 @@ describe("badge ring", () => {
   });
 
   it("keeps the locked track on the rule colour and the glyph graphite", () => {
-    render(<BadgeRing glyph="pen" />);
+    render(<BadgeRing glyph="award" />);
 
     const ring = screen.getByRole("img", { name: "Locked" });
     expect(ring.querySelector('[data-slot="track"]')).toHaveClass("stroke-rule");

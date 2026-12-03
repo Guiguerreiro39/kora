@@ -22,13 +22,6 @@ const LINE_GLYPHS: Record<LineGlyph, React.ReactNode> = {
       <path d="m9.5 14-1.5 6 4-2 4 2-1.5-6" />
     </>
   ),
-  bug: (
-    <>
-      <rect height={11} rx={4} width={8} x={8} y={8} />
-      <path d="M12 8v11M8 13H5M19 13h-3M9 8 7.5 5.5M15 8l1.5-2.5" />
-    </>
-  ),
-  pen: <path d="M5 19h4L19 9l-4-4L5 15z" />,
 };
 
 export function BadgeRing({

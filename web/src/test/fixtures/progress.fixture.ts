@@ -1,888 +1,511 @@
 import type { BadgeView } from "@/shared/api/generated/models/badgeView";
-import type { PhaseView } from "@/shared/api/generated/models/phaseView";
-import type { ProgressView } from "@/shared/api/generated/models/progressView";
+import type { ChapterView } from "@/shared/api/generated/models/chapterView";
+import type { PathListView } from "@/shared/api/generated/models/pathListView";
+import type { PathProgressView } from "@/shared/api/generated/models/pathProgressView";
+import type { StreakView } from "@/shared/api/generated/models/streakView";
 
-/** Mockup 05-badges: First Step earned on 2 Nov 2026, the other seven locked in file order. */
-export const badgesFixture: BadgeView[] = [
-  {
-    id: "first-step",
-    name: "First Step",
-    description: "Complete your first Step.",
-    glyph: "flag",
-    rule: { kind: "firstCompletion" },
-    ruleLabel: "Unlocks when you complete your first Step.",
-    earnedAt: "2026-11-02T12:00:00.000Z",
-    progress: null,
-  },
-  {
-    id: "learned-the-attacks",
-    name: "Learned the attacks",
-    description: "Complete all 28 Steps in phase 1.",
-    glyph: "numeral",
-    rule: { kind: "phaseComplete", phaseId: "p1-learn-the-attacks" },
-    ruleLabel: "Unlocks when you complete all 28 Steps in phase 1.",
-    earnedAt: null,
-    progress: { done: 8, total: 28 },
-  },
-  {
-    id: "proved-it",
-    name: "Proved it",
-    description: "Complete all 9 Steps in phase 2.",
-    glyph: "numeral",
-    rule: { kind: "phaseComplete", phaseId: "p2-prove-it" },
-    ruleLabel: "Unlocks when you complete all 9 Steps in phase 2.",
-    earnedAt: null,
-    progress: { done: 0, total: 9 },
-  },
-  {
-    id: "bscp-passed",
-    name: "BSCP passed",
-    description: "Complete “Pass the BSCP exam” in phase 2.",
+export const defaultStreakFixture: StreakView = {
+  current: 4,
+  longest: 4,
+  thisWeekCounted: false,
+  weekClosesAt: "2026-12-07T00:00:00.000Z",
+  weeks: [
+    { weekStart: "2026-09-14", counted: false },
+    { weekStart: "2026-09-21", counted: false },
+    { weekStart: "2026-09-28", counted: false },
+    { weekStart: "2026-10-05", counted: false },
+    { weekStart: "2026-10-12", counted: true },
+    { weekStart: "2026-10-19", counted: false },
+    { weekStart: "2026-10-26", counted: false },
+    { weekStart: "2026-11-02", counted: true },
+    { weekStart: "2026-11-09", counted: true },
+    { weekStart: "2026-11-16", counted: true },
+    { weekStart: "2026-11-23", counted: true },
+    { weekStart: "2026-11-30", counted: false },
+  ],
+};
+
+export const zeroStreakFixture: StreakView = {
+  ...defaultStreakFixture,
+  current: 0,
+  longest: 0,
+  thisWeekCounted: false,
+  weeks: defaultStreakFixture.weeks.map((week) => ({ ...week, counted: false })),
+};
+
+export function badgesForChapters(chapters: readonly ChapterView[]): BadgeView[] {
+  const allSteps = chapters.flatMap((chapter) => chapter.steps);
+  const doneSteps = allSteps.filter((step) => step.completedAt !== null);
+
+  const earliest = (dates: string[]): string | null =>
+    dates.length > 0 ? ([...dates].sort()[0] ?? null) : null;
+  const latest = (dates: string[]): string | null =>
+    dates.length > 0 ? ([...dates].sort().at(-1) ?? null) : null;
+
+  const stepLabel = (count: number) => `${count} ${count === 1 ? "Step" : "Steps"}`;
+
+  const badges: BadgeView[] = [
+    {
+      id: "first-step",
+      name: "First Step",
+      description: "Complete your first Step in this Path.",
+      glyph: "flag",
+      rule: { kind: "firstCompletion" },
+      ruleLabel: "Unlocks when you complete your first Step.",
+      earnedAt: earliest(doneSteps.map((s) => s.completedAt as string)),
+      progress: null,
+    },
+  ];
+
+  for (const chapter of chapters) {
+    const chapterDone = chapter.steps.filter((s) => s.completedAt !== null);
+    const total = chapter.steps.length;
+    const done = chapterDone.length;
+    badges.push({
+      id: `chapter-${chapter.id}`,
+      name: chapter.title,
+      description: `Complete all ${stepLabel(total)} in Chapter ${chapter.number}.`,
+      glyph: "numeral",
+      rule: { kind: "chapterComplete", chapterId: chapter.id },
+      ruleLabel: `Unlocks when you complete all ${stepLabel(total)} in Chapter ${chapter.number}.`,
+      earnedAt:
+        total > 0 && done === total
+          ? latest(chapterDone.map((s) => s.completedAt as string))
+          : null,
+      progress: { done, total },
+    });
+  }
+
+  const totalSteps = allSteps.length;
+  badges.push({
+    id: "path-complete",
+    name: "Path Complete",
+    description: `Complete all ${stepLabel(totalSteps)} in this Path.`,
     glyph: "award",
-    rule: { kind: "stepComplete", stepId: "pass-bscp-exam" },
-    ruleLabel: "Unlocks when you complete “Pass the BSCP exam”, phase 2.",
-    earnedAt: null,
-    progress: null,
+    rule: { kind: "pathComplete" },
+    ruleLabel: "Unlocks when you complete every Step in this Path.",
+    earnedAt:
+      totalSteps > 0 && doneSteps.length === totalSteps
+        ? latest(doneSteps.map((s) => s.completedAt as string))
+        : null,
+    progress: { done: doneSteps.length, total: totalSteps },
+  });
+
+  return badges;
+}
+
+const appSecChapters: ChapterView[] = [
+  {
+    id: "ch-learn-attacks",
+    number: 1,
+    orderIndex: 0,
+    title: "Learn the attacks",
+    description: "Months 0 to 3 — Master core OWASP web vulnerabilities through hands-on labs.",
+    xpTotal: 250,
+    done: 2,
+    total: 5,
+    isCurrent: true,
+    steps: [
+      {
+        id: "apprentice-sql-injection",
+        number: 1,
+        orderIndex: 0,
+        title: "Apprentice labs: SQL injection",
+        studyBriefMarkdown:
+          "Understand how untrusted input alters SQL query structure and how parameterized queries prevent injection.",
+        xp: 50,
+        completionMode: "quiz",
+        resources: [
+          {
+            id: "res-sqli",
+            orderIndex: 0,
+            title: "SQL injection",
+            url: "https://portswigger.net/web-security/sql-injection",
+            kind: "lab",
+            domain: "portswigger.net",
+          },
+        ],
+        completedAt: "2026-11-02T12:00:00.000Z",
+        completionMethod: "manual",
+      },
+      {
+        id: "apprentice-authentication",
+        number: 2,
+        orderIndex: 1,
+        title: "Apprentice labs: Authentication",
+        studyBriefMarkdown:
+          "Spot username enumeration, weak password policies, and broken MFA verification flows.",
+        xp: 50,
+        completionMode: "quiz",
+        resources: [
+          {
+            id: "res-auth",
+            orderIndex: 0,
+            title: "Authentication vulnerabilities",
+            url: "https://portswigger.net/web-security/authentication",
+            kind: "lab",
+            domain: "portswigger.net",
+          },
+        ],
+        completedAt: "2026-11-19T12:00:00.000Z",
+        completionMethod: "manual",
+      },
+      {
+        id: "apprentice-ssrf",
+        number: 3,
+        orderIndex: 2,
+        title: "Apprentice labs: SSRF",
+        studyBriefMarkdown:
+          "Learn how server-side request forgery coerces backends into calling internal services and metadata endpoints.",
+        xp: 50,
+        completionMode: "quiz",
+        resources: [
+          {
+            id: "res-ssrf",
+            orderIndex: 0,
+            title: "Server-side request forgery (SSRF)",
+            url: "https://portswigger.net/web-security/ssrf",
+            kind: "lab",
+            domain: "portswigger.net",
+          },
+        ],
+        completedAt: null,
+        completionMethod: null,
+      },
+      {
+        id: "apprentice-xxe",
+        number: 4,
+        orderIndex: 3,
+        title: "Apprentice labs: XXE injection",
+        studyBriefMarkdown:
+          "Understand XML DTD external entities and how disabling DTD resolution mitigates file read and SSRF.",
+        xp: 50,
+        completionMode: "quiz",
+        resources: [
+          {
+            id: "res-xxe",
+            orderIndex: 0,
+            title: "XML external entity (XXE) injection",
+            url: "https://portswigger.net/web-security/xxe",
+            kind: "lab",
+            domain: "portswigger.net",
+          },
+        ],
+        completedAt: null,
+        completionMethod: null,
+      },
+      {
+        id: "run-owasp-juice-shop",
+        number: 5,
+        orderIndex: 4,
+        title: "Run OWASP Juice Shop",
+        studyBriefMarkdown:
+          "Run OWASP Juice Shop locally behind Burp Proxy and solve challenges without lab hints.",
+        xp: 50,
+        completionMode: "manual",
+        resources: [],
+        completedAt: null,
+        completionMethod: null,
+      },
+    ],
   },
   {
-    id: "first-report",
-    name: "First report",
-    description: "Complete “Submit your first bug bounty report” in phase 2.",
-    glyph: "bug",
-    rule: { kind: "stepComplete", stepId: "submit-first-bug-bounty-report" },
-    ruleLabel: "Unlocks when you complete “Submit your first bug bounty report”, phase 2.",
-    earnedAt: null,
-    progress: null,
-  },
-  {
-    id: "first-write-up",
-    name: "First write-up",
-    description: "Complete “Publish write-up #1” in phase 2.",
-    glyph: "pen",
-    rule: { kind: "stepComplete", stepId: "publish-write-up-1" },
-    ruleLabel: "Unlocks when you complete “Publish write-up #1”, phase 2.",
-    earnedAt: null,
-    progress: null,
-  },
-  {
-    id: "got-the-title",
-    name: "Got the title",
-    description: "Complete all 8 Steps in phase 3.",
-    glyph: "numeral",
-    rule: { kind: "phaseComplete", phaseId: "p3-get-the-title" },
-    ruleLabel: "Unlocks when you complete all 8 Steps in phase 3.",
-    earnedAt: null,
-    progress: { done: 0, total: 8 },
-  },
-  {
-    id: "kept-going",
-    name: "Kept going",
-    description: "Complete all 3 Steps in phase 4.",
-    glyph: "numeral",
-    rule: { kind: "phaseComplete", phaseId: "p4-if-still-blocked" },
-    ruleLabel: "Unlocks when you complete all 3 Steps in phase 4.",
-    earnedAt: null,
-    progress: { done: 0, total: 3 },
+    id: "ch-prove-it",
+    number: 2,
+    orderIndex: 1,
+    title: "Prove it",
+    description:
+      "Months 3 to 6 — Validate practical skill with BSCP certification and Semgrep rules.",
+    xpTotal: 350,
+    done: 0,
+    total: 2,
+    isCurrent: false,
+    steps: [
+      {
+        id: "pass-bscp-exam",
+        number: 1,
+        orderIndex: 0,
+        title: "Pass the BSCP exam",
+        studyBriefMarkdown: "Complete the 4-hour hands-on Burp Suite Certified Practitioner exam.",
+        xp: 250,
+        completionMode: "manual",
+        resources: [
+          {
+            id: "res-bscp",
+            orderIndex: 0,
+            title: "Burp Suite Certified Practitioner",
+            url: "https://portswigger.net/web-security/certification",
+            kind: "certification",
+            domain: "portswigger.net",
+          },
+        ],
+        completedAt: null,
+        completionMethod: null,
+      },
+      {
+        id: "write-first-semgrep-rules",
+        number: 2,
+        orderIndex: 1,
+        title: "Write your first Semgrep rules",
+        studyBriefMarkdown:
+          "Author custom Semgrep taint-mode rules for React and Node security footguns.",
+        xp: 100,
+        completionMode: "manual",
+        resources: [
+          {
+            id: "res-semgrep",
+            orderIndex: 0,
+            title: "Semgrep taint mode",
+            url: "https://semgrep.dev/docs/writing-rules/data-flow/taint-mode",
+            kind: "docs",
+            domain: "semgrep.dev",
+          },
+        ],
+        completedAt: null,
+        completionMethod: null,
+      },
+    ],
   },
 ];
 
-/** The same Badges before the first Completion: nothing earned, Phase 1 at 0/28. */
-export const noBadgesEarnedFixture: BadgeView[] = badgesFixture.map((badge) => ({
-  ...badge,
-  earnedAt: null,
-  progress: badge.id === "learned-the-attacks" ? { done: 0, total: 28 } : badge.progress,
-}));
+export const badgesFixture: BadgeView[] = badgesForChapters(appSecChapters);
 
-/** Mockup home state: first 8 apprentice Steps done, 400 XP, current is SSRF. */
-export const progressFixture: ProgressView = {
-  phases: [
-    {
-      id: "p1-learn-the-attacks",
-      number: 1,
-      title: "Learn the attacks",
-      months: "0 to 3",
-      xpTotal: 1400,
-      done: 8,
-      total: 28,
-      isCurrent: true,
-      steps: [
-        {
-          id: "apprentice-sql-injection",
-          number: 1,
-          title: "Apprentice labs: SQL injection",
-          xp: 50,
-          resources: [
-            {
-              title: "SQL injection",
-              url: "https://portswigger.net/web-security/sql-injection",
-              domain: "portswigger.net",
-            },
-          ],
-          completedAt: "2026-11-19T12:00:00.000Z",
-        },
-        {
-          id: "apprentice-authentication",
-          number: 2,
-          title: "Apprentice labs: Authentication",
-          xp: 50,
-          resources: [
-            {
-              title: "Authentication vulnerabilities",
-              url: "https://portswigger.net/web-security/authentication",
-              domain: "portswigger.net",
-            },
-          ],
-          completedAt: "2026-11-19T12:00:00.000Z",
-        },
-        {
-          id: "apprentice-path-traversal",
-          number: 3,
-          title: "Apprentice labs: Path traversal",
-          xp: 50,
-          resources: [
-            {
-              title: "Path traversal",
-              url: "https://portswigger.net/web-security/file-path-traversal",
-              domain: "portswigger.net",
-            },
-          ],
-          completedAt: "2026-11-19T12:00:00.000Z",
-        },
-        {
-          id: "apprentice-os-command-injection",
-          number: 4,
-          title: "Apprentice labs: OS command injection",
-          xp: 50,
-          resources: [
-            {
-              title: "OS command injection",
-              url: "https://portswigger.net/web-security/os-command-injection",
-              domain: "portswigger.net",
-            },
-          ],
-          completedAt: "2026-11-19T12:00:00.000Z",
-        },
-        {
-          id: "apprentice-business-logic",
-          number: 5,
-          title: "Apprentice labs: Business logic vulnerabilities",
-          xp: 50,
-          resources: [
-            {
-              title: "Business logic vulnerabilities",
-              url: "https://portswigger.net/web-security/logic-flaws",
-              domain: "portswigger.net",
-            },
-          ],
-          completedAt: "2026-11-19T12:00:00.000Z",
-        },
-        {
-          id: "apprentice-information-disclosure",
-          number: 6,
-          title: "Apprentice labs: Information disclosure",
-          xp: 50,
-          resources: [
-            {
-              title: "Information disclosure vulnerabilities",
-              url: "https://portswigger.net/web-security/information-disclosure",
-              domain: "portswigger.net",
-            },
-          ],
-          completedAt: "2026-11-19T12:00:00.000Z",
-        },
-        {
-          id: "apprentice-access-control",
-          number: 7,
-          title: "Apprentice labs: Access control",
-          xp: 50,
-          resources: [
-            {
-              title: "Access control vulnerabilities and privilege escalation",
-              url: "https://portswigger.net/web-security/access-control",
-              domain: "portswigger.net",
-            },
-          ],
-          completedAt: "2026-11-19T12:00:00.000Z",
-        },
-        {
-          id: "apprentice-file-upload",
-          number: 8,
-          title: "Apprentice labs: File upload vulnerabilities",
-          xp: 50,
-          resources: [
-            {
-              title: "File upload vulnerabilities",
-              url: "https://portswigger.net/web-security/file-upload",
-              domain: "portswigger.net",
-            },
-          ],
-          completedAt: "2026-11-19T12:00:00.000Z",
-        },
-        {
-          id: "apprentice-ssrf",
-          number: 9,
-          title: "Apprentice labs: SSRF",
-          xp: 50,
-          resources: [
-            {
-              title: "Server-side request forgery (SSRF)",
-              url: "https://portswigger.net/web-security/ssrf",
-              domain: "portswigger.net",
-            },
-          ],
-          completedAt: null,
-        },
-        {
-          id: "apprentice-xxe",
-          number: 10,
-          title: "Apprentice labs: XXE injection",
-          xp: 50,
-          resources: [
-            {
-              title: "XML external entity (XXE) injection",
-              url: "https://portswigger.net/web-security/xxe",
-              domain: "portswigger.net",
-            },
-          ],
-          completedAt: null,
-        },
-        {
-          id: "apprentice-xss",
-          number: 11,
-          title: "Apprentice labs: XSS",
-          xp: 50,
-          resources: [
-            {
-              title: "Cross-site scripting (XSS)",
-              url: "https://portswigger.net/web-security/cross-site-scripting",
-              domain: "portswigger.net",
-            },
-          ],
-          completedAt: null,
-        },
-        {
-          id: "apprentice-csrf",
-          number: 12,
-          title: "Apprentice labs: CSRF",
-          xp: 50,
-          resources: [
-            {
-              title: "Cross-site request forgery (CSRF)",
-              url: "https://portswigger.net/web-security/csrf",
-              domain: "portswigger.net",
-            },
-          ],
-          completedAt: null,
-        },
-        {
-          id: "apprentice-clickjacking",
-          number: 13,
-          title: "Apprentice labs: Clickjacking",
-          xp: 50,
-          resources: [
-            {
-              title: "Clickjacking",
-              url: "https://portswigger.net/web-security/clickjacking",
-              domain: "portswigger.net",
-            },
-          ],
-          completedAt: null,
-        },
-        {
-          id: "apprentice-cors",
-          number: 14,
-          title: "Apprentice labs: CORS",
-          xp: 50,
-          resources: [
-            {
-              title: "Cross-origin resource sharing (CORS)",
-              url: "https://portswigger.net/web-security/cors",
-              domain: "portswigger.net",
-            },
-          ],
-          completedAt: null,
-        },
-        {
-          id: "practitioner-xss",
-          number: 15,
-          title: "Practitioner labs: XSS",
-          xp: 50,
-          resources: [
-            {
-              title: "Cross-site scripting (XSS)",
-              url: "https://portswigger.net/web-security/cross-site-scripting",
-              domain: "portswigger.net",
-            },
-          ],
-          completedAt: null,
-        },
-        {
-          id: "practitioner-csrf",
-          number: 16,
-          title: "Practitioner labs: CSRF",
-          xp: 50,
-          resources: [
-            {
-              title: "Cross-site request forgery (CSRF)",
-              url: "https://portswigger.net/web-security/csrf",
-              domain: "portswigger.net",
-            },
-          ],
-          completedAt: null,
-        },
-        {
-          id: "practitioner-dom-based",
-          number: 17,
-          title: "Practitioner labs: DOM-based",
-          xp: 50,
-          resources: [
-            {
-              title: "DOM-based vulnerabilities",
-              url: "https://portswigger.net/web-security/dom-based",
-              domain: "portswigger.net",
-            },
-          ],
-          completedAt: null,
-        },
-        {
-          id: "practitioner-cors",
-          number: 18,
-          title: "Practitioner labs: CORS",
-          xp: 50,
-          resources: [
-            {
-              title: "Cross-origin resource sharing (CORS)",
-              url: "https://portswigger.net/web-security/cors",
-              domain: "portswigger.net",
-            },
-          ],
-          completedAt: null,
-        },
-        {
-          id: "practitioner-clickjacking",
-          number: 19,
-          title: "Practitioner labs: Clickjacking",
-          xp: 50,
-          resources: [
-            {
-              title: "Clickjacking",
-              url: "https://portswigger.net/web-security/clickjacking",
-              domain: "portswigger.net",
-            },
-          ],
-          completedAt: null,
-        },
-        {
-          id: "practitioner-jwt",
-          number: 20,
-          title: "Practitioner labs: JWT",
-          xp: 50,
-          resources: [
-            {
-              title: "JWT attacks",
-              url: "https://portswigger.net/web-security/jwt",
-              domain: "portswigger.net",
-            },
-          ],
-          completedAt: null,
-        },
-        {
-          id: "practitioner-oauth",
-          number: 21,
-          title: "Practitioner labs: OAuth",
-          xp: 50,
-          resources: [
-            {
-              title: "OAuth 2.0 authentication vulnerabilities",
-              url: "https://portswigger.net/web-security/oauth",
-              domain: "portswigger.net",
-            },
-          ],
-          completedAt: null,
-        },
-        {
-          id: "practitioner-prototype-pollution",
-          number: 22,
-          title: "Practitioner labs: Prototype pollution",
-          xp: 50,
-          resources: [
-            {
-              title: "Prototype pollution",
-              url: "https://portswigger.net/web-security/prototype-pollution",
-              domain: "portswigger.net",
-            },
-          ],
-          completedAt: null,
-        },
-        {
-          id: "practitioner-access-control",
-          number: 23,
-          title: "Practitioner labs: Access control",
-          xp: 50,
-          resources: [
-            {
-              title: "Access control vulnerabilities and privilege escalation",
-              url: "https://portswigger.net/web-security/access-control",
-              domain: "portswigger.net",
-            },
-          ],
-          completedAt: null,
-        },
-        {
-          id: "read-owasp-top-10-2025",
-          number: 24,
-          title: "Read OWASP Top 10:2025 and its cheat sheets",
-          xp: 50,
-          resources: [
-            {
-              title: "OWASP Top 10:2025",
-              url: "https://owasp.org/Top10/2025/",
-              domain: "owasp.org",
-            },
-            {
-              title: "OWASP Cheat Sheet Series",
-              url: "https://cheatsheetseries.owasp.org/",
-              domain: "cheatsheetseries.owasp.org",
-            },
-          ],
-          completedAt: null,
-        },
-        {
-          id: "run-owasp-juice-shop",
-          number: 25,
-          title: "Run OWASP Juice Shop",
-          xp: 50,
-          resources: [
-            {
-              title: "OWASP Juice Shop",
-              url: "https://owasp.org/www-project-juice-shop/",
-              domain: "owasp.org",
-            },
-          ],
-          completedAt: null,
-        },
-        {
-          id: "audit-app-against-asvs",
-          number: 26,
-          title: "Audit one app you own against ASVS and write it up",
-          xp: 100,
-          resources: [
-            {
-              title: "OWASP ASVS",
-              url: "https://owasp.org/www-project-application-security-verification-standard/",
-              domain: "owasp.org",
-            },
-          ],
-          completedAt: null,
-        },
-        {
-          id: "attend-owasp-meetup",
-          number: 27,
-          title: "Go to an OWASP Porto or Lisboa meetup",
-          xp: 25,
-          resources: [
-            {
-              title: "OWASP Lisboa chapter",
-              url: "https://www.meetup.com/owasp-lisboa-chapter/",
-              domain: "www.meetup.com",
-            },
-            {
-              title: "OWASP Porto events 2026",
-              url: "https://owasp-porto.github.io/event-archive/2026.html",
-              domain: "owasp-porto.github.io",
-            },
-          ],
-          completedAt: null,
-        },
-        {
-          id: "tell-manager-security-work",
-          number: 28,
-          title: "Tell your manager you want security work",
-          xp: 25,
-          resources: [],
-          completedAt: null,
-        },
-      ],
-    },
-    {
-      id: "p2-prove-it",
-      number: 2,
-      title: "Prove it",
-      months: "3 to 6",
-      xpTotal: 900,
-      done: 0,
-      total: 9,
-      isCurrent: false,
-      steps: [
-        {
-          id: "finish-practitioner-labs",
-          number: 1,
-          title: "Finish the remaining Practitioner labs",
-          xp: 100,
-          resources: [
-            {
-              title: "Web Security Academy: all topics and labs",
-              url: "https://portswigger.net/web-security/all-topics",
-              domain: "portswigger.net",
-            },
-          ],
-          completedAt: null,
-        },
-        {
-          id: "do-mystery-labs",
-          number: 2,
-          title: "Do the mystery labs",
-          xp: 50,
-          resources: [],
-          completedAt: null,
-        },
-        {
-          id: "buy-burp-suite-pro",
-          number: 3,
-          title: "Buy Burp Suite Professional",
-          xp: 25,
-          resources: [
-            {
-              title: "Burp Suite Professional",
-              url: "https://portswigger.net/burp/pro",
-              domain: "portswigger.net",
-            },
-          ],
-          completedAt: null,
-        },
-        {
-          id: "pass-bscp-exam",
-          number: 4,
-          title: "Pass the BSCP exam",
-          xp: 250,
-          resources: [
-            {
-              title: "Burp Suite Certified Practitioner",
-              url: "https://portswigger.net/web-security/certification",
-              domain: "portswigger.net",
-            },
-            {
-              title: "How the BSCP exam works",
-              url: "https://portswigger.net/web-security/certification/how-it-works",
-              domain: "portswigger.net",
-            },
-          ],
-          completedAt: null,
-        },
-        {
-          id: "open-bug-bounty-accounts",
-          number: 5,
-          title: "Open Intigriti and YesWeHack accounts and pick one small in-scope program",
-          xp: 25,
-          resources: [
-            {
-              title: "Intigriti",
-              url: "https://www.intigriti.com/",
-              domain: "www.intigriti.com",
-            },
-            {
-              title: "YesWeHack",
-              url: "https://www.yeswehack.com/",
-              domain: "www.yeswehack.com",
-            },
-          ],
-          completedAt: null,
-        },
-        {
-          id: "submit-first-bug-bounty-report",
-          number: 6,
-          title: "Submit your first bug bounty report",
-          xp: 250,
-          resources: [],
-          completedAt: null,
-        },
-        {
-          id: "publish-write-up-1",
-          number: 7,
-          title: "Publish write-up #1",
-          xp: 50,
-          resources: [],
-          completedAt: null,
-        },
-        {
-          id: "publish-write-up-2",
-          number: 8,
-          title: "Publish write-up #2",
-          xp: 50,
-          resources: [],
-          completedAt: null,
-        },
-        {
-          id: "write-first-semgrep-rules",
-          number: 9,
-          title: "Write your first Semgrep rules for React and Node patterns",
-          xp: 100,
-          resources: [
-            {
-              title: "Semgrep taint mode",
-              url: "https://semgrep.dev/docs/writing-rules/data-flow/taint-mode",
-              domain: "semgrep.dev",
-            },
-          ],
-          completedAt: null,
-        },
-      ],
-    },
-    {
-      id: "p3-get-the-title",
-      number: 3,
-      title: "Get the title",
-      months: "6 to 12",
-      xpTotal: 600,
-      done: 0,
-      total: 8,
-      isCurrent: false,
-      steps: [
-        {
-          id: "learn-python-or-java",
-          number: 1,
-          title: "Pick up Python or Java for code review",
-          xp: 100,
-          resources: [],
-          completedAt: null,
-        },
-        {
-          id: "threat-model-a-feature",
-          number: 2,
-          title: "Threat-model one real feature at work",
-          xp: 100,
-          resources: [],
-          completedAt: null,
-        },
-        {
-          id: "learn-aws-and-flaws",
-          number: 3,
-          title: "Learn AWS basics and finish flAWS",
-          xp: 100,
-          resources: [
-            {
-              title: "flAWS",
-              url: "http://flaws.cloud/",
-              domain: "flaws.cloud",
-            },
-          ],
-          completedAt: null,
-        },
-        {
-          id: "run-dependency-triage",
-          number: 4,
-          title: "Run dependency triage at work",
-          xp: 50,
-          resources: [],
-          completedAt: null,
-        },
-        {
-          id: "roll-out-csp",
-          number: 5,
-          title: "Roll out a CSP at work",
-          xp: 100,
-          resources: [],
-          completedAt: null,
-        },
-        {
-          id: "do-auth-review",
-          number: 6,
-          title: "Do an auth review at work",
-          xp: 50,
-          resources: [],
-          completedAt: null,
-        },
-        {
-          id: "apply-to-appsec-roles",
-          number: 7,
-          title: "Apply to the matching AppSec roles",
-          xp: 50,
-          resources: [],
-          completedAt: null,
-        },
-        {
-          id: "ask-for-internal-appsec-opening",
-          number: 8,
-          title: "Ask for an internal AppSec or platform security opening",
-          xp: 50,
-          resources: [],
-          completedAt: null,
-        },
-      ],
-    },
-    {
-      id: "p4-if-still-blocked",
-      number: 4,
-      title: "If still blocked",
-      months: "12 to 15",
-      xpTotal: 350,
-      done: 0,
-      total: 3,
-      isCurrent: false,
-      steps: [
-        {
-          id: "widen-the-search",
-          number: 1,
-          title:
-            "Widen the search to DevSecOps, product security consultancies and remote EU roles",
-          xp: 50,
-          resources: [],
-          completedAt: null,
-        },
-        {
-          id: "earn-htb-cwes",
-          number: 2,
-          title: "Earn the HTB CWES",
-          xp: 250,
-          resources: [
-            {
-              title: "HTB Certified Web Exploitation Specialist",
-              url: "https://academy.hackthebox.com/preview/certifications/htb-certified-web-exploitation-specialist",
-              domain: "academy.hackthebox.com",
-            },
-          ],
-          completedAt: null,
-        },
-        {
-          id: "revisit-cloud-security",
-          number: 3,
-          title: "Revisit cloud security",
-          xp: 50,
-          resources: [],
-          completedAt: null,
-        },
-      ],
-    },
-  ],
+export const noBadgesEarnedFixture: BadgeView[] = badgesForChapters(
+  appSecChapters.map((chapter) => ({
+    ...chapter,
+    done: 0,
+    steps: chapter.steps.map((step) => ({
+      ...step,
+      completedAt: null,
+      completionMethod: null,
+    })),
+  })),
+);
+
+/** Primary AppSec Path fixture: 2 of 7 Steps done, 100 XP, current is SSRF. */
+export const progressFixture: PathProgressView = {
+  path: {
+    id: "path-appsec",
+    title: "Application Security",
+    description:
+      "From core OWASP web vulnerabilities through Burp Suite certification and an AppSec role.",
+    status: "active",
+    createdAt: "2026-10-01T00:00:00.000Z",
+    updatedAt: "2026-11-19T12:00:00.000Z",
+  },
+  chapters: appSecChapters,
   totals: {
-    xp: 400,
-    done: 8,
-    total: 48,
+    xp: 100,
+    xpTotal: 600,
+    done: 2,
+    total: 7,
+  },
+  learnerTotals: {
+    xp: 100,
+    activePathCount: 1,
+    archivedPathCount: 0,
   },
   current: {
-    phaseId: "p1-learn-the-attacks",
+    chapterId: "ch-learn-attacks",
     stepId: "apprentice-ssrf",
   },
-  streak: {
-    current: 4,
-    longest: 4,
-    thisWeekCounted: false,
-    weekClosesAt: "2026-12-07T00:00:00.000Z",
-    weeks: [
-      { weekStart: "2026-09-14", counted: false },
-      { weekStart: "2026-09-21", counted: false },
-      { weekStart: "2026-09-28", counted: false },
-      { weekStart: "2026-10-05", counted: false },
-      { weekStart: "2026-10-12", counted: true },
-      { weekStart: "2026-10-19", counted: false },
-      { weekStart: "2026-10-26", counted: false },
-      { weekStart: "2026-11-02", counted: true },
-      { weekStart: "2026-11-09", counted: true },
-      { weekStart: "2026-11-16", counted: true },
-      { weekStart: "2026-11-23", counted: true },
-      { weekStart: "2026-11-30", counted: false },
-    ],
-  },
+  streak: defaultStreakFixture,
   badges: badgesFixture,
 };
 
-export const emptyProgressFixture: ProgressView = {
-  ...progressFixture,
-  totals: { xp: 0, done: 0, total: progressFixture.totals.total },
-  current: {
-    phaseId: progressFixture.phases[0].id,
-    stepId: progressFixture.phases[0].steps[0].id,
+const rustChapters: ChapterView[] = [
+  {
+    id: "ch-rust-ownership",
+    number: 1,
+    orderIndex: 0,
+    title: "Ownership & Borrowing",
+    description: "Master Rust's memory model without a garbage collector.",
+    xpTotal: 150,
+    done: 1,
+    total: 2,
+    isCurrent: true,
+    steps: [
+      {
+        id: "rust-stack-heap",
+        number: 1,
+        orderIndex: 0,
+        title: "Stack vs Heap and Move Semantics",
+        studyBriefMarkdown: "Understand ownership transfer, Copy types, and drop order in Rust.",
+        xp: 50,
+        completionMode: "quiz",
+        resources: [
+          {
+            id: "res-rust-book",
+            orderIndex: 0,
+            title: "The Rust Book: Ownership",
+            url: "https://doc.rust-lang.org/book/ch04-01-what-is-ownership.html",
+            kind: "docs",
+            domain: "doc.rust-lang.org",
+          },
+        ],
+        completedAt: "2026-11-18T10:00:00.000Z",
+        completionMethod: "quiz",
+      },
+      {
+        id: "rust-echo-server",
+        number: 2,
+        orderIndex: 1,
+        title: "Build an Async TCP Echo Server",
+        studyBriefMarkdown:
+          "Implement a concurrent TCP echo server using Tokio tasks and buffered I/O.",
+        xp: 100,
+        completionMode: "manual",
+        resources: [],
+        completedAt: null,
+        completionMethod: null,
+      },
+    ],
   },
-  phases: progressFixture.phases.map((phase, index) => ({
-    ...phase,
+];
+
+/** Secondary active Path fixture for testing multi-Path switching and global XP. */
+export const rustPathFixture: PathProgressView = {
+  path: {
+    id: "path-rust",
+    title: "Rust Systems",
+    description: "Hands-on systems programming in Rust.",
+    status: "active",
+    createdAt: "2026-10-15T00:00:00.000Z",
+    updatedAt: "2026-11-18T10:00:00.000Z",
+  },
+  chapters: rustChapters,
+  totals: {
+    xp: 50,
+    xpTotal: 150,
+    done: 1,
+    total: 2,
+  },
+  learnerTotals: {
+    xp: 150,
+    activePathCount: 2,
+    archivedPathCount: 0,
+  },
+  current: {
+    chapterId: "ch-rust-ownership",
+    stepId: "rust-echo-server",
+  },
+  streak: defaultStreakFixture,
+  badges: badgesForChapters(rustChapters),
+};
+
+export const emptyProgressFixture: PathProgressView = {
+  ...progressFixture,
+  totals: {
+    xp: 0,
+    xpTotal: progressFixture.totals.xpTotal,
+    done: 0,
+    total: progressFixture.totals.total,
+  },
+  learnerTotals: { xp: 0, activePathCount: 1, archivedPathCount: 0 },
+  current: {
+    chapterId: progressFixture.chapters[0].id,
+    stepId: progressFixture.chapters[0].steps[0].id,
+  },
+  chapters: progressFixture.chapters.map((chapter, index) => ({
+    ...chapter,
     done: 0,
     isCurrent: index === 0,
-    steps: phase.steps.map((step) => ({ ...step, completedAt: null })),
+    steps: chapter.steps.map((step) => ({
+      ...step,
+      completedAt: null,
+      completionMethod: null,
+    })),
   })),
-  streak: {
-    ...progressFixture.streak,
-    current: 0,
-    longest: 0,
-    thisWeekCounted: false,
-    weeks: progressFixture.streak.weeks.map((week) => ({ ...week, counted: false })),
-  },
+  streak: zeroStreakFixture,
   badges: noBadgesEarnedFixture,
 };
 
-export const completeProgressFixture: ProgressView = {
-  ...progressFixture,
-  current: null,
-  phases: progressFixture.phases.map((phase) => ({ ...phase, isCurrent: false })),
-};
+export function toPathListFixture(views: readonly PathProgressView[]): PathListView {
+  const xp = views.reduce((sum, v) => sum + v.totals.xp, 0);
+  const activePathCount = views.filter((v) => v.path.status === "active").length;
+  const archivedPathCount = views.filter((v) => v.path.status === "archived").length;
+  const streak = views[0]?.streak ?? zeroStreakFixture;
 
-/**
- * Badges as the API derives them from the Steps' Completions: a Badge stays earned
- * (keeping its date) while its rule holds, and locks again once it stops holding.
- */
-export function badgesFor(
-  phases: PhaseView[],
-  badges: BadgeView[],
-  earnedAt = "2026-11-20T10:00:00.000Z",
-): BadgeView[] {
-  const steps = phases.flatMap((phase) => phase.steps);
-  return badges.map((badge) => {
-    const rule = badge.rule;
-    const phase =
-      rule.kind === "phaseComplete" ? phases.find((entry) => entry.id === rule.phaseId) : undefined;
-    const held =
-      rule.kind === "firstCompletion"
-        ? steps.some((step) => step.completedAt)
-        : rule.kind === "phaseComplete"
-          ? phase?.steps.every((step) => step.completedAt) === true
-          : steps.some((step) => step.id === rule.stepId && step.completedAt);
-    return {
-      ...badge,
-      earnedAt: held ? (badge.earnedAt ?? earnedAt) : null,
-      progress: phase
-        ? { done: phase.steps.filter((step) => step.completedAt).length, total: phase.steps.length }
-        : badge.progress,
-    };
-  });
-}
-
-/** The mockup Home state, but with exactly these Steps done and everything else open. */
-export function progressWithDone(doneStepIds: readonly string[]): ProgressView {
-  const done = new Set(doneStepIds);
-  const phases = progressFixture.phases.map((phase) => {
-    const steps = phase.steps.map((step) => ({
-      ...step,
-      completedAt: done.has(step.id) ? "2026-11-20T10:00:00.000Z" : null,
-    }));
-    return { ...phase, steps, done: steps.filter((step) => step.completedAt).length };
-  });
-  const open = phases
-    .flatMap((phase) => phase.steps.map((step) => ({ phase, step })))
-    .find(({ step }) => step.completedAt === null);
-  const completed = phases.flatMap((phase) => phase.steps).filter((step) => step.completedAt);
   return {
-    ...progressFixture,
-    phases: phases.map((phase) => ({ ...phase, isCurrent: phase.id === open?.phase.id })),
+    paths: views
+      .filter((v) => v.path.status === "active")
+      .map((v) => {
+        const currentStep = v.current
+          ? (v.chapters.flatMap((c) => c.steps).find((s) => s.id === v.current?.stepId)?.title ??
+            null)
+          : null;
+        return {
+          ...v.path,
+          done: v.totals.done,
+          total: v.totals.total,
+          xp: v.totals.xp,
+          xpTotal: v.totals.xpTotal,
+          chapterCount: v.chapters.length,
+          currentStepTitle: currentStep,
+        };
+      }),
     totals: {
-      ...progressFixture.totals,
-      done: completed.length,
-      xp: completed.reduce((sum, step) => sum + step.xp, 0),
+      xp,
+      activePathCount,
+      archivedPathCount,
     },
-    current: open ? { phaseId: open.phase.id, stepId: open.step.id } : null,
-    badges: badgesFor(phases, noBadgesEarnedFixture),
+    streak,
   };
 }
 
-const allStepIds = progressFixture.phases.flatMap((phase) => phase.steps.map((step) => step.id));
-const phaseOneIds = progressFixture.phases[0]?.steps.map((step) => step.id) ?? [];
-const phaseTwoIds = progressFixture.phases[1]?.steps.map((step) => step.id) ?? [];
+export const defaultPathListFixture: PathListView = toPathListFixture([progressFixture]);
+export const emptyPathListFixture: PathListView = toPathListFixture([]);
 
-/** Mockup 04: 27 of 28 Phase 1 Steps done, one tick from "Learned the attacks". */
-export const lastPhaseOneStepFixture: ProgressView = progressWithDone(phaseOneIds.slice(0, -1));
+function withAllStepsDoneExcept(skipStepIds: ReadonlySet<string>): PathProgressView {
+  let current: PathProgressView["current"] = null;
+  const chapters = progressFixture.chapters.map((chapter) => {
+    const steps = chapter.steps.map((step) => {
+      const done = !skipStepIds.has(step.id);
+      return {
+        ...step,
+        completedAt: done ? (step.completedAt ?? "2026-11-19T12:00:00.000Z") : null,
+        completionMethod: done ? ("manual" as const) : null,
+      };
+    });
+    if (current === null) {
+      const next = steps.find((step) => step.completedAt === null);
+      if (next) current = { chapterId: chapter.id, stepId: next.id };
+    }
+    return { ...chapter, steps, done: steps.filter((s) => s.completedAt !== null).length };
+  });
 
-/** One tick from "Proved it" and "BSCP passed" at once: Pass the BSCP exam is the last open Step in phase 2. */
-export const lastPhaseTwoStepFixture: ProgressView = progressWithDone(
-  [...phaseOneIds, ...phaseTwoIds].filter((id) => id !== "pass-bscp-exam"),
+  const hydratedChapters = chapters.map((chapter) => ({
+    ...chapter,
+    isCurrent: chapter.id === current?.chapterId,
+  }));
+  const allSteps = hydratedChapters.flatMap((c) => c.steps);
+  const xp = allSteps.reduce((sum, s) => sum + (s.completedAt ? s.xp : 0), 0);
+  const done = allSteps.filter((s) => s.completedAt !== null).length;
+
+  return {
+    ...progressFixture,
+    chapters: hydratedChapters,
+    current,
+    totals: {
+      xp,
+      xpTotal: progressFixture.totals.xpTotal,
+      done,
+      total: allSteps.length,
+    },
+    learnerTotals: {
+      ...progressFixture.learnerTotals,
+      xp,
+    },
+    badges: badgesForChapters(hydratedChapters),
+  };
+}
+
+export const completeProgressFixture: PathProgressView = withAllStepsDoneExcept(new Set());
+
+export const lastChapterOneStepFixture: PathProgressView = withAllStepsDoneExcept(
+  new Set(["run-owasp-juice-shop", ...progressFixture.chapters[1].steps.map((step) => step.id)]),
 );
 
-/** One tick from finishing the whole Roadmap, and from the final Badge. */
-export const lastStepOfRoadmapFixture: ProgressView = progressWithDone(allStepIds.slice(0, -1));
+export const lastStepOfPathFixture: PathProgressView = withAllStepsDoneExcept(
+  new Set(["write-first-semgrep-rules"]),
+);

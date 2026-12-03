@@ -5,19 +5,21 @@ const GAIN_DURATION_MS = 3000;
 const NO_BADGES: readonly string[] = [];
 
 export type HudUndo =
-  | { action: "untick"; stepId: string }
-  | { action: "tick"; stepId: string; completedAt: string };
+  | { action: "untick"; pathId: string; stepId: string }
+  | { action: "tick"; pathId: string; stepId: string; completedAt: string };
 
 export type SessionHudItem = HudItem & { undo: HudUndo };
 
 export interface CompletionFailure {
   action: "tick" | "untick";
+  pathId: string;
   stepId: string;
   completedAt?: string;
   fromHome?: boolean;
 }
 
 export interface TickedInput {
+  pathId: string;
   stepId: string;
   stepNumber: number;
   xp: number;
@@ -25,6 +27,7 @@ export interface TickedInput {
 }
 
 export interface UntickedInput {
+  pathId: string;
   stepId: string;
   stepNumber: number;
   previousCompletedAt: string;
@@ -82,7 +85,7 @@ function reducer(state: FeedbackState, action: FeedbackAction): FeedbackState {
   switch (action.type) {
     case "ticked": {
       const id = state.nextId;
-      const { stepId, stepNumber, xp, streakCurrent } = action.input;
+      const { pathId, stepId, stepNumber, xp, streakCurrent } = action.input;
       return {
         nextId: id + 1,
         justId: stepId,
@@ -92,7 +95,7 @@ function reducer(state: FeedbackState, action: FeedbackAction): FeedbackState {
           message: `Step ${stepNumber} done`,
           accent: `+${xp} XP`,
           ...(streakCurrent !== undefined ? { streakCurrent } : {}),
-          undo: { action: "untick", stepId },
+          undo: { action: "untick", pathId, stepId },
         },
         failure: null,
         unlockedBadgeIds: NO_BADGES,
@@ -100,7 +103,7 @@ function reducer(state: FeedbackState, action: FeedbackAction): FeedbackState {
     }
     case "unticked": {
       const id = state.nextId;
-      const { stepId, stepNumber, previousCompletedAt } = action.input;
+      const { pathId, stepId, stepNumber, previousCompletedAt } = action.input;
       return {
         nextId: id + 1,
         justId: null,
@@ -108,7 +111,7 @@ function reducer(state: FeedbackState, action: FeedbackAction): FeedbackState {
         hud: {
           id,
           message: `Step ${stepNumber} unticked`,
-          undo: { action: "tick", stepId, completedAt: previousCompletedAt },
+          undo: { action: "tick", pathId, stepId, completedAt: previousCompletedAt },
         },
         failure: null,
         unlockedBadgeIds: NO_BADGES,

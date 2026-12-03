@@ -25,7 +25,6 @@ RUN mkdir -p /data && chown -R node:node /data /app
 COPY --from=prod-deps --chown=node:node /app/node_modules ./node_modules
 COPY --from=build --chown=node:node /app/dist ./dist
 COPY --from=build --chown=node:node /app/src/infra/db/migrations ./src/infra/db/migrations
-COPY --chown=node:node roadmap.json ./roadmap.json
 COPY --from=build --chown=node:node /app/package.json ./package.json
 
 USER node

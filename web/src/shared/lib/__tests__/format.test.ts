@@ -58,8 +58,8 @@ describe("formatBadgeDate", () => {
 
 describe("formatBadgeCount", () => {
   it("is earned over total", () => {
-    expect(formatBadgeCount(badgesFixture)).toBe("1/8");
-    expect(formatBadgeCount(noBadgesEarnedFixture)).toBe("0/8");
+    expect(formatBadgeCount(badgesFixture)).toBe("1/4");
+    expect(formatBadgeCount(noBadgesEarnedFixture)).toBe("0/4");
     expect(formatBadgeCount([])).toBe("0/0");
   });
 });

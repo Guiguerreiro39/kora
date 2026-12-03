@@ -10,11 +10,12 @@ import { applyTick, applyUntick } from "@/features/progress/model/optimistic";
 import { useSessionFeedback } from "@/features/progress/model/session-feedback";
 import {
   deleteApiV1CompletionsStepId,
-  getGetApiV1ProgressQueryKey,
+  getGetApiV1PathsPathIdQueryKey,
+  getGetApiV1PathsQueryKey,
   putApiV1CompletionsStepId,
 } from "@/shared/api/generated/endpoints";
 import type { CompletionResult } from "@/shared/api/generated/models/completionResult";
-import type { ProgressView } from "@/shared/api/generated/models/progressView";
+import type { PathProgressView } from "@/shared/api/generated/models/pathProgressView";
 import type { StepView } from "@/shared/api/generated/models/stepView";
 import { DEFAULT_TIME_ZONE } from "@/shared/lib/format";
 
@@ -30,6 +31,7 @@ export interface CompletionActions {
 
 interface CompletionMutationVariables {
   action: "tick" | "untick";
+  pathId: string;
   stepId: string;
   completedAt?: string;
   fromHome?: boolean;
@@ -37,19 +39,19 @@ interface CompletionMutationVariables {
 }
 
 interface CompletionMutationContext {
-  snapshot: ProgressView;
-  optimistic: ProgressView | undefined;
-  inverse?: (view: ProgressView) => ProgressView;
+  snapshot: PathProgressView;
+  optimistic: PathProgressView | undefined;
+  inverse?: (view: PathProgressView) => PathProgressView;
 }
 
 function findStepInView(
-  view: ProgressView,
+  view: PathProgressView,
   stepId: string,
 ): { step: StepView; stepNumber: number } | undefined {
-  for (const phase of view.phases) {
-    const index = phase.steps.findIndex((entry) => entry.id === stepId);
+  for (const chapter of view.chapters) {
+    const index = chapter.steps.findIndex((entry) => entry.id === stepId);
     if (index >= 0) {
-      const step = phase.steps[index];
+      const step = chapter.steps[index];
       if (step) {
         return { step, stepNumber: index + 1 };
       }
@@ -58,7 +60,7 @@ function findStepInView(
   return undefined;
 }
 
-export function useCompletionActions(): CompletionActions {
+export function useCompletionActions(pathId?: string): CompletionActions {
   const queryClient = useQueryClient();
   const feedback = useSessionFeedback();
   const feedbackRef = React.useRef(feedback);
@@ -69,7 +71,8 @@ export function useCompletionActions(): CompletionActions {
 
   const run = React.useCallback(
     (variables: CompletionMutationVariables) => {
-      const progressKey = getGetApiV1ProgressQueryKey();
+      const pathKey = getGetApiV1PathsPathIdQueryKey(variables.pathId);
+      const listKey = getGetApiV1PathsQueryKey();
       const observer = new MutationObserver<
         CompletionResult,
         unknown,
@@ -85,9 +88,9 @@ export function useCompletionActions(): CompletionActions {
           }
           return deleteApiV1CompletionsStepId(stepId);
         },
-        onMutate: async ({ action, stepId, completedAt, announce }) => {
-          await queryClient.cancelQueries({ queryKey: progressKey });
-          const snapshot = queryClient.getQueryData<ProgressView>(progressKey);
+        onMutate: async ({ action, pathId: targetPathId, stepId, completedAt, announce }) => {
+          await queryClient.cancelQueries({ queryKey: pathKey });
+          const snapshot = queryClient.getQueryData<PathProgressView>(pathKey);
           if (!snapshot) {
             return undefined;
           }
@@ -105,43 +108,59 @@ export function useCompletionActions(): CompletionActions {
           if (action === "tick") {
             const at = completedAt ?? new Date().toISOString();
             const next = applyTick(snapshot, stepId, at, timeZone);
-            const optimistic = queryClient.setQueryData<ProgressView>(progressKey, next);
+            const optimistic = queryClient.setQueryData<PathProgressView>(pathKey, next);
             if (announce) {
               const streakChanged =
                 next.streak.current !== snapshot.streak.current ||
                 next.streak.thisWeekCounted !== snapshot.streak.thisWeekCounted;
               feedbackRef.current.ticked(
                 streakChanged
-                  ? { stepId, stepNumber, xp: step.xp, streakCurrent: next.streak.current }
-                  : { stepId, stepNumber, xp: step.xp },
+                  ? {
+                      pathId: targetPathId,
+                      stepId,
+                      stepNumber,
+                      xp: step.xp,
+                      streakCurrent: next.streak.current,
+                    }
+                  : { pathId: targetPathId, stepId, stepNumber, xp: step.xp },
               );
             }
             return {
               snapshot,
               optimistic,
-              inverse: (view: ProgressView) => applyUntick(view, stepId, timeZone),
+              inverse: (view: PathProgressView) => applyUntick(view, stepId, timeZone),
             };
           }
 
           const previousCompletedAt = step.completedAt;
-          const optimistic = queryClient.setQueryData<ProgressView>(
-            progressKey,
+          const optimistic = queryClient.setQueryData<PathProgressView>(
+            pathKey,
             applyUntick(snapshot, stepId, timeZone),
           );
           if (announce && previousCompletedAt) {
-            feedbackRef.current.unticked({ stepId, stepNumber, previousCompletedAt });
+            feedbackRef.current.unticked({
+              pathId: targetPathId,
+              stepId,
+              stepNumber,
+              previousCompletedAt,
+            });
           }
           return {
             snapshot,
             optimistic,
             inverse: previousCompletedAt
-              ? (view: ProgressView) => applyTick(view, stepId, previousCompletedAt, timeZone)
+              ? (view: PathProgressView) => applyTick(view, stepId, previousCompletedAt, timeZone)
               : undefined,
           };
         },
-        onError: (_error, { action, stepId, completedAt, fromHome }, context) => {
+        onError: (
+          _error,
+          { action, pathId: targetPathId, stepId, completedAt, fromHome },
+          context,
+        ) => {
           feedbackRef.current.failed({
             action,
+            pathId: targetPathId,
             stepId,
             ...(completedAt !== undefined ? { completedAt } : {}),
             ...(fromHome ? { fromHome: true } : {}),
@@ -150,19 +169,20 @@ export function useCompletionActions(): CompletionActions {
           const onlyPending = queryClient.isMutating({ mutationKey: COMPLETION_MUTATION_KEY }) <= 1;
 
           if (context) {
-            const current = queryClient.getQueryData<ProgressView>(progressKey);
+            const current = queryClient.getQueryData<PathProgressView>(pathKey);
             if (onlyPending && current === context.optimistic) {
-              queryClient.setQueryData<ProgressView>(progressKey, context.snapshot);
+              queryClient.setQueryData<PathProgressView>(pathKey, context.snapshot);
             } else if (context.inverse && current) {
-              queryClient.setQueryData<ProgressView>(progressKey, context.inverse(current));
+              queryClient.setQueryData<PathProgressView>(pathKey, context.inverse(current));
             } else if (onlyPending) {
-              queryClient.setQueryData<ProgressView>(progressKey, context.snapshot);
+              queryClient.setQueryData<PathProgressView>(pathKey, context.snapshot);
             }
           }
 
           if (onlyPending) {
             skippedSuccess.delete(queryClient);
-            void queryClient.invalidateQueries({ queryKey: progressKey });
+            void queryClient.invalidateQueries({ queryKey: pathKey });
+            void queryClient.invalidateQueries({ queryKey: listKey });
           } else {
             skippedSuccess.add(queryClient);
           }
@@ -172,9 +192,10 @@ export function useCompletionActions(): CompletionActions {
             feedbackRef.current.badgesUnlocked({ stepId, badgeIds: result.newlyEarnedBadgeIds });
           }
           if (queryClient.isMutating({ mutationKey: COMPLETION_MUTATION_KEY }) <= 1) {
-            queryClient.setQueryData<ProgressView>(progressKey, result.view);
+            queryClient.setQueryData<PathProgressView>(pathKey, result.view);
+            void queryClient.invalidateQueries({ queryKey: listKey });
             if (skippedSuccess.delete(queryClient)) {
-              void queryClient.invalidateQueries({ queryKey: progressKey });
+              void queryClient.invalidateQueries({ queryKey: pathKey });
             }
           } else {
             skippedSuccess.add(queryClient);
@@ -194,22 +215,25 @@ export function useCompletionActions(): CompletionActions {
 
   const tick = React.useCallback(
     (stepId: string, options?: { completedAt?: string; fromHome?: boolean }) => {
+      if (!pathId) return;
       run({
         action: "tick",
+        pathId,
         stepId,
         completedAt: options?.completedAt,
         fromHome: options?.fromHome,
         announce: true,
       });
     },
-    [run],
+    [pathId, run],
   );
 
   const untick = React.useCallback(
     (stepId: string) => {
-      run({ action: "untick", stepId, announce: true });
+      if (!pathId) return;
+      run({ action: "untick", pathId, stepId, announce: true });
     },
-    [run],
+    [pathId, run],
   );
 
   const undo = React.useCallback(() => {
@@ -222,6 +246,7 @@ export function useCompletionActions(): CompletionActions {
     if (pendingUndo.action === "tick") {
       run({
         action: "tick",
+        pathId: pendingUndo.pathId,
         stepId: pendingUndo.stepId,
         completedAt: pendingUndo.completedAt,
         announce: false,
@@ -229,6 +254,7 @@ export function useCompletionActions(): CompletionActions {
     } else {
       run({
         action: "untick",
+        pathId: pendingUndo.pathId,
         stepId: pendingUndo.stepId,
         announce: false,
       });
@@ -243,6 +269,7 @@ export function useCompletionActions(): CompletionActions {
     feedbackRef.current.clearFailure();
     run({
       action: currentFailure.action,
+      pathId: currentFailure.pathId,
       stepId: currentFailure.stepId,
       completedAt: currentFailure.completedAt,
       fromHome: currentFailure.fromHome,

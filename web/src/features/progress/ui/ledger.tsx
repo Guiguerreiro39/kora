@@ -1,7 +1,8 @@
 import { useSessionFeedback } from "@/features/progress/model/session-feedback";
 import { WeekStrip } from "@/features/streak/ui/week-strip";
 import type { BadgeView } from "@/shared/api/generated/models/badgeView";
-import type { ProgressTotals } from "@/shared/api/generated/models/progressTotals";
+import type { LearnerTotals } from "@/shared/api/generated/models/learnerTotals";
+import type { PathTotals } from "@/shared/api/generated/models/pathTotals";
 import type { StreakView } from "@/shared/api/generated/models/streakView";
 import {
   DEFAULT_TIME_ZONE,
@@ -12,13 +13,20 @@ import {
 import { cn } from "@/shared/lib/utils";
 
 export interface LedgerProps {
-  totals: ProgressTotals;
+  totals: PathTotals;
+  learnerTotals?: LearnerTotals;
   streak: StreakView;
   badges: readonly BadgeView[];
   timeZone?: string;
 }
 
-export function Ledger({ totals, streak, badges, timeZone = DEFAULT_TIME_ZONE }: LedgerProps) {
+export function Ledger({
+  totals,
+  learnerTotals,
+  streak,
+  badges,
+  timeZone = DEFAULT_TIME_ZONE,
+}: LedgerProps) {
   const { gain, hud } = useSessionFeedback();
   const { weekday, time } = formatWeekClose(streak.weekClosesAt, timeZone);
   const growThisWeek = typeof hud?.streakCurrent === "number";
@@ -29,7 +37,7 @@ export function Ledger({ totals, streak, badges, timeZone = DEFAULT_TIME_ZONE }:
       className="wide:block sticky top-10 hidden w-[var(--ledger)] flex-none self-start"
     >
       <dl className="grid grid-cols-[1fr_auto]">
-        <dt className="border-rule text-graphite border-b py-[9px] text-sm">XP</dt>
+        <dt className="border-rule text-graphite border-b py-[9px] text-sm">Path XP</dt>
         <dd
           className={cn(
             "border-rule border-b py-[9px] text-right font-mono text-sm font-medium tracking-normal tabular-nums",
@@ -39,6 +47,14 @@ export function Ledger({ totals, streak, badges, timeZone = DEFAULT_TIME_ZONE }:
           {totals.xp}
           {gain !== null ? <span className="ml-1.5">+{gain}</span> : null}
         </dd>
+        {learnerTotals ? (
+          <>
+            <dt className="border-rule text-graphite border-b py-[9px] text-sm">Total XP</dt>
+            <dd className="border-rule text-ink border-b py-[9px] text-right font-mono text-sm font-medium tracking-normal tabular-nums">
+              {learnerTotals.xp}
+            </dd>
+          </>
+        ) : null}
         <dt className="border-rule text-graphite border-b py-[9px] text-sm">Streak</dt>
         <dd className="border-rule text-ink border-b py-[9px] text-right text-sm">
           <span className="font-mono font-medium tracking-normal tabular-nums">
@@ -53,7 +69,7 @@ export function Ledger({ totals, streak, badges, timeZone = DEFAULT_TIME_ZONE }:
           </span>{" "}
           {formatWeekUnit(streak.longest)}
         </dd>
-        <dt className="border-rule text-graphite border-b py-[9px] text-sm">Roadmap</dt>
+        <dt className="border-rule text-graphite border-b py-[9px] text-sm">Path</dt>
         <dd className="border-rule text-ink border-b py-[9px] text-right font-mono text-sm font-medium tracking-normal tabular-nums">
           {totals.done}/{totals.total}
         </dd>

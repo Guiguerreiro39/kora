@@ -234,26 +234,25 @@ describe("parseEnv", () => {
     expect(() => parseEnv({ NODE_ENV: "test", SHUTDOWN_DRAIN_DELAY_MS: "abc" })).toThrow(EnvValidationError);
   });
 
-  it("defaults ROADMAP_PATH to ./roadmap.json and accepts an override", () => {
-    expect(parseEnv({ NODE_ENV: "test" }).ROADMAP_PATH).toBe("./roadmap.json");
-    expect(parseEnv({ NODE_ENV: "test", ROADMAP_PATH: "/tmp/x.json" }).ROADMAP_PATH).toBe("/tmp/x.json");
-  });
-
-  it("validates optional LEARNER_EMAIL and LEARNER_PASSWORD keys", () => {
+  it("validates optional SEED_LEARNER_EMAIL alongside LEARNER_EMAIL and LEARNER_PASSWORD keys", () => {
     const omitted = parseEnv({
       NODE_ENV: "test",
       LEARNER_EMAIL: undefined,
+      SEED_LEARNER_EMAIL: undefined,
       LEARNER_PASSWORD: undefined,
     });
     expect(omitted.LEARNER_EMAIL).toBeUndefined();
+    expect(omitted.SEED_LEARNER_EMAIL).toBeUndefined();
     expect(omitted.LEARNER_PASSWORD).toBeUndefined();
 
     const configured = parseEnv({
       NODE_ENV: "test",
       LEARNER_EMAIL: "  learner@example.com  ",
+      SEED_LEARNER_EMAIL: "  founder@example.com  ",
       LEARNER_PASSWORD: " twelve-char ",
     });
     expect(configured.LEARNER_EMAIL).toBe("learner@example.com");
+    expect(configured.SEED_LEARNER_EMAIL).toBe("founder@example.com");
     expect(configured.LEARNER_PASSWORD).toBe(" twelve-char ");
 
     expect(() => parseEnv({
@@ -266,6 +265,11 @@ describe("parseEnv", () => {
       NODE_ENV: "test",
       LEARNER_EMAIL: "not-an-email",
       LEARNER_PASSWORD: "valid-password-12",
+    })).toThrow(EnvValidationError);
+
+    expect(() => parseEnv({
+      NODE_ENV: "test",
+      SEED_LEARNER_EMAIL: "not-an-email",
     })).toThrow(EnvValidationError);
   });
 

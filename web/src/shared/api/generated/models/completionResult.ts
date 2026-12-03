@@ -4,10 +4,10 @@
  * Kora
  * OpenAPI spec version: 1.0.0
  */
-import type { ProgressView } from './progressView.ts';
+import type { PathProgressView } from './pathProgressView.ts';
 
 export interface CompletionResult {
-  view: ProgressView;
+  view: PathProgressView;
   xpDelta: number;
   newlyEarnedBadgeIds: string[];
   streakChanged: boolean;

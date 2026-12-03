@@ -1,0 +1,65 @@
+import type {
+  CompletionMethod,
+  CompletionRecord,
+  PathRecord,
+  PathStatus,
+  StepCompletionMode,
+} from "./domain/types";
+
+export interface CreateResourceInput {
+  id?: string;
+  orderIndex: number;
+  title: string;
+  url: string;
+  kind: string;
+}
+
+export interface CreateStepInput {
+  id?: string;
+  orderIndex: number;
+  title: string;
+  studyBriefMarkdown: string;
+  xp: number;
+  completionMode: StepCompletionMode;
+  resources: readonly CreateResourceInput[];
+}
+
+export interface CreateChapterInput {
+  id?: string;
+  orderIndex: number;
+  title: string;
+  description: string;
+  steps: readonly CreateStepInput[];
+}
+
+export interface CreatePathInput {
+  id?: string;
+  learnerId: string;
+  title: string;
+  description: string;
+  status?: PathStatus;
+  chapters: readonly CreateChapterInput[];
+}
+
+export interface StepOwnership {
+  stepId: string;
+  chapterId: string;
+  pathId: string;
+  learnerId: string;
+  completionMode: StepCompletionMode;
+}
+
+export interface PathRepository {
+  listByLearner: (learnerId: string) => Promise<PathRecord[]>;
+  findByIdForLearner: (learnerId: string, pathId: string) => Promise<PathRecord | null>;
+  findStepForLearner: (learnerId: string, stepId: string) => Promise<StepOwnership | null>;
+  create: (input: CreatePathInput) => Promise<PathRecord>;
+  listCompletionsByLearner: (learnerId: string) => Promise<CompletionRecord[]>;
+  upsertCompletion: (
+    learnerId: string,
+    stepId: string,
+    completedAt: Date,
+    method?: CompletionMethod,
+  ) => Promise<void>;
+  removeCompletion: (learnerId: string, stepId: string) => Promise<void>;
+}

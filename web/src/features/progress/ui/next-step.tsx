@@ -13,13 +13,14 @@ import { Button } from "@/shared/ui/button";
 const DOUBLE_CLICK_GUARD_MS = 500;
 
 export interface NextStepProps {
+  pathId: string;
   step: StepView;
-  phaseTotal: number;
+  chapterTotal: number;
 }
 
-export function NextStep({ step, phaseTotal }: NextStepProps) {
+export function NextStep({ pathId, step, chapterTotal }: NextStepProps) {
   const headingId = React.useId();
-  const { tick, retry } = useCompletionActions();
+  const { tick, retry } = useCompletionActions(pathId);
   const { failure } = useSessionFeedback();
   const isSaving = useIsStepSaving(step.id);
   const isAnySaving = useIsAnyCompletionSaving();
@@ -64,14 +65,17 @@ export function NextStep({ step, phaseTotal }: NextStepProps) {
       </h2>
       <p className="text-graphite mt-1 flex justify-between text-sm">
         <span>
-          Step {step.number} of {phaseTotal}
+          Step {step.number} of {chapterTotal}
         </span>
         <span className="font-mono font-medium tracking-normal tabular-nums">{step.xp} XP</span>
       </p>
+      {step.studyBriefMarkdown ? (
+        <p className="text-graphite mt-3 text-sm text-pretty">{step.studyBriefMarkdown}</p>
+      ) : null}
       {step.resources.length > 0 ? (
         <ul className="mt-3 list-none p-0">
           {step.resources.map((resource) => (
-            <ResourceLine key={resource.url} resource={resource} />
+            <ResourceLine key={resource.id} resource={resource} />
           ))}
         </ul>
       ) : (

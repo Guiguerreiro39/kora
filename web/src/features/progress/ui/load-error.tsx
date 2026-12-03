@@ -7,7 +7,7 @@ export interface LoadErrorProps {
 export function LoadError({ onReload }: LoadErrorProps) {
   return (
     <div className="border-rule border-b py-6">
-      <h1 className="text-ink text-base font-semibold">Couldn’t load your Roadmap</h1>
+      <h1 className="text-ink text-base font-semibold">Couldn’t load your Path</h1>
       <p className="text-graphite mt-1 max-w-[44ch] text-sm text-pretty">
         Your Completions are saved. Check the connection, then reload.
       </p>
