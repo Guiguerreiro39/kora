@@ -1,7 +1,11 @@
 import { Link } from "@tanstack/react-router";
 import { Button } from "@/shared/ui/button";
 
-export function EmptyPaths() {
+export interface EmptyPathsProps {
+  archivedPathCount?: number;
+}
+
+export function EmptyPaths({ archivedPathCount = 0 }: EmptyPathsProps) {
   return (
     <main className="max-w-[var(--column)] min-w-0 flex-1">
       <div className="border-rule border-b py-6">
@@ -16,6 +20,11 @@ export function EmptyPaths() {
           <Button asChild variant="go">
             <Link to="/new">+ New Path</Link>
           </Button>
+          {archivedPathCount > 0 ? (
+            <Button asChild variant="line">
+              <Link to="/settings">View archived Paths</Link>
+            </Button>
+          ) : null}
         </div>
       </div>
     </main>

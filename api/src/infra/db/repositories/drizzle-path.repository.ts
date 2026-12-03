@@ -5,6 +5,7 @@ import type {
   CompletionMethod,
   CompletionRecord,
   PathRecord,
+  PathStatus,
   ResourceRecord,
   StepRecord,
 } from "@/modules/paths/domain/types";
@@ -218,6 +219,27 @@ export function createDrizzlePathRepository(db: AppDatabase): PathRepository {
         throw new Error(`Created path "${pathId}" could not be reloaded`);
       }
       return created;
+    },
+
+    async updateStatusForLearner(
+      learnerId: string,
+      pathId: string,
+      status: PathStatus,
+    ): Promise<boolean> {
+      const updated = await db
+        .update(pathTable)
+        .set({ status, updatedAt: new Date() })
+        .where(and(eq(pathTable.id, pathId), eq(pathTable.learnerId, learnerId)))
+        .returning({ id: pathTable.id });
+      return updated.length > 0;
+    },
+
+    async deleteForLearner(learnerId: string, pathId: string): Promise<boolean> {
+      const deleted = await db
+        .delete(pathTable)
+        .where(and(eq(pathTable.id, pathId), eq(pathTable.learnerId, learnerId)))
+        .returning({ id: pathTable.id });
+      return deleted.length > 0;
     },
 
     async listCompletionsByLearner(learnerId: string): Promise<CompletionRecord[]> {

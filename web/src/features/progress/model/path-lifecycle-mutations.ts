@@ -1,0 +1,92 @@
+import { useQueryClient } from "@tanstack/react-query";
+import { defineContract, useEffectMutation } from "@/shared/api/contracts";
+import {
+  deleteApiV1PathsPathId,
+  getApiV1Paths,
+  getGetApiV1PathsPathIdQueryKey,
+  getGetApiV1PathsQueryKey,
+  patchApiV1PathsPathId,
+} from "@/shared/api/generated/endpoints";
+import type { PathStatus } from "@/shared/api/generated/models/pathStatus";
+import {
+  DeleteApiV1PathsPathId200Response,
+  PatchApiV1PathsPathId200Response,
+} from "@/shared/api/generated/schemas";
+
+export const patchPathStatusContract = defineContract({
+  operation: "PatchApiV1PathsPathId",
+  path: "/api/v1/paths/{pathId}",
+  dataSchema: PatchApiV1PathsPathId200Response,
+});
+
+export const deleteActivePathContract = defineContract({
+  operation: "DeleteApiV1PathsPathId",
+  path: "/api/v1/paths/{pathId}",
+  dataSchema: DeleteApiV1PathsPathId200Response,
+});
+
+async function refreshActivePathIds(
+  queryClient: ReturnType<typeof useQueryClient>,
+): Promise<string[]> {
+  const activeList = await queryClient.fetchQuery({
+    queryKey: getGetApiV1PathsQueryKey(),
+    queryFn: () => getApiV1Paths(),
+  });
+  return activeList.paths.map((item) => item.id);
+}
+
+export function useUpdatePathStatus() {
+  const queryClient = useQueryClient();
+
+  const mutation = useEffectMutation(
+    {
+      mutationFn: ({ pathId, status }: { pathId: string; status: PathStatus }) =>
+        patchApiV1PathsPathId(pathId, { status }),
+      onSuccess: async (updated, { pathId }) => {
+        queryClient.setQueryData(getGetApiV1PathsPathIdQueryKey(pathId), updated);
+        await Promise.all([
+          queryClient.invalidateQueries({ queryKey: getGetApiV1PathsQueryKey() }),
+          queryClient.invalidateQueries({
+            predicate: (query) =>
+              typeof query.queryKey[0] === "string" &&
+              query.queryKey[0].startsWith("/api/v1/paths/") &&
+              query.queryKey[0] !== `/api/v1/paths/${pathId}`,
+          }),
+        ]);
+      },
+    },
+    patchPathStatusContract,
+  );
+
+  return {
+    ...mutation,
+    refreshActivePathIds: () => refreshActivePathIds(queryClient),
+  };
+}
+
+export function useDeletePath() {
+  const queryClient = useQueryClient();
+
+  const mutation = useEffectMutation(
+    {
+      mutationFn: (pathId: string) => deleteApiV1PathsPathId(pathId),
+      onSuccess: async (_result, pathId) => {
+        queryClient.removeQueries({ queryKey: getGetApiV1PathsPathIdQueryKey(pathId) });
+        await Promise.all([
+          queryClient.invalidateQueries({ queryKey: getGetApiV1PathsQueryKey() }),
+          queryClient.invalidateQueries({
+            predicate: (query) =>
+              typeof query.queryKey[0] === "string" &&
+              query.queryKey[0].startsWith("/api/v1/paths/"),
+          }),
+        ]);
+      },
+    },
+    deleteActivePathContract,
+  );
+
+  return {
+    ...mutation,
+    refreshActivePathIds: () => refreshActivePathIds(queryClient),
+  };
+}

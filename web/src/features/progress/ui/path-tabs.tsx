@@ -1,4 +1,5 @@
 import { Link } from "@tanstack/react-router";
+import { PathLifecycleActions } from "@/features/progress/ui/path-lifecycle-actions";
 import { useGetApiV1PathsPathId } from "@/shared/api/generated/endpoints";
 import { formatBadgeCount } from "@/shared/lib/format";
 
@@ -14,9 +15,7 @@ export function PathTabs({ pathId }: PathTabsProps) {
 
   return (
     <header className="border-rule mb-6 border-b">
-      {progress ? (
-        <p className="text-graphite mb-3 text-sm font-medium">{progress.path.title}</p>
-      ) : null}
+      {progress ? <PathLifecycleActions path={progress.path} /> : null}
       <nav aria-label="Path views" className="-mb-px flex items-center gap-6">
         <Link
           activeOptions={{ exact: true }}
