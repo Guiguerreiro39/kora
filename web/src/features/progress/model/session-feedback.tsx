@@ -6,7 +6,7 @@ const NO_BADGES: readonly string[] = [];
 
 export type HudUndo =
   | { action: "untick"; pathId: string; stepId: string }
-  | { action: "tick"; pathId: string; stepId: string; completedAt: string };
+  | { action: "tick"; pathId: string; stepId: string; completedAt: string; override?: boolean };
 
 export type SessionHudItem = HudItem & { undo: HudUndo };
 
@@ -15,6 +15,7 @@ export interface CompletionFailure {
   pathId: string;
   stepId: string;
   completedAt?: string;
+  override?: boolean;
   fromHome?: boolean;
 }
 
@@ -31,6 +32,7 @@ export interface UntickedInput {
   stepId: string;
   stepNumber: number;
   previousCompletedAt: string;
+  override?: boolean;
 }
 
 export interface BadgesUnlockedInput {
@@ -103,7 +105,7 @@ function reducer(state: FeedbackState, action: FeedbackAction): FeedbackState {
     }
     case "unticked": {
       const id = state.nextId;
-      const { pathId, stepId, stepNumber, previousCompletedAt } = action.input;
+      const { pathId, stepId, stepNumber, previousCompletedAt, override } = action.input;
       return {
         nextId: id + 1,
         justId: null,
@@ -111,7 +113,13 @@ function reducer(state: FeedbackState, action: FeedbackAction): FeedbackState {
         hud: {
           id,
           message: `Step ${stepNumber} unticked`,
-          undo: { action: "tick", pathId, stepId, completedAt: previousCompletedAt },
+          undo: {
+            action: "tick",
+            pathId,
+            stepId,
+            completedAt: previousCompletedAt,
+            ...(override ? { override: true } : {}),
+          },
         },
         failure: null,
         unlockedBadgeIds: NO_BADGES,

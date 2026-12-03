@@ -1,0 +1,292 @@
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { Schema } from "effect";
+import * as React from "react";
+import { FetchError } from "@/shared/api/fetch";
+import {
+  deleteApiV1StepsStepIdResourcesResourceId,
+  getGetApiV1PathsPathIdQueryKey,
+  getGetApiV1PathsPathIdStepsStepIdQueryKey,
+  postApiV1StepsStepIdResources,
+} from "@/shared/api/generated/endpoints";
+import type { ResourceView } from "@/shared/api/generated/models/resourceView";
+import { Button } from "@/shared/ui/button";
+import {
+  FormControl,
+  FormField,
+  FormItem,
+  FormLabel,
+  FormMessage,
+  useAppForm,
+} from "@/shared/ui/form";
+import { Input } from "@/shared/ui/input";
+
+function isValidHttpsUrl(value: string): boolean {
+  try {
+    const parsed = new URL(value.trim());
+    return parsed.protocol === "https:" && parsed.hostname.length > 0;
+  } catch {
+    return false;
+  }
+}
+
+const AddResourceSchema = Schema.Struct({
+  title: Schema.String.pipe(
+    Schema.filter((val) => val.trim().length > 0, { message: () => "Title is required." }),
+    Schema.filter((val) => val.trim().length <= 200, {
+      message: () => "Title must be 200 characters or fewer.",
+    }),
+  ),
+  url: Schema.String.pipe(
+    Schema.filter((val) => isValidHttpsUrl(val), {
+      message: () => "Enter a valid https:// URL.",
+    }),
+  ),
+});
+
+export interface StepResourcesSectionProps {
+  pathId: string;
+  stepId: string;
+  resources: readonly ResourceView[];
+}
+
+export function StepResourcesSection({ pathId, stepId, resources }: StepResourcesSectionProps) {
+  const headingId = React.useId();
+  const queryClient = useQueryClient();
+  const [showAddForm, setShowAddForm] = React.useState(false);
+  const [submitError, setSubmitError] = React.useState<string | null>(null);
+  const [removingId, setRemovingId] = React.useState<string | null>(null);
+
+  const invalidate = React.useCallback(() => {
+    void queryClient.invalidateQueries({
+      queryKey: getGetApiV1PathsPathIdStepsStepIdQueryKey(pathId, stepId),
+    });
+    void queryClient.invalidateQueries({
+      queryKey: getGetApiV1PathsPathIdQueryKey(pathId),
+    });
+  }, [pathId, queryClient, stepId]);
+
+  const addMutation = useMutation({
+    mutationFn: (payload: { title: string; url: string }) =>
+      postApiV1StepsStepIdResources(stepId, {
+        title: payload.title.trim(),
+        url: payload.url.trim(),
+      }),
+    onSuccess: () => {
+      setSubmitError(null);
+      setShowAddForm(false);
+      invalidate();
+    },
+    onError: (err) => {
+      if (err instanceof FetchError) {
+        setSubmitError(err.message);
+      } else {
+        setSubmitError("Could not save Resource. Try again.");
+      }
+    },
+  });
+
+  const removeMutation = useMutation({
+    mutationFn: (resourceId: string) =>
+      deleteApiV1StepsStepIdResourcesResourceId(stepId, resourceId),
+    onMutate: (resourceId) => {
+      setRemovingId(resourceId);
+      setSubmitError(null);
+    },
+    onSuccess: () => {
+      invalidate();
+    },
+    onError: (err) => {
+      if (err instanceof FetchError) {
+        setSubmitError(err.message);
+      } else {
+        setSubmitError("Could not remove Resource. Try again.");
+      }
+    },
+    onSettled: () => {
+      setRemovingId(null);
+    },
+  });
+
+  const form = useAppForm({
+    defaultValues: {
+      title: "",
+      url: "",
+    },
+    validators: {
+      onSubmit: Schema.standardSchemaV1(AddResourceSchema),
+    },
+    onSubmit: async ({ value }) => {
+      setSubmitError(null);
+      await addMutation.mutateAsync({
+        title: value.title.trim(),
+        url: value.url.trim(),
+      });
+      form.reset();
+    },
+  });
+
+  return (
+    <section aria-labelledby={headingId} className="border-rule mt-8 border-t pt-5">
+      <div className="flex items-center justify-between gap-4">
+        <h2 className="text-ink text-base font-semibold tracking-[-0.01em]" id={headingId}>
+          Resources
+        </h2>
+        {!showAddForm ? (
+          <Button
+            onClick={() => {
+              setSubmitError(null);
+              setShowAddForm(true);
+            }}
+            type="button"
+            variant="line"
+          >
+            Add Resource
+          </Button>
+        ) : null}
+      </div>
+
+      {resources.length > 0 ? (
+        <ul className="mt-3 list-none p-0">
+          {resources.map((resource) => {
+            const isRemoving = removingId === resource.id;
+            return (
+              <li
+                className="border-rule flex min-h-[var(--hit)] items-center justify-between gap-3 border-t last:border-b"
+                key={resource.id}
+              >
+                <a
+                  className="group grid min-h-[var(--hit)] min-w-0 flex-1 grid-cols-[1fr_auto] grid-rows-[auto_auto] items-center gap-x-3 py-2 no-underline"
+                  href={resource.url}
+                  rel="noopener noreferrer"
+                  target="_blank"
+                >
+                  <span className="text-ink decoration-rule-strong min-w-0 font-medium underline-offset-[3px] group-hover:underline">
+                    {resource.title}
+                  </span>
+                  <span className="text-pencil col-start-1 truncate text-sm">
+                    {resource.domain}
+                  </span>
+                  <svg
+                    aria-hidden="true"
+                    className="text-pencil col-start-2 row-span-2 row-start-1 size-[14px] shrink-0"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    strokeWidth={1.6}
+                    viewBox="0 0 24 24"
+                  >
+                    <path d="M9 5h10v10M19 5 6 18" />
+                  </svg>
+                  <span className="sr-only"> (opens in a new tab)</span>
+                </a>
+                <Button
+                  aria-busy={isRemoving || undefined}
+                  aria-label={`Remove “${resource.title}”`}
+                  className="text-pencil hover:text-alarm shrink-0"
+                  disabled={isRemoving}
+                  onClick={() => {
+                    removeMutation.mutate(resource.id);
+                  }}
+                  type="button"
+                  variant="text"
+                >
+                  Remove
+                </Button>
+              </li>
+            );
+          })}
+        </ul>
+      ) : (
+        <p className="text-pencil mt-3 text-sm">No Resources for this Step.</p>
+      )}
+
+      {showAddForm ? (
+        <form
+          className="border-rule mt-4 space-y-4 border-t pt-4"
+          noValidate
+          onSubmit={(event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            void form.handleSubmit();
+          }}
+        >
+          <form.Field name="title">
+            {(field) => (
+              <FormField field={field}>
+                <FormItem>
+                  <FormLabel>Title</FormLabel>
+                  <FormControl>
+                    <Input
+                      autoComplete="off"
+                      name={field.name}
+                      onBlur={field.handleBlur}
+                      onChange={(event) => field.handleChange(event.target.value)}
+                      placeholder="OWASP Cheat Sheet"
+                      value={field.state.value}
+                    />
+                  </FormControl>
+                  <FormMessage />
+                </FormItem>
+              </FormField>
+            )}
+          </form.Field>
+
+          <form.Field name="url">
+            {(field) => (
+              <FormField field={field}>
+                <FormItem>
+                  <FormLabel>URL</FormLabel>
+                  <FormControl>
+                    <Input
+                      autoComplete="off"
+                      name={field.name}
+                      onBlur={field.handleBlur}
+                      onChange={(event) => field.handleChange(event.target.value)}
+                      placeholder="https://cheatsheetseries.owasp.org/..."
+                      type="url"
+                      value={field.state.value}
+                    />
+                  </FormControl>
+                  <FormMessage />
+                </FormItem>
+              </FormField>
+            )}
+          </form.Field>
+
+          {submitError ? (
+            <p className="text-alarm text-sm" role="alert">
+              {submitError}
+            </p>
+          ) : null}
+
+          <div className="flex flex-wrap items-center gap-3">
+            <Button
+              aria-busy={addMutation.isPending || undefined}
+              disabled={addMutation.isPending}
+              type="submit"
+              variant="go"
+            >
+              Save Resource
+            </Button>
+            <Button
+              onClick={() => {
+                form.reset();
+                setSubmitError(null);
+                setShowAddForm(false);
+              }}
+              type="button"
+              variant="text"
+            >
+              Cancel
+            </Button>
+          </div>
+        </form>
+      ) : submitError ? (
+        <p className="text-alarm mt-3 text-sm" role="alert">
+          {submitError}
+        </p>
+      ) : null}
+    </section>
+  );
+}

@@ -5,11 +5,18 @@ import { AUTH_SECURITY } from "@/core/openapi";
 import {
   CompletionParamsSchema,
   CompletionResultSchema,
+  CreateResourceBodySchema,
+  DeletedResourceSchema,
+  DeleteStepResourceParamsSchema,
   ListPathsQuerySchema,
   PathIdParamsSchema,
   PathListViewSchema,
   PathProgressViewSchema,
   PutCompletionBodySchema,
+  ResourceViewSchema,
+  StepDetailParamsSchema,
+  StepDetailViewSchema,
+  StepResourceParamsSchema,
 } from "./paths.schema";
 
 export const listPathsRoute = createRoute({
@@ -54,6 +61,77 @@ export const getPathRoute = createRoute({
   },
 });
 
+export const getStepRoute = createRoute({
+  method: "get",
+  path: "/paths/{pathId}/steps/{stepId}",
+  tags: ["Steps"],
+  security: AUTH_SECURITY,
+  request: {
+    params: StepDetailParamsSchema,
+  },
+  responses: {
+    200: {
+      description: "Dedicated Step workspace detail including Study Brief, Resources, lock state, and navigation links",
+      content: {
+        "application/json": {
+          schema: StepDetailViewSchema,
+        },
+      },
+    },
+    ...createErrorResponses(401, 404),
+  },
+});
+
+export const createStepResourceRoute = createRoute({
+  method: "post",
+  path: "/steps/{stepId}/resources",
+  tags: ["Resources"],
+  security: AUTH_SECURITY,
+  request: {
+    params: StepResourceParamsSchema,
+    body: {
+      required: true,
+      content: {
+        "application/json": {
+          schema: CreateResourceBodySchema,
+        },
+      },
+    },
+  },
+  responses: {
+    201: {
+      description: "Created custom external Resource attached to the Step",
+      content: {
+        "application/json": {
+          schema: ResourceViewSchema,
+        },
+      },
+    },
+    ...createErrorResponses(401, 404, 422),
+  },
+});
+
+export const deleteStepResourceRoute = createRoute({
+  method: "delete",
+  path: "/steps/{stepId}/resources/{resourceId}",
+  tags: ["Resources"],
+  security: AUTH_SECURITY,
+  request: {
+    params: DeleteStepResourceParamsSchema,
+  },
+  responses: {
+    200: {
+      description: "Deleted custom or generated external Resource from the Step",
+      content: {
+        "application/json": {
+          schema: DeletedResourceSchema,
+        },
+      },
+    },
+    ...createErrorResponses(401, 404),
+  },
+});
+
 export const putCompletionRoute = createRoute({
   method: "put",
   path: "/completions/{stepId}",
@@ -79,7 +157,7 @@ export const putCompletionRoute = createRoute({
         },
       },
     },
-    ...createErrorResponses(401, 404, 422),
+    ...createErrorResponses(401, 404, 409, 422),
   },
 });
 
@@ -100,6 +178,6 @@ export const deleteCompletionRoute = createRoute({
         },
       },
     },
-    ...createErrorResponses(401, 404),
+    ...createErrorResponses(401, 404, 409),
   },
 });

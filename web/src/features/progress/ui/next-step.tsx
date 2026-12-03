@@ -1,3 +1,4 @@
+import { Link } from "@tanstack/react-router";
 import * as React from "react";
 import {
   useCompletionActions,
@@ -29,6 +30,7 @@ export function NextStep({ pathId, step, chapterTotal }: NextStepProps) {
   const cooldownTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
   const stepFailure = failure?.stepId === step.id ? failure : null;
   const isGuarded = isAnySaving || coolingDown;
+  const isQuizStep = step.completionMode === "quiz";
 
   React.useEffect(() => {
     return () => {
@@ -38,7 +40,7 @@ export function NextStep({ pathId, step, chapterTotal }: NextStepProps) {
     };
   }, []);
 
-  const handleMarkComplete = () => {
+  const handleComplete = () => {
     const now = Date.now();
     if (
       isAnySaving ||
@@ -55,13 +57,19 @@ export function NextStep({ pathId, step, chapterTotal }: NextStepProps) {
       cooldownTimerRef.current = null;
       setCoolingDown(false);
     }, DOUBLE_CLICK_GUARD_MS);
-    tick(step.id, { fromHome: true });
+    tick(step.id, { fromHome: true, ...(isQuizStep ? { override: true } : {}) });
   };
 
   return (
     <section aria-labelledby={headingId} className="border-ink mt-6 border-t pt-5">
       <h2 className="text-ink text-lg font-semibold tracking-[-0.01em] text-balance" id={headingId}>
-        {step.title}
+        <Link
+          className="text-ink decoration-rule-strong no-underline underline-offset-[3px] hover:underline"
+          params={{ pathId, stepId: step.id }}
+          to="/paths/$pathId/steps/$stepId"
+        >
+          {step.title}
+        </Link>
       </h2>
       <p className="text-graphite mt-1 flex justify-between text-sm">
         <span>
@@ -82,27 +90,54 @@ export function NextStep({ pathId, step, chapterTotal }: NextStepProps) {
         <p className="text-pencil mt-2 text-sm">No Resources for this Step.</p>
       )}
       <div className="mt-4 flex flex-wrap items-center gap-2">
-        <Button
-          aria-busy={isSaving || undefined}
-          aria-disabled={isGuarded || undefined}
-          className="max-md:w-full"
-          onClick={handleMarkComplete}
-          type="button"
-          variant="go"
-        >
-          <svg
-            aria-hidden="true"
-            fill="none"
-            stroke="currentColor"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            strokeWidth={1.6}
-            viewBox="0 0 24 24"
-          >
-            <path d="m5 12.5 4.5 4.5L19 7.5" />
-          </svg>
-          Mark complete
-        </Button>
+        {isQuizStep ? (
+          <>
+            <Button asChild className="max-md:w-full" variant="go">
+              <Link params={{ pathId, stepId: step.id }} to="/paths/$pathId/steps/$stepId">
+                Open Step
+              </Link>
+            </Button>
+            <Button
+              aria-busy={isSaving || undefined}
+              aria-disabled={isGuarded || undefined}
+              className="max-md:w-full"
+              onClick={handleComplete}
+              type="button"
+              variant="line"
+            >
+              Skip quiz &amp; mark complete
+            </Button>
+          </>
+        ) : (
+          <>
+            <Button
+              aria-busy={isSaving || undefined}
+              aria-disabled={isGuarded || undefined}
+              className="max-md:w-full"
+              onClick={handleComplete}
+              type="button"
+              variant="go"
+            >
+              <svg
+                aria-hidden="true"
+                fill="none"
+                stroke="currentColor"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                strokeWidth={1.6}
+                viewBox="0 0 24 24"
+              >
+                <path d="m5 12.5 4.5 4.5L19 7.5" />
+              </svg>
+              Mark complete
+            </Button>
+            <Button asChild className="max-md:w-full" variant="line">
+              <Link params={{ pathId, stepId: step.id }} to="/paths/$pathId/steps/$stepId">
+                Open Step
+              </Link>
+            </Button>
+          </>
+        )}
       </div>
       {stepFailure ? (
         <CompletionError action={stepFailure.action} className="mt-3" onRetry={retry} />

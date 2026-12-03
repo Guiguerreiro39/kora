@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { applyTick, applyUntick } from "@/features/progress/model/optimistic";
 import type { PathProgressView } from "@/shared/api/generated/models/pathProgressView";
-import { completeProgressFixture, progressFixture } from "@/test/fixtures/progress.fixture";
+import {
+  completeProgressFixture,
+  progressFixture,
+  withSequentialLockState,
+} from "@/test/fixtures/progress.fixture";
 
 const AT = "2026-12-02T09:00:00.000Z";
 
@@ -14,10 +18,13 @@ function stepOf(view: PathProgressView, stepId: string) {
 }
 
 describe("applyTick", () => {
-  it("ticks SSRF and advances current to XXE while updating Path XP, Learner XP, and Streak", () => {
-    const next = applyTick(progressFixture, "apprentice-ssrf", AT);
+  it("overrides unlocked quiz Step SSRF, unlocks XXE, and updates Path XP, Learner XP, and Streak", () => {
+    const next = applyTick(progressFixture, "apprentice-ssrf", AT, "UTC", true);
 
     expect(stepOf(next, "apprentice-ssrf").completedAt).toBe(AT);
+    expect(stepOf(next, "apprentice-ssrf").completionMethod).toBe("override");
+    expect(stepOf(next, "apprentice-xxe").lockState).toBe("unlocked");
+    expect(stepOf(next, "run-owasp-juice-shop").lockState).toBe("locked");
     expect(next.chapters[0].done).toBe(3);
     expect(next.totals).toEqual({ ...progressFixture.totals, done: 3, xp: 150 });
     expect(next.learnerTotals.xp).toBe(150);
@@ -36,39 +43,43 @@ describe("applyTick", () => {
 
   it("does not mutate its input", () => {
     const snapshot = structuredClone(progressFixture);
-    applyTick(progressFixture, "apprentice-ssrf", AT);
+    applyTick(progressFixture, "apprentice-ssrf", AT, "UTC", true);
     expect(progressFixture).toEqual(snapshot);
   });
 
   it("keeps the stored date and totals when the Step is already done", () => {
-    const next = applyTick(progressFixture, "apprentice-sql-injection", AT);
+    const next = applyTick(progressFixture, "apprentice-sql-injection", AT, "UTC", true);
     expect(next).toEqual(progressFixture);
   });
 
-  it("ticks out of order without moving current", () => {
-    const next = applyTick(progressFixture, "run-owasp-juice-shop", AT);
-
-    expect(stepOf(next, "run-owasp-juice-shop").completedAt).toBe(AT);
-    expect(next.totals).toEqual({ ...progressFixture.totals, done: 3, xp: 150 });
-    expect(next.chapters[0].done).toBe(3);
-    expect(next.current).toEqual({ chapterId: "ch-learn-attacks", stepId: "apprentice-ssrf" });
+  it("refuses to tick a locked Step or a quiz Step without override", () => {
+    expect(applyTick(progressFixture, "run-owasp-juice-shop", AT, "UTC", false)).toEqual(
+      progressFixture,
+    );
+    expect(applyTick(progressFixture, "apprentice-ssrf", AT, "UTC", false)).toEqual(
+      progressFixture,
+    );
   });
 
-  it("moves current into Chapter 2 when the last Step of Chapter 1 is ticked", () => {
+  it("moves current into Chapter 2 and unlocks its first Step when the last Step of Chapter 1 is ticked", () => {
     const ch1 = progressFixture.chapters[0];
     const nearlyDone: PathProgressView = {
       ...progressFixture,
-      chapters: progressFixture.chapters.map((chapter) =>
-        chapter.id !== ch1.id
-          ? chapter
-          : {
-              ...chapter,
-              done: chapter.steps.length - 1,
-              steps: chapter.steps.map((step, index) => ({
-                ...step,
-                completedAt: index < chapter.steps.length - 1 ? "2026-11-19T12:00:00.000Z" : null,
-              })),
-            },
+      chapters: withSequentialLockState(
+        progressFixture.chapters.map((chapter) =>
+          chapter.id !== ch1.id
+            ? chapter
+            : {
+                ...chapter,
+                done: chapter.steps.length - 1,
+                steps: chapter.steps.map((step, index) => ({
+                  ...step,
+                  completedAt: index < chapter.steps.length - 1 ? "2026-11-19T12:00:00.000Z" : null,
+                  completionMethod:
+                    index < chapter.steps.length - 1 ? (step.completionMethod ?? "override") : null,
+                })),
+              },
+        ),
       ),
     };
     const lastId = ch1.steps[ch1.steps.length - 1].id;
@@ -79,6 +90,7 @@ describe("applyTick", () => {
       chapterId: progressFixture.chapters[1].id,
       stepId: progressFixture.chapters[1].steps[0].id,
     });
+    expect(stepOf(next, progressFixture.chapters[1].steps[0].id).lockState).toBe("unlocked");
     expect(next.chapters.map((chapter) => chapter.isCurrent)).toEqual([false, true]);
   });
 
@@ -101,22 +113,30 @@ describe("applyTick", () => {
 });
 
 describe("applyUntick", () => {
-  it("restores the prior state after a tick", () => {
-    const ticked = applyTick(progressFixture, "apprentice-ssrf", AT);
+  it("restores the prior state after an override tick", () => {
+    const ticked = applyTick(progressFixture, "apprentice-ssrf", AT, "UTC", true);
     expect(applyUntick(ticked, "apprentice-ssrf")).toEqual(progressFixture);
   });
 
-  it("unticks an earlier Step out of order and moves current back to it", () => {
-    const next = applyUntick(progressFixture, "apprentice-authentication");
+  it("unticks an earlier overridden Step without cascade-deleting later Completions", () => {
+    const withSsrfDone = applyTick(progressFixture, "apprentice-ssrf", AT, "UTC", true);
+    const next = applyUntick(withSsrfDone, "apprentice-authentication");
 
     expect(stepOf(next, "apprentice-authentication").completedAt).toBeNull();
-    expect(next.chapters[0].done).toBe(1);
-    expect(next.totals).toEqual({ ...progressFixture.totals, done: 1, xp: 50 });
-    expect(next.learnerTotals.xp).toBe(50);
+    expect(stepOf(next, "apprentice-authentication").lockState).toBe("unlocked");
+    // Later completed Step stays completed and unlocked!
+    expect(stepOf(next, "apprentice-ssrf").completedAt).toBe(AT);
+    expect(stepOf(next, "apprentice-ssrf").lockState).toBe("unlocked");
+    // Future uncompleted Step re-locks until the gap is filled
+    expect(stepOf(next, "apprentice-xxe").lockState).toBe("locked");
     expect(next.current).toEqual({
       chapterId: "ch-learn-attacks",
       stepId: "apprentice-authentication",
     });
+  });
+
+  it("refuses to untick a sticky quiz Completion", () => {
+    expect(applyUntick(progressFixture, "apprentice-sql-injection")).toEqual(progressFixture);
   });
 
   it("returns the view unchanged when the Step is not done", () => {
@@ -137,21 +157,21 @@ describe("applyUntick", () => {
 
   it("does not mutate its input", () => {
     const snapshot = structuredClone(completeProgressFixture);
-    applyUntick(completeProgressFixture, "apprentice-sql-injection");
+    applyUntick(completeProgressFixture, "apprentice-authentication");
     expect(completeProgressFixture).toEqual(snapshot);
   });
 });
 
 describe("applyTick & applyUntick streak", () => {
   it("leaves the Streak alone when this week already counts", () => {
-    const already = applyTick(progressFixture, "apprentice-ssrf", AT);
-    const again = applyTick(already, "apprentice-xxe", AT);
+    const already = applyTick(progressFixture, "apprentice-ssrf", AT, "UTC", true);
+    const again = applyTick(already, "apprentice-xxe", AT, "UTC", true);
     expect(again.streak).toEqual(already.streak);
   });
 
   it("keeps this week counted when another Completion remains in the week", () => {
-    const first = applyTick(progressFixture, "apprentice-ssrf", AT);
-    const second = applyTick(first, "apprentice-xxe", AT);
+    const first = applyTick(progressFixture, "apprentice-ssrf", AT, "UTC", true);
+    const second = applyTick(first, "apprentice-xxe", AT, "UTC", true);
     const next = applyUntick(second, "apprentice-ssrf");
     expect(next.streak).toEqual(second.streak);
     expect(next.streak.thisWeekCounted).toBe(true);

@@ -19,6 +19,7 @@ import { Route as AppPathsPathIdRouteImport } from './routes/_app/paths.$pathId'
 import { Route as AppPathsPathIdIndexRouteImport } from './routes/_app/paths.$pathId.index'
 import { Route as AppPathsPathIdBadgesRouteImport } from './routes/_app/paths.$pathId.badges'
 import { Route as AppPathsPathIdPlanRouteImport } from './routes/_app/paths.$pathId.plan'
+import { Route as AppPathsPathIdStepsStepIdRouteImport } from './routes/_app/paths.$pathId.steps.$stepId'
 
 const AppRoute = AppRouteImport.update({
   id: '/_app',
@@ -69,6 +70,12 @@ const AppPathsPathIdPlanRoute = AppPathsPathIdPlanRouteImport.update({
   path: '/plan',
   getParentRoute: () => AppPathsPathIdRoute,
 } as any)
+const AppPathsPathIdStepsStepIdRoute =
+  AppPathsPathIdStepsStepIdRouteImport.update({
+    id: '/steps/$stepId',
+    path: '/steps/$stepId',
+    getParentRoute: () => AppPathsPathIdRoute,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof AppIndexRoute
@@ -80,6 +87,7 @@ export interface FileRoutesByFullPath {
   '/paths/$pathId/badges': typeof AppPathsPathIdBadgesRoute
   '/paths/$pathId/plan': typeof AppPathsPathIdPlanRoute
   '/paths/$pathId/': typeof AppPathsPathIdIndexRoute
+  '/paths/$pathId/steps/$stepId': typeof AppPathsPathIdStepsStepIdRoute
 }
 export interface FileRoutesByTo {
   '/login': typeof LoginRoute
@@ -90,6 +98,7 @@ export interface FileRoutesByTo {
   '/paths/$pathId/badges': typeof AppPathsPathIdBadgesRoute
   '/paths/$pathId/plan': typeof AppPathsPathIdPlanRoute
   '/paths/$pathId': typeof AppPathsPathIdIndexRoute
+  '/paths/$pathId/steps/$stepId': typeof AppPathsPathIdStepsStepIdRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -103,6 +112,7 @@ export interface FileRoutesById {
   '/_app/paths/$pathId/badges': typeof AppPathsPathIdBadgesRoute
   '/_app/paths/$pathId/plan': typeof AppPathsPathIdPlanRoute
   '/_app/paths/$pathId/': typeof AppPathsPathIdIndexRoute
+  '/_app/paths/$pathId/steps/$stepId': typeof AppPathsPathIdStepsStepIdRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -116,6 +126,7 @@ export interface FileRouteTypes {
     | '/paths/$pathId/badges'
     | '/paths/$pathId/plan'
     | '/paths/$pathId/'
+    | '/paths/$pathId/steps/$stepId'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/login'
@@ -126,6 +137,7 @@ export interface FileRouteTypes {
     | '/paths/$pathId/badges'
     | '/paths/$pathId/plan'
     | '/paths/$pathId'
+    | '/paths/$pathId/steps/$stepId'
   id:
     | '__root__'
     | '/_app'
@@ -138,6 +150,7 @@ export interface FileRouteTypes {
     | '/_app/paths/$pathId/badges'
     | '/_app/paths/$pathId/plan'
     | '/_app/paths/$pathId/'
+    | '/_app/paths/$pathId/steps/$stepId'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -218,6 +231,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppPathsPathIdPlanRouteImport
       parentRoute: typeof AppPathsPathIdRoute
     }
+    '/_app/paths/$pathId/steps/$stepId': {
+      id: '/_app/paths/$pathId/steps/$stepId'
+      path: '/steps/$stepId'
+      fullPath: '/paths/$pathId/steps/$stepId'
+      preLoaderRoute: typeof AppPathsPathIdStepsStepIdRouteImport
+      parentRoute: typeof AppPathsPathIdRoute
+    }
   }
 }
 
@@ -225,12 +245,14 @@ interface AppPathsPathIdRouteChildren {
   AppPathsPathIdBadgesRoute: typeof AppPathsPathIdBadgesRoute
   AppPathsPathIdPlanRoute: typeof AppPathsPathIdPlanRoute
   AppPathsPathIdIndexRoute: typeof AppPathsPathIdIndexRoute
+  AppPathsPathIdStepsStepIdRoute: typeof AppPathsPathIdStepsStepIdRoute
 }
 
 const AppPathsPathIdRouteChildren: AppPathsPathIdRouteChildren = {
   AppPathsPathIdBadgesRoute: AppPathsPathIdBadgesRoute,
   AppPathsPathIdPlanRoute: AppPathsPathIdPlanRoute,
   AppPathsPathIdIndexRoute: AppPathsPathIdIndexRoute,
+  AppPathsPathIdStepsStepIdRoute: AppPathsPathIdStepsStepIdRoute,
 }
 
 const AppPathsPathIdRouteWithChildren = AppPathsPathIdRoute._addFileChildren(

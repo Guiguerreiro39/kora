@@ -153,5 +153,79 @@ export function definePathRepositoryContract(
       await repo.removeCompletion(learnerA, stepA);
       expect(await repo.listCompletionsByLearner(learnerA)).toEqual([]);
     });
+
+    it("adds and deletes custom Resources strictly scoped to learnerId and stepId", async () => {
+      const { repo, createLearner } = await setup();
+      const learnerA = await createLearner("ra@example.com");
+      const learnerB = await createLearner("rb@example.com");
+
+      const pathA = await repo.create({
+        learnerId: learnerA,
+        title: "Path A",
+        description: "",
+        chapters: [
+          {
+            orderIndex: 0,
+            title: "Ch 1",
+            description: "",
+            steps: [
+              {
+                orderIndex: 0,
+                title: "Step 1",
+                studyBriefMarkdown: "Brief",
+                xp: 50,
+                completionMode: "quiz",
+                resources: [
+                  { orderIndex: 0, title: "Initial", url: "https://example.com/init", kind: "docs" },
+                ],
+              },
+              {
+                orderIndex: 1,
+                title: "Step 2",
+                studyBriefMarkdown: "Brief 2",
+                xp: 50,
+                completionMode: "manual",
+                resources: [],
+              },
+            ],
+          },
+        ],
+      });
+
+      const [step1, step2] = pathA.chapters[0].steps;
+
+      // Cross-learner add returns null
+      expect(
+        await repo.addResourceForLearner(learnerB, step1.id, {
+          title: "Hijack",
+          url: "https://evil.example.com",
+          kind: "article",
+        }),
+      ).toBeNull();
+
+      // Owner add appends after existing orderIndex
+      const added = await repo.addResourceForLearner(learnerA, step1.id, {
+        title: "OWASP Cheat Sheet",
+        url: "https://cheatsheetseries.owasp.org/",
+        kind: "docs",
+      });
+      expect(added).not.toBeNull();
+      expect(added).toMatchObject({
+        orderIndex: 1,
+        title: "OWASP Cheat Sheet",
+        url: "https://cheatsheetseries.owasp.org/",
+        kind: "docs",
+      });
+
+      // Cross-learner delete and wrong-step delete return false
+      expect(await repo.deleteResourceForLearner(learnerB, step1.id, added!.id)).toBe(false);
+      expect(await repo.deleteResourceForLearner(learnerA, step2.id, added!.id)).toBe(false);
+      expect(await repo.deleteResourceForLearner(learnerA, step1.id, "missing-id")).toBe(false);
+
+      // Owner delete succeeds
+      expect(await repo.deleteResourceForLearner(learnerA, step1.id, added!.id)).toBe(true);
+      const reloaded = await repo.findByIdForLearner(learnerA, pathA.id);
+      expect(reloaded?.chapters[0].steps[0].resources.map(r => r.title)).toEqual(["Initial"]);
+    });
   });
 }

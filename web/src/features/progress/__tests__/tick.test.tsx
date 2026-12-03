@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { getGetApiV1PathsPathIdQueryKey } from "@/shared/api/generated/endpoints";
 import type { PathProgressView } from "@/shared/api/generated/models/pathProgressView";
 import { installFakeProgressServer } from "@/test/fake-progress-server";
-import { progressFixture } from "@/test/fixtures/progress.fixture";
+import { progressFixture, rustPathFixture } from "@/test/fixtures/progress.fixture";
 import { createTestQueryClient, renderAppRoutes } from "@/test/render";
 
 const learner = { id: "u-1", name: "Learner", email: "learner@example.com" };
@@ -34,11 +34,11 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe("ticking a Step", () => {
-  it("optimistically updates Path XP, global XP, Streak, HUD, and advances Next Step", async () => {
+describe("completing a Step", () => {
+  it("optimistically updates Path XP, global XP, Streak, HUD, and advances Next Step on quiz override", async () => {
     const { user, server, queryClient } = await renderPage(`/paths/${PATH_ID}`);
 
-    await user.click(await screen.findByRole("button", { name: "Mark complete" }));
+    await user.click(await screen.findByRole("button", { name: "Skip quiz & mark complete" }));
 
     const just = screen.getByRole("checkbox", { name: `Untick “${SSRF}”` });
     expect(just).toBeChecked();
@@ -62,7 +62,9 @@ describe("ticking a Step", () => {
     expect(within(hud).getByRole("button", { name: "Undo" })).toBeInTheDocument();
 
     await settled(queryClient);
-    expect(server.calls).toEqual([{ method: "PUT", stepId: "apprentice-ssrf", body: {} }]);
+    expect(server.calls).toEqual([
+      { method: "PUT", stepId: "apprentice-ssrf", body: { override: true } },
+    ]);
     expect(screen.getByRole("checkbox", { name: `Untick “${SSRF}”` })).toBeChecked();
 
     // Sidebar Path count & global XP also sync after settlement
@@ -77,9 +79,9 @@ describe("ticking a Step", () => {
     });
   });
 
-  it("ignores a second Mark complete click during the guard window", async () => {
+  it("ignores a second completion click during the guard window", async () => {
     const { user, server, queryClient, cached } = await renderPage(`/paths/${PATH_ID}`);
-    const button = await screen.findByRole("button", { name: "Mark complete" });
+    const button = await screen.findByRole("button", { name: "Skip quiz & mark complete" });
 
     await user.click(button);
     await user.click(button);
@@ -87,32 +89,40 @@ describe("ticking a Step", () => {
     expect(button).toHaveAttribute("aria-disabled", "true");
     await settled(queryClient);
 
-    expect(server.calls).toEqual([{ method: "PUT", stepId: "apprentice-ssrf", body: {} }]);
+    expect(server.calls).toEqual([
+      { method: "PUT", stepId: "apprentice-ssrf", body: { override: true } },
+    ]);
     expect(cached()?.current?.stepId).toBe("apprentice-xxe");
     expect(cached()?.totals.done).toBe(3);
   });
 
-  it("ticks out of order on the Path outline and leaves current Step unchanged", async () => {
-    const { user, queryClient, cached } = await renderPage(`/paths/${PATH_ID}/plan`);
+  it("ticks an unlocked manual Step directly on the Path outline while keeping locked future Steps uncheckable", async () => {
+    const { user, server, queryClient, cached } = await renderPage(
+      `/paths/${rustPathFixture.path.id}/plan`,
+      rustPathFixture,
+    );
 
     await user.click(
-      await screen.findByRole("checkbox", { name: /Tick off “Run OWASP Juice Shop”/ }),
+      await screen.findByRole("checkbox", { name: /Tick off “Build an Async TCP Echo Server”/ }),
     );
     await settled(queryClient);
 
-    expect(cached()?.current?.stepId).toBe("apprentice-ssrf");
-    expect(cached()?.totals.done).toBe(3);
-    expect(screen.getByRole("checkbox", { name: /Untick “Run OWASP Juice Shop”/ })).toBeChecked();
+    expect(server.calls).toEqual([{ method: "PUT", stepId: "rust-echo-server", body: {} }]);
+    expect(cached()?.current).toBeNull();
+    expect(cached()?.totals.done).toBe(2);
+    expect(
+      screen.getByRole("checkbox", { name: /Untick “Build an Async TCP Echo Server”/ }),
+    ).toBeChecked();
   });
 });
 
 describe("undo", () => {
-  it("sends DELETE and restores the exact prior view after a tick", async () => {
+  it("sends DELETE and restores the exact prior view after an override completion", async () => {
     const { user, server, queryClient, cached } = await renderPage(`/paths/${PATH_ID}`);
-    await screen.findByRole("button", { name: "Mark complete" });
+    await screen.findByRole("button", { name: "Skip quiz & mark complete" });
     const before = structuredClone(cached());
 
-    await user.click(screen.getByRole("button", { name: "Mark complete" }));
+    await user.click(screen.getByRole("button", { name: "Skip quiz & mark complete" }));
     await user.click(screen.getByRole("button", { name: "Undo" }));
 
     expect(cached()).toEqual(before);
@@ -125,7 +135,7 @@ describe("undo", () => {
     expect(cached()).toEqual(before);
   });
 
-  it("untick has no confirm, and Undo re-sends the original completedAt", async () => {
+  it("untick has no confirm, and Undo re-sends the original completedAt with override for overridden Steps", async () => {
     const original = "2026-11-19T12:00:00.000Z";
     const confirm = vi.fn();
     vi.stubGlobal("confirm", confirm);
@@ -147,7 +157,11 @@ describe("undo", () => {
 
     expect(server.calls).toEqual([
       { method: "DELETE", stepId: "apprentice-authentication", body: null },
-      { method: "PUT", stepId: "apprentice-authentication", body: { completedAt: original } },
+      {
+        method: "PUT",
+        stepId: "apprentice-authentication",
+        body: { completedAt: original, override: true },
+      },
     ]);
     expect(cached()).toEqual(before);
   });
@@ -156,11 +170,11 @@ describe("undo", () => {
 describe("a failed save", () => {
   it("reverts XP and bars, shows the error strip, and Try again re-sends", async () => {
     const { user, server, queryClient, cached } = await renderPage(`/paths/${PATH_ID}`);
-    await screen.findByRole("button", { name: "Mark complete" });
+    await screen.findByRole("button", { name: "Skip quiz & mark complete" });
     const before = structuredClone(cached());
     server.failNext("PUT");
 
-    await user.click(screen.getByRole("button", { name: "Mark complete" }));
+    await user.click(screen.getByRole("button", { name: "Skip quiz & mark complete" }));
     await settled(queryClient);
 
     const strip = await screen.findByRole("alert");

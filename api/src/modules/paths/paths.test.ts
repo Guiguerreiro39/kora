@@ -23,6 +23,9 @@ describe("paths and completions API", () => {
 
     expect((await ctx.app.request("/api/v1/paths")).status).toBe(401);
     expect((await ctx.app.request("/api/v1/paths/any-id")).status).toBe(401);
+    expect((await ctx.app.request("/api/v1/paths/any-id/steps/any-step")).status).toBe(401);
+    expect((await ctx.app.request("/api/v1/steps/any-step/resources", { method: "POST" })).status).toBe(401);
+    expect((await ctx.app.request("/api/v1/steps/any-step/resources/any-res", { method: "DELETE" })).status).toBe(401);
     expect((await ctx.app.request("/api/v1/completions/any-step", { method: "PUT" })).status).toBe(401);
     expect((await ctx.app.request("/api/v1/completions/any-step", { method: "DELETE" })).status).toBe(401);
   });
@@ -334,5 +337,365 @@ describe("paths and completions API", () => {
     expect(untick.xpDelta).toBe(-100);
     expect(untick.view.totals).toEqual({ xp: 50, xpTotal: 150, done: 1, total: 2 });
     expect(untick.view.badges.find((b: { id: string }) => b.id === "path-complete").earnedAt).toBeNull();
+  });
+
+  it("serves dedicated Step detail with readable-ahead locked Steps and enforces cross-Learner 404 isolation", async () => {
+    const ctx = await setup();
+    const alice = await ctx.seedUser({ email: "step-alice@example.com" });
+    const bob = await ctx.seedUser({ email: "step-bob@example.com" });
+
+    const alicePath = await ctx.container.pathRepository.create({
+      learnerId: alice.user.id,
+      title: "AppSec",
+      description: "Web security",
+      chapters: [
+        {
+          orderIndex: 0,
+          title: "Foundations",
+          description: "Basics",
+          steps: [
+            {
+              orderIndex: 0,
+              title: "SQL injection",
+              studyBriefMarkdown: "## Objectives\n- Learn parameterized queries",
+              xp: 50,
+              completionMode: "quiz",
+              resources: [
+                {
+                  orderIndex: 0,
+                  title: "PortSwigger SQLi",
+                  url: "https://portswigger.net/web-security/sql-injection",
+                  kind: "lab",
+                },
+              ],
+            },
+            {
+              orderIndex: 1,
+              title: "Run Juice Shop",
+              studyBriefMarkdown: "Deploy OWASP Juice Shop locally.",
+              xp: 100,
+              completionMode: "manual",
+              resources: [
+                {
+                  orderIndex: 0,
+                  title: "OWASP Juice Shop",
+                  url: "https://owasp.org/www-project-juice-shop/",
+                  kind: "docs",
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+
+    const [step1, step2] = alicePath.chapters[0].steps;
+
+    // Step 1 is unlocked and shows nextStep = step2
+    const res1 = await ctx.app.request(`/api/v1/paths/${alicePath.id}/steps/${step1.id}`, {
+      headers: alice.cookieHeaders,
+    });
+    expect(res1.status).toBe(200);
+    const detail1 = await res1.json();
+    expect(detail1).toMatchObject({
+      path: { id: alicePath.id, title: "AppSec" },
+      chapter: { number: 1, totalChapters: 1, title: "Foundations", done: 0, total: 2 },
+      step: {
+        id: step1.id,
+        number: 1,
+        title: "SQL injection",
+        xp: 50,
+        completionMode: "quiz",
+        lockState: "unlocked",
+        studyBriefMarkdown: "## Objectives\n- Learn parameterized queries",
+        completedAt: null,
+        completionMethod: null,
+        resources: [{ title: "PortSwigger SQLi", domain: "portswigger.net" }],
+      },
+      previousStep: null,
+      nextStep: { id: step2.id, number: 2, chapterNumber: 1, title: "Run Juice Shop" },
+    });
+
+    // Step 2 is locked but remains readable ahead of time
+    const res2 = await ctx.app.request(`/api/v1/paths/${alicePath.id}/steps/${step2.id}`, {
+      headers: alice.cookieHeaders,
+    });
+    expect(res2.status).toBe(200);
+    const detail2 = await res2.json();
+    expect(detail2).toMatchObject({
+      step: {
+        id: step2.id,
+        lockState: "locked",
+        studyBriefMarkdown: "Deploy OWASP Juice Shop locally.",
+        resources: [{ title: "OWASP Juice Shop", domain: "owasp.org" }],
+      },
+      previousStep: { id: step1.id, number: 1, chapterNumber: 1, title: "SQL injection" },
+      nextStep: null,
+    });
+
+    // Bob cannot read Alice's Step detail (404)
+    const bobRes = await ctx.app.request(`/api/v1/paths/${alicePath.id}/steps/${step1.id}`, {
+      headers: bob.cookieHeaders,
+    });
+    expect(bobRes.status).toBe(404);
+
+    // Nonexistent step in valid path returns 404
+    const missingStep = await ctx.app.request(`/api/v1/paths/${alicePath.id}/steps/nope`, {
+      headers: alice.cookieHeaders,
+    });
+    expect(missingStep.status).toBe(404);
+  });
+
+  it("enforces sequential locking (409), quiz override (422 vs override:true), sticky quiz completions (409), and non-cascading unticks", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-02T12:00:00.000Z"));
+
+    const ctx = await setup();
+    const learner = await ctx.seedUser({ email: "prog@example.com", timezone: "UTC" });
+
+    const created = await ctx.container.pathRepository.create({
+      learnerId: learner.user.id,
+      title: "Hybrid Progression",
+      description: "",
+      chapters: [
+        {
+          orderIndex: 0,
+          title: "Chapter 1",
+          description: "",
+          steps: [
+            {
+              orderIndex: 0,
+              title: "Quiz Step 1",
+              studyBriefMarkdown: "Brief 1",
+              xp: 50,
+              completionMode: "quiz",
+              resources: [],
+            },
+            {
+              orderIndex: 1,
+              title: "Manual Step 2",
+              studyBriefMarkdown: "Brief 2",
+              xp: 100,
+              completionMode: "manual",
+              resources: [],
+            },
+            {
+              orderIndex: 2,
+              title: "Quiz Step 3",
+              studyBriefMarkdown: "Brief 3",
+              xp: 75,
+              completionMode: "quiz",
+              resources: [],
+            },
+          ],
+        },
+      ],
+    });
+
+    const [step1, step2, step3] = created.chapters[0].steps;
+
+    // Attempting to complete locked Step 2 or locked quiz Step 3 (even with override: true) returns 409 Conflict
+    const lockedRes = await ctx.app.request(`/api/v1/completions/${step2.id}`, {
+      method: "PUT",
+      headers: { ...learner.cookieHeaders, "content-type": "application/json" },
+      body: JSON.stringify({}),
+    });
+    expect(lockedRes.status).toBe(409);
+    const lockedErr = await lockedRes.json();
+    expect(lockedErr.error.code).toBe("STEP_LOCKED");
+
+    const lockedOverrideRes = await ctx.app.request(`/api/v1/completions/${step3.id}`, {
+      method: "PUT",
+      headers: { ...learner.cookieHeaders, "content-type": "application/json" },
+      body: JSON.stringify({ override: true }),
+    });
+    expect(lockedOverrideRes.status).toBe(409);
+    expect((await lockedOverrideRes.json()).error.code).toBe("STEP_LOCKED");
+
+    // Plain manual PUT on unlocked quiz Step 1 returns 422 without override: true
+    const plainQuizRes = await ctx.app.request(`/api/v1/completions/${step1.id}`, {
+      method: "PUT",
+      headers: { ...learner.cookieHeaders, "content-type": "application/json" },
+      body: JSON.stringify({}),
+    });
+    expect(plainQuizRes.status).toBe(422);
+    const plainQuizErr = await plainQuizRes.json();
+    expect(plainQuizErr.error.code).toBe("QUIZ_REQUIRED");
+
+    // Explicit override: true completes quiz Step 1 with method = "override" and unlocks Step 2
+    const overrideRes = await ctx.app.request(`/api/v1/completions/${step1.id}`, {
+      method: "PUT",
+      headers: { ...learner.cookieHeaders, "content-type": "application/json" },
+      body: JSON.stringify({ override: true }),
+    });
+    expect(overrideRes.status).toBe(200);
+    const overrideBody = await overrideRes.json();
+    expect(overrideBody.view.chapters[0].steps[0]).toMatchObject({
+      id: step1.id,
+      completionMethod: "override",
+      lockState: "unlocked",
+    });
+    expect(overrideBody.view.chapters[0].steps[1].lockState).toBe("unlocked");
+    expect(overrideBody.view.chapters[0].steps[2].lockState).toBe("locked");
+
+    // Now manual Step 2 can be ticked with method = "manual"
+    const step2Res = await ctx.app.request(`/api/v1/completions/${step2.id}`, {
+      method: "PUT",
+      headers: { ...learner.cookieHeaders, "content-type": "application/json" },
+      body: JSON.stringify({}),
+    });
+    expect(step2Res.status).toBe(200);
+    const step2Body = await step2Res.json();
+    expect(step2Body.view.chapters[0].steps[1].completionMethod).toBe("manual");
+    expect(step2Body.view.chapters[0].steps[2].lockState).toBe("unlocked");
+
+    // Unticking overridden Step 1 succeeds WITHOUT deleting Step 2's Completion!
+    const untick1Res = await ctx.app.request(`/api/v1/completions/${step1.id}`, {
+      method: "DELETE",
+      headers: learner.cookieHeaders,
+    });
+    expect(untick1Res.status).toBe(200);
+    const untick1Body = await untick1Res.json();
+    expect(untick1Body.view.chapters[0].steps[0].completedAt).toBeNull();
+    expect(untick1Body.view.chapters[0].steps[0].lockState).toBe("unlocked");
+    expect(untick1Body.view.chapters[0].steps[1].completedAt).not.toBeNull();
+    expect(untick1Body.view.chapters[0].steps[1].lockState).toBe("unlocked");
+    expect(untick1Body.view.chapters[0].steps[2].lockState).toBe("locked");
+
+    // Seed a sticky quiz completion on Step 1 -> attempting DELETE returns 409 Conflict
+    await ctx.container.pathRepository.upsertCompletion(
+      learner.user.id,
+      step1.id,
+      new Date("2026-12-02T11:00:00.000Z"),
+      "quiz",
+    );
+    const stickyUntickRes = await ctx.app.request(`/api/v1/completions/${step1.id}`, {
+      method: "DELETE",
+      headers: learner.cookieHeaders,
+    });
+    expect(stickyUntickRes.status).toBe(409);
+    const stickyErr = await stickyUntickRes.json();
+    expect(stickyErr.error.code).toBe("STICKY_QUIZ_COMPLETION");
+
+    // Step 1's quiz completion remains intact
+    const verifyRes = await ctx.app.request(`/api/v1/paths/${created.id}/steps/${step1.id}`, {
+      headers: learner.cookieHeaders,
+    });
+    const verifyBody = await verifyRes.json();
+    expect(verifyBody.step.completionMethod).toBe("quiz");
+  });
+
+  it("supports custom Resource add (201 with https validation) and delete (200) with strict cross-Learner 404 isolation", async () => {
+    const ctx = await setup();
+    const alice = await ctx.seedUser({ email: "res-alice@example.com" });
+    const bob = await ctx.seedUser({ email: "res-bob@example.com" });
+
+    const alicePath = await ctx.container.pathRepository.create({
+      learnerId: alice.user.id,
+      title: "AppSec",
+      description: "",
+      chapters: [
+        {
+          orderIndex: 0,
+          title: "Ch 1",
+          description: "",
+          steps: [
+            {
+              orderIndex: 0,
+              title: "Step 1",
+              studyBriefMarkdown: "Brief 1",
+              xp: 50,
+              completionMode: "quiz",
+              resources: [],
+            },
+            {
+              orderIndex: 1,
+              title: "Step 2 (locked)",
+              studyBriefMarkdown: "Brief 2",
+              xp: 50,
+              completionMode: "manual",
+              resources: [],
+            },
+          ],
+        },
+      ],
+    });
+
+    const [step1, step2] = alicePath.chapters[0].steps;
+
+    // Rejects non-HTTPS, javascript:, malformed URLs, and blank title with 422
+    for (const payload of [
+      { title: "HTTP link", url: "http://example.com/insecure" },
+      { title: "JS link", url: "javascript:alert(1)" },
+      { title: "Malformed", url: "not-a-url" },
+      { title: "   ", url: "https://owasp.org/www-community/" },
+    ]) {
+      const invalidRes = await ctx.app.request(`/api/v1/steps/${step1.id}/resources`, {
+        method: "POST",
+        headers: { ...alice.cookieHeaders, "content-type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      expect(invalidRes.status).toBe(422);
+    }
+
+    // Bob cannot add a Resource to Alice's Step (404)
+    const bobAddRes = await ctx.app.request(`/api/v1/steps/${step1.id}/resources`, {
+      method: "POST",
+      headers: { ...bob.cookieHeaders, "content-type": "application/json" },
+      body: JSON.stringify({ title: "Hijack", url: "https://example.com" }),
+    });
+    expect(bobAddRes.status).toBe(404);
+
+    // Alice adds a valid https:// Resource to a locked Step (Step 2) -> 201
+    const addRes = await ctx.app.request(`/api/v1/steps/${step2.id}/resources`, {
+      method: "POST",
+      headers: { ...alice.cookieHeaders, "content-type": "application/json" },
+      body: JSON.stringify({
+        title: "OWASP Top Ten",
+        url: "https://owasp.org/www-project-top-ten/",
+      }),
+    });
+    expect(addRes.status).toBe(201);
+    const createdResource = await addRes.json();
+    expect(createdResource).toMatchObject({
+      title: "OWASP Top Ten",
+      url: "https://owasp.org/www-project-top-ten/",
+      domain: "owasp.org",
+      kind: "article",
+    });
+
+    // Bob cannot delete Alice's Resource (404), and Alice gets 404 on wrong stepId
+    expect(
+      (
+        await ctx.app.request(`/api/v1/steps/${step2.id}/resources/${createdResource.id}`, {
+          method: "DELETE",
+          headers: bob.cookieHeaders,
+        })
+      ).status,
+    ).toBe(404);
+    expect(
+      (
+        await ctx.app.request(`/api/v1/steps/${step1.id}/resources/${createdResource.id}`, {
+          method: "DELETE",
+          headers: alice.cookieHeaders,
+        })
+      ).status,
+    ).toBe(404);
+
+    // Alice deletes her Resource -> 200
+    const deleteRes = await ctx.app.request(`/api/v1/steps/${step2.id}/resources/${createdResource.id}`, {
+      method: "DELETE",
+      headers: alice.cookieHeaders,
+    });
+    expect(deleteRes.status).toBe(200);
+    expect(await deleteRes.json()).toEqual({ id: createdResource.id, deleted: true });
+
+    // Confirm removed from Step detail
+    const stepAfter = await (
+      await ctx.app.request(`/api/v1/paths/${alicePath.id}/steps/${step2.id}`, {
+        headers: alice.cookieHeaders,
+      })
+    ).json();
+    expect(stepAfter.step.resources).toEqual([]);
   });
 });

@@ -1,6 +1,9 @@
 import type {
+  createStepResourceRoute,
   deleteCompletionRoute,
+  deleteStepResourceRoute,
   getPathRoute,
+  getStepRoute,
   listPathsRoute,
   putCompletionRoute,
 } from "./paths.routes";
@@ -30,12 +33,26 @@ export function createPathsHandlers(deps: PathsModuleDeps) {
     return c.json(view, 200);
   };
 
+  const getStep: AppRouteHandler<typeof getStepRoute> = async (c) => {
+    const user = c.get("user");
+    const { pathId, stepId } = c.req.valid("param");
+    const detail = await service.getStep(user.id, pathId, stepId);
+    return c.json(detail, 200);
+  };
+
   const putCompletion: AppRouteHandler<typeof putCompletionRoute> = async (c) => {
     const user = c.get("user");
     const { stepId } = c.req.valid("param");
     const body = c.req.valid("json");
     const completedAt = body.completedAt !== undefined ? new Date(body.completedAt) : undefined;
-    const result = await service.tickStep(user.id, stepId, new Date(), completedAt, user.timezone);
+    const result = await service.tickStep(
+      user.id,
+      stepId,
+      new Date(),
+      completedAt,
+      user.timezone,
+      body.override === true,
+    );
     return c.json(result, 200);
   };
 
@@ -46,10 +63,28 @@ export function createPathsHandlers(deps: PathsModuleDeps) {
     return c.json(result, 200);
   };
 
+  const createStepResource: AppRouteHandler<typeof createStepResourceRoute> = async (c) => {
+    const user = c.get("user");
+    const { stepId } = c.req.valid("param");
+    const body = c.req.valid("json");
+    const created = await service.addStepResource(user.id, stepId, body);
+    return c.json(created, 201);
+  };
+
+  const deleteStepResource: AppRouteHandler<typeof deleteStepResourceRoute> = async (c) => {
+    const user = c.get("user");
+    const { stepId, resourceId } = c.req.valid("param");
+    const result = await service.deleteStepResource(user.id, stepId, resourceId);
+    return c.json(result, 200);
+  };
+
   return {
     listPaths,
     getPath,
+    getStep,
     putCompletion,
     deleteCompletion,
+    createStepResource,
+    deleteStepResource,
   };
 }

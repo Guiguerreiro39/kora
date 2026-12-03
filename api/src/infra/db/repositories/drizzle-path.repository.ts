@@ -8,8 +8,13 @@ import type {
   ResourceRecord,
   StepRecord,
 } from "@/modules/paths/domain/types";
-import type { CreatePathInput, PathRepository, StepOwnership } from "@/modules/paths/paths.repository";
-import { and, asc, eq, inArray } from "drizzle-orm";
+import type {
+  AddCustomResourceInput,
+  CreatePathInput,
+  PathRepository,
+  StepOwnership,
+} from "@/modules/paths/paths.repository";
+import { and, asc, desc, eq, inArray } from "drizzle-orm";
 
 import {
   chapter as chapterTable,
@@ -253,6 +258,72 @@ export function createDrizzlePathRepository(db: AppDatabase): PathRepository {
       await db
         .delete(completionTable)
         .where(and(eq(completionTable.learnerId, learnerId), eq(completionTable.stepId, stepId)));
+    },
+
+    async addResourceForLearner(
+      learnerId: string,
+      stepId: string,
+      input: AddCustomResourceInput,
+    ): Promise<ResourceRecord | null> {
+      const ownership = await this.findStepForLearner(learnerId, stepId);
+      if (!ownership) {
+        return null;
+      }
+
+      const lastRows = await db
+        .select({ orderIndex: resourceTable.orderIndex })
+        .from(resourceTable)
+        .where(eq(resourceTable.stepId, stepId))
+        .orderBy(desc(resourceTable.orderIndex))
+        .limit(1);
+
+      const nextOrderIndex = lastRows.length > 0 ? lastRows[0].orderIndex + 1 : 0;
+      const [inserted] = await db
+        .insert(resourceTable)
+        .values({
+          stepId,
+          orderIndex: nextOrderIndex,
+          title: input.title,
+          url: input.url,
+          kind: input.kind,
+        })
+        .returning({
+          id: resourceTable.id,
+          orderIndex: resourceTable.orderIndex,
+          title: resourceTable.title,
+          url: resourceTable.url,
+          kind: resourceTable.kind,
+        });
+
+      return inserted ?? null;
+    },
+
+    async deleteResourceForLearner(
+      learnerId: string,
+      stepId: string,
+      resourceId: string,
+    ): Promise<boolean> {
+      const rows = await db
+        .select({ id: resourceTable.id })
+        .from(resourceTable)
+        .innerJoin(stepTable, eq(resourceTable.stepId, stepTable.id))
+        .innerJoin(chapterTable, eq(stepTable.chapterId, chapterTable.id))
+        .innerJoin(pathTable, eq(chapterTable.pathId, pathTable.id))
+        .where(
+          and(
+            eq(resourceTable.id, resourceId),
+            eq(resourceTable.stepId, stepId),
+            eq(pathTable.learnerId, learnerId),
+          ),
+        )
+        .limit(1);
+
+      if (rows.length === 0) {
+        return false;
+      }
+
+      await db.delete(resourceTable).where(eq(resourceTable.id, resourceId));
+      return true;
     },
   };
 }

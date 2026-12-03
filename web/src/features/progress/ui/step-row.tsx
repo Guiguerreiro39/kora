@@ -1,3 +1,4 @@
+import { Link } from "@tanstack/react-router";
 import { Checkbox } from "radix-ui";
 import * as React from "react";
 import {
@@ -6,7 +7,6 @@ import {
 } from "@/features/progress/model/progress-mutations";
 import { useSessionFeedback } from "@/features/progress/model/session-feedback";
 import { CompletionError } from "@/features/progress/ui/completion-error";
-import { ResourceLine } from "@/features/progress/ui/resource-line";
 import type { StepView } from "@/shared/api/generated/models/stepView";
 import { DEFAULT_TIME_ZONE, formatDoneDate } from "@/shared/lib/format";
 import { cn } from "@/shared/lib/utils";
@@ -21,11 +21,14 @@ export interface StepRowProps {
   timeZone?: string;
 }
 
-function formatCurrentMeta(resourceCount: number): string {
-  if (resourceCount === 0) {
-    return "Next Step";
+function formatCurrentMeta(step: StepView): string {
+  const mode = step.completionMode === "quiz" ? "Quiz" : "Hands-on";
+  if (step.resources.length === 0) {
+    return `Next Step, ${mode}`;
   }
-  return `Next Step, ${resourceCount} ${resourceCount === 1 ? "Resource" : "Resources"}`;
+  const resourceLabel =
+    step.resources.length === 1 ? "1 Resource" : `${step.resources.length} Resources`;
+  return `Next Step, ${mode}, ${resourceLabel}`;
 }
 
 export function StepRow({
@@ -42,6 +45,8 @@ export function StepRow({
 
   const stepNumber = String(step.number).padStart(2, "0");
   const isChecked = step.completedAt !== null;
+  const isLocked = step.lockState === "locked";
+  const isStickyQuiz = isChecked && step.completionMethod === "quiz";
   const isDone = state === "done";
   const isJust = state === "just";
   const isCurrent = state === "cur";
@@ -61,31 +66,15 @@ export function StepRow({
       )}
     >
       <span className="grid size-[var(--hit)] place-items-center">
-        <Checkbox.Root
-          ref={checkboxRef}
-          aria-busy={isSaving || undefined}
-          aria-label={isChecked ? `Untick “${step.title}”` : `Tick off “${step.title}”`}
-          checked={isChecked}
-          className="grid size-[var(--hit)] cursor-pointer place-items-center border-0 bg-transparent p-0 disabled:cursor-not-allowed"
-          onCheckedChange={(checked) => {
-            if (checked === true) {
-              tick(step.id, fromHome ? { fromHome: true } : undefined);
-            } else {
-              untick(step.id);
-            }
-          }}
-        >
+        {isStickyQuiz ? (
           <span
-            className={cn(
-              "text-on-accent grid size-[18px] place-items-center rounded-[4px] border-[1.5px] transition-colors duration-[var(--t-press)] ease-out motion-reduce:transition-none",
-              isChecked && "border-accent bg-accent",
-              !isChecked && isCurrent && "border-accent bg-paper",
-              !isChecked && !isCurrent && "border-rule-strong bg-paper",
-            )}
+            aria-label={`“${step.title}” completed via Quiz`}
+            className="border-accent bg-accent text-on-accent grid size-[18px] place-items-center rounded-[4px] border-[1.5px]"
+            role="img"
           >
             <svg
               aria-hidden="true"
-              className={cn("size-3", isChecked ? "opacity-100" : "opacity-0")}
+              className="size-3"
               fill="none"
               stroke="currentColor"
               strokeLinecap="round"
@@ -96,7 +85,93 @@ export function StepRow({
               <path d="m5 12.5 4.5 4.5L19 7.5" />
             </svg>
           </span>
-        </Checkbox.Root>
+        ) : isLocked ? (
+          <span
+            aria-label={`“${step.title}” is locked`}
+            className="text-pencil grid size-[18px] place-items-center"
+            role="img"
+          >
+            <svg
+              aria-hidden="true"
+              className="size-3.5"
+              fill="none"
+              stroke="currentColor"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              strokeWidth={1.6}
+              viewBox="0 0 24 24"
+            >
+              <rect height="10" rx="2" width="14" x="5" y="11" />
+              <path d="M8 11V7a4 4 0 0 1 8 0v4" />
+            </svg>
+          </span>
+        ) : !isChecked && step.completionMode === "quiz" ? (
+          <Link
+            aria-label={`Open Step “${step.title}”`}
+            className="grid size-[var(--hit)] place-items-center no-underline"
+            params={{ pathId, stepId: step.id }}
+            to="/paths/$pathId/steps/$stepId"
+          >
+            <span
+              className={cn(
+                "grid size-[18px] place-items-center rounded-[4px] border-[1.5px]",
+                isCurrent
+                  ? "border-accent bg-paper text-accent"
+                  : "border-rule-strong bg-paper text-pencil",
+              )}
+            >
+              <svg
+                aria-hidden="true"
+                className="size-2.5"
+                fill="none"
+                stroke="currentColor"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                strokeWidth={2}
+                viewBox="0 0 24 24"
+              >
+                <circle cx="12" cy="12" r="4" />
+              </svg>
+            </span>
+          </Link>
+        ) : (
+          <Checkbox.Root
+            ref={checkboxRef}
+            aria-busy={isSaving || undefined}
+            aria-label={isChecked ? `Untick “${step.title}”` : `Tick off “${step.title}”`}
+            checked={isChecked}
+            className="grid size-[var(--hit)] cursor-pointer place-items-center border-0 bg-transparent p-0 disabled:cursor-not-allowed"
+            onCheckedChange={(checked) => {
+              if (checked === true) {
+                tick(step.id, fromHome ? { fromHome: true } : undefined);
+              } else {
+                untick(step.id);
+              }
+            }}
+          >
+            <span
+              className={cn(
+                "text-on-accent grid size-[18px] place-items-center rounded-[4px] border-[1.5px] transition-colors duration-[var(--t-press)] ease-out motion-reduce:transition-none",
+                isChecked && "border-accent bg-accent",
+                !isChecked && isCurrent && "border-accent bg-paper",
+                !isChecked && !isCurrent && "border-rule-strong bg-paper",
+              )}
+            >
+              <svg
+                aria-hidden="true"
+                className={cn("size-3", isChecked ? "opacity-100" : "opacity-0")}
+                fill="none"
+                stroke="currentColor"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                strokeWidth={2.6}
+                viewBox="0 0 24 24"
+              >
+                <path d="m5 12.5 4.5 4.5L19 7.5" />
+              </svg>
+            </span>
+          </Checkbox.Root>
+        )}
       </span>
       <span
         className={cn(
@@ -107,29 +182,37 @@ export function StepRow({
         {stepNumber}
       </span>
       <div className="min-w-0 py-3">
-        <span className={isDone ? "text-graphite font-normal" : "text-ink font-medium"}>
+        <Link
+          className={cn(
+            "decoration-rule-strong block no-underline underline-offset-[3px] hover:underline",
+            isDone
+              ? "text-graphite font-normal"
+              : isLocked
+                ? "text-graphite font-medium"
+                : "text-ink font-medium",
+          )}
+          params={{ pathId, stepId: step.id }}
+          to="/paths/$pathId/steps/$stepId"
+        >
           {step.title}
-        </span>
+        </Link>
         {isDone && step.completedAt ? (
-          <span className="text-pencil mt-0.5 block font-mono text-sm font-medium tracking-normal tabular-nums">
-            {formatDoneDate(step.completedAt, timeZone)}
+          <span className="text-pencil mt-0.5 block text-sm">
+            <span className="font-mono font-medium tracking-normal tabular-nums">
+              {formatDoneDate(step.completedAt, timeZone)}
+            </span>
+            {step.completionMethod === "quiz"
+              ? ", Quiz"
+              : step.completionMethod === "override"
+                ? ", Skipped quiz"
+                : ""}
           </span>
         ) : null}
         {isCurrent ? (
-          <>
-            <span className="text-pencil mt-0.5 block text-sm">
-              {formatCurrentMeta(step.resources.length)}
-            </span>
-            {step.resources.length > 0 ? (
-              <ul className="mt-2 mr-3 list-none p-0">
-                {step.resources.map((resource) => (
-                  <ResourceLine key={resource.id} resource={resource} />
-                ))}
-              </ul>
-            ) : (
-              <p className="text-pencil mt-2 text-sm">No Resources for this Step.</p>
-            )}
-          </>
+          <span className="text-pencil mt-0.5 block text-sm">{formatCurrentMeta(step)}</span>
+        ) : null}
+        {!isDone && !isCurrent && isLocked ? (
+          <span className="text-pencil mt-0.5 block text-sm">Locked</span>
         ) : null}
       </div>
       <span

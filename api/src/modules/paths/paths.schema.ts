@@ -3,6 +3,7 @@ import { z } from "@hono/zod-openapi";
 export const PathStatusSchema = z.enum(["active", "archived"]).openapi("PathStatus");
 export const StepCompletionModeSchema = z.enum(["quiz", "manual"]).openapi("StepCompletionMode");
 export const CompletionMethodSchema = z.enum(["quiz", "manual", "override"]).openapi("CompletionMethod");
+export const StepLockStateSchema = z.enum(["unlocked", "locked"]).openapi("StepLockState");
 
 export const ResourceViewSchema = z.object({
   id: z.string(),
@@ -21,10 +22,28 @@ export const StepViewSchema = z.object({
   studyBriefMarkdown: z.string(),
   xp: z.number().int(),
   completionMode: StepCompletionModeSchema,
+  lockState: StepLockStateSchema,
   resources: z.array(ResourceViewSchema),
   completedAt: z.iso.datetime().nullable(),
   completionMethod: CompletionMethodSchema.nullable(),
 }).openapi("StepView");
+
+export const StepNavigationLinkSchema = z.object({
+  id: z.string(),
+  number: z.number().int(),
+  chapterNumber: z.number().int(),
+  title: z.string(),
+}).openapi("StepNavigationLink");
+
+export const StepChapterSummarySchema = z.object({
+  id: z.string(),
+  number: z.number().int(),
+  totalChapters: z.number().int(),
+  title: z.string(),
+  description: z.string(),
+  done: z.number().int(),
+  total: z.number().int(),
+}).openapi("StepChapterSummary");
 
 export const ChapterViewSchema = z.object({
   id: z.string(),
@@ -133,6 +152,14 @@ export const PathProgressViewSchema = z.object({
   badges: z.array(BadgeViewSchema),
 }).openapi("PathProgressView");
 
+export const StepDetailViewSchema = z.object({
+  path: PathMetadataViewSchema,
+  chapter: StepChapterSummarySchema,
+  step: StepViewSchema,
+  previousStep: z.union([StepNavigationLinkSchema, z.null()]),
+  nextStep: z.union([StepNavigationLinkSchema, z.null()]),
+}).openapi("StepDetailView");
+
 export const ListPathsQuerySchema = z.object({
   status: z.enum(["active", "archived", "all"]).optional(),
 });
@@ -140,6 +167,44 @@ export const ListPathsQuerySchema = z.object({
 export const PathIdParamsSchema = z.object({
   pathId: z.string().min(1),
 });
+
+export const StepDetailParamsSchema = z.object({
+  pathId: z.string().min(1),
+  stepId: z.string().min(1),
+});
+
+export const StepResourceParamsSchema = z.object({
+  stepId: z.string().min(1),
+});
+
+export const DeleteStepResourceParamsSchema = z.object({
+  stepId: z.string().min(1),
+  resourceId: z.string().min(1),
+});
+
+function isValidHttpsUrl(value: string): boolean {
+  try {
+    const parsed = new URL(value);
+    return parsed.protocol === "https:" && parsed.hostname.length > 0;
+  }
+  catch {
+    return false;
+  }
+}
+
+export const CreateResourceBodySchema = z.object({
+  title: z.string().trim().min(1, "Title is required").max(200),
+  url: z.string().trim().min(1, "URL is required").max(2048).refine(
+    isValidHttpsUrl,
+    { message: "URL must be a valid https:// address" },
+  ),
+  kind: z.string().trim().min(1).max(40).optional(),
+}).openapi("CreateResourceBody");
+
+export const DeletedResourceSchema = z.object({
+  id: z.string(),
+  deleted: z.literal(true),
+}).openapi("DeletedResource");
 
 export const CompletionParamsSchema = z.object({
   stepId: z.string().min(1),
@@ -152,6 +217,7 @@ export const PutCompletionBodySchema = z.object({
     value => Date.parse(value) >= MIN_COMPLETED_AT_MS,
     { message: "completedAt must be on or after 2020-01-01T00:00:00Z" },
   ).optional(),
+  override: z.boolean().optional(),
 });
 
 export const CompletionResultSchema = z.object({
@@ -163,5 +229,6 @@ export const CompletionResultSchema = z.object({
 
 export type PathListViewDto = z.infer<typeof PathListViewSchema>;
 export type PathProgressViewDto = z.infer<typeof PathProgressViewSchema>;
+export type StepDetailViewDto = z.infer<typeof StepDetailViewSchema>;
 export type PutCompletionBodyDto = z.infer<typeof PutCompletionBodySchema>;
 export type CompletionResultDto = z.infer<typeof CompletionResultSchema>;

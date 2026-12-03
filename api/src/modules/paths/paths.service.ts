@@ -3,12 +3,14 @@ import type {
   PathListView,
   PathProgressView,
   PathStatus,
+  ResourceView,
+  StepDetailView,
   StreakView,
 } from "./domain/types";
 import type { PathRepository } from "./paths.repository";
-import { NotFoundError, ValidationError } from "@/core/errors";
+import { ConflictError, NotFoundError, ValidationError } from "@/core/errors";
 import { DEFAULT_TIME_ZONE } from "@/core/timezone";
-import { derivePathList, derivePathProgress } from "./domain/derive";
+import { derivePathList, derivePathProgress, deriveStepDetail, extractDomain } from "./domain/derive";
 
 function hasStreakChanged(before: StreakView, after: StreakView): boolean {
   return after.current !== before.current || after.thisWeekCounted !== before.thisWeekCounted;
@@ -47,12 +49,18 @@ export interface PathsService {
     now: Date,
     timeZone?: string,
   ) => Promise<PathProgressView>;
+  getStep: (
+    learnerId: string,
+    pathId: string,
+    stepId: string,
+  ) => Promise<StepDetailView>;
   tickStep: (
     learnerId: string,
     stepId: string,
     now: Date,
     completedAt?: Date,
     timeZone?: string,
+    override?: boolean,
   ) => Promise<CompletionResult>;
   untickStep: (
     learnerId: string,
@@ -60,6 +68,16 @@ export interface PathsService {
     now: Date,
     timeZone?: string,
   ) => Promise<CompletionResult>;
+  addStepResource: (
+    learnerId: string,
+    stepId: string,
+    input: { title: string; url: string; kind?: string },
+  ) => Promise<ResourceView>;
+  deleteStepResource: (
+    learnerId: string,
+    stepId: string,
+    resourceId: string,
+  ) => Promise<{ id: string; deleted: true }>;
 }
 
 export function createPathsService(deps: PathsServiceDeps): PathsService {
@@ -88,7 +106,25 @@ export function createPathsService(deps: PathsServiceDeps): PathsService {
       return derivePathProgress(targetPath, allPaths, allCompletions, now, timeZone);
     },
 
-    async tickStep(learnerId, stepId, now, completedAt, timeZone = DEFAULT_TIME_ZONE) {
+    async getStep(learnerId, pathId, stepId) {
+      const [targetPath, allCompletions] = await Promise.all([
+        pathRepository.findByIdForLearner(learnerId, pathId),
+        pathRepository.listCompletionsByLearner(learnerId),
+      ]);
+
+      if (!targetPath) {
+        throw new NotFoundError(`Unknown path "${pathId}"`);
+      }
+
+      const detail = deriveStepDetail(targetPath, stepId, allCompletions);
+      if (!detail) {
+        throw new NotFoundError(`Unknown step "${stepId}"`);
+      }
+
+      return detail;
+    },
+
+    async tickStep(learnerId, stepId, now, completedAt, timeZone = DEFAULT_TIME_ZONE, override = false) {
       const ownership = await pathRepository.findStepForLearner(learnerId, stepId);
       if (!ownership) {
         throw new NotFoundError(`Unknown step "${stepId}"`);
@@ -109,10 +145,40 @@ export function createPathsService(deps: PathsServiceDeps): PathsService {
       }
 
       const before = derivePathProgress(targetPath, allPaths, beforeCompletions, now, timeZone);
+      const stepView = before.chapters
+        .flatMap(chapter => chapter.steps)
+        .find(step => step.id === stepId);
 
-      const exists = beforeCompletions.some(entry => entry.stepId === stepId);
-      if (!exists || completedAt !== undefined) {
-        await pathRepository.upsertCompletion(learnerId, stepId, completedAt ?? now, "manual");
+      if (!stepView) {
+        throw new NotFoundError(`Unknown step "${stepId}"`);
+      }
+
+      if (stepView.lockState === "locked") {
+        throw new ConflictError(
+          "Step is locked. Complete earlier Steps in order before marking this Step complete.",
+          { code: "STEP_LOCKED" },
+        );
+      }
+
+      if (ownership.completionMode === "quiz" && !override) {
+        throw new ValidationError(
+          "Quiz Steps require passing the Quiz or explicitly passing override: true",
+          { code: "QUIZ_REQUIRED" },
+        );
+      }
+
+      const existing = beforeCompletions.find(entry => entry.stepId === stepId);
+      const method = ownership.completionMode === "quiz" ? "override" : "manual";
+
+      if (existing?.method === "quiz") {
+        if (completedAt !== undefined) {
+          throw new ConflictError("Quiz Completions are sticky and cannot be modified", {
+            code: "STICKY_QUIZ_COMPLETION",
+          });
+        }
+      }
+      else if (!existing || completedAt !== undefined) {
+        await pathRepository.upsertCompletion(learnerId, stepId, completedAt ?? now, method);
       }
 
       const afterCompletions = await pathRepository.listCompletionsByLearner(learnerId);
@@ -142,6 +208,13 @@ export function createPathsService(deps: PathsServiceDeps): PathsService {
         throw new NotFoundError(`Unknown path "${ownership.pathId}"`);
       }
 
+      const existing = beforeCompletions.find(entry => entry.stepId === stepId);
+      if (existing?.method === "quiz") {
+        throw new ConflictError("Quiz Completions are sticky and cannot be unticked", {
+          code: "STICKY_QUIZ_COMPLETION",
+        });
+      }
+
       const before = derivePathProgress(targetPath, allPaths, beforeCompletions, now, timeZone);
 
       await pathRepository.removeCompletion(learnerId, stepId);
@@ -155,6 +228,31 @@ export function createPathsService(deps: PathsServiceDeps): PathsService {
         newlyEarnedBadgeIds: findNewlyEarnedBadgeIds(before.badges, after.badges),
         streakChanged: hasStreakChanged(before.streak, after.streak),
       };
+    },
+
+    async addStepResource(learnerId, stepId, input) {
+      const created = await pathRepository.addResourceForLearner(learnerId, stepId, {
+        title: input.title,
+        url: input.url,
+        kind: input.kind ?? "article",
+      });
+      if (!created) {
+        throw new NotFoundError(`Unknown step "${stepId}"`);
+      }
+
+      return {
+        ...created,
+        domain: extractDomain(created.url),
+      };
+    },
+
+    async deleteStepResource(learnerId, stepId, resourceId) {
+      const removed = await pathRepository.deleteResourceForLearner(learnerId, stepId, resourceId);
+      if (!removed) {
+        throw new NotFoundError(`Unknown resource "${resourceId}"`);
+      }
+
+      return { id: resourceId, deleted: true };
     },
   };
 }

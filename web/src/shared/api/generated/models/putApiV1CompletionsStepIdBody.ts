@@ -7,4 +7,5 @@
 
 export type PutApiV1CompletionsStepIdBody = {
   completedAt?: string;
+  override?: boolean;
 };

@@ -1,6 +1,6 @@
 import type { CompletionRecord, PathRecord } from "@/modules/paths/domain/types";
 import { describe, expect, it } from "vitest";
-import { derivePathList, derivePathProgress } from "@/modules/paths/domain/derive";
+import { derivePathList, derivePathProgress, deriveStepDetail } from "@/modules/paths/domain/derive";
 
 const NOW = new Date("2026-12-02T12:00:00.000Z");
 
@@ -219,5 +219,106 @@ describe("derivePathProgress and derivePathList", () => {
     expect(list.totals).toEqual({ xp: 0, activePathCount: 0, archivedPathCount: 0 });
     expect(list.streak.current).toBe(0);
     expect(list.streak.weekClosesAt).toBe("2026-12-07T05:00:00.000Z");
+  });
+
+  it("derives sequential lockState across Chapters: completed and first uncompleted Steps are unlocked, later uncompleted Steps are locked", () => {
+    const { activePath } = buildFixtures();
+
+    // Zero completions: only st-1 is unlocked; st-2 and st-3 are locked
+    const initial = derivePathProgress(activePath, [activePath], [], NOW, "UTC");
+    expect(initial.chapters[0].steps.map(s => [s.id, s.lockState])).toEqual([
+      ["st-1", "unlocked"],
+      ["st-2", "locked"],
+    ]);
+    expect(initial.chapters[1].steps.map(s => [s.id, s.lockState])).toEqual([
+      ["st-3", "locked"],
+    ]);
+
+    // st-1 completed: st-1 (completed) and st-2 (first uncompleted) unlocked; st-3 locked
+    const afterOne = derivePathProgress(
+      activePath,
+      [activePath],
+      [{ learnerId: "learner-1", stepId: "st-1", method: "quiz", completedAt: new Date("2026-12-01T10:00:00.000Z") }],
+      NOW,
+      "UTC",
+    );
+    expect(afterOne.chapters[0].steps.map(s => [s.id, s.lockState])).toEqual([
+      ["st-1", "unlocked"],
+      ["st-2", "unlocked"],
+    ]);
+    expect(afterOne.chapters[1].steps.map(s => [s.id, s.lockState])).toEqual([
+      ["st-3", "locked"],
+    ]);
+
+    // Non-cascading untick case: st-1 uncompleted while st-2 remains completed ->
+    // st-1 (first uncompleted) and st-2 (already completed) are unlocked, st-3 is locked
+    const gapView = derivePathProgress(
+      activePath,
+      [activePath],
+      [{ learnerId: "learner-1", stepId: "st-2", method: "manual", completedAt: new Date("2026-12-01T10:00:00.000Z") }],
+      NOW,
+      "UTC",
+    );
+    expect(gapView.current).toEqual({ chapterId: "ch-1", stepId: "st-1" });
+    expect(gapView.chapters[0].steps.map(s => [s.id, s.lockState])).toEqual([
+      ["st-1", "unlocked"],
+      ["st-2", "unlocked"],
+    ]);
+    expect(gapView.chapters[1].steps.map(s => [s.id, s.lockState])).toEqual([
+      ["st-3", "locked"],
+    ]);
+  });
+
+  it("derives dedicated Step detail with position, lockState, readable-ahead Study Brief/Resources, and cross-Chapter navigation links", () => {
+    const { activePath } = buildFixtures();
+    const completions: CompletionRecord[] = [
+      {
+        learnerId: "learner-1",
+        stepId: "st-1",
+        method: "override",
+        completedAt: new Date("2026-12-01T10:00:00.000Z"),
+      },
+    ];
+
+    // First Step: no previous, next is st-2
+    const step1 = deriveStepDetail(activePath, "st-1", completions);
+    expect(step1).not.toBeNull();
+    expect(step1).toMatchObject({
+      path: { id: "path-appsec", title: "Application Security" },
+      chapter: { id: "ch-1", number: 1, totalChapters: 2, title: "Learn the attacks", done: 1, total: 2 },
+      step: {
+        id: "st-1",
+        number: 1,
+        title: "SQL injection",
+        lockState: "unlocked",
+        completionMode: "quiz",
+        completionMethod: "override",
+        studyBriefMarkdown: "Understand parameterized queries and SQLi.",
+      },
+      previousStep: null,
+      nextStep: { id: "st-2", number: 2, chapterNumber: 1, title: "Run Juice Shop" },
+    });
+
+    // Locked Step in Chapter 2: still readable with Study Brief, previous links across Chapter boundary to st-2, next is null
+    const step3 = deriveStepDetail(activePath, "st-3", completions);
+    expect(step3).not.toBeNull();
+    expect(step3).toMatchObject({
+      chapter: { id: "ch-2", number: 2, totalChapters: 2, title: "Prove it", done: 0, total: 1 },
+      step: {
+        id: "st-3",
+        number: 1,
+        title: "Pass BSCP",
+        lockState: "locked",
+        completionMode: "manual",
+        completionMethod: null,
+        completedAt: null,
+        studyBriefMarkdown: "Earn BSCP certification.",
+      },
+      previousStep: { id: "st-2", number: 2, chapterNumber: 1, title: "Run Juice Shop" },
+      nextStep: null,
+    });
+
+    // Unknown step returns null
+    expect(deriveStepDetail(activePath, "unknown-step", completions)).toBeNull();
   });
 });

@@ -7,6 +7,7 @@
 import type { CompletionMethod } from './completionMethod.ts';
 import type { ResourceView } from './resourceView.ts';
 import type { StepCompletionMode } from './stepCompletionMode.ts';
+import type { StepLockState } from './stepLockState.ts';
 
 export interface StepView {
   id: string;
@@ -16,6 +17,7 @@ export interface StepView {
   studyBriefMarkdown: string;
   xp: number;
   completionMode: StepCompletionMode;
+  lockState: StepLockState;
   resources: ResourceView[];
   /** @nullable */
   completedAt: string | null;

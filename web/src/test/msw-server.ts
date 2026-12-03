@@ -23,6 +23,48 @@ function pathDetailHandler({ params }: { params: { pathId?: string | readonly st
   return honoErrorResponse(404, "NOT_FOUND", "Unknown path");
 }
 
+function stepDetailHandler({
+  params,
+}: {
+  params: { pathId?: string | readonly string[]; stepId?: string | readonly string[] };
+}) {
+  if (String(params.pathId) !== progressFixture.path.id) {
+    return honoErrorResponse(404, "NOT_FOUND", "Unknown path");
+  }
+  const flat = progressFixture.chapters.flatMap((chapter) =>
+    chapter.steps.map((step) => ({ chapter, step })),
+  );
+  const idx = flat.findIndex((entry) => entry.step.id === String(params.stepId));
+  const target = idx >= 0 ? flat[idx] : undefined;
+  if (!target) {
+    return honoErrorResponse(404, "NOT_FOUND", "Unknown step");
+  }
+  const toNav = (item: (typeof flat)[number] | undefined) =>
+    item
+      ? {
+          id: item.step.id,
+          number: item.step.number,
+          chapterNumber: item.chapter.number,
+          title: item.step.title,
+        }
+      : null;
+  return HttpResponse.json({
+    path: progressFixture.path,
+    chapter: {
+      id: target.chapter.id,
+      number: target.chapter.number,
+      totalChapters: progressFixture.chapters.length,
+      title: target.chapter.title,
+      description: target.chapter.description,
+      done: target.chapter.done,
+      total: target.chapter.total,
+    },
+    step: target.step,
+    previousStep: toNav(flat[idx - 1]),
+    nextStep: toNav(flat[idx + 1]),
+  });
+}
+
 function defaultAuthConfigHandler() {
   return HttpResponse.json({ inviteCodeRequired: false });
 }
@@ -40,6 +82,10 @@ export const defaultHandlers = [
   http.get("http://localhost:3000/api/v1/paths/:pathId", pathDetailHandler),
   http.get("http://localhost:3001/api/v1/paths/:pathId", pathDetailHandler),
   http.get("/api/v1/paths/:pathId", pathDetailHandler),
+  http.get(`${API_BASE}/api/v1/paths/:pathId/steps/:stepId`, stepDetailHandler),
+  http.get("http://localhost:3000/api/v1/paths/:pathId/steps/:stepId", stepDetailHandler),
+  http.get("http://localhost:3001/api/v1/paths/:pathId/steps/:stepId", stepDetailHandler),
+  http.get("/api/v1/paths/:pathId/steps/:stepId", stepDetailHandler),
   http.get("http://localhost:3000/*.css", () => {
     return new HttpResponse("", { headers: { "content-type": "text/css" } });
   }),

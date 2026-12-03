@@ -1,6 +1,5 @@
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
-import type { PathProgressView } from "@/shared/api/generated/models/pathProgressView";
 import { installFakeProgressServer } from "@/test/fake-progress-server";
 import { completeProgressFixture, progressFixture } from "@/test/fixtures/progress.fixture";
 import { renderAppRoutes } from "@/test/render";
@@ -16,7 +15,7 @@ async function renderPathOutline() {
 }
 
 describe("Path outline view", () => {
-  it("renders ordered Chapters, segmented progress, current Chapter expanded, and later Chapters collapsed", async () => {
+  it("renders ordered Chapters, segmented progress, lock/completion states, current Chapter expanded, and later Chapters collapsed", async () => {
     await renderPathOutline();
 
     expect(
@@ -34,15 +33,33 @@ describe("Path outline view", () => {
       within(ch1 as HTMLElement).getByRole("progressbar", { name: "Chapter 1 progress" }),
     ).toHaveAttribute("aria-valuenow", "2");
 
-    const doneSql = screen.getByRole("checkbox", {
-      name: "Untick “Apprentice labs: SQL injection”",
-    });
-    expect(doneSql).toBeChecked();
+    // Step 1 completed via sticky Quiz has non-untickable status indicator
+    expect(
+      screen.getByRole("img", { name: "“Apprentice labs: SQL injection” completed via Quiz" }),
+    ).toBeInTheDocument();
 
-    const current = screen.getByRole("checkbox", { name: "Tick off “Apprentice labs: SSRF”" });
-    expect(current).not.toBeChecked();
+    // Step 2 completed via override stays untickable via checkbox
+    const doneAuth = screen.getByRole("checkbox", {
+      name: "Untick “Apprentice labs: Authentication”",
+    });
+    expect(doneAuth).toBeChecked();
+
+    // Step 3 is current unlocked Quiz Step linking cleanly to Step workspace
+    expect(screen.getByRole("link", { name: "Open Step “Apprentice labs: SSRF”" })).toHaveAttribute(
+      "href",
+      `/paths/${PATH_ID}/steps/apprentice-ssrf`,
+    );
     expect(screen.getByText("03")).toBeInTheDocument();
-    expect(screen.getByText(/Next Step/)).toBeInTheDocument();
+    expect(screen.getByText(/Next Step, Quiz/)).toBeInTheDocument();
+
+    // Future Step 4 is locked (no tick checkbox) but its title stays clickable to read ahead
+    expect(
+      screen.getByRole("img", { name: "“Apprentice labs: XXE injection” is locked" }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Apprentice labs: XXE injection" })).toHaveAttribute(
+      "href",
+      `/paths/${PATH_ID}/steps/apprentice-xxe`,
+    );
 
     const ch2 = screen.getByRole("heading", { name: /Prove it/ }).closest("section");
     expect(ch2).not.toBeNull();
@@ -65,25 +82,19 @@ describe("Path outline view", () => {
     expect(await screen.findByText("Pass the BSCP exam")).toBeInTheDocument();
   });
 
-  it("shows No Resources for this Step on the current row when it has none", async () => {
-    const withoutResources: PathProgressView = {
-      ...progressFixture,
-      chapters: progressFixture.chapters.map((chapter) =>
-        chapter.id !== "ch-learn-attacks"
-          ? chapter
-          : {
-              ...chapter,
-              steps: chapter.steps.map((step) =>
-                step.id === "apprentice-ssrf" ? { ...step, resources: [] } : step,
-              ),
-            },
-      ),
-    };
-    installFakeProgressServer([withoutResources]);
-    await renderPathOutline();
+  it("opens a locked future Step in the dedicated Step workspace for reading ahead", async () => {
+    const view = await renderPathOutline();
 
-    expect(await screen.findByText("Apprentice labs: SSRF")).toBeInTheDocument();
-    expect(screen.getByText("No Resources for this Step.")).toBeInTheDocument();
+    await view.user.click(
+      await screen.findByRole("link", { name: "Apprentice labs: XXE injection" }),
+    );
+
+    await waitFor(() =>
+      expect(view.router.state.location.pathname).toBe(`/paths/${PATH_ID}/steps/apprentice-xxe`),
+    );
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Apprentice labs: XXE injection" }),
+    ).toBeInTheDocument();
   });
 
   it("keeps the last Chapter open and earlier Chapters collapsed when every Step is done", async () => {

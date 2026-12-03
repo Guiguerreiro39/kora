@@ -71,10 +71,14 @@ describe("Path Today view", () => {
     });
     expect(resource).toHaveAttribute("href", "https://portswigger.net/web-security/ssrf");
     expect(resource).toHaveAttribute("target", "_blank");
-    expect(resource).toHaveAttribute("rel", "noopener");
+    expect(resource).toHaveAttribute("rel", "noopener noreferrer");
     expect(resource).toHaveTextContent("portswigger.net");
 
-    expect(screen.getByRole("button", { name: "Mark complete" })).toBeEnabled();
+    expect(screen.getByRole("link", { name: "Open Step" })).toHaveAttribute(
+      "href",
+      `/paths/${PATH_ID}/steps/apprentice-ssrf`,
+    );
+    expect(screen.getByRole("button", { name: "Skip quiz & mark complete" })).toBeEnabled();
 
     expect(screen.getByRole("heading", { name: /Then/i })).toBeInTheDocument();
     expect(screen.getByText("2 left in Chapter 1")).toBeInTheDocument();
