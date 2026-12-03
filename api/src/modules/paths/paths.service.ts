@@ -1,5 +1,6 @@
 import type {
   BadgeView,
+  LearnerTotals,
   PathListView,
   PathProgressView,
   PathStatus,
@@ -34,6 +35,12 @@ export interface CompletionResult {
   streakChanged: boolean;
 }
 
+export interface DeletePathResult {
+  deletedPathId: string;
+  totals: LearnerTotals;
+  streak: StreakView;
+}
+
 export interface PathsService {
   listPaths: (
     learnerId: string,
@@ -47,6 +54,19 @@ export interface PathsService {
     now: Date,
     timeZone?: string,
   ) => Promise<PathProgressView>;
+  updatePathStatus: (
+    learnerId: string,
+    pathId: string,
+    status: PathStatus,
+    now: Date,
+    timeZone?: string,
+  ) => Promise<PathProgressView>;
+  deletePath: (
+    learnerId: string,
+    pathId: string,
+    now: Date,
+    timeZone?: string,
+  ) => Promise<DeletePathResult>;
   tickStep: (
     learnerId: string,
     stepId: string,
@@ -86,6 +106,44 @@ export function createPathsService(deps: PathsServiceDeps): PathsService {
       }
 
       return derivePathProgress(targetPath, allPaths, allCompletions, now, timeZone);
+    },
+
+    async updatePathStatus(learnerId, pathId, status, now, timeZone = DEFAULT_TIME_ZONE) {
+      const updated = await pathRepository.updateStatusForLearner(learnerId, pathId, status);
+      if (!updated) {
+        throw new NotFoundError(`Unknown path "${pathId}"`);
+      }
+
+      const [allPaths, allCompletions] = await Promise.all([
+        pathRepository.listByLearner(learnerId),
+        pathRepository.listCompletionsByLearner(learnerId),
+      ]);
+
+      const targetPath = allPaths.find(entry => entry.id === pathId);
+      if (!targetPath) {
+        throw new NotFoundError(`Unknown path "${pathId}"`);
+      }
+
+      return derivePathProgress(targetPath, allPaths, allCompletions, now, timeZone);
+    },
+
+    async deletePath(learnerId, pathId, now, timeZone = DEFAULT_TIME_ZONE) {
+      const deleted = await pathRepository.deleteForLearner(learnerId, pathId);
+      if (!deleted) {
+        throw new NotFoundError(`Unknown path "${pathId}"`);
+      }
+
+      const [allPaths, allCompletions] = await Promise.all([
+        pathRepository.listByLearner(learnerId),
+        pathRepository.listCompletionsByLearner(learnerId),
+      ]);
+      const list = derivePathList(allPaths, allCompletions, now, timeZone, "all");
+
+      return {
+        deletedPathId: pathId,
+        totals: list.totals,
+        streak: list.streak,
+      };
     },
 
     async tickStep(learnerId, stepId, now, completedAt, timeZone = DEFAULT_TIME_ZONE) {

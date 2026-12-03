@@ -1,0 +1,76 @@
+import { useQueryClient } from "@tanstack/react-query";
+import { defineContract, useEffectMutation, useEffectQuery } from "@/shared/api/contracts";
+import {
+  deleteApiV1PathsPathId,
+  getGetApiV1PathsPathIdQueryKey,
+  getGetApiV1PathsQueryKey,
+  getGetApiV1PathsQueryOptions,
+  patchApiV1PathsPathId,
+} from "@/shared/api/generated/endpoints";
+import {
+  DeleteApiV1PathsPathId200Response,
+  GetApiV1Paths200Response,
+  PatchApiV1PathsPathId200Response,
+} from "@/shared/api/generated/schemas";
+
+export const getArchivedPathsContract = defineContract({
+  operation: "GetApiV1Paths",
+  path: "/api/v1/paths?status=archived",
+  dataSchema: GetApiV1Paths200Response,
+});
+
+export const unarchivePathContract = defineContract({
+  operation: "PatchApiV1PathsPathId",
+  path: "/api/v1/paths/{pathId}",
+  dataSchema: PatchApiV1PathsPathId200Response,
+});
+
+export const deleteArchivedPathContract = defineContract({
+  operation: "DeleteApiV1PathsPathId",
+  path: "/api/v1/paths/{pathId}",
+  dataSchema: DeleteApiV1PathsPathId200Response,
+});
+
+export function useArchivedPaths() {
+  return useEffectQuery(
+    getGetApiV1PathsQueryOptions({ status: "archived" }),
+    getArchivedPathsContract,
+  );
+}
+
+export function useUnarchivePath() {
+  const queryClient = useQueryClient();
+
+  return useEffectMutation(
+    {
+      mutationFn: (pathId: string) => patchApiV1PathsPathId(pathId, { status: "active" }),
+      onSuccess: async (updated, pathId) => {
+        queryClient.setQueryData(getGetApiV1PathsPathIdQueryKey(pathId), updated);
+        await queryClient.invalidateQueries({ queryKey: getGetApiV1PathsQueryKey() });
+      },
+    },
+    unarchivePathContract,
+  );
+}
+
+export function useDeleteArchivedPath() {
+  const queryClient = useQueryClient();
+
+  return useEffectMutation(
+    {
+      mutationFn: (pathId: string) => deleteApiV1PathsPathId(pathId),
+      onSuccess: async (_result, pathId) => {
+        queryClient.removeQueries({ queryKey: getGetApiV1PathsPathIdQueryKey(pathId) });
+        await Promise.all([
+          queryClient.invalidateQueries({ queryKey: getGetApiV1PathsQueryKey() }),
+          queryClient.invalidateQueries({
+            predicate: (query) =>
+              typeof query.queryKey[0] === "string" &&
+              query.queryKey[0].startsWith("/api/v1/paths/"),
+          }),
+        ]);
+      },
+    },
+    deleteArchivedPathContract,
+  );
+}

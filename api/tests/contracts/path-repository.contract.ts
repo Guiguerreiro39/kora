@@ -153,5 +153,108 @@ export function definePathRepositoryContract(
       await repo.removeCompletion(learnerA, stepA);
       expect(await repo.listCompletionsByLearner(learnerA)).toEqual([]);
     });
+
+    it("updates Path status between active and archived strictly scoped to learnerId while preserving completions", async () => {
+      const { repo, createLearner } = await setup();
+      const learnerA = await createLearner("status-a@example.com");
+      const learnerB = await createLearner("status-b@example.com");
+
+      const pathA = await repo.create({
+        learnerId: learnerA,
+        title: "Network Security",
+        description: "Packets and protocols",
+        chapters: [
+          {
+            orderIndex: 0,
+            title: "Ch 1",
+            description: "",
+            steps: [
+              {
+                orderIndex: 0,
+                title: "Step 1",
+                studyBriefMarkdown: "Brief",
+                xp: 50,
+                completionMode: "manual",
+                resources: [],
+              },
+            ],
+          },
+        ],
+      });
+
+      const stepId = pathA.chapters[0].steps[0].id;
+      const completedAt = new Date("2026-11-20T10:00:00.000Z");
+      await repo.upsertCompletion(learnerA, stepId, completedAt, "manual");
+
+      // Cross-learner update is rejected (returns false) and leaves status unchanged
+      expect(await repo.updateStatusForLearner(learnerB, pathA.id, "archived")).toBe(false);
+      expect((await repo.findByIdForLearner(learnerA, pathA.id))?.status).toBe("active");
+
+      // Owner archives Path -> status updates, completions remain
+      expect(await repo.updateStatusForLearner(learnerA, pathA.id, "archived")).toBe(true);
+      expect((await repo.findByIdForLearner(learnerA, pathA.id))?.status).toBe("archived");
+      expect(await repo.listCompletionsByLearner(learnerA)).toHaveLength(1);
+
+      // Owner unarchives Path -> status returns to active
+      expect(await repo.updateStatusForLearner(learnerA, pathA.id, "active")).toBe(true);
+      expect((await repo.findByIdForLearner(learnerA, pathA.id))?.status).toBe("active");
+      expect(await repo.listCompletionsByLearner(learnerA)).toHaveLength(1);
+
+      // Unknown pathId returns false
+      expect(await repo.updateStatusForLearner(learnerA, "missing-path-id", "archived")).toBe(false);
+    });
+
+    it("deletes a Path strictly scoped to learnerId and cascades across completions", async () => {
+      const { repo, createLearner } = await setup();
+      const learnerA = await createLearner("del-a@example.com");
+      const learnerB = await createLearner("del-b@example.com");
+
+      const pathA = await repo.create({
+        learnerId: learnerA,
+        title: "Temporary Path",
+        description: "To be deleted",
+        chapters: [
+          {
+            orderIndex: 0,
+            title: "Ch 1",
+            description: "",
+            steps: [
+              {
+                orderIndex: 0,
+                title: "Step 1",
+                studyBriefMarkdown: "Brief",
+                xp: 50,
+                completionMode: "manual",
+                resources: [
+                  {
+                    orderIndex: 0,
+                    title: "Docs",
+                    url: "https://example.com/docs",
+                    kind: "docs",
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      });
+
+      const stepId = pathA.chapters[0].steps[0].id;
+      await repo.upsertCompletion(learnerA, stepId, new Date("2026-11-20T10:00:00.000Z"), "manual");
+
+      // Cross-learner delete returns false and preserves Path and completions
+      expect(await repo.deleteForLearner(learnerB, pathA.id)).toBe(false);
+      expect(await repo.findByIdForLearner(learnerA, pathA.id)).not.toBeNull();
+      expect(await repo.listCompletionsByLearner(learnerA)).toHaveLength(1);
+
+      // Owner deletes Path -> returns true, Path and completions are gone
+      expect(await repo.deleteForLearner(learnerA, pathA.id)).toBe(true);
+      expect(await repo.findByIdForLearner(learnerA, pathA.id)).toBeNull();
+      expect(await repo.findStepForLearner(learnerA, stepId)).toBeNull();
+      expect(await repo.listCompletionsByLearner(learnerA)).toEqual([]);
+
+      // Deleting again returns false
+      expect(await repo.deleteForLearner(learnerA, pathA.id)).toBe(false);
+    });
   });
 }

@@ -12,7 +12,15 @@ export interface TestAuthUser {
 
 const API_BASE = "http://localhost:9999";
 
-function pathsListHandler() {
+function pathsListHandler({ request }: { request: Request }) {
+  const url = new URL(request.url, "http://localhost:9999");
+  const status = url.searchParams.get("status") ?? "active";
+  if (status === "archived") {
+    return HttpResponse.json({
+      ...defaultPathListFixture,
+      paths: [],
+    });
+  }
   return HttpResponse.json(defaultPathListFixture);
 }
 

@@ -302,6 +302,176 @@ export const GetApiV1PathsPathId404Response = S.Struct({
 
 
 
+export const PatchApiV1PathsPathIdParams = S.Struct({
+  "pathId": S.String.pipe(S.minLength(1))
+})
+
+export const PatchApiV1PathsPathIdBody = S.Struct({
+  "status": S.optional(S.Literal('active', 'archived'))
+})
+
+export const PatchApiV1PathsPathId200Response = S.Struct({
+  "path": S.Struct({
+  "id": S.String,
+  "title": S.String,
+  "description": S.String,
+  "status": S.Literal('active', 'archived'),
+  "createdAt": S.String.pipe(S.pattern(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:?\d{2})?$/)),
+  "updatedAt": S.String.pipe(S.pattern(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:?\d{2})?$/))
+}),
+  "chapters": S.Array(S.Struct({
+  "id": S.String,
+  "number": S.Number,
+  "orderIndex": S.Number,
+  "title": S.String,
+  "description": S.String,
+  "xpTotal": S.Number,
+  "done": S.Number,
+  "total": S.Number,
+  "isCurrent": S.Boolean,
+  "steps": S.Array(S.Struct({
+  "id": S.String,
+  "number": S.Number,
+  "orderIndex": S.Number,
+  "title": S.String,
+  "studyBriefMarkdown": S.String,
+  "xp": S.Number,
+  "completionMode": S.Literal('quiz', 'manual'),
+  "resources": S.Array(S.Struct({
+  "id": S.String,
+  "orderIndex": S.Number,
+  "title": S.String,
+  "url": S.String,
+  "kind": S.String,
+  "domain": S.String
+})),
+  "completedAt": S.NullOr(S.String.pipe(S.pattern(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:?\d{2})?$/))),
+  "completionMethod": S.NullOr(S.Union(S.Literal('quiz'), S.Literal('manual'), S.Literal('override'), S.Literal(null)))
+}))
+})),
+  "totals": S.Struct({
+  "xp": S.Number,
+  "xpTotal": S.Number,
+  "done": S.Number,
+  "total": S.Number
+}),
+  "learnerTotals": S.Struct({
+  "xp": S.Number,
+  "activePathCount": S.Number,
+  "archivedPathCount": S.Number
+}),
+  "current": S.Union(S.Struct({
+  "chapterId": S.String,
+  "stepId": S.String
+}), S.Null),
+  "streak": S.Struct({
+  "current": S.Number,
+  "longest": S.Number,
+  "thisWeekCounted": S.Boolean,
+  "weekClosesAt": S.String,
+  "weeks": S.Array(S.Struct({
+  "weekStart": S.String,
+  "counted": S.Boolean
+}))
+}),
+  "badges": S.Array(S.Struct({
+  "id": S.String,
+  "name": S.String,
+  "description": S.String,
+  "glyph": S.Literal('numeral', 'flag', 'award'),
+  "rule": S.Union(S.Struct({
+  "kind": S.Literal('firstCompletion')
+}), S.Struct({
+  "kind": S.Literal('chapterComplete'),
+  "chapterId": S.String
+}), S.Struct({
+  "kind": S.Literal('pathComplete')
+})),
+  "ruleLabel": S.String,
+  "earnedAt": S.NullOr(S.String.pipe(S.pattern(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:?\d{2})?$/))),
+  "progress": S.Union(S.Struct({
+  "done": S.Number,
+  "total": S.Number
+}), S.Null)
+}))
+})
+
+export const PatchApiV1PathsPathId401Response = S.Struct({
+  "error": S.Struct({
+  "code": S.String,
+  "message": S.String,
+  "requestId": S.String,
+  "details": S.optional(S.Unknown)
+})
+})
+
+export const PatchApiV1PathsPathId404Response = S.Struct({
+  "error": S.Struct({
+  "code": S.String,
+  "message": S.String,
+  "requestId": S.String,
+  "details": S.optional(S.Unknown)
+})
+})
+
+export const PatchApiV1PathsPathId422Response = S.Struct({
+  "error": S.Struct({
+  "code": S.String,
+  "message": S.String,
+  "requestId": S.String,
+  "details": S.optional(S.Unknown)
+})
+})
+
+
+
+
+
+export const DeleteApiV1PathsPathIdParams = S.Struct({
+  "pathId": S.String.pipe(S.minLength(1))
+})
+
+export const DeleteApiV1PathsPathId200Response = S.Struct({
+  "deletedPathId": S.String,
+  "totals": S.Struct({
+  "xp": S.Number,
+  "activePathCount": S.Number,
+  "archivedPathCount": S.Number
+}),
+  "streak": S.Struct({
+  "current": S.Number,
+  "longest": S.Number,
+  "thisWeekCounted": S.Boolean,
+  "weekClosesAt": S.String,
+  "weeks": S.Array(S.Struct({
+  "weekStart": S.String,
+  "counted": S.Boolean
+}))
+})
+})
+
+export const DeleteApiV1PathsPathId401Response = S.Struct({
+  "error": S.Struct({
+  "code": S.String,
+  "message": S.String,
+  "requestId": S.String,
+  "details": S.optional(S.Unknown)
+})
+})
+
+export const DeleteApiV1PathsPathId404Response = S.Struct({
+  "error": S.Struct({
+  "code": S.String,
+  "message": S.String,
+  "requestId": S.String,
+  "details": S.optional(S.Unknown)
+})
+})
+
+
+
+
+
 export const PutApiV1CompletionsStepIdParams = S.Struct({
   "stepId": S.String.pipe(S.minLength(1))
 })
