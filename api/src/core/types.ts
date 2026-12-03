@@ -3,9 +3,13 @@ import type { Schema } from "hono";
 import type { PinoLogger } from "hono-pino";
 import type { Logger } from "pino";
 
+import type { AiQuotaRepository } from "@/core/ports/ai-quota.port";
+import type { AiPort } from "@/core/ports/ai.port";
 import type { AuthPort, AuthSession, AuthUser } from "@/core/ports/auth";
 import type { RateLimiterPort } from "@/core/ports/rate-limit";
+import type { UrlReachabilityPort } from "@/core/ports/url-reachability.port";
 import type { Env } from "@/env";
+import type { IntakeRepository } from "@/modules/intakes/intakes.repository";
 import type { PathRepository } from "@/modules/paths/paths.repository";
 
 export interface PlatformDeps {
@@ -14,6 +18,10 @@ export interface PlatformDeps {
   auth: AuthPort;
   rateLimiter: RateLimiterPort;
   pathRepository: PathRepository;
+  intakeRepository: IntakeRepository;
+  aiQuotaRepository: AiQuotaRepository;
+  ai: AiPort;
+  urlReachability: UrlReachabilityPort;
   checkDb: () => Promise<void>;
   isShuttingDown?: () => boolean;
 }

@@ -31,6 +31,7 @@ export interface ChapterRecord {
 export interface PathRecord {
   id: string;
   learnerId: string;
+  intakeId?: string | null;
   title: string;
   description: string;
   status: PathStatus;

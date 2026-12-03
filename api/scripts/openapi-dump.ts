@@ -1,8 +1,12 @@
+import type { AiQuotaRepository } from "../src/core/ports/ai-quota.port";
+import type { IntakeRepository } from "../src/modules/intakes/intakes.repository";
 import type { PathRepository } from "../src/modules/paths/paths.repository";
 
 import { createApp } from "../src/app";
 import { createLogger } from "../src/core/logger";
 import { parseEnv } from "../src/env";
+import { createFakeAiAdapter } from "../src/infra/ai/fake-ai.adapter";
+import { createFakeUrlReachabilityAdapter } from "../src/infra/ai/fake-url-reachability.adapter";
 import { MemoryRateLimiterAdapter } from "../src/infra/rate-limit/memory-rate-limiter";
 
 const stubPathRepository: PathRepository = {
@@ -15,6 +19,28 @@ const stubPathRepository: PathRepository = {
   listCompletionsByLearner: async () => [],
   upsertCompletion: async () => {},
   removeCompletion: async () => {},
+};
+
+const stubIntakeRepository: IntakeRepository = {
+  create: async () => {
+    throw new Error("Not implemented");
+  },
+  findByIdForLearner: async () => null,
+  listByLearner: async () => [],
+  updateTopic: async () => {},
+  appendMessage: async () => {
+    throw new Error("Not implemented");
+  },
+  saveDraftPath: async () => null,
+  startPathTransaction: async () => {
+    throw new Error("Not implemented");
+  },
+};
+
+const stubAiQuotaRepository: AiQuotaRepository = {
+  countEventsSince: async () => ({ count: 0, oldestEventAt: null }),
+  recordEvent: async () => {},
+  listEventsSince: async () => [],
 };
 
 const env = parseEnv({
@@ -36,6 +62,10 @@ const app = createApp({
   checkDb: async () => {},
   isShuttingDown: () => false,
   pathRepository: stubPathRepository,
+  intakeRepository: stubIntakeRepository,
+  aiQuotaRepository: stubAiQuotaRepository,
+  ai: createFakeAiAdapter(),
+  urlReachability: createFakeUrlReachabilityAdapter(),
 });
 
 const response = await app.request("/doc");

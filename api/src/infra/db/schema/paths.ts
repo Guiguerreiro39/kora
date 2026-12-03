@@ -3,6 +3,7 @@ import { index, integer, primaryKey, sqliteTable, text } from "drizzle-orm/sqlit
 
 import { timestamps, uuidPk } from "../helpers";
 import { user } from "./auth";
+import { intake } from "./intakes";
 
 export const PATH_STATUSES = ["active", "archived"] as const;
 export type PathStatus = (typeof PATH_STATUSES)[number];
@@ -18,6 +19,7 @@ export const path = sqliteTable("path", {
   learnerId: text()
     .notNull()
     .references(() => user.id, { onDelete: "cascade" }),
+  intakeId: text().references(() => intake.id, { onDelete: "set null" }),
   title: text().notNull(),
   description: text().notNull().default(""),
   status: text({ enum: PATH_STATUSES }).notNull().default("active"),
@@ -25,6 +27,7 @@ export const path = sqliteTable("path", {
 }, table => [
   index("path_learner_id_idx").on(table.learnerId),
   index("path_learner_status_idx").on(table.learnerId, table.status),
+  index("path_intake_id_idx").on(table.intakeId),
 ]);
 
 export const chapter = sqliteTable("chapter", {
@@ -85,6 +88,10 @@ export const pathRelations = relations(path, ({ one, many }) => ({
   learner: one(user, {
     fields: [path.learnerId],
     references: [user.id],
+  }),
+  intake: one(intake, {
+    fields: [path.intakeId],
+    references: [intake.id],
   }),
   chapters: many(chapter),
 }));

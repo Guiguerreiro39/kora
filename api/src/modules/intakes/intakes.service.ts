@@ -1,0 +1,296 @@
+import type {
+  IntakeMessageRecord,
+  IntakeRecord,
+  IntakeRepository,
+  StartPathTransactionResult,
+} from "./intakes.repository";
+import type { AiQuotaService } from "@/core/ai-quota";
+import type { AiPort, DraftPath, RawDraftPath } from "@/core/ports/ai.port";
+import type { UrlReachabilityPort } from "@/core/ports/url-reachability.port";
+import { ConflictError, NotFoundError, ServiceUnavailableError, ValidationError } from "@/core/errors";
+import { DraftPathSchema } from "@/core/ports/ai.port";
+
+const AUTO_GENERATE_USER_TURN_THRESHOLD = 4;
+
+export interface IntakeServiceDeps {
+  intakeRepository: IntakeRepository;
+  ai: AiPort;
+  urlReachability: UrlReachabilityPort;
+  aiQuota: AiQuotaService;
+}
+
+export interface IntakeMessageView {
+  id: string;
+  role: "user" | "assistant";
+  content: string;
+  orderIndex: number;
+  createdAt: string;
+}
+
+export interface IntakeView {
+  id: string;
+  topic: string;
+  status: "in_progress" | "completed" | "discarded";
+  draftPath: DraftPath | null;
+  messages: IntakeMessageView[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface UrlVerificationSummary {
+  checked: number;
+  kept: number;
+  dropped: number;
+}
+
+export interface GenerateDraftPathResult {
+  intake: IntakeView;
+  draftPath: DraftPath;
+  verificationSummary: UrlVerificationSummary;
+}
+
+function serializeMessage(msg: IntakeMessageRecord): IntakeMessageView {
+  return {
+    id: msg.id,
+    role: msg.role,
+    content: msg.content,
+    orderIndex: msg.orderIndex,
+    createdAt: msg.createdAt.toISOString(),
+  };
+}
+
+export function serializeIntake(record: IntakeRecord): IntakeView {
+  return {
+    id: record.id,
+    topic: record.topic,
+    status: record.status,
+    draftPath: record.draftPath,
+    messages: record.messages.map(serializeMessage),
+    createdAt: record.createdAt.toISOString(),
+    updatedAt: record.updatedAt.toISOString(),
+  };
+}
+
+function buildInitialAssistantPrompt(topic: string): string {
+  const cleaned = topic.trim();
+  if (!cleaned) {
+    return "What topic would you like to learn? Tell me the subject and your current background so I can tailor your Path.";
+  }
+  return `Let's design your ${cleaned} Path. What is your current background or experience level with ${cleaned}, and what do you want to be able to do once you finish?`;
+}
+
+async function verifyAndValidateDraftPath(
+  rawDraft: RawDraftPath,
+  urlReachability: UrlReachabilityPort,
+  signal?: AbortSignal,
+): Promise<{ draftPath: DraftPath; verificationSummary: UrlVerificationSummary }> {
+  const allUrls: string[] = [];
+  for (const ch of rawDraft.chapters) {
+    for (const step of ch.steps) {
+      for (const res of step.resources) {
+        allUrls.push(res.url);
+      }
+    }
+  }
+
+  const checkedMap = await urlReachability.checkUrls(allUrls, { signal });
+  let checked = 0;
+  let kept = 0;
+  let dropped = 0;
+
+  const filteredCandidate = {
+    title: rawDraft.title,
+    description: rawDraft.description,
+    chapters: rawDraft.chapters.map(ch => ({
+      title: ch.title,
+      description: ch.description,
+      steps: ch.steps.map(step => ({
+        title: step.title,
+        studyBriefMarkdown: step.studyBriefMarkdown,
+        xp: step.xp,
+        completionMode: step.completionMode,
+        resources: step.resources.filter((res) => {
+          checked += 1;
+          const result = checkedMap.get(res.url);
+          if (result?.reachable) {
+            kept += 1;
+            return true;
+          }
+          dropped += 1;
+          return false;
+        }).slice(0, 8),
+      })),
+    })),
+  };
+
+  const validated = DraftPathSchema.safeParse(filteredCandidate);
+  if (!validated.success) {
+    throw new ServiceUnavailableError("Generated Draft Path failed validation. Please try again.", {
+      code: "DRAFT_PATH_INVALID",
+      details: validated.error.issues,
+    });
+  }
+
+  return {
+    draftPath: validated.data,
+    verificationSummary: { checked, kept, dropped },
+  };
+}
+
+export function createIntakeService(deps: IntakeServiceDeps) {
+  async function requireOwnedIntake(learnerId: string, intakeId: string): Promise<IntakeRecord> {
+    const existing = await deps.intakeRepository.findByIdForLearner(learnerId, intakeId);
+    if (!existing) {
+      throw new NotFoundError("Intake not found");
+    }
+    return existing;
+  }
+
+  async function requireActiveIntake(learnerId: string, intakeId: string): Promise<IntakeRecord> {
+    const existing = await requireOwnedIntake(learnerId, intakeId);
+    if (existing.status !== "in_progress") {
+      throw new ConflictError(`Intake is already ${existing.status} and cannot be modified`, {
+        code: "INTAKE_NOT_ACTIVE",
+      });
+    }
+    return existing;
+  }
+
+  async function generateDraftForActiveIntake(
+    intake: IntakeRecord,
+    instruction?: string,
+    signal?: AbortSignal,
+  ): Promise<GenerateDraftPathResult> {
+    await deps.aiQuota.assertWithinQuota(intake.learnerId, "draft_path");
+    await deps.aiQuota.recordUsage(intake.learnerId, "draft_path");
+
+    const rawDraft = await deps.ai.generateDraftPath({
+      topic: intake.topic,
+      messages: intake.messages.map(m => ({ role: m.role, content: m.content })),
+      existingDraft: intake.draftPath,
+      instruction,
+      signal,
+    });
+
+    const { draftPath, verificationSummary } = await verifyAndValidateDraftPath(
+      rawDraft,
+      deps.urlReachability,
+      signal,
+    );
+
+    const updated = await deps.intakeRepository.saveDraftPath(
+      intake.learnerId,
+      intake.id,
+      draftPath,
+    );
+    if (!updated) {
+      throw new NotFoundError("Intake not found");
+    }
+
+    return {
+      intake: serializeIntake(updated),
+      draftPath,
+      verificationSummary,
+    };
+  }
+
+  return {
+    async createIntake(learnerId: string, rawTopic?: string): Promise<IntakeView> {
+      const topic = (rawTopic ?? "").trim();
+      const record = await deps.intakeRepository.create({
+        learnerId,
+        topic,
+        initialAssistantMessage: buildInitialAssistantPrompt(topic),
+      });
+      return serializeIntake(record);
+    },
+
+    async getIntake(learnerId: string, intakeId: string): Promise<IntakeView> {
+      const record = await requireOwnedIntake(learnerId, intakeId);
+      return serializeIntake(record);
+    },
+
+    async prepareMessageStream(learnerId: string, intakeId: string, rawContent: string) {
+      const content = rawContent.trim();
+      const existing = await requireActiveIntake(learnerId, intakeId);
+
+      // Enforce intake_chat quota BEFORE streaming starts so callers get a clean 429 JSON error
+      await deps.aiQuota.assertWithinQuota(learnerId, "intake_chat");
+
+      let resolvedTopic = existing.topic;
+      if (!resolvedTopic) {
+        resolvedTopic = content.slice(0, 160);
+        await deps.intakeRepository.updateTopic(learnerId, intakeId, resolvedTopic);
+      }
+
+      const userMessage = await deps.intakeRepository.appendMessage(intakeId, "user", content);
+      await deps.aiQuota.recordUsage(learnerId, "intake_chat");
+
+      const conversation = [
+        ...existing.messages.map(m => ({ role: m.role, content: m.content })),
+        { role: "user" as const, content: userMessage.content },
+      ];
+
+      const userTurnCount = conversation.filter(m => m.role === "user").length;
+      const shouldAutoGenerateDraft = !existing.draftPath && userTurnCount >= AUTO_GENERATE_USER_TURN_THRESHOLD;
+
+      return {
+        intakeId,
+        learnerId,
+        topic: resolvedTopic,
+        existingDraft: existing.draftPath,
+        conversation,
+        shouldAutoGenerateDraft,
+        streamChunks: (signal?: AbortSignal) => deps.ai.streamIntakeReply({
+          topic: resolvedTopic,
+          messages: conversation,
+          existingDraft: existing.draftPath,
+          signal,
+        }),
+        finalizeAssistantMessage: async (assistantContent: string): Promise<IntakeView> => {
+          const text = assistantContent.trim() || "Ready to generate your Draft Path whenever you are.";
+          await deps.intakeRepository.appendMessage(intakeId, "assistant", text);
+          const refreshed = await requireOwnedIntake(learnerId, intakeId);
+          return serializeIntake(refreshed);
+        },
+        autoGenerateDraft: async (signal?: AbortSignal): Promise<GenerateDraftPathResult> => {
+          const refreshed = await requireActiveIntake(learnerId, intakeId);
+          return generateDraftForActiveIntake(refreshed, undefined, signal);
+        },
+      };
+    },
+
+    async generateDraftPath(
+      learnerId: string,
+      intakeId: string,
+      instruction?: string,
+      signal?: AbortSignal,
+    ): Promise<GenerateDraftPathResult> {
+      const existing = await requireActiveIntake(learnerId, intakeId);
+      return generateDraftForActiveIntake(existing, instruction, signal);
+    },
+
+    async startPath(learnerId: string, intakeId: string): Promise<StartPathTransactionResult> {
+      const existing = await requireActiveIntake(learnerId, intakeId);
+      if (!existing.draftPath) {
+        throw new ValidationError("Generate a Draft Path before starting this Path", {
+          code: "DRAFT_PATH_REQUIRED",
+        });
+      }
+
+      const validated = DraftPathSchema.safeParse(existing.draftPath);
+      if (!validated.success) {
+        throw new ValidationError("Current Draft Path is invalid and cannot be started", {
+          code: "DRAFT_PATH_INVALID",
+          details: validated.error.issues,
+        });
+      }
+
+      return deps.intakeRepository.startPathTransaction({
+        learnerId,
+        intakeId,
+        draftPath: validated.data,
+      });
+    },
+  };
+}

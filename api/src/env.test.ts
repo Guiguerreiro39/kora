@@ -280,6 +280,35 @@ describe("parseEnv", () => {
     expect(parseEnv({ NODE_ENV: "test", INVITE_CODE: "  early-kora-2026  " }).INVITE_CODE).toBe("early-kora-2026");
   });
 
+  it("parses AI provider, model, mode, reachability, and quota defaults and blocks AI_MODE=fake in production", () => {
+    const testEnv = parseEnv({ NODE_ENV: "test" });
+    expect(testEnv.AI_PROVIDER).toBe("google");
+    expect(testEnv.AI_MODEL).toBe("gemini-2.5-flash");
+    expect(testEnv.AI_MODE).toBe("fake");
+    expect(testEnv.GOOGLE_GENERATIVE_AI_API_KEY).toBeUndefined();
+    expect(testEnv.URL_REACHABILITY_TIMEOUT_MS).toBe(4000);
+    expect(testEnv.URL_REACHABILITY_CONCURRENCY).toBe(6);
+    expect(testEnv.AI_QUOTA_WINDOW_MINUTES).toBe(1440);
+    expect(testEnv.AI_QUOTA_INTAKE_CHAT_LIMIT).toBe(40);
+    expect(testEnv.AI_QUOTA_DRAFT_PATH_LIMIT).toBe(10);
+    expect(testEnv.AI_QUOTA_QUIZ_GENERATE_LIMIT).toBe(30);
+    expect(testEnv.AI_QUOTA_CHAPTER_SUMMARY_LIMIT).toBe(20);
+
+    const devEnv = parseEnv({ NODE_ENV: "development" });
+    expect(devEnv.AI_MODE).toBe("live");
+
+    const devFake = parseEnv({ NODE_ENV: "development", AI_MODE: "fake" });
+    expect(devFake.AI_MODE).toBe("fake");
+
+    expect(() => parseEnv({
+      NODE_ENV: "production",
+      DATABASE_URL: "file:/data/app.db",
+      BETTER_AUTH_SECRET: "a-very-long-and-secure-production-secret-32chars",
+      BETTER_AUTH_URL: "https://api.example.com",
+      AI_MODE: "fake",
+    })).toThrow(EnvValidationError);
+  });
+
   it("parses .env.example cleanly via EnvSchema, covers all Env keys, and boots with zero external services", async () => {
     const repoRoot = path.resolve(__dirname, "..");
     const rawExample = readFileSync(path.join(repoRoot, ".env.example"), "utf8");

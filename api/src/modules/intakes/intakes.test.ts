@@ -1,0 +1,520 @@
+import { describe, expect, it } from "vitest";
+
+import { createFakeAiAdapter } from "@/infra/ai/fake-ai.adapter";
+import { createFakeUrlReachabilityAdapter } from "@/infra/ai/fake-url-reachability.adapter";
+import { createTestApp } from "../../../tests/helpers/test-app";
+
+interface ParsedSseEvent {
+  event: string;
+  data: unknown;
+}
+
+function parseSseBody(raw: string): ParsedSseEvent[] {
+  const frames = raw.split(/\n{2,}/).map(frame => frame.trim()).filter(Boolean);
+  const events: ParsedSseEvent[] = [];
+
+  for (const frame of frames) {
+    let eventName = "message";
+    const dataLines: string[] = [];
+
+    for (const line of frame.split("\n")) {
+      if (line.startsWith("event:")) {
+        eventName = line.slice("event:".length).trim();
+      }
+      else if (line.startsWith("data:")) {
+        dataLines.push(line.slice("data:".length).trim());
+      }
+    }
+
+    if (dataLines.length > 0) {
+      const joined = dataLines.join("\n");
+      let parsed: unknown = joined;
+      try {
+        parsed = JSON.parse(joined);
+      }
+      catch {
+        // Keep raw string when not JSON
+      }
+      events.push({ event: eventName, data: parsed });
+    }
+  }
+
+  return events;
+}
+
+describe("intakes and AI Quotas API", () => {
+  it("requires authentication on intake and quota endpoints", async () => {
+    const t = await createTestApp();
+    try {
+      expect((await t.app.request("/api/v1/ai/quotas")).status).toBe(401);
+      expect((await t.app.request("/api/v1/intakes", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ topic: "Kubernetes" }),
+      })).status).toBe(401);
+      expect((await t.app.request("/api/v1/intakes/nonexistent")).status).toBe(401);
+    }
+    finally {
+      await t.cleanup();
+    }
+  });
+
+  it("creates an Intake, streams adaptive clarifying replies via SSE, and auto-generates a Draft Path when clarifying turns complete", async () => {
+    const t = await createTestApp();
+    try {
+      const alice = await t.seedUser({ email: "alice-intake@example.com" });
+
+      const createRes = await t.app.request("/api/v1/intakes", {
+        method: "POST",
+        headers: {
+          ...alice.cookieHeaders,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({ topic: "PostgreSQL internals" }),
+      });
+
+      expect(createRes.status).toBe(201);
+      const created = await createRes.json();
+      expect(created.topic).toBe("PostgreSQL internals");
+      expect(created.status).toBe("in_progress");
+      expect(created.draftPath).toBeNull();
+      expect(created.messages).toHaveLength(1);
+      expect(created.messages[0].role).toBe("assistant");
+      expect(created.messages[0].content).toContain("PostgreSQL internals");
+
+      const turns = [
+        "I use Postgres daily at work, mainly writing SQL queries.",
+        "I want to diagnose slow queries and understand MVCC and vacuum.",
+        "About 4 hours a week with deep practical detail.",
+        "Official docs and hands-on experiments.",
+      ];
+
+      let lastEvents: ParsedSseEvent[] = [];
+      for (const content of turns) {
+        const msgRes = await t.app.request(`/api/v1/intakes/${created.id}/messages`, {
+          method: "POST",
+          headers: {
+            ...alice.cookieHeaders,
+            "content-type": "application/json",
+          },
+          body: JSON.stringify({ content }),
+        });
+
+        expect(msgRes.status).toBe(200);
+        expect(msgRes.headers.get("content-type")).toContain("text/event-stream");
+        const rawBody = await msgRes.text();
+        lastEvents = parseSseBody(rawBody);
+
+        const chunkEvents = lastEvents.filter(e => e.event === "chunk");
+        expect(chunkEvents.length).toBeGreaterThan(1);
+        expect(lastEvents.some(e => e.event === "done")).toBe(true);
+      }
+
+      // On the 4th clarifying answer, a Draft Path should be generated automatically
+      const draftEvent = lastEvents.find(e => e.event === "draft");
+      expect(draftEvent).toBeDefined();
+
+      const getRes = await t.app.request(`/api/v1/intakes/${created.id}`, {
+        headers: alice.cookieHeaders,
+      });
+      expect(getRes.status).toBe(200);
+      const fetched = await getRes.json();
+      expect(fetched.messages).toHaveLength(1 + turns.length * 2);
+      expect(fetched.draftPath).not.toBeNull();
+      expect(fetched.draftPath.chapters.length).toBeGreaterThanOrEqual(2);
+    }
+    finally {
+      await t.cleanup();
+    }
+  });
+
+  it("supports Generate now and filters Resource URLs through UrlReachabilityPort (keeping 2xx/3xx/403, dropping 404/410/5xx/non-HTTPS/malformed/timeout)", async () => {
+    const fakeAi = createFakeAiAdapter({
+      generateDraftPath: async () => ({
+        title: "Network Security Fundamentals",
+        description: "Hands-on study plan for packet analysis, TLS, and firewall architecture.",
+        chapters: [
+          {
+            title: "Packets & TLS",
+            description: "Inspect real traffic and verify TLS handshakes.",
+            steps: [
+              {
+                title: "TCP/IP and TLS handshake mechanics",
+                studyBriefMarkdown: "Trace TCP state transitions and TLS 1.3 handshake messages so you can read packet captures with confidence.",
+                xp: 50,
+                completionMode: "quiz",
+                resources: [
+                  { title: "RFC 8446 TLS 1.3 (200)", url: "https://datatracker.ietf.org/doc/html/rfc8446", kind: "docs" },
+                  { title: "Cloudflare TLS guide (301)", url: "https://www.cloudflare.com/learning/ssl/what-is-tls/", kind: "article" },
+                  { title: "Bot-walled docs (403)", url: "https://botwalled.example.com/tls", kind: "docs" },
+                  { title: "Dead link (404)", url: "https://broken.example.com/404", kind: "article" },
+                  { title: "Gone link (410)", url: "https://broken.example.com/410", kind: "article" },
+                  { title: "Server error (500)", url: "https://broken.example.com/500", kind: "article" },
+                  { title: "Timed out link", url: "https://slow.example.com/timeout", kind: "article" },
+                  { title: "Insecure HTTP link", url: "http://insecure.example.com/tls", kind: "article" },
+                  { title: "Malformed URL", url: "not-a-valid-url", kind: "article" },
+                ],
+              },
+            ],
+          },
+        ],
+      }),
+    });
+
+    const fakeReachability = createFakeUrlReachabilityAdapter({
+      outcomes: {
+        "https://datatracker.ietf.org/doc/html/rfc8446": { status: 200 },
+        "https://www.cloudflare.com/learning/ssl/what-is-tls/": { status: 301 },
+        "https://botwalled.example.com/tls": { status: 403 },
+        "https://broken.example.com/404": { status: 404 },
+        "https://broken.example.com/410": { status: 410 },
+        "https://broken.example.com/500": { status: 500 },
+        "https://slow.example.com/timeout": { error: "TimeoutError" },
+      },
+    });
+
+    const t = await createTestApp(undefined, {
+      ai: fakeAi,
+      urlReachability: fakeReachability,
+    });
+
+    try {
+      const alice = await t.seedUser({ email: "alice-generate@example.com" });
+
+      const createRes = await t.app.request("/api/v1/intakes", {
+        method: "POST",
+        headers: {
+          ...alice.cookieHeaders,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({ topic: "Network Security" }),
+      });
+      const created = await createRes.json();
+
+      const genRes = await t.app.request(`/api/v1/intakes/${created.id}/generate`, {
+        method: "POST",
+        headers: {
+          ...alice.cookieHeaders,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({}),
+      });
+
+      expect(genRes.status).toBe(200);
+      const generated = await genRes.json();
+      const keptUrls = generated.draftPath.chapters[0].steps[0].resources.map((r: { url: string }) => r.url);
+
+      expect(keptUrls).toEqual([
+        "https://datatracker.ietf.org/doc/html/rfc8446",
+        "https://www.cloudflare.com/learning/ssl/what-is-tls/",
+        "https://botwalled.example.com/tls",
+      ]);
+      expect(generated.verificationSummary).toEqual({
+        checked: 9,
+        kept: 3,
+        dropped: 6,
+      });
+    }
+    finally {
+      await t.cleanup();
+    }
+  });
+
+  it("atomically persists Path, Chapters, Steps, and Resources on Start Path, links path.intakeId, and blocks mutating a completed Intake", async () => {
+    const t = await createTestApp();
+    try {
+      const alice = await t.seedUser({ email: "alice-start@example.com" });
+
+      const createRes = await t.app.request("/api/v1/intakes", {
+        method: "POST",
+        headers: {
+          ...alice.cookieHeaders,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({ topic: "Go concurrency" }),
+      });
+      const intake = await createRes.json();
+
+      // Cannot start before a Draft Path exists
+      const startBeforeDraftRes = await t.app.request(`/api/v1/intakes/${intake.id}/start`, {
+        method: "POST",
+        headers: alice.cookieHeaders,
+      });
+      expect(startBeforeDraftRes.status).toBe(422);
+
+      // Generate Draft Path
+      const genRes = await t.app.request(`/api/v1/intakes/${intake.id}/generate`, {
+        method: "POST",
+        headers: alice.cookieHeaders,
+      });
+      expect(genRes.status).toBe(200);
+      const genBody = await genRes.json();
+
+      // Start Path
+      const startRes = await t.app.request(`/api/v1/intakes/${intake.id}/start`, {
+        method: "POST",
+        headers: alice.cookieHeaders,
+      });
+      expect(startRes.status).toBe(201);
+      const started = await startRes.json();
+      expect(started.intakeId).toBe(intake.id);
+      expect(started.pathId).toBeTruthy();
+
+      // Verify path.intakeId is linked in repository
+      const storedPath = await t.container.pathRepository.findByIdForLearner(alice.user.id, started.pathId);
+      expect(storedPath?.intakeId).toBe(intake.id);
+
+      // Verify Path is immediately readable via Paths API
+      const listRes = await t.app.request("/api/v1/paths", {
+        headers: alice.cookieHeaders,
+      });
+      expect(listRes.status).toBe(200);
+      const listBody = await listRes.json();
+      expect(listBody.paths.some((p: { id: string }) => p.id === started.pathId)).toBe(true);
+
+      const detailRes = await t.app.request(`/api/v1/paths/${started.pathId}`, {
+        headers: alice.cookieHeaders,
+      });
+      expect(detailRes.status).toBe(200);
+      const detailBody = await detailRes.json();
+      expect(detailBody.path.title).toBe(genBody.draftPath.title);
+      expect(detailBody.chapters).toHaveLength(genBody.draftPath.chapters.length);
+
+      // Intake is now marked completed
+      const completedIntakeRes = await t.app.request(`/api/v1/intakes/${intake.id}`, {
+        headers: alice.cookieHeaders,
+      });
+      expect((await completedIntakeRes.json()).status).toBe("completed");
+
+      // Re-starting, generating, or messaging a completed Intake returns 409
+      expect((await t.app.request(`/api/v1/intakes/${intake.id}/start`, {
+        method: "POST",
+        headers: alice.cookieHeaders,
+      })).status).toBe(409);
+
+      expect((await t.app.request(`/api/v1/intakes/${intake.id}/generate`, {
+        method: "POST",
+        headers: alice.cookieHeaders,
+      })).status).toBe(409);
+
+      expect((await t.app.request(`/api/v1/intakes/${intake.id}/messages`, {
+        method: "POST",
+        headers: {
+          ...alice.cookieHeaders,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({ content: "One more tweak" }),
+      })).status).toBe(409);
+    }
+    finally {
+      await t.cleanup();
+    }
+  });
+
+  it("enforces strict cross-Learner isolation returning 404 on foreign Intakes", async () => {
+    const t = await createTestApp();
+    try {
+      const alice = await t.seedUser({ email: "alice-iso@example.com" });
+      const bob = await t.seedUser({ email: "bob-iso@example.com" });
+
+      const createRes = await t.app.request("/api/v1/intakes", {
+        method: "POST",
+        headers: {
+          ...alice.cookieHeaders,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({ topic: "Private topic" }),
+      });
+      expect(createRes.status).toBe(201);
+      const intake = await createRes.json();
+
+      expect((await t.app.request(`/api/v1/intakes/${intake.id}`, {
+        headers: bob.cookieHeaders,
+      })).status).toBe(404);
+
+      expect((await t.app.request(`/api/v1/intakes/${intake.id}/messages`, {
+        method: "POST",
+        headers: {
+          ...bob.cookieHeaders,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({ content: "Hijack" }),
+      })).status).toBe(404);
+
+      expect((await t.app.request(`/api/v1/intakes/${intake.id}/generate`, {
+        method: "POST",
+        headers: bob.cookieHeaders,
+      })).status).toBe(404);
+
+      expect((await t.app.request(`/api/v1/intakes/${intake.id}/start`, {
+        method: "POST",
+        headers: bob.cookieHeaders,
+      })).status).toBe(404);
+    }
+    finally {
+      await t.cleanup();
+    }
+  });
+
+  it("tracks per-Learner AI quotas in DB, exposes them via GET /api/v1/ai/quotas, and returns canonical 429 with reset guidance when exhausted", async () => {
+    const t = await createTestApp({
+      AI_QUOTA_WINDOW_MINUTES: 60,
+      AI_QUOTA_INTAKE_CHAT_LIMIT: 2,
+      AI_QUOTA_DRAFT_PATH_LIMIT: 1,
+    });
+
+    try {
+      const alice = await t.seedUser({ email: "alice-quota@example.com" });
+      const bob = await t.seedUser({ email: "bob-quota@example.com" });
+
+      // Check initial quota overview
+      const initialQuotasRes = await t.app.request("/api/v1/ai/quotas", {
+        headers: alice.cookieHeaders,
+      });
+      expect(initialQuotasRes.status).toBe(200);
+      const initialQuotas = await initialQuotasRes.json();
+      expect(initialQuotas.windowMinutes).toBe(60);
+      expect(initialQuotas.quotas.find((q: { operation: string }) => q.operation === "draft_path")).toMatchObject({
+        used: 0,
+        limit: 1,
+        remaining: 1,
+        resetAt: null,
+      });
+
+      // Create intake for Alice
+      const intakeRes = await t.app.request("/api/v1/intakes", {
+        method: "POST",
+        headers: {
+          ...alice.cookieHeaders,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({ topic: "Compiler design" }),
+      });
+      const aliceIntake = await intakeRes.json();
+
+      // Exhaust Alice's draft_path limit (1)
+      const gen1 = await t.app.request(`/api/v1/intakes/${aliceIntake.id}/generate`, {
+        method: "POST",
+        headers: alice.cookieHeaders,
+      });
+      expect(gen1.status).toBe(200);
+
+      const gen2 = await t.app.request(`/api/v1/intakes/${aliceIntake.id}/generate`, {
+        method: "POST",
+        headers: alice.cookieHeaders,
+      });
+      expect(gen2.status).toBe(429);
+      const quotaErr = await gen2.json();
+      expect(quotaErr.error.code).toBe("AI_QUOTA_EXCEEDED");
+      expect(quotaErr.error.message).toContain("Draft Path");
+      expect(quotaErr.error.details.operation).toBe("draft_path");
+      expect(quotaErr.error.details.resetAt).toBeTruthy();
+      expect(quotaErr.error.details.retryAfterSeconds).toBeGreaterThan(0);
+
+      // Exhaust Alice's intake_chat limit (2)
+      for (let i = 0; i < 2; i += 1) {
+        const res = await t.app.request(`/api/v1/intakes/${aliceIntake.id}/messages`, {
+          method: "POST",
+          headers: {
+            ...alice.cookieHeaders,
+            "content-type": "application/json",
+          },
+          body: JSON.stringify({ content: `Turn ${i + 1}` }),
+        });
+        expect(res.status).toBe(200);
+        await res.text();
+      }
+
+      const blockedChat = await t.app.request(`/api/v1/intakes/${aliceIntake.id}/messages`, {
+        method: "POST",
+        headers: {
+          ...alice.cookieHeaders,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({ content: "Turn 3" }),
+      });
+      expect(blockedChat.status).toBe(429);
+      expect((await blockedChat.json()).error.code).toBe("AI_QUOTA_EXCEEDED");
+
+      // Alice's quota overview reflects exhausted limits + resetAt
+      const updatedQuotasRes = await t.app.request("/api/v1/ai/quotas", {
+        headers: alice.cookieHeaders,
+      });
+      const updatedQuotas = await updatedQuotasRes.json();
+      expect(updatedQuotas.quotas.find((q: { operation: string }) => q.operation === "draft_path")).toMatchObject({
+        used: 1,
+        limit: 1,
+        remaining: 0,
+      });
+      expect(updatedQuotas.quotas.find((q: { operation: string }) => q.operation === "draft_path").resetAt).toBeTruthy();
+
+      // Bob's quota is completely isolated and unaffected
+      const bobIntake = await (await t.app.request("/api/v1/intakes", {
+        method: "POST",
+        headers: {
+          ...bob.cookieHeaders,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({ topic: "Linux networking" }),
+      })).json();
+      const bobGen = await t.app.request(`/api/v1/intakes/${bobIntake.id}/generate`, {
+        method: "POST",
+        headers: bob.cookieHeaders,
+      });
+      expect(bobGen.status).toBe(200);
+    }
+    finally {
+      await t.cleanup();
+    }
+  });
+
+  it("allows starting an Intake with an empty topic, adopts the first Learner message as topic, and rejects invalid Draft Paths from AI", async () => {
+    const brokenAi = createFakeAiAdapter({
+      generateDraftPath: async () => ({
+        title: "Invalid Path",
+        description: "Missing chapters",
+        chapters: [],
+      }),
+    });
+
+    const t = await createTestApp(undefined, { ai: brokenAi });
+    try {
+      const alice = await t.seedUser({ email: "alice-empty@example.com" });
+
+      const createRes = await t.app.request("/api/v1/intakes", {
+        method: "POST",
+        headers: alice.cookieHeaders,
+      });
+      expect(createRes.status).toBe(201);
+      const created = await createRes.json();
+      expect(created.topic).toBe("");
+      expect(created.messages[0].content).toContain("What topic");
+
+      const msgRes = await t.app.request(`/api/v1/intakes/${created.id}/messages`, {
+        method: "POST",
+        headers: {
+          ...alice.cookieHeaders,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({ content: "Distributed consensus algorithms" }),
+      });
+      expect(msgRes.status).toBe(200);
+      await msgRes.text();
+
+      const afterMsg = await (await t.app.request(`/api/v1/intakes/${created.id}`, {
+        headers: alice.cookieHeaders,
+      })).json();
+      expect(afterMsg.topic).toBe("Distributed consensus algorithms");
+
+      const genRes = await t.app.request(`/api/v1/intakes/${created.id}/generate`, {
+        method: "POST",
+        headers: alice.cookieHeaders,
+      });
+      expect(genRes.status).toBe(503);
+      expect((await genRes.json()).error.code).toBe("DRAFT_PATH_INVALID");
+    }
+    finally {
+      await t.cleanup();
+    }
+  });
+});

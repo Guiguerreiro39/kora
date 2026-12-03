@@ -9,6 +9,19 @@ export {
 } from "./auth";
 
 export {
+  AI_USAGE_OPERATIONS,
+  aiUsageEvent,
+  aiUsageEventRelations,
+  intake,
+  INTAKE_MESSAGE_ROLES,
+  INTAKE_STATUSES,
+  intakeMessage,
+  intakeMessageRelations,
+  intakeRelations,
+} from "./intakes";
+export type { AiUsageOperation, IntakeMessageRole, IntakeStatus } from "./intakes";
+
+export {
   chapter,
   chapterRelations,
   completion,

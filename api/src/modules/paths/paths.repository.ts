@@ -35,6 +35,7 @@ export interface CreateChapterInput {
 export interface CreatePathInput {
   id?: string;
   learnerId: string;
+  intakeId?: string | null;
   title: string;
   description: string;
   status?: PathStatus;

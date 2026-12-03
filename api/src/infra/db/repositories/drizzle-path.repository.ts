@@ -96,6 +96,7 @@ async function hydratePaths(
   return pathRows.map(row => ({
     id: row.id,
     learnerId: row.learnerId,
+    intakeId: row.intakeId,
     title: row.title,
     description: row.description,
     status: row.status,
@@ -195,6 +196,7 @@ export function createDrizzlePathRepository(db: AppDatabase): PathRepository {
         db.insert(pathTable).values({
           id: pathId,
           learnerId: input.learnerId,
+          intakeId: input.intakeId ?? null,
           title: input.title,
           description: input.description,
           status: input.status ?? "active",
