@@ -23,6 +23,9 @@ import type {
   CompletionResult,
   DeleteApiV1CompletionsStepId401,
   DeleteApiV1CompletionsStepId404,
+  DeleteApiV1PathsPathId401,
+  DeleteApiV1PathsPathId404,
+  DeletePathResult,
   Get200,
   GetApiAuthConfig200,
   GetApiV1Me200,
@@ -41,6 +44,10 @@ import type {
   PatchApiV1Me403,
   PatchApiV1Me422,
   PatchApiV1MeBody,
+  PatchApiV1PathsPathId401,
+  PatchApiV1PathsPathId404,
+  PatchApiV1PathsPathId422,
+  PatchApiV1PathsPathIdBody,
   PathListView,
   PathProgressView,
   PutApiV1CompletionsStepId401,
@@ -830,6 +837,215 @@ export function useGetApiV1PathsPathId<TData = Awaited<ReturnType<typeof getApiV
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
   const queryOptions = getGetApiV1PathsPathIdQueryOptions(pathId,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getPatchApiV1PathsPathIdUrl = (pathId: string,) => {
+
+
+
+
+  return `/api/v1/paths/${pathId}`
+}
+
+export const patchApiV1PathsPathId = async (pathId: string,
+    patchApiV1PathsPathIdBody: PatchApiV1PathsPathIdBody, options?: RequestInit): Promise<PathProgressView> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<PathProgressView>(getPatchApiV1PathsPathIdUrl(pathId),
+  {
+    ...options,
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(patchApiV1PathsPathIdBody)
+  }
+);}
+
+
+
+
+
+export const getPatchApiV1PathsPathIdQueryKey = (pathId: string,
+    patchApiV1PathsPathIdBody?: PatchApiV1PathsPathIdBody,) => {
+    return [
+    'PATCH', `/api/v1/paths/${pathId}`, patchApiV1PathsPathIdBody
+    ] as const;
+    }
+
+
+export const getPatchApiV1PathsPathIdQueryOptions = <TData = Awaited<ReturnType<typeof patchApiV1PathsPathId>>, TError = PatchApiV1PathsPathId401 | PatchApiV1PathsPathId404 | PatchApiV1PathsPathId422>(pathId: string,
+    patchApiV1PathsPathIdBody: PatchApiV1PathsPathIdBody, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof patchApiV1PathsPathId>>, TError, TData>>, }
+) => {
+
+const {query: queryOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getPatchApiV1PathsPathIdQueryKey(pathId,patchApiV1PathsPathIdBody);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof patchApiV1PathsPathId>>> = ({ signal }) => patchApiV1PathsPathId(pathId,patchApiV1PathsPathIdBody, { signal });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: pathId !== null && pathId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof patchApiV1PathsPathId>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type PatchApiV1PathsPathIdQueryResult = NonNullable<Awaited<ReturnType<typeof patchApiV1PathsPathId>>>
+export type PatchApiV1PathsPathIdQueryError = PatchApiV1PathsPathId401 | PatchApiV1PathsPathId404 | PatchApiV1PathsPathId422
+
+
+export function usePatchApiV1PathsPathId<TData = Awaited<ReturnType<typeof patchApiV1PathsPathId>>, TError = PatchApiV1PathsPathId401 | PatchApiV1PathsPathId404 | PatchApiV1PathsPathId422>(
+ pathId: string,
+    patchApiV1PathsPathIdBody: PatchApiV1PathsPathIdBody, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof patchApiV1PathsPathId>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof patchApiV1PathsPathId>>,
+          TError,
+          Awaited<ReturnType<typeof patchApiV1PathsPathId>>
+        > , 'initialData'
+      >, }
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function usePatchApiV1PathsPathId<TData = Awaited<ReturnType<typeof patchApiV1PathsPathId>>, TError = PatchApiV1PathsPathId401 | PatchApiV1PathsPathId404 | PatchApiV1PathsPathId422>(
+ pathId: string,
+    patchApiV1PathsPathIdBody: PatchApiV1PathsPathIdBody, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof patchApiV1PathsPathId>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof patchApiV1PathsPathId>>,
+          TError,
+          Awaited<ReturnType<typeof patchApiV1PathsPathId>>
+        > , 'initialData'
+      >, }
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function usePatchApiV1PathsPathId<TData = Awaited<ReturnType<typeof patchApiV1PathsPathId>>, TError = PatchApiV1PathsPathId401 | PatchApiV1PathsPathId404 | PatchApiV1PathsPathId422>(
+ pathId: string,
+    patchApiV1PathsPathIdBody: PatchApiV1PathsPathIdBody, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof patchApiV1PathsPathId>>, TError, TData>>, }
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function usePatchApiV1PathsPathId<TData = Awaited<ReturnType<typeof patchApiV1PathsPathId>>, TError = PatchApiV1PathsPathId401 | PatchApiV1PathsPathId404 | PatchApiV1PathsPathId422>(
+ pathId: string,
+    patchApiV1PathsPathIdBody: PatchApiV1PathsPathIdBody, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof patchApiV1PathsPathId>>, TError, TData>>, }
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getPatchApiV1PathsPathIdQueryOptions(pathId,patchApiV1PathsPathIdBody,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getDeleteApiV1PathsPathIdUrl = (pathId: string,) => {
+
+
+
+
+  return `/api/v1/paths/${pathId}`
+}
+
+export const deleteApiV1PathsPathId = async (pathId: string, options?: RequestInit): Promise<DeletePathResult> => {
+
+  return customFetch<DeletePathResult>(getDeleteApiV1PathsPathIdUrl(pathId),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
+
+
+
+export const getDeleteApiV1PathsPathIdQueryKey = (pathId: string,) => {
+    return [
+    'DELETE', `/api/v1/paths/${pathId}`
+    ] as const;
+    }
+
+
+export const getDeleteApiV1PathsPathIdQueryOptions = <TData = Awaited<ReturnType<typeof deleteApiV1PathsPathId>>, TError = DeleteApiV1PathsPathId401 | DeleteApiV1PathsPathId404>(pathId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof deleteApiV1PathsPathId>>, TError, TData>>, }
+) => {
+
+const {query: queryOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getDeleteApiV1PathsPathIdQueryKey(pathId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof deleteApiV1PathsPathId>>> = ({ signal }) => deleteApiV1PathsPathId(pathId, { signal });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: pathId !== null && pathId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof deleteApiV1PathsPathId>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type DeleteApiV1PathsPathIdQueryResult = NonNullable<Awaited<ReturnType<typeof deleteApiV1PathsPathId>>>
+export type DeleteApiV1PathsPathIdQueryError = DeleteApiV1PathsPathId401 | DeleteApiV1PathsPathId404
+
+
+export function useDeleteApiV1PathsPathId<TData = Awaited<ReturnType<typeof deleteApiV1PathsPathId>>, TError = DeleteApiV1PathsPathId401 | DeleteApiV1PathsPathId404>(
+ pathId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof deleteApiV1PathsPathId>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof deleteApiV1PathsPathId>>,
+          TError,
+          Awaited<ReturnType<typeof deleteApiV1PathsPathId>>
+        > , 'initialData'
+      >, }
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useDeleteApiV1PathsPathId<TData = Awaited<ReturnType<typeof deleteApiV1PathsPathId>>, TError = DeleteApiV1PathsPathId401 | DeleteApiV1PathsPathId404>(
+ pathId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof deleteApiV1PathsPathId>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof deleteApiV1PathsPathId>>,
+          TError,
+          Awaited<ReturnType<typeof deleteApiV1PathsPathId>>
+        > , 'initialData'
+      >, }
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useDeleteApiV1PathsPathId<TData = Awaited<ReturnType<typeof deleteApiV1PathsPathId>>, TError = DeleteApiV1PathsPathId401 | DeleteApiV1PathsPathId404>(
+ pathId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof deleteApiV1PathsPathId>>, TError, TData>>, }
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useDeleteApiV1PathsPathId<TData = Awaited<ReturnType<typeof deleteApiV1PathsPathId>>, TError = DeleteApiV1PathsPathId401 | DeleteApiV1PathsPathId404>(
+ pathId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof deleteApiV1PathsPathId>>, TError, TData>>, }
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getDeleteApiV1PathsPathIdQueryOptions(pathId,options)
 
   const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 
