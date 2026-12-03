@@ -1,13 +1,17 @@
 import { HttpResponse, http } from "msw";
+import type { CompletionMethod } from "@/shared/api/generated/models/completionMethod";
 import type { CompletionResult } from "@/shared/api/generated/models/completionResult";
 import type { DeletePathResult } from "@/shared/api/generated/models/deletePathResult";
 import type { PathListView } from "@/shared/api/generated/models/pathListView";
 import type { PathProgressView } from "@/shared/api/generated/models/pathProgressView";
 import type { PathStatus } from "@/shared/api/generated/models/pathStatus";
+import type { ResourceView } from "@/shared/api/generated/models/resourceView";
+import type { StepDetailView } from "@/shared/api/generated/models/stepDetailView";
 import type { StreakView } from "@/shared/api/generated/models/streakView";
 import {
   badgesForChapters,
   progressFixture,
+  withSequentialLockState,
   zeroStreakFixture,
 } from "@/test/fixtures/progress.fixture";
 import { honoErrorResponse, server } from "@/test/msw-server";
@@ -20,9 +24,10 @@ const BASES = [
 ] as const;
 
 export interface FakeCall {
-  method: "PUT" | "DELETE";
+  method: "PUT" | "DELETE" | "POST";
   stepId: string;
-  body: { completedAt?: string } | null;
+  body: Record<string, unknown> | null;
+  resourceId?: string;
 }
 
 export interface FakePathLifecycleCall {
@@ -31,7 +36,29 @@ export interface FakePathLifecycleCall {
   body: { status?: PathStatus } | null;
 }
 
-/** Stateful in-memory MSW stand-in for Kora's multi-Path and completions API. */
+interface StoredCompletion {
+  completedAt: string;
+  method: CompletionMethod;
+}
+
+function isValidHttpsUrl(value: string): boolean {
+  try {
+    const parsed = new URL(value);
+    return parsed.protocol === "https:" && parsed.hostname.length > 0;
+  } catch {
+    return false;
+  }
+}
+
+function extractDomain(url: string): string {
+  try {
+    return new URL(url).hostname;
+  } catch {
+    return url;
+  }
+}
+
+/** Stateful in-memory MSW stand-in for Kora's multi-Path, Step, Resource, Lifecycle, and Completion APIs. */
 export function installFakeProgressServer(
   initial: PathProgressView | readonly PathProgressView[] = [progressFixture],
 ) {
@@ -41,15 +68,25 @@ export function installFakeProgressServer(
     ...entry,
     path: { ...entry.path },
   }));
-  const completed = new Map<string, string>();
+  const completed = new Map<string, StoredCompletion>();
+  const resourcesByStep = new Map<string, ResourceView[]>();
   const stepToPathId = new Map<string, string>();
+  let resourceCounter = 1;
 
   for (const pathView of initialPaths) {
     for (const chapter of pathView.chapters) {
       for (const step of chapter.steps) {
         stepToPathId.set(step.id, pathView.path.id);
+        resourcesByStep.set(
+          step.id,
+          step.resources.map((res) => ({ ...res })),
+        );
         if (step.completedAt) {
-          completed.set(step.id, step.completedAt);
+          completed.set(step.id, {
+            completedAt: step.completedAt,
+            method:
+              step.completionMethod ?? (step.completionMode === "quiz" ? "override" : "manual"),
+          });
         }
       }
     }
@@ -74,7 +111,7 @@ export function installFakeProgressServer(
     if (!thisWeek) return base;
 
     if (deletedCompletedPath) {
-      const timestamps = [...completed.values()];
+      const timestamps = [...completed.values()].map((entry) => entry.completedAt);
       const weeks = base.weeks.map((week, index) => {
         const start = `${week.weekStart}T00:00:00.000Z`;
         const nextWeek = base.weeks[index + 1];
@@ -109,7 +146,7 @@ export function installFakeProgressServer(
 
     const thisWeekStart = `${thisWeek.weekStart}T00:00:00.000Z`;
     const countedThisWeek = [...completed.values()].some(
-      (at) => at >= thisWeekStart && at < base.weekClosesAt,
+      (entry) => entry.completedAt >= thisWeekStart && entry.completedAt < base.weekClosesAt,
     );
     if (countedThisWeek === base.thisWeekCounted) {
       return {
@@ -159,11 +196,12 @@ export function installFakeProgressServer(
     let current: PathProgressView["current"] = null;
     const chapters = template.chapters.map((chapter) => {
       const steps = chapter.steps.map((step) => {
-        const at = completed.get(step.id) ?? null;
+        const entry = completed.get(step.id) ?? null;
         return {
           ...step,
-          completedAt: at,
-          completionMethod: at ? (step.completionMethod ?? "manual") : null,
+          resources: (resourcesByStep.get(step.id) ?? []).map((r) => ({ ...r })),
+          completedAt: entry?.completedAt ?? null,
+          completionMethod: entry?.method ?? null,
         };
       });
       if (current === null) {
@@ -175,11 +213,13 @@ export function installFakeProgressServer(
       return { ...chapter, steps, done: steps.filter((step) => step.completedAt !== null).length };
     });
 
-    const allSteps = chapters.flatMap((chapter) => chapter.steps);
-    const hydratedChapters = chapters.map((chapter) => ({
-      ...chapter,
-      isCurrent: chapter.id === current?.chapterId,
-    }));
+    const hydratedChapters = withSequentialLockState(
+      chapters.map((chapter) => ({
+        ...chapter,
+        isCurrent: chapter.id === current?.chapterId,
+      })),
+    );
+    const allSteps = hydratedChapters.flatMap((chapter) => chapter.steps);
 
     return {
       ...template,
@@ -194,6 +234,46 @@ export function installFakeProgressServer(
       current,
       streak: deriveGlobalStreak(),
       badges: badgesForChapters(hydratedChapters),
+    };
+  }
+
+  function stepDetailFor(pathId: string, stepId: string): StepDetailView | null {
+    const pathView = viewFor(pathId);
+    if (!pathView) return null;
+
+    const flat = pathView.chapters.flatMap((chapter) =>
+      chapter.steps.map((step) => ({ chapter, step })),
+    );
+    const idx = flat.findIndex((item) => item.step.id === stepId);
+    if (idx < 0) return null;
+
+    const target = flat[idx];
+    if (!target) return null;
+
+    const toNav = (item: (typeof flat)[number] | undefined) =>
+      item
+        ? {
+            id: item.step.id,
+            number: item.step.number,
+            chapterNumber: item.chapter.number,
+            title: item.step.title,
+          }
+        : null;
+
+    return {
+      path: pathView.path,
+      chapter: {
+        id: target.chapter.id,
+        number: target.chapter.number,
+        totalChapters: pathView.chapters.length,
+        title: target.chapter.title,
+        description: target.chapter.description,
+        done: target.chapter.done,
+        total: target.chapter.total,
+      },
+      step: target.step,
+      previousStep: toNav(flat[idx - 1]),
+      nextStep: toNav(flat[idx + 1]),
     };
   }
 
@@ -232,9 +312,10 @@ export function installFakeProgressServer(
       .map((badge) => badge.id);
   }
 
-  async function handle(method: FakeCall["method"], request: Request, stepId: string) {
+  async function handleCompletion(method: "PUT" | "DELETE", request: Request, stepId: string) {
     const text = await request.text();
-    calls.push({ method, stepId, body: text ? JSON.parse(text) : null });
+    const parsedBody = text ? (JSON.parse(text) as Record<string, unknown>) : null;
+    calls.push({ method, stepId, body: parsedBody });
     const gateIndex = gates.findIndex((entry) => entry.method === method);
     const gate = gateIndex >= 0 ? gates.splice(gateIndex, 1)[0] : undefined;
     if (gate && !gate.afterApply) await gate.wait;
@@ -250,12 +331,38 @@ export function installFakeProgressServer(
     const before = viewFor(pathId);
     if (!before) return honoErrorResponse(404, "NOT_FOUND", "Unknown path");
 
+    const stepView = before.chapters
+      .flatMap((chapter) => chapter.steps)
+      .find((entry) => entry.id === stepId);
+    if (!stepView) return honoErrorResponse(404, "NOT_FOUND", "Unknown step");
+
     if (method === "PUT") {
-      const requested = (text ? JSON.parse(text) : {}).completedAt as string | undefined;
-      if (requested || !completed.has(stepId)) {
-        completed.set(stepId, requested ?? new Date().toISOString());
+      if (stepView.lockState === "locked") {
+        return honoErrorResponse(409, "STEP_LOCKED", "Step is locked");
+      }
+      const override = parsedBody?.override === true;
+      if (stepView.completionMode === "quiz" && !override) {
+        return honoErrorResponse(422, "QUIZ_REQUIRED", "Quiz Step requires override");
+      }
+      const requested = parsedBody?.completedAt as string | undefined;
+      const existing = completed.get(stepId);
+      const nextMethod: CompletionMethod =
+        stepView.completionMode === "quiz" ? "override" : "manual";
+      if (existing?.method === "quiz") {
+        if (requested) {
+          return honoErrorResponse(409, "STICKY_QUIZ_COMPLETION", "Quiz completion is sticky");
+        }
+      } else if (requested || !existing) {
+        completed.set(stepId, {
+          completedAt: requested ?? new Date().toISOString(),
+          method: nextMethod,
+        });
       }
     } else {
+      const existing = completed.get(stepId);
+      if (existing?.method === "quiz") {
+        return honoErrorResponse(409, "STICKY_QUIZ_COMPLETION", "Quiz completion is sticky");
+      }
       completed.delete(stepId);
     }
 
@@ -366,11 +473,70 @@ export function installFakeProgressServer(
       http.delete(`${base}/api/v1/paths/:pathId`, ({ params }) =>
         handleDeletePath(String(params.pathId)),
       ),
+      http.get(`${base}/api/v1/paths/:pathId/steps/:stepId`, ({ params }) => {
+        const found = stepDetailFor(String(params.pathId), String(params.stepId));
+        if (!found) {
+          return honoErrorResponse(404, "NOT_FOUND", "Unknown step");
+        }
+        return HttpResponse.json(found);
+      }),
+      http.post(`${base}/api/v1/steps/:stepId/resources`, async ({ request, params }) => {
+        const stepId = String(params.stepId);
+        const text = await request.text();
+        const body = text ? (JSON.parse(text) as Record<string, unknown>) : {};
+        calls.push({ method: "POST", stepId, body });
+
+        if (!stepToPathId.has(stepId)) {
+          return honoErrorResponse(404, "NOT_FOUND", "Unknown step");
+        }
+        const title = typeof body.title === "string" ? body.title.trim() : "";
+        const url = typeof body.url === "string" ? body.url.trim() : "";
+        const kind =
+          typeof body.kind === "string" && body.kind.trim() ? body.kind.trim() : "article";
+
+        if (!title || !isValidHttpsUrl(url)) {
+          return honoErrorResponse(
+            422,
+            "VALIDATION_ERROR",
+            !title ? "Title is required" : "URL must be a valid https:// address",
+          );
+        }
+
+        const list = resourcesByStep.get(stepId) ?? [];
+        const maxOrder = list.reduce((max, item) => Math.max(max, item.orderIndex), -1);
+        const created: ResourceView = {
+          id: `custom-res-${resourceCounter++}`,
+          orderIndex: maxOrder + 1,
+          title,
+          url,
+          kind,
+          domain: extractDomain(url),
+        };
+        list.push(created);
+        resourcesByStep.set(stepId, list);
+        return HttpResponse.json(created, { status: 201 });
+      }),
+      http.delete(`${base}/api/v1/steps/:stepId/resources/:resourceId`, ({ params }) => {
+        const stepId = String(params.stepId);
+        const resourceId = String(params.resourceId);
+        calls.push({ method: "DELETE", stepId, resourceId, body: null });
+
+        const list = resourcesByStep.get(stepId);
+        if (!list) {
+          return honoErrorResponse(404, "NOT_FOUND", "Unknown step");
+        }
+        const idx = list.findIndex((item) => item.id === resourceId);
+        if (idx < 0) {
+          return honoErrorResponse(404, "NOT_FOUND", "Unknown resource");
+        }
+        list.splice(idx, 1);
+        return HttpResponse.json({ id: resourceId, deleted: true });
+      }),
       http.put(`${base}/api/v1/completions/:stepId`, ({ request, params }) =>
-        handle("PUT", request, String(params.stepId)),
+        handleCompletion("PUT", request, String(params.stepId)),
       ),
       http.delete(`${base}/api/v1/completions/:stepId`, ({ request, params }) =>
-        handle("DELETE", request, String(params.stepId)),
+        handleCompletion("DELETE", request, String(params.stepId)),
       ),
     ]),
   );
@@ -384,6 +550,9 @@ export function installFakeProgressServer(
         throw new Error(`Unknown pathId ${pathId}`);
       }
       return found;
+    },
+    stepDetail(pathId: string, stepId: string) {
+      return stepDetailFor(pathId, stepId);
     },
     listView,
     failNext(method: FakeCall["method"], stepId?: string) {

@@ -9,13 +9,16 @@ import type {
   PathRecord,
   PathStatus,
   PathSummaryView,
+  StepDetailView,
+  StepLockState,
+  StepNavigationLink,
   StepView,
 } from "./types";
 import { DEFAULT_TIME_ZONE } from "@/core/timezone";
 import { derivePathBadges } from "./badges";
 import { deriveStreak } from "./streak";
 
-function extractDomain(url: string): string {
+export function extractDomain(url: string): string {
   try {
     return new URL(url).hostname;
   }
@@ -137,16 +140,17 @@ export function derivePathList(
   };
 }
 
-export function derivePathProgress(
+function deriveChaptersAndCurrent(
   targetPath: PathRecord,
-  allPaths: readonly PathRecord[],
-  allCompletions: readonly CompletionRecord[],
-  now: Date,
-  timeZone: string = DEFAULT_TIME_ZONE,
-): PathProgressView {
-  const completionByStepId = buildCompletionMap(allCompletions);
-  const { totals: learnerTotals, globalCompletedAts } = deriveLearnerTotals(allPaths, completionByStepId);
-
+  completionByStepId: ReadonlyMap<string, CompletionRecord>,
+): {
+  chapters: ChapterView[];
+  current: CurrentStep | null;
+  pathXp: number;
+  pathXpTotal: number;
+  pathDone: number;
+  pathTotal: number;
+} {
   let current: CurrentStep | null = null;
   let pathXp = 0;
   let pathXpTotal = 0;
@@ -164,12 +168,18 @@ export function derivePathProgress(
       chapterXpTotal += step.xp;
 
       const entry = completionByStepId.get(step.id);
+      let lockState: StepLockState;
       if (entry) {
         chapterDone += 1;
         pathXp += step.xp;
+        lockState = "unlocked";
       }
       else if (current === null) {
         current = { chapterId: chapter.id, stepId: step.id };
+        lockState = "unlocked";
+      }
+      else {
+        lockState = "locked";
       }
 
       steps.push({
@@ -180,6 +190,7 @@ export function derivePathProgress(
         studyBriefMarkdown: step.studyBriefMarkdown,
         xp: step.xp,
         completionMode: step.completionMode,
+        lockState,
         resources: step.resources.map(resource => ({
           id: resource.id,
           orderIndex: resource.orderIndex,
@@ -212,6 +223,34 @@ export function derivePathProgress(
   }
 
   return {
+    chapters,
+    current,
+    pathXp,
+    pathXpTotal,
+    pathDone,
+    pathTotal,
+  };
+}
+
+export function derivePathProgress(
+  targetPath: PathRecord,
+  allPaths: readonly PathRecord[],
+  allCompletions: readonly CompletionRecord[],
+  now: Date,
+  timeZone: string = DEFAULT_TIME_ZONE,
+): PathProgressView {
+  const completionByStepId = buildCompletionMap(allCompletions);
+  const { totals: learnerTotals, globalCompletedAts } = deriveLearnerTotals(allPaths, completionByStepId);
+  const {
+    chapters,
+    current,
+    pathXp,
+    pathXpTotal,
+    pathDone,
+    pathTotal,
+  } = deriveChaptersAndCurrent(targetPath, completionByStepId);
+
+  return {
     path: toPathMetadata(targetPath),
     chapters,
     totals: {
@@ -224,5 +263,55 @@ export function derivePathProgress(
     current,
     streak: deriveStreak(globalCompletedAts, now, timeZone),
     badges: derivePathBadges(targetPath, completionByStepId),
+  };
+}
+
+export function deriveStepDetail(
+  targetPath: PathRecord,
+  stepId: string,
+  allCompletions: readonly CompletionRecord[],
+): StepDetailView | null {
+  const completionByStepId = buildCompletionMap(allCompletions);
+  const { chapters } = deriveChaptersAndCurrent(targetPath, completionByStepId);
+
+  const flat: Array<{ chapter: ChapterView; step: StepView }> = [];
+  for (const chapter of chapters) {
+    for (const step of chapter.steps) {
+      flat.push({ chapter, step });
+    }
+  }
+
+  const index = flat.findIndex(item => item.step.id === stepId);
+  if (index < 0) {
+    return null;
+  }
+
+  const entry = flat[index];
+  const toNavLink = (item: { chapter: ChapterView; step: StepView } | undefined): StepNavigationLink | null => {
+    if (!item) {
+      return null;
+    }
+    return {
+      id: item.step.id,
+      number: item.step.number,
+      chapterNumber: item.chapter.number,
+      title: item.step.title,
+    };
+  };
+
+  return {
+    path: toPathMetadata(targetPath),
+    chapter: {
+      id: entry.chapter.id,
+      number: entry.chapter.number,
+      totalChapters: chapters.length,
+      title: entry.chapter.title,
+      description: entry.chapter.description,
+      done: entry.chapter.done,
+      total: entry.chapter.total,
+    },
+    step: entry.step,
+    previousStep: toNavLink(flat[index - 1]),
+    nextStep: toNavLink(flat[index + 1]),
   };
 }

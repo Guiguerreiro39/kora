@@ -1,3 +1,4 @@
+import { Link } from "@tanstack/react-router";
 import { useCompletionActions } from "@/features/progress/model/progress-mutations";
 import type { StepView } from "@/shared/api/generated/models/stepView";
 import { Button } from "@/shared/ui/button";
@@ -15,6 +16,7 @@ export function EmptyHome({ pathId, firstStep }: EmptyHomeProps) {
   }
 
   const firstResource = firstStep.resources[0];
+  const isQuizStep = firstStep.completionMode === "quiz";
 
   return (
     <div className="border-rule border-b py-6">
@@ -29,9 +31,14 @@ export function EmptyHome({ pathId, firstStep }: EmptyHomeProps) {
         </p>
       ) : null}
       <div className="mt-4 flex flex-wrap items-center gap-2">
+        <Button asChild variant="go">
+          <Link params={{ pathId, stepId: firstStep.id }} to="/paths/$pathId/steps/$stepId">
+            Open Step 1
+          </Link>
+        </Button>
         {firstResource ? (
-          <Button asChild variant="go">
-            <a href={firstResource.url} rel="noopener" target="_blank">
+          <Button asChild variant="line">
+            <a href={firstResource.url} rel="noopener noreferrer" target="_blank">
               Open {firstResource.title}
               <svg
                 aria-hidden="true"
@@ -50,12 +57,12 @@ export function EmptyHome({ pathId, firstStep }: EmptyHomeProps) {
         ) : null}
         <Button
           onClick={() => {
-            tick(firstStep.id, { fromHome: true });
+            tick(firstStep.id, { fromHome: true, ...(isQuizStep ? { override: true } : {}) });
           }}
           type="button"
-          variant={firstResource ? "line" : "go"}
+          variant="line"
         >
-          Mark complete
+          {isQuizStep ? "Skip quiz & mark complete" : "Mark complete"}
         </Button>
       </div>
     </div>

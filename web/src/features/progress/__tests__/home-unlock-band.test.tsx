@@ -76,7 +76,8 @@ describe("Badge-unlock band on Path Today view", () => {
   it("stays away when the tick unlocks nothing", async () => {
     const view = await renderPage(`/paths/${PATH_ID}`, progressFixture);
 
-    await markComplete(view);
+    await view.user.click(await screen.findByRole("button", { name: "Skip quiz & mark complete" }));
+    await waitFor(() => expect(view.queryClient.isMutating()).toBe(0));
 
     expect(bandTitles()).toEqual([]);
     expect(screen.queryByRole("link", { name: "See Badges" })).not.toBeInTheDocument();

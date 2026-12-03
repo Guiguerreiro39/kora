@@ -29,6 +29,8 @@ const stubPathRepository: PathRepository = {
   listCompletionsByLearner: async () => [],
   upsertCompletion: async () => {},
   removeCompletion: async () => {},
+  addResourceForLearner: async () => null,
+  deleteResourceForLearner: async () => false,
 };
 
 const stubIntakeRepository: IntakeRepository = {

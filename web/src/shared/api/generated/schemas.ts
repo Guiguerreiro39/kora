@@ -221,6 +221,7 @@ export const GetApiV1PathsPathId200Response = S.Struct({
   "studyBriefMarkdown": S.String,
   "xp": S.Number,
   "completionMode": S.Literal('quiz', 'manual'),
+  "lockState": S.Literal('unlocked', 'locked'),
   "resources": S.Array(S.Struct({
   "id": S.String,
   "orderIndex": S.Number,
@@ -337,6 +338,7 @@ export const PatchApiV1PathsPathId200Response = S.Struct({
   "studyBriefMarkdown": S.String,
   "xp": S.Number,
   "completionMode": S.Literal('quiz', 'manual'),
+  "lockState": S.Literal('unlocked', 'locked'),
   "resources": S.Array(S.Struct({
   "id": S.String,
   "orderIndex": S.Number,
@@ -472,12 +474,184 @@ export const DeleteApiV1PathsPathId404Response = S.Struct({
 
 
 
+
+export const GetApiV1PathsPathIdStepsStepIdParams = S.Struct({
+  "pathId": S.String.pipe(S.minLength(1)),
+  "stepId": S.String.pipe(S.minLength(1))
+})
+
+export const GetApiV1PathsPathIdStepsStepId200Response = S.Struct({
+  "path": S.Struct({
+  "id": S.String,
+  "title": S.String,
+  "description": S.String,
+  "status": S.Literal('active', 'archived'),
+  "createdAt": S.String.pipe(S.pattern(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:?\d{2})?$/)),
+  "updatedAt": S.String.pipe(S.pattern(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:?\d{2})?$/))
+}),
+  "chapter": S.Struct({
+  "id": S.String,
+  "number": S.Number,
+  "totalChapters": S.Number,
+  "title": S.String,
+  "description": S.String,
+  "done": S.Number,
+  "total": S.Number
+}),
+  "step": S.Struct({
+  "id": S.String,
+  "number": S.Number,
+  "orderIndex": S.Number,
+  "title": S.String,
+  "studyBriefMarkdown": S.String,
+  "xp": S.Number,
+  "completionMode": S.Literal('quiz', 'manual'),
+  "lockState": S.Literal('unlocked', 'locked'),
+  "resources": S.Array(S.Struct({
+  "id": S.String,
+  "orderIndex": S.Number,
+  "title": S.String,
+  "url": S.String,
+  "kind": S.String,
+  "domain": S.String
+})),
+  "completedAt": S.NullOr(S.String.pipe(S.pattern(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:?\d{2})?$/))),
+  "completionMethod": S.NullOr(S.Union(S.Literal('quiz'), S.Literal('manual'), S.Literal('override'), S.Literal(null)))
+}),
+  "previousStep": S.Union(S.Struct({
+  "id": S.String,
+  "number": S.Number,
+  "chapterNumber": S.Number,
+  "title": S.String
+}), S.Null),
+  "nextStep": S.Union(S.Struct({
+  "id": S.String,
+  "number": S.Number,
+  "chapterNumber": S.Number,
+  "title": S.String
+}), S.Null)
+})
+
+export const GetApiV1PathsPathIdStepsStepId401Response = S.Struct({
+  "error": S.Struct({
+  "code": S.String,
+  "message": S.String,
+  "requestId": S.String,
+  "details": S.optional(S.Unknown)
+})
+})
+
+export const GetApiV1PathsPathIdStepsStepId404Response = S.Struct({
+  "error": S.Struct({
+  "code": S.String,
+  "message": S.String,
+  "requestId": S.String,
+  "details": S.optional(S.Unknown)
+})
+})
+
+
+
+
+
+export const PostApiV1StepsStepIdResourcesParams = S.Struct({
+  "stepId": S.String.pipe(S.minLength(1))
+})
+
+export const postApiV1StepsStepIdResourcesBodyTitleMax = 200;
+
+export const postApiV1StepsStepIdResourcesBodyUrlMax = 2048;
+
+export const postApiV1StepsStepIdResourcesBodyKindMax = 40;
+
+
+
+export const PostApiV1StepsStepIdResourcesBody = S.Struct({
+  "title": S.String.pipe(S.minLength(1), S.maxLength(postApiV1StepsStepIdResourcesBodyTitleMax)),
+  "url": S.String.pipe(S.minLength(1), S.maxLength(postApiV1StepsStepIdResourcesBodyUrlMax)),
+  "kind": S.optional(S.String.pipe(S.minLength(1), S.maxLength(postApiV1StepsStepIdResourcesBodyKindMax)))
+})
+
+export const PostApiV1StepsStepIdResources201Response = S.Struct({
+  "id": S.String,
+  "orderIndex": S.Number,
+  "title": S.String,
+  "url": S.String,
+  "kind": S.String,
+  "domain": S.String
+})
+
+export const PostApiV1StepsStepIdResources401Response = S.Struct({
+  "error": S.Struct({
+  "code": S.String,
+  "message": S.String,
+  "requestId": S.String,
+  "details": S.optional(S.Unknown)
+})
+})
+
+export const PostApiV1StepsStepIdResources404Response = S.Struct({
+  "error": S.Struct({
+  "code": S.String,
+  "message": S.String,
+  "requestId": S.String,
+  "details": S.optional(S.Unknown)
+})
+})
+
+export const PostApiV1StepsStepIdResources422Response = S.Struct({
+  "error": S.Struct({
+  "code": S.String,
+  "message": S.String,
+  "requestId": S.String,
+  "details": S.optional(S.Unknown)
+})
+})
+
+
+
+
+
+
+export const DeleteApiV1StepsStepIdResourcesResourceIdParams = S.Struct({
+  "stepId": S.String.pipe(S.minLength(1)),
+  "resourceId": S.String.pipe(S.minLength(1))
+})
+
+export const DeleteApiV1StepsStepIdResourcesResourceId200Response = S.Struct({
+  "id": S.String,
+  "deleted": S.Literal(true)
+})
+
+export const DeleteApiV1StepsStepIdResourcesResourceId401Response = S.Struct({
+  "error": S.Struct({
+  "code": S.String,
+  "message": S.String,
+  "requestId": S.String,
+  "details": S.optional(S.Unknown)
+})
+})
+
+export const DeleteApiV1StepsStepIdResourcesResourceId404Response = S.Struct({
+  "error": S.Struct({
+  "code": S.String,
+  "message": S.String,
+  "requestId": S.String,
+  "details": S.optional(S.Unknown)
+})
+})
+
+
+
+
+
 export const PutApiV1CompletionsStepIdParams = S.Struct({
   "stepId": S.String.pipe(S.minLength(1))
 })
 
 export const PutApiV1CompletionsStepIdBody = S.Struct({
-  "completedAt": S.optional(S.String.pipe(S.pattern(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:?\d{2})?$/)))
+  "completedAt": S.optional(S.String.pipe(S.pattern(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:?\d{2})?$/))),
+  "override": S.optional(S.Boolean)
 })
 
 export const PutApiV1CompletionsStepId200Response = S.Struct({
@@ -508,6 +682,7 @@ export const PutApiV1CompletionsStepId200Response = S.Struct({
   "studyBriefMarkdown": S.String,
   "xp": S.Number,
   "completionMode": S.Literal('quiz', 'manual'),
+  "lockState": S.Literal('unlocked', 'locked'),
   "resources": S.Array(S.Struct({
   "id": S.String,
   "orderIndex": S.Number,
@@ -589,6 +764,15 @@ export const PutApiV1CompletionsStepId404Response = S.Struct({
 })
 })
 
+export const PutApiV1CompletionsStepId409Response = S.Struct({
+  "error": S.Struct({
+  "code": S.String,
+  "message": S.String,
+  "requestId": S.String,
+  "details": S.optional(S.Unknown)
+})
+})
+
 export const PutApiV1CompletionsStepId422Response = S.Struct({
   "error": S.Struct({
   "code": S.String,
@@ -634,6 +818,7 @@ export const DeleteApiV1CompletionsStepId200Response = S.Struct({
   "studyBriefMarkdown": S.String,
   "xp": S.Number,
   "completionMode": S.Literal('quiz', 'manual'),
+  "lockState": S.Literal('unlocked', 'locked'),
   "resources": S.Array(S.Struct({
   "id": S.String,
   "orderIndex": S.Number,
@@ -707,6 +892,15 @@ export const DeleteApiV1CompletionsStepId401Response = S.Struct({
 })
 
 export const DeleteApiV1CompletionsStepId404Response = S.Struct({
+  "error": S.Struct({
+  "code": S.String,
+  "message": S.String,
+  "requestId": S.String,
+  "details": S.optional(S.Unknown)
+})
+})
+
+export const DeleteApiV1CompletionsStepId409Response = S.Struct({
   "error": S.Struct({
   "code": S.String,
   "message": S.String,

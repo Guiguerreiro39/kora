@@ -10,7 +10,7 @@ export function ResourceLine({ resource }: ResourceLineProps) {
       <a
         className="group grid min-h-[var(--hit)] grid-cols-[1fr_auto] grid-rows-[auto_auto] items-center gap-x-3 py-2 no-underline"
         href={resource.url}
-        rel="noopener"
+        rel="noopener noreferrer"
         target="_blank"
       >
         <span className="text-ink decoration-rule-strong min-w-0 font-medium underline-offset-[3px] group-hover:underline">

@@ -2,6 +2,7 @@ import type { BadgeView } from "@/shared/api/generated/models/badgeView";
 import type { ChapterView } from "@/shared/api/generated/models/chapterView";
 import type { PathListView } from "@/shared/api/generated/models/pathListView";
 import type { PathProgressView } from "@/shared/api/generated/models/pathProgressView";
+import type { StepLockState } from "@/shared/api/generated/models/stepLockState";
 import type { StreakView } from "@/shared/api/generated/models/streakView";
 
 export const defaultStreakFixture: StreakView = {
@@ -32,6 +33,25 @@ export const zeroStreakFixture: StreakView = {
   thisWeekCounted: false,
   weeks: defaultStreakFixture.weeks.map((week) => ({ ...week, counted: false })),
 };
+
+export function withSequentialLockState(chapters: readonly ChapterView[]): ChapterView[] {
+  let foundFirstUncompleted = false;
+  return chapters.map((chapter) => ({
+    ...chapter,
+    steps: chapter.steps.map((step) => {
+      let lockState: StepLockState;
+      if (step.completedAt !== null) {
+        lockState = "unlocked";
+      } else if (!foundFirstUncompleted) {
+        foundFirstUncompleted = true;
+        lockState = "unlocked";
+      } else {
+        lockState = "locked";
+      }
+      return { ...step, lockState };
+    }),
+  }));
+}
 
 export function badgesForChapters(chapters: readonly ChapterView[]): BadgeView[] {
   const allSteps = chapters.flatMap((chapter) => chapter.steps);
@@ -94,7 +114,7 @@ export function badgesForChapters(chapters: readonly ChapterView[]): BadgeView[]
   return badges;
 }
 
-const appSecChapters: ChapterView[] = [
+const appSecChapters: ChapterView[] = withSequentialLockState([
   {
     id: "ch-learn-attacks",
     number: 1,
@@ -112,9 +132,10 @@ const appSecChapters: ChapterView[] = [
         orderIndex: 0,
         title: "Apprentice labs: SQL injection",
         studyBriefMarkdown:
-          "Understand how untrusted input alters SQL query structure and how parameterized queries prevent injection.",
+          "Understand how untrusted input alters SQL query structure and how **parameterized queries** prevent injection.\n\n- Separate data from SQL syntax\n- Avoid string concatenation in queries",
         xp: 50,
         completionMode: "quiz",
+        lockState: "unlocked",
         resources: [
           {
             id: "res-sqli",
@@ -126,7 +147,7 @@ const appSecChapters: ChapterView[] = [
           },
         ],
         completedAt: "2026-11-02T12:00:00.000Z",
-        completionMethod: "manual",
+        completionMethod: "quiz",
       },
       {
         id: "apprentice-authentication",
@@ -137,6 +158,7 @@ const appSecChapters: ChapterView[] = [
           "Spot username enumeration, weak password policies, and broken MFA verification flows.",
         xp: 50,
         completionMode: "quiz",
+        lockState: "unlocked",
         resources: [
           {
             id: "res-auth",
@@ -148,7 +170,7 @@ const appSecChapters: ChapterView[] = [
           },
         ],
         completedAt: "2026-11-19T12:00:00.000Z",
-        completionMethod: "manual",
+        completionMethod: "override",
       },
       {
         id: "apprentice-ssrf",
@@ -159,6 +181,7 @@ const appSecChapters: ChapterView[] = [
           "Learn how server-side request forgery coerces backends into calling internal services and metadata endpoints.",
         xp: 50,
         completionMode: "quiz",
+        lockState: "unlocked",
         resources: [
           {
             id: "res-ssrf",
@@ -181,6 +204,7 @@ const appSecChapters: ChapterView[] = [
           "Understand XML DTD external entities and how disabling DTD resolution mitigates file read and SSRF.",
         xp: 50,
         completionMode: "quiz",
+        lockState: "locked",
         resources: [
           {
             id: "res-xxe",
@@ -203,6 +227,7 @@ const appSecChapters: ChapterView[] = [
           "Run OWASP Juice Shop locally behind Burp Proxy and solve challenges without lab hints.",
         xp: 50,
         completionMode: "manual",
+        lockState: "locked",
         resources: [],
         completedAt: null,
         completionMethod: null,
@@ -229,6 +254,7 @@ const appSecChapters: ChapterView[] = [
         studyBriefMarkdown: "Complete the 4-hour hands-on Burp Suite Certified Practitioner exam.",
         xp: 250,
         completionMode: "manual",
+        lockState: "locked",
         resources: [
           {
             id: "res-bscp",
@@ -251,6 +277,7 @@ const appSecChapters: ChapterView[] = [
           "Author custom Semgrep taint-mode rules for React and Node security footguns.",
         xp: 100,
         completionMode: "manual",
+        lockState: "locked",
         resources: [
           {
             id: "res-semgrep",
@@ -266,23 +293,25 @@ const appSecChapters: ChapterView[] = [
       },
     ],
   },
-];
+]);
 
 export const badgesFixture: BadgeView[] = badgesForChapters(appSecChapters);
 
 export const noBadgesEarnedFixture: BadgeView[] = badgesForChapters(
-  appSecChapters.map((chapter) => ({
-    ...chapter,
-    done: 0,
-    steps: chapter.steps.map((step) => ({
-      ...step,
-      completedAt: null,
-      completionMethod: null,
+  withSequentialLockState(
+    appSecChapters.map((chapter) => ({
+      ...chapter,
+      done: 0,
+      steps: chapter.steps.map((step) => ({
+        ...step,
+        completedAt: null,
+        completionMethod: null,
+      })),
     })),
-  })),
+  ),
 );
 
-/** Primary AppSec Path fixture: 2 of 7 Steps done, 100 XP, current is SSRF. */
+/** Primary AppSec Path fixture: 2 of 7 Steps done, 100 XP, current is SSRF (quiz). */
 export const progressFixture: PathProgressView = {
   path: {
     id: "path-appsec",
@@ -313,7 +342,7 @@ export const progressFixture: PathProgressView = {
   badges: badgesFixture,
 };
 
-const rustChapters: ChapterView[] = [
+const rustChapters: ChapterView[] = withSequentialLockState([
   {
     id: "ch-rust-ownership",
     number: 1,
@@ -333,6 +362,7 @@ const rustChapters: ChapterView[] = [
         studyBriefMarkdown: "Understand ownership transfer, Copy types, and drop order in Rust.",
         xp: 50,
         completionMode: "quiz",
+        lockState: "unlocked",
         resources: [
           {
             id: "res-rust-book",
@@ -355,13 +385,14 @@ const rustChapters: ChapterView[] = [
           "Implement a concurrent TCP echo server using Tokio tasks and buffered I/O.",
         xp: 100,
         completionMode: "manual",
+        lockState: "unlocked",
         resources: [],
         completedAt: null,
         completionMethod: null,
       },
     ],
   },
-];
+]);
 
 /** Secondary active Path fixture for testing multi-Path switching and global XP. */
 export const rustPathFixture: PathProgressView = {
@@ -406,16 +437,18 @@ export const emptyProgressFixture: PathProgressView = {
     chapterId: progressFixture.chapters[0].id,
     stepId: progressFixture.chapters[0].steps[0].id,
   },
-  chapters: progressFixture.chapters.map((chapter, index) => ({
-    ...chapter,
-    done: 0,
-    isCurrent: index === 0,
-    steps: chapter.steps.map((step) => ({
-      ...step,
-      completedAt: null,
-      completionMethod: null,
+  chapters: withSequentialLockState(
+    progressFixture.chapters.map((chapter, index) => ({
+      ...chapter,
+      done: 0,
+      isCurrent: index === 0,
+      steps: chapter.steps.map((step) => ({
+        ...step,
+        completedAt: null,
+        completionMethod: null,
+      })),
     })),
-  })),
+  ),
   streak: zeroStreakFixture,
   badges: noBadgesEarnedFixture,
 };
@@ -461,10 +494,13 @@ function withAllStepsDoneExcept(skipStepIds: ReadonlySet<string>): PathProgressV
   const chapters = progressFixture.chapters.map((chapter) => {
     const steps = chapter.steps.map((step) => {
       const done = !skipStepIds.has(step.id);
+      const method = done
+        ? (step.completionMethod ?? (step.completionMode === "quiz" ? "override" : "manual"))
+        : null;
       return {
         ...step,
         completedAt: done ? (step.completedAt ?? "2026-11-19T12:00:00.000Z") : null,
-        completionMethod: done ? ("manual" as const) : null,
+        completionMethod: method,
       };
     });
     if (current === null) {
@@ -474,10 +510,12 @@ function withAllStepsDoneExcept(skipStepIds: ReadonlySet<string>): PathProgressV
     return { ...chapter, steps, done: steps.filter((s) => s.completedAt !== null).length };
   });
 
-  const hydratedChapters = chapters.map((chapter) => ({
-    ...chapter,
-    isCurrent: chapter.id === current?.chapterId,
-  }));
+  const hydratedChapters = withSequentialLockState(
+    chapters.map((chapter) => ({
+      ...chapter,
+      isCurrent: chapter.id === current?.chapterId,
+    })),
+  );
   const allSteps = hydratedChapters.flatMap((c) => c.steps);
   const xp = allSteps.reduce((sum, s) => sum + (s.completedAt ? s.xp : 0), 0);
   const done = allSteps.filter((s) => s.completedAt !== null).length;

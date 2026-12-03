@@ -1,6 +1,7 @@
 export type PathStatus = "active" | "archived";
 export type StepCompletionMode = "quiz" | "manual";
 export type CompletionMethod = "quiz" | "manual" | "override";
+export type StepLockState = "unlocked" | "locked";
 
 export interface ResourceRecord {
   id: string;
@@ -64,9 +65,35 @@ export interface StepView {
   studyBriefMarkdown: string;
   xp: number;
   completionMode: StepCompletionMode;
+  lockState: StepLockState;
   resources: ResourceView[];
   completedAt: string | null;
   completionMethod: CompletionMethod | null;
+}
+
+export interface StepNavigationLink {
+  id: string;
+  number: number;
+  chapterNumber: number;
+  title: string;
+}
+
+export interface StepChapterSummary {
+  id: string;
+  number: number;
+  totalChapters: number;
+  title: string;
+  description: string;
+  done: number;
+  total: number;
+}
+
+export interface StepDetailView {
+  path: PathMetadataView;
+  chapter: StepChapterSummary;
+  step: StepView;
+  previousStep: StepNavigationLink | null;
+  nextStep: StepNavigationLink | null;
 }
 
 export interface ChapterView {

@@ -3,8 +3,15 @@ import type {
   CompletionRecord,
   PathRecord,
   PathStatus,
+  ResourceRecord,
   StepCompletionMode,
 } from "./domain/types";
+
+export interface AddCustomResourceInput {
+  title: string;
+  url: string;
+  kind: string;
+}
 
 export interface CreateResourceInput {
   id?: string;
@@ -69,4 +76,14 @@ export interface PathRepository {
     method?: CompletionMethod,
   ) => Promise<void>;
   removeCompletion: (learnerId: string, stepId: string) => Promise<void>;
+  addResourceForLearner: (
+    learnerId: string,
+    stepId: string,
+    input: AddCustomResourceInput,
+  ) => Promise<ResourceRecord | null>;
+  deleteResourceForLearner: (
+    learnerId: string,
+    stepId: string,
+    resourceId: string,
+  ) => Promise<boolean>;
 }

@@ -4,9 +4,12 @@ import { $ } from "@hono/zod-openapi";
 import { createRouter } from "@/core/http";
 import { createPathsHandlers } from "./paths.handlers";
 import {
+  createStepResourceRoute,
   deleteCompletionRoute,
   deletePathRoute,
+  deleteStepResourceRoute,
   getPathRoute,
+  getStepRoute,
   listPathsRoute,
   patchPathRoute,
   putCompletionRoute,
@@ -21,6 +24,9 @@ export function createPathsModule(deps: PathsModuleDeps) {
       .openapi(getPathRoute, handlers.getPath)
       .openapi(patchPathRoute, handlers.patchPath)
       .openapi(deletePathRoute, handlers.deletePath)
+      .openapi(getStepRoute, handlers.getStep)
+      .openapi(createStepResourceRoute, handlers.createStepResource)
+      .openapi(deleteStepResourceRoute, handlers.deleteStepResource)
       .openapi(putCompletionRoute, handlers.putCompletion)
       .openapi(deleteCompletionRoute, handlers.deleteCompletion),
   );

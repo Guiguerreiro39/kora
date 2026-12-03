@@ -1,6 +1,8 @@
 import type { ChapterView } from "@/shared/api/generated/models/chapterView";
+import type { CompletionMethod } from "@/shared/api/generated/models/completionMethod";
 import type { CurrentStep } from "@/shared/api/generated/models/currentStep";
 import type { PathProgressView } from "@/shared/api/generated/models/pathProgressView";
+import type { StepLockState } from "@/shared/api/generated/models/stepLockState";
 import type { StepView } from "@/shared/api/generated/models/stepView";
 import type { StreakView } from "@/shared/api/generated/models/streakView";
 import { DEFAULT_TIME_ZONE } from "@/shared/lib/format";
@@ -101,14 +103,34 @@ function findStep(chapters: ChapterView[], stepId: string): StepView | undefined
   return undefined;
 }
 
-function findCurrentStep(chapters: ChapterView[]): CurrentStep | null {
-  for (const chapter of chapters) {
-    const step = chapter.steps.find((entry) => entry.completedAt === null);
-    if (step) {
-      return { chapterId: chapter.id, stepId: step.id };
-    }
-  }
-  return null;
+function recomputeLockAndCurrent(chapters: ChapterView[]): {
+  chapters: ChapterView[];
+  current: CurrentStep | null;
+} {
+  let current: CurrentStep | null = null;
+  const updated = chapters.map((chapter) => {
+    const steps = chapter.steps.map((step) => {
+      let lockState: StepLockState;
+      if (step.completedAt !== null) {
+        lockState = "unlocked";
+      } else if (current === null) {
+        current = { chapterId: chapter.id, stepId: step.id };
+        lockState = "unlocked";
+      } else {
+        lockState = "locked";
+      }
+      return { ...step, lockState };
+    });
+    return { ...chapter, steps };
+  });
+
+  return {
+    current,
+    chapters: updated.map((chapter) => ({
+      ...chapter,
+      isCurrent: current !== null && chapter.id === current.chapterId,
+    })),
+  };
 }
 
 function updateStepCompletion(
@@ -116,6 +138,7 @@ function updateStepCompletion(
   stepId: string,
   completedAt: string | null,
   timeZone: string,
+  override = false,
 ): PathProgressView {
   const target = findStep(view.chapters, stepId);
   if (!target) {
@@ -126,6 +149,21 @@ function updateStepCompletion(
   if (isTick ? target.completedAt !== null : target.completedAt === null) {
     return view;
   }
+  if (isTick && target.lockState === "locked") {
+    return view;
+  }
+  if (isTick && target.completionMode === "quiz" && !override) {
+    return view;
+  }
+  if (!isTick && target.completionMethod === "quiz") {
+    return view;
+  }
+
+  const nextMethod: CompletionMethod | null = isTick
+    ? target.completionMode === "quiz"
+      ? "override"
+      : "manual"
+    : null;
 
   const chaptersWithStep = view.chapters.map((chapter) => {
     const steps = chapter.steps.map((step) => {
@@ -135,18 +173,14 @@ function updateStepCompletion(
       return {
         ...step,
         completedAt,
-        completionMethod: isTick ? ("manual" as const) : null,
+        completionMethod: nextMethod,
       };
     });
     const done = steps.filter((step) => step.completedAt !== null).length;
     return { ...chapter, steps, done };
   });
 
-  const current = findCurrentStep(chaptersWithStep);
-  const chapters = chaptersWithStep.map((chapter) => ({
-    ...chapter,
-    isCurrent: current !== null && chapter.id === current.chapterId,
-  }));
+  const { chapters, current } = recomputeLockAndCurrent(chaptersWithStep);
 
   const done = chapters.reduce((sum, chapter) => sum + chapter.done, 0);
   const delta = isTick ? target.xp : -target.xp;
@@ -176,8 +210,9 @@ export function applyTick(
   stepId: string,
   at: string,
   timeZone: string = DEFAULT_TIME_ZONE,
+  override = false,
 ): PathProgressView {
-  return updateStepCompletion(view, stepId, at, timeZone);
+  return updateStepCompletion(view, stepId, at, timeZone, override);
 }
 
 export function applyUntick(
