@@ -1,13 +1,16 @@
 import type {
   createStepResourceRoute,
   deleteCompletionRoute,
+  deletePathRoute,
   deleteStepResourceRoute,
   getPathRoute,
   getStepRoute,
   listPathsRoute,
+  patchPathRoute,
   putCompletionRoute,
 } from "./paths.routes";
 import type { AppRouteHandler, PlatformDeps } from "@/core/types";
+import { ValidationError } from "@/core/errors";
 import { createPathsService } from "./paths.service";
 
 export interface PathsModuleDeps {
@@ -38,6 +41,30 @@ export function createPathsHandlers(deps: PathsModuleDeps) {
     const { pathId, stepId } = c.req.valid("param");
     const detail = await service.getStep(user.id, pathId, stepId);
     return c.json(detail, 200);
+  };
+
+  const patchPath: AppRouteHandler<typeof patchPathRoute> = async (c) => {
+    const user = c.get("user");
+    const { pathId } = c.req.valid("param");
+    const body = c.req.valid("json");
+    if (body.status === undefined) {
+      throw new ValidationError("At least one field must be provided");
+    }
+    const view = await service.updatePathStatus(
+      user.id,
+      pathId,
+      body.status,
+      new Date(),
+      user.timezone,
+    );
+    return c.json(view, 200);
+  };
+
+  const deletePath: AppRouteHandler<typeof deletePathRoute> = async (c) => {
+    const user = c.get("user");
+    const { pathId } = c.req.valid("param");
+    const result = await service.deletePath(user.id, pathId, new Date(), user.timezone);
+    return c.json(result, 200);
   };
 
   const putCompletion: AppRouteHandler<typeof putCompletionRoute> = async (c) => {
@@ -82,6 +109,8 @@ export function createPathsHandlers(deps: PathsModuleDeps) {
     listPaths,
     getPath,
     getStep,
+    patchPath,
+    deletePath,
     putCompletion,
     deleteCompletion,
     createStepResource,

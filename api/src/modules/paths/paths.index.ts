@@ -6,10 +6,12 @@ import { createPathsHandlers } from "./paths.handlers";
 import {
   createStepResourceRoute,
   deleteCompletionRoute,
+  deletePathRoute,
   deleteStepResourceRoute,
   getPathRoute,
   getStepRoute,
   listPathsRoute,
+  patchPathRoute,
   putCompletionRoute,
 } from "./paths.routes";
 
@@ -20,6 +22,8 @@ export function createPathsModule(deps: PathsModuleDeps) {
     createRouter()
       .openapi(listPathsRoute, handlers.listPaths)
       .openapi(getPathRoute, handlers.getPath)
+      .openapi(patchPathRoute, handlers.patchPath)
+      .openapi(deletePathRoute, handlers.deletePath)
       .openapi(getStepRoute, handlers.getStep)
       .openapi(createStepResourceRoute, handlers.createStepResource)
       .openapi(deleteStepResourceRoute, handlers.deleteStepResource)

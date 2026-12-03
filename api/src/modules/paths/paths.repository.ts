@@ -61,6 +61,12 @@ export interface PathRepository {
   findByIdForLearner: (learnerId: string, pathId: string) => Promise<PathRecord | null>;
   findStepForLearner: (learnerId: string, stepId: string) => Promise<StepOwnership | null>;
   create: (input: CreatePathInput) => Promise<PathRecord>;
+  updateStatusForLearner: (
+    learnerId: string,
+    pathId: string,
+    status: PathStatus,
+  ) => Promise<boolean>;
+  deleteForLearner: (learnerId: string, pathId: string) => Promise<boolean>;
   listCompletionsByLearner: (learnerId: string) => Promise<CompletionRecord[]>;
   upsertCompletion: (
     learnerId: string,

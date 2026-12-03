@@ -31,5 +31,5 @@ function PathsLandingRoute() {
     return <Navigate params={{ pathId: firstPath.id }} replace to="/paths/$pathId" />;
   }
 
-  return <EmptyPaths />;
+  return <EmptyPaths archivedPathCount={data.totals.archivedPathCount} />;
 }

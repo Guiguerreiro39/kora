@@ -7,8 +7,10 @@ import {
   CompletionResultSchema,
   CreateResourceBodySchema,
   DeletedResourceSchema,
+  DeletePathResultSchema,
   DeleteStepResourceParamsSchema,
   ListPathsQuerySchema,
+  PatchPathBodySchema,
   PathIdParamsSchema,
   PathListViewSchema,
   PathProgressViewSchema,
@@ -54,6 +56,56 @@ export const getPathRoute = createRoute({
       content: {
         "application/json": {
           schema: PathProgressViewSchema,
+        },
+      },
+    },
+    ...createErrorResponses(401, 404),
+  },
+});
+
+export const patchPathRoute = createRoute({
+  method: "patch",
+  path: "/paths/{pathId}",
+  tags: ["Paths"],
+  security: AUTH_SECURITY,
+  request: {
+    params: PathIdParamsSchema,
+    body: {
+      required: true,
+      content: {
+        "application/json": {
+          schema: PatchPathBodySchema,
+        },
+      },
+    },
+  },
+  responses: {
+    200: {
+      description: "Updated Path progress view after archiving or unarchiving",
+      content: {
+        "application/json": {
+          schema: PathProgressViewSchema,
+        },
+      },
+    },
+    ...createErrorResponses(401, 404, 422),
+  },
+});
+
+export const deletePathRoute = createRoute({
+  method: "delete",
+  path: "/paths/{pathId}",
+  tags: ["Paths"],
+  security: AUTH_SECURITY,
+  request: {
+    params: PathIdParamsSchema,
+  },
+  responses: {
+    200: {
+      description: "Confirmation of permanent Path deletion with recalculated global XP and Streak",
+      content: {
+        "application/json": {
+          schema: DeletePathResultSchema,
         },
       },
     },

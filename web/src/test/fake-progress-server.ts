@@ -1,8 +1,10 @@
 import { HttpResponse, http } from "msw";
 import type { CompletionMethod } from "@/shared/api/generated/models/completionMethod";
 import type { CompletionResult } from "@/shared/api/generated/models/completionResult";
+import type { DeletePathResult } from "@/shared/api/generated/models/deletePathResult";
 import type { PathListView } from "@/shared/api/generated/models/pathListView";
 import type { PathProgressView } from "@/shared/api/generated/models/pathProgressView";
+import type { PathStatus } from "@/shared/api/generated/models/pathStatus";
 import type { ResourceView } from "@/shared/api/generated/models/resourceView";
 import type { StepDetailView } from "@/shared/api/generated/models/stepDetailView";
 import type { StreakView } from "@/shared/api/generated/models/streakView";
@@ -28,6 +30,12 @@ export interface FakeCall {
   resourceId?: string;
 }
 
+export interface FakePathLifecycleCall {
+  method: "PATCH" | "DELETE";
+  pathId: string;
+  body: { status?: PathStatus } | null;
+}
+
 interface StoredCompletion {
   completedAt: string;
   method: CompletionMethod;
@@ -50,13 +58,16 @@ function extractDomain(url: string): string {
   }
 }
 
-/** Stateful in-memory MSW stand-in for Kora's multi-Path, Step, Resource, and Completion APIs. */
+/** Stateful in-memory MSW stand-in for Kora's multi-Path, Step, Resource, Lifecycle, and Completion APIs. */
 export function installFakeProgressServer(
   initial: PathProgressView | readonly PathProgressView[] = [progressFixture],
 ) {
-  const initialPaths: PathProgressView[] = Array.isArray(initial)
-    ? [...initial]
-    : [initial as PathProgressView];
+  const initialPaths: PathProgressView[] = (
+    Array.isArray(initial) ? [...initial] : [initial as PathProgressView]
+  ).map((entry) => ({
+    ...entry,
+    path: { ...entry.path },
+  }));
   const completed = new Map<string, StoredCompletion>();
   const resourcesByStep = new Map<string, ResourceView[]>();
   const stepToPathId = new Map<string, string>();
@@ -82,17 +93,57 @@ export function installFakeProgressServer(
   }
 
   const calls: FakeCall[] = [];
+  const lifecycleCalls: FakePathLifecycleCall[] = [];
   const failures: Array<{ method: FakeCall["method"]; stepId?: string }> = [];
+  const lifecycleFailures: Array<{ method: FakePathLifecycleCall["method"]; pathId?: string }> = [];
   const gates: Array<{ method: FakeCall["method"]; wait: Promise<void>; afterApply: boolean }> = [];
+  let deletedCompletedPath = false;
+
+  const initialStreakTemplate = initialPaths[0]?.streak ?? zeroStreakFixture;
 
   function baseStreak(): StreakView {
-    return initialPaths[0]?.streak ?? zeroStreakFixture;
+    return initialStreakTemplate;
   }
 
   function deriveGlobalStreak(): StreakView {
     const base = baseStreak();
     const thisWeek = base.weeks[base.weeks.length - 1];
     if (!thisWeek) return base;
+
+    if (deletedCompletedPath) {
+      const timestamps = [...completed.values()].map((entry) => entry.completedAt);
+      const weeks = base.weeks.map((week, index) => {
+        const start = `${week.weekStart}T00:00:00.000Z`;
+        const nextWeek = base.weeks[index + 1];
+        const end = nextWeek ? `${nextWeek.weekStart}T00:00:00.000Z` : base.weekClosesAt;
+        const counted = timestamps.some((at) => at >= start && at < end);
+        return { ...week, counted };
+      });
+      const thisWeekCounted = weeks[weeks.length - 1]?.counted ?? false;
+      let current = 0;
+      const startIndex = thisWeekCounted ? weeks.length - 1 : weeks.length - 2;
+      for (let i = startIndex; i >= 0 && weeks[i]?.counted; i -= 1) {
+        current += 1;
+      }
+      let longest = 0;
+      let run = 0;
+      for (const week of weeks) {
+        if (week.counted) {
+          run += 1;
+          if (run > longest) longest = run;
+        } else {
+          run = 0;
+        }
+      }
+      return {
+        ...base,
+        current,
+        longest,
+        thisWeekCounted,
+        weeks,
+      };
+    }
+
     const thisWeekStart = `${thisWeek.weekStart}T00:00:00.000Z`;
     const countedThisWeek = [...completed.values()].some(
       (entry) => entry.completedAt >= thisWeekStart && entry.completedAt < base.weekClosesAt,
@@ -330,6 +381,79 @@ export function installFakeProgressServer(
     return HttpResponse.json(result);
   }
 
+  async function handlePatchPath(request: Request, pathId: string) {
+    const text = await request.text();
+    const parsed = (text ? JSON.parse(text) : {}) as { status?: PathStatus };
+    lifecycleCalls.push({ method: "PATCH", pathId, body: parsed });
+
+    const failureIdx = lifecycleFailures.findIndex(
+      (entry) =>
+        entry.method === "PATCH" && (entry.pathId === undefined || entry.pathId === pathId),
+    );
+    if (failureIdx >= 0) {
+      lifecycleFailures.splice(failureIdx, 1);
+      return honoErrorResponse(500, "INTERNAL", "Could not update Path");
+    }
+
+    if (parsed.status !== "active" && parsed.status !== "archived") {
+      return honoErrorResponse(422, "VALIDATION_ERROR", "At least one field must be provided");
+    }
+
+    const found = initialPaths.find((p) => p.path.id === pathId);
+    if (!found) {
+      return honoErrorResponse(404, "NOT_FOUND", "Unknown path");
+    }
+
+    found.path = {
+      ...found.path,
+      status: parsed.status,
+      updatedAt: new Date().toISOString(),
+    };
+
+    const updated = viewFor(pathId);
+    if (!updated) {
+      return honoErrorResponse(404, "NOT_FOUND", "Unknown path");
+    }
+    return HttpResponse.json(updated);
+  }
+
+  async function handleDeletePath(pathId: string) {
+    lifecycleCalls.push({ method: "DELETE", pathId, body: null });
+
+    const failureIdx = lifecycleFailures.findIndex(
+      (entry) =>
+        entry.method === "DELETE" && (entry.pathId === undefined || entry.pathId === pathId),
+    );
+    if (failureIdx >= 0) {
+      lifecycleFailures.splice(failureIdx, 1);
+      return honoErrorResponse(500, "INTERNAL", "Could not delete Path");
+    }
+
+    const index = initialPaths.findIndex((p) => p.path.id === pathId);
+    if (index < 0) {
+      return honoErrorResponse(404, "NOT_FOUND", "Unknown path");
+    }
+
+    const [removed] = initialPaths.splice(index, 1);
+    if (removed) {
+      for (const chapter of removed.chapters) {
+        for (const step of chapter.steps) {
+          if (completed.delete(step.id)) {
+            deletedCompletedPath = true;
+          }
+          stepToPathId.delete(step.id);
+        }
+      }
+    }
+
+    const result: DeletePathResult = {
+      deletedPathId: pathId,
+      totals: computeLearnerTotals(),
+      streak: deriveGlobalStreak(),
+    };
+    return HttpResponse.json(result);
+  }
+
   server.use(
     ...BASES.flatMap((base) => [
       http.get(`${base}/api/v1/paths`, ({ request }) => {
@@ -343,6 +467,12 @@ export function installFakeProgressServer(
         }
         return HttpResponse.json(found);
       }),
+      http.patch(`${base}/api/v1/paths/:pathId`, ({ request, params }) =>
+        handlePatchPath(request, String(params.pathId)),
+      ),
+      http.delete(`${base}/api/v1/paths/:pathId`, ({ params }) =>
+        handleDeletePath(String(params.pathId)),
+      ),
       http.get(`${base}/api/v1/paths/:pathId/steps/:stepId`, ({ params }) => {
         const found = stepDetailFor(String(params.pathId), String(params.stepId));
         if (!found) {
@@ -413,6 +543,7 @@ export function installFakeProgressServer(
 
   return {
     calls,
+    lifecycleCalls,
     view(pathId: string = initialPaths[0]?.path.id ?? "path-appsec") {
       const found = viewFor(pathId);
       if (!found) {
@@ -426,6 +557,9 @@ export function installFakeProgressServer(
     listView,
     failNext(method: FakeCall["method"], stepId?: string) {
       failures.push({ method, stepId });
+    },
+    failNextLifecycle(method: FakePathLifecycleCall["method"], pathId?: string) {
+      lifecycleFailures.push({ method, pathId });
     },
     holdNext(method: FakeCall["method"], options: { afterApply?: boolean } = {}) {
       let release!: () => void;

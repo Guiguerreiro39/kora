@@ -1,6 +1,8 @@
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import { HttpResponse, http } from "msw";
 import { describe, expect, it } from "vitest";
+import { installFakeProgressServer } from "@/test/fake-progress-server";
+import { progressFixture, rustPathFixture } from "@/test/fixtures/progress.fixture";
 import { honoErrorResponse, mockAuthSession, server } from "@/test/msw-server";
 import { renderAppRoutes } from "@/test/render";
 
@@ -140,6 +142,120 @@ describe("Settings route & Learner preferences", () => {
 
     await waitFor(() => {
       expect(router.state.location.pathname).toBe("/login");
+    });
+  });
+
+  it("shows empty Archived Paths message when no Paths are archived", async () => {
+    installFakeProgressServer([progressFixture]);
+
+    await renderAppRoutes({
+      initialEntries: ["/settings"],
+      user: learner,
+    });
+
+    expect(await screen.findByRole("heading", { name: "Archived Paths" })).toBeInTheDocument();
+    expect(await screen.findByText(/no archived paths/i)).toBeInTheDocument();
+  });
+
+  it("lists archived Paths in Settings and unarchives one in a single click while preserving global XP", async () => {
+    const archivedRust = {
+      ...rustPathFixture,
+      path: { ...rustPathFixture.path, status: "archived" as const },
+    };
+    const fake = installFakeProgressServer([progressFixture, archivedRust]);
+
+    const { user } = await renderAppRoutes({
+      initialEntries: ["/settings"],
+      user: learner,
+    });
+
+    const section = (await screen.findByRole("heading", { name: "Archived Paths" })).closest(
+      "section",
+    );
+    if (!section) {
+      throw new Error("Expected Archived Paths section");
+    }
+
+    expect(await within(section).findByText("Rust Systems")).toBeInTheDocument();
+    expect(within(section).getByText("1/2")).toBeInTheDocument();
+    expect(within(section).getByText("50 XP")).toBeInTheDocument();
+
+    // Global totals in sidebar include archived Path XP (100 + 50 = 150 XP)
+    const totals = await screen.findByLabelText("Global totals");
+    expect(within(totals).getByText("150 XP")).toBeInTheDocument();
+
+    // Rust Systems is not yet in the active sidebar nav
+    const sidebarNav = screen.getByRole("navigation", { name: "Paths" });
+    expect(within(sidebarNav).queryByRole("link", { name: /rust systems/i })).toBeNull();
+
+    // One-click Unarchive
+    await user.click(within(section).getByRole("button", { name: /unarchive/i }));
+
+    await waitFor(() => {
+      expect(fake.lifecycleCalls).toEqual([
+        { method: "PATCH", pathId: "path-rust", body: { status: "active" } },
+      ]);
+    });
+
+    await waitFor(() => {
+      expect(within(section).queryByText("Rust Systems")).toBeNull();
+    });
+
+    // Restored to active sidebar nav with global XP still 150 XP
+    expect(
+      await within(sidebarNav).findByRole("link", { name: /rust systems/i }),
+    ).toBeInTheDocument();
+    expect(within(totals).getByText("150 XP")).toBeInTheDocument();
+  });
+
+  it("requires confirmation before permanently deleting an archived Path and updates global XP", async () => {
+    const archivedRust = {
+      ...rustPathFixture,
+      path: { ...rustPathFixture.path, status: "archived" as const },
+    };
+    const fake = installFakeProgressServer([progressFixture, archivedRust]);
+
+    const { user } = await renderAppRoutes({
+      initialEntries: ["/settings"],
+      user: learner,
+    });
+
+    const section = (await screen.findByRole("heading", { name: "Archived Paths" })).closest(
+      "section",
+    );
+    if (!section) {
+      throw new Error("Expected Archived Paths section");
+    }
+
+    expect(await within(section).findByText("Rust Systems")).toBeInTheDocument();
+    const totals = await screen.findByLabelText("Global totals");
+    expect(within(totals).getByText("150 XP")).toBeInTheDocument();
+
+    // Click Delete -> opens confirmation warning without deleting yet
+    await user.click(within(section).getByRole("button", { name: /^delete$/i }));
+    expect(fake.lifecycleCalls).toEqual([]);
+    expect(within(section).getByText(/permanently removes.*completions.*xp/i)).toBeInTheDocument();
+
+    // Cancel keeps Path intact
+    await user.click(within(section).getByRole("button", { name: /cancel/i }));
+    expect(within(section).queryByRole("button", { name: /delete permanently/i })).toBeNull();
+    expect(fake.lifecycleCalls).toEqual([]);
+
+    // Delete again and confirm
+    await user.click(within(section).getByRole("button", { name: /^delete$/i }));
+    await user.click(within(section).getByRole("button", { name: /delete permanently/i }));
+
+    await waitFor(() => {
+      expect(fake.lifecycleCalls).toEqual([{ method: "DELETE", pathId: "path-rust", body: null }]);
+    });
+
+    await waitFor(() => {
+      expect(within(section).queryByText("Rust Systems")).toBeNull();
+    });
+
+    // Global XP drops from 150 XP to 100 XP
+    await waitFor(() => {
+      expect(within(totals).getByText("100 XP")).toBeInTheDocument();
     });
   });
 });

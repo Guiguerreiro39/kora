@@ -20,6 +20,8 @@ const stubPathRepository: PathRepository = {
   create: async () => {
     throw new Error("Not implemented");
   },
+  updateStatusForLearner: async () => false,
+  deleteForLearner: async () => false,
   listCompletionsByLearner: async () => [],
   upsertCompletion: async () => {},
   removeCompletion: async () => {},

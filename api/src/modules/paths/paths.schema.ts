@@ -206,6 +206,19 @@ export const DeletedResourceSchema = z.object({
   deleted: z.literal(true),
 }).openapi("DeletedResource");
 
+export const PatchPathBodySchema = z.object({
+  status: PathStatusSchema.optional(),
+}).refine(
+  data => data.status !== undefined,
+  { message: "At least one field must be provided" },
+);
+
+export const DeletePathResultSchema = z.object({
+  deletedPathId: z.string(),
+  totals: LearnerTotalsSchema,
+  streak: StreakViewSchema,
+}).openapi("DeletePathResult");
+
 export const CompletionParamsSchema = z.object({
   stepId: z.string().min(1),
 });
@@ -230,5 +243,7 @@ export const CompletionResultSchema = z.object({
 export type PathListViewDto = z.infer<typeof PathListViewSchema>;
 export type PathProgressViewDto = z.infer<typeof PathProgressViewSchema>;
 export type StepDetailViewDto = z.infer<typeof StepDetailViewSchema>;
+export type PatchPathBodyDto = z.infer<typeof PatchPathBodySchema>;
+export type DeletePathResultDto = z.infer<typeof DeletePathResultSchema>;
 export type PutCompletionBodyDto = z.infer<typeof PutCompletionBodySchema>;
 export type CompletionResultDto = z.infer<typeof CompletionResultSchema>;

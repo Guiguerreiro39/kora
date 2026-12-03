@@ -23,6 +23,8 @@ describe("paths and completions API", () => {
 
     expect((await ctx.app.request("/api/v1/paths")).status).toBe(401);
     expect((await ctx.app.request("/api/v1/paths/any-id")).status).toBe(401);
+    expect((await ctx.app.request("/api/v1/paths/any-id", { method: "PATCH" })).status).toBe(401);
+    expect((await ctx.app.request("/api/v1/paths/any-id", { method: "DELETE" })).status).toBe(401);
     expect((await ctx.app.request("/api/v1/paths/any-id/steps/any-step")).status).toBe(401);
     expect((await ctx.app.request("/api/v1/steps/any-step/resources", { method: "POST" })).status).toBe(401);
     expect((await ctx.app.request("/api/v1/steps/any-step/resources/any-res", { method: "DELETE" })).status).toBe(401);
@@ -339,6 +341,286 @@ describe("paths and completions API", () => {
     expect(untick.view.badges.find((b: { id: string }) => b.id === "path-complete").earnedAt).toBeNull();
   });
 
+  it("archives and unarchives a Path via PATCH while preserving global XP and Streak, and rejects empty or invalid bodies with 422", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-02T12:00:00.000Z"));
+
+    const ctx = await setup();
+    const learner = await ctx.seedUser({ email: "lifecycle@example.com", timezone: "Europe/Lisbon" });
+
+    const pathA = await ctx.container.pathRepository.create({
+      learnerId: learner.user.id,
+      title: "AppSec",
+      description: "Active security track",
+      chapters: [
+        {
+          orderIndex: 0,
+          title: "Ch 1",
+          description: "",
+          steps: [
+            {
+              orderIndex: 0,
+              title: "Step A1",
+              studyBriefMarkdown: "Brief",
+              xp: 50,
+              completionMode: "manual",
+              resources: [],
+            },
+          ],
+        },
+      ],
+    });
+
+    const pathB = await ctx.container.pathRepository.create({
+      learnerId: learner.user.id,
+      title: "Rust",
+      description: "Systems programming",
+      chapters: [
+        {
+          orderIndex: 0,
+          title: "Ch 1",
+          description: "",
+          steps: [
+            {
+              orderIndex: 0,
+              title: "Step B1",
+              studyBriefMarkdown: "Brief",
+              xp: 75,
+              completionMode: "manual",
+              resources: [],
+            },
+          ],
+        },
+      ],
+    });
+
+    // Last week completion in pathA, this week completion in pathB -> 2-week global streak, 125 XP
+    await ctx.container.pathRepository.upsertCompletion(
+      learner.user.id,
+      pathA.chapters[0].steps[0].id,
+      new Date("2026-11-25T10:00:00.000Z"),
+      "manual",
+    );
+    await ctx.container.pathRepository.upsertCompletion(
+      learner.user.id,
+      pathB.chapters[0].steps[0].id,
+      new Date("2026-12-01T10:00:00.000Z"),
+      "manual",
+    );
+
+    // Empty PATCH {} -> 422
+    const emptyPatch = await ctx.app.request(`/api/v1/paths/${pathA.id}`, {
+      method: "PATCH",
+      headers: { ...learner.cookieHeaders, "content-type": "application/json" },
+      body: JSON.stringify({}),
+    });
+    expect(emptyPatch.status).toBe(422);
+
+    // Invalid status -> 422
+    const invalidPatch = await ctx.app.request(`/api/v1/paths/${pathA.id}`, {
+      method: "PATCH",
+      headers: { ...learner.cookieHeaders, "content-type": "application/json" },
+      body: JSON.stringify({ status: "deleted" }),
+    });
+    expect(invalidPatch.status).toBe(422);
+
+    // Archive pathA -> 200, status becomes archived, XP (125) and Streak (2) preserved
+    const archiveRes = await ctx.app.request(`/api/v1/paths/${pathA.id}`, {
+      method: "PATCH",
+      headers: { ...learner.cookieHeaders, "content-type": "application/json" },
+      body: JSON.stringify({ status: "archived" }),
+    });
+    expect(archiveRes.status).toBe(200);
+    const archivedView = await archiveRes.json() as PathProgressViewDto;
+    expect(archivedView.path.status).toBe("archived");
+    expect(archivedView.learnerTotals).toEqual({
+      xp: 125,
+      activePathCount: 1,
+      archivedPathCount: 1,
+    });
+    expect(archivedView.streak.current).toBe(2);
+    expect(archivedView.streak.thisWeekCounted).toBe(true);
+
+    // Active list hides pathA, still shows global XP 125 and 2-week Streak
+    const activeRes = await ctx.client.api.v1.paths.$get(
+      { query: { status: "active" } },
+      { headers: learner.cookieHeaders },
+    );
+    const activeList = await activeRes.json() as PathListViewDto;
+    expect(activeList.paths.map(p => p.id)).toEqual([pathB.id]);
+    expect(activeList.totals).toEqual({ xp: 125, activePathCount: 1, archivedPathCount: 1 });
+    expect(activeList.streak.current).toBe(2);
+
+    // Archived list includes pathA
+    const archivedRes = await ctx.client.api.v1.paths.$get(
+      { query: { status: "archived" } },
+      { headers: learner.cookieHeaders },
+    );
+    const archivedList = await archivedRes.json() as PathListViewDto;
+    expect(archivedList.paths.map(p => p.id)).toEqual([pathA.id]);
+
+    // Unarchive pathA -> restored to active list, XP and Streak still intact
+    const unarchiveRes = await ctx.app.request(`/api/v1/paths/${pathA.id}`, {
+      method: "PATCH",
+      headers: { ...learner.cookieHeaders, "content-type": "application/json" },
+      body: JSON.stringify({ status: "active" }),
+    });
+    expect(unarchiveRes.status).toBe(200);
+    const unarchivedView = await unarchiveRes.json() as PathProgressViewDto;
+    expect(unarchivedView.path.status).toBe("active");
+    expect(unarchivedView.learnerTotals).toEqual({
+      xp: 125,
+      activePathCount: 2,
+      archivedPathCount: 0,
+    });
+
+    const activeAfterRes = await ctx.client.api.v1.paths.$get(
+      { query: { status: "active" } },
+      { headers: learner.cookieHeaders },
+    );
+    const activeAfter = await activeAfterRes.json() as PathListViewDto;
+    expect(activeAfter.paths.map(p => p.id)).toEqual([pathA.id, pathB.id]);
+  });
+
+  it("permanently deletes a Path, recalculates global XP and Streak cleanly, and enforces 404 cross-Learner isolation", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-02T12:00:00.000Z"));
+
+    const ctx = await setup();
+    const alice = await ctx.seedUser({ email: "alice-del@example.com", timezone: "UTC" });
+    const bob = await ctx.seedUser({ email: "bob-del@example.com", timezone: "UTC" });
+
+    const pathA = await ctx.container.pathRepository.create({
+      learnerId: alice.user.id,
+      title: "AppSec",
+      description: "Kept path",
+      chapters: [
+        {
+          orderIndex: 0,
+          title: "Ch 1",
+          description: "",
+          steps: [
+            {
+              orderIndex: 0,
+              title: "Step A1",
+              studyBriefMarkdown: "Brief",
+              xp: 50,
+              completionMode: "manual",
+              resources: [],
+            },
+          ],
+        },
+      ],
+    });
+
+    const pathB = await ctx.container.pathRepository.create({
+      learnerId: alice.user.id,
+      title: "Cloud Security",
+      description: "Deleted path",
+      chapters: [
+        {
+          orderIndex: 0,
+          title: "Ch 1",
+          description: "",
+          steps: [
+            {
+              orderIndex: 0,
+              title: "Step B1",
+              studyBriefMarkdown: "Brief",
+              xp: 100,
+              completionMode: "manual",
+              resources: [
+                {
+                  orderIndex: 0,
+                  title: "AWS Docs",
+                  url: "https://docs.aws.amazon.com",
+                  kind: "docs",
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+
+    // Last week in pathB (100 XP), this week in pathA (50 XP) -> 2-week streak, 150 XP
+    await ctx.container.pathRepository.upsertCompletion(
+      alice.user.id,
+      pathB.chapters[0].steps[0].id,
+      new Date("2026-11-25T10:00:00.000Z"),
+      "manual",
+    );
+    await ctx.container.pathRepository.upsertCompletion(
+      alice.user.id,
+      pathA.chapters[0].steps[0].id,
+      new Date("2026-12-01T10:00:00.000Z"),
+      "manual",
+    );
+
+    // Cross-learner PATCH and DELETE return 404 and leave Alice's Path intact
+    const bobPatch = await ctx.app.request(`/api/v1/paths/${pathB.id}`, {
+      method: "PATCH",
+      headers: { ...bob.cookieHeaders, "content-type": "application/json" },
+      body: JSON.stringify({ status: "archived" }),
+    });
+    expect(bobPatch.status).toBe(404);
+
+    const bobDelete = await ctx.app.request(`/api/v1/paths/${pathB.id}`, {
+      method: "DELETE",
+      headers: bob.cookieHeaders,
+    });
+    expect(bobDelete.status).toBe(404);
+
+    // Unknown pathId returns 404
+    const missingPatch = await ctx.app.request("/api/v1/paths/does-not-exist", {
+      method: "PATCH",
+      headers: { ...alice.cookieHeaders, "content-type": "application/json" },
+      body: JSON.stringify({ status: "archived" }),
+    });
+    expect(missingPatch.status).toBe(404);
+
+    const missingDelete = await ctx.app.request("/api/v1/paths/does-not-exist", {
+      method: "DELETE",
+      headers: alice.cookieHeaders,
+    });
+    expect(missingDelete.status).toBe(404);
+
+    // Alice deletes pathB -> 200, XP drops from 150 to 50, Streak recalculates from 2 to 1
+    const deleteRes = await ctx.app.request(`/api/v1/paths/${pathB.id}`, {
+      method: "DELETE",
+      headers: alice.cookieHeaders,
+    });
+    expect(deleteRes.status).toBe(200);
+    const deleteBody = await deleteRes.json();
+    expect(deleteBody.deletedPathId).toBe(pathB.id);
+    expect(deleteBody.totals).toEqual({
+      xp: 50,
+      activePathCount: 1,
+      archivedPathCount: 0,
+    });
+    expect(deleteBody.streak.current).toBe(1);
+    expect(deleteBody.streak.thisWeekCounted).toBe(true);
+
+    // Deleted Path is gone on GET and absent from status=all list
+    const getDeleted = await ctx.app.request(`/api/v1/paths/${pathB.id}`, {
+      headers: alice.cookieHeaders,
+    });
+    expect(getDeleted.status).toBe(404);
+
+    const allRes = await ctx.client.api.v1.paths.$get(
+      { query: { status: "all" } },
+      { headers: alice.cookieHeaders },
+    );
+    const allList = await allRes.json() as PathListViewDto;
+    expect(allList.paths.map(p => p.id)).toEqual([pathA.id]);
+    expect(allList.totals.xp).toBe(50);
+    expect(allList.streak.current).toBe(1);
+
+    // No orphan completions left behind
+    const remainingCompletions = await ctx.container.pathRepository.listCompletionsByLearner(alice.user.id);
+    expect(remainingCompletions.map(c => c.stepId)).toEqual([pathA.chapters[0].steps[0].id]);
+  });
+
   it("serves dedicated Step detail with readable-ahead locked Steps and enforces cross-Learner 404 isolation", async () => {
     const ctx = await setup();
     const alice = await ctx.seedUser({ email: "step-alice@example.com" });
@@ -391,7 +673,6 @@ describe("paths and completions API", () => {
 
     const [step1, step2] = alicePath.chapters[0].steps;
 
-    // Step 1 is unlocked and shows nextStep = step2
     const res1 = await ctx.app.request(`/api/v1/paths/${alicePath.id}/steps/${step1.id}`, {
       headers: alice.cookieHeaders,
     });
@@ -416,7 +697,6 @@ describe("paths and completions API", () => {
       nextStep: { id: step2.id, number: 2, chapterNumber: 1, title: "Run Juice Shop" },
     });
 
-    // Step 2 is locked but remains readable ahead of time
     const res2 = await ctx.app.request(`/api/v1/paths/${alicePath.id}/steps/${step2.id}`, {
       headers: alice.cookieHeaders,
     });
@@ -433,17 +713,20 @@ describe("paths and completions API", () => {
       nextStep: null,
     });
 
-    // Bob cannot read Alice's Step detail (404)
-    const bobRes = await ctx.app.request(`/api/v1/paths/${alicePath.id}/steps/${step1.id}`, {
-      headers: bob.cookieHeaders,
-    });
-    expect(bobRes.status).toBe(404);
-
-    // Nonexistent step in valid path returns 404
-    const missingStep = await ctx.app.request(`/api/v1/paths/${alicePath.id}/steps/nope`, {
-      headers: alice.cookieHeaders,
-    });
-    expect(missingStep.status).toBe(404);
+    expect(
+      (
+        await ctx.app.request(`/api/v1/paths/${alicePath.id}/steps/${step1.id}`, {
+          headers: bob.cookieHeaders,
+        })
+      ).status,
+    ).toBe(404);
+    expect(
+      (
+        await ctx.app.request(`/api/v1/paths/${alicePath.id}/steps/nope`, {
+          headers: alice.cookieHeaders,
+        })
+      ).status,
+    ).toBe(404);
   });
 
   it("enforces sequential locking (409), quiz override (422 vs override:true), sticky quiz completions (409), and non-cascading unticks", async () => {
@@ -494,15 +777,13 @@ describe("paths and completions API", () => {
 
     const [step1, step2, step3] = created.chapters[0].steps;
 
-    // Attempting to complete locked Step 2 or locked quiz Step 3 (even with override: true) returns 409 Conflict
     const lockedRes = await ctx.app.request(`/api/v1/completions/${step2.id}`, {
       method: "PUT",
       headers: { ...learner.cookieHeaders, "content-type": "application/json" },
       body: JSON.stringify({}),
     });
     expect(lockedRes.status).toBe(409);
-    const lockedErr = await lockedRes.json();
-    expect(lockedErr.error.code).toBe("STEP_LOCKED");
+    expect((await lockedRes.json()).error.code).toBe("STEP_LOCKED");
 
     const lockedOverrideRes = await ctx.app.request(`/api/v1/completions/${step3.id}`, {
       method: "PUT",
@@ -512,17 +793,14 @@ describe("paths and completions API", () => {
     expect(lockedOverrideRes.status).toBe(409);
     expect((await lockedOverrideRes.json()).error.code).toBe("STEP_LOCKED");
 
-    // Plain manual PUT on unlocked quiz Step 1 returns 422 without override: true
     const plainQuizRes = await ctx.app.request(`/api/v1/completions/${step1.id}`, {
       method: "PUT",
       headers: { ...learner.cookieHeaders, "content-type": "application/json" },
       body: JSON.stringify({}),
     });
     expect(plainQuizRes.status).toBe(422);
-    const plainQuizErr = await plainQuizRes.json();
-    expect(plainQuizErr.error.code).toBe("QUIZ_REQUIRED");
+    expect((await plainQuizRes.json()).error.code).toBe("QUIZ_REQUIRED");
 
-    // Explicit override: true completes quiz Step 1 with method = "override" and unlocks Step 2
     const overrideRes = await ctx.app.request(`/api/v1/completions/${step1.id}`, {
       method: "PUT",
       headers: { ...learner.cookieHeaders, "content-type": "application/json" },
@@ -538,7 +816,6 @@ describe("paths and completions API", () => {
     expect(overrideBody.view.chapters[0].steps[1].lockState).toBe("unlocked");
     expect(overrideBody.view.chapters[0].steps[2].lockState).toBe("locked");
 
-    // Now manual Step 2 can be ticked with method = "manual"
     const step2Res = await ctx.app.request(`/api/v1/completions/${step2.id}`, {
       method: "PUT",
       headers: { ...learner.cookieHeaders, "content-type": "application/json" },
@@ -549,7 +826,6 @@ describe("paths and completions API", () => {
     expect(step2Body.view.chapters[0].steps[1].completionMethod).toBe("manual");
     expect(step2Body.view.chapters[0].steps[2].lockState).toBe("unlocked");
 
-    // Unticking overridden Step 1 succeeds WITHOUT deleting Step 2's Completion!
     const untick1Res = await ctx.app.request(`/api/v1/completions/${step1.id}`, {
       method: "DELETE",
       headers: learner.cookieHeaders,
@@ -562,7 +838,6 @@ describe("paths and completions API", () => {
     expect(untick1Body.view.chapters[0].steps[1].lockState).toBe("unlocked");
     expect(untick1Body.view.chapters[0].steps[2].lockState).toBe("locked");
 
-    // Seed a sticky quiz completion on Step 1 -> attempting DELETE returns 409 Conflict
     await ctx.container.pathRepository.upsertCompletion(
       learner.user.id,
       step1.id,
@@ -574,14 +849,13 @@ describe("paths and completions API", () => {
       headers: learner.cookieHeaders,
     });
     expect(stickyUntickRes.status).toBe(409);
-    const stickyErr = await stickyUntickRes.json();
-    expect(stickyErr.error.code).toBe("STICKY_QUIZ_COMPLETION");
+    expect((await stickyUntickRes.json()).error.code).toBe("STICKY_QUIZ_COMPLETION");
 
-    // Step 1's quiz completion remains intact
-    const verifyRes = await ctx.app.request(`/api/v1/paths/${created.id}/steps/${step1.id}`, {
-      headers: learner.cookieHeaders,
-    });
-    const verifyBody = await verifyRes.json();
+    const verifyBody = await (
+      await ctx.app.request(`/api/v1/paths/${created.id}/steps/${step1.id}`, {
+        headers: learner.cookieHeaders,
+      })
+    ).json();
     expect(verifyBody.step.completionMethod).toBe("quiz");
   });
 
@@ -623,7 +897,6 @@ describe("paths and completions API", () => {
 
     const [step1, step2] = alicePath.chapters[0].steps;
 
-    // Rejects non-HTTPS, javascript:, malformed URLs, and blank title with 422
     for (const payload of [
       { title: "HTTP link", url: "http://example.com/insecure" },
       { title: "JS link", url: "javascript:alert(1)" },
@@ -638,15 +911,16 @@ describe("paths and completions API", () => {
       expect(invalidRes.status).toBe(422);
     }
 
-    // Bob cannot add a Resource to Alice's Step (404)
-    const bobAddRes = await ctx.app.request(`/api/v1/steps/${step1.id}/resources`, {
-      method: "POST",
-      headers: { ...bob.cookieHeaders, "content-type": "application/json" },
-      body: JSON.stringify({ title: "Hijack", url: "https://example.com" }),
-    });
-    expect(bobAddRes.status).toBe(404);
+    expect(
+      (
+        await ctx.app.request(`/api/v1/steps/${step1.id}/resources`, {
+          method: "POST",
+          headers: { ...bob.cookieHeaders, "content-type": "application/json" },
+          body: JSON.stringify({ title: "Hijack", url: "https://example.com" }),
+        })
+      ).status,
+    ).toBe(404);
 
-    // Alice adds a valid https:// Resource to a locked Step (Step 2) -> 201
     const addRes = await ctx.app.request(`/api/v1/steps/${step2.id}/resources`, {
       method: "POST",
       headers: { ...alice.cookieHeaders, "content-type": "application/json" },
@@ -664,7 +938,6 @@ describe("paths and completions API", () => {
       kind: "article",
     });
 
-    // Bob cannot delete Alice's Resource (404), and Alice gets 404 on wrong stepId
     expect(
       (
         await ctx.app.request(`/api/v1/steps/${step2.id}/resources/${createdResource.id}`, {
@@ -682,7 +955,6 @@ describe("paths and completions API", () => {
       ).status,
     ).toBe(404);
 
-    // Alice deletes her Resource -> 200
     const deleteRes = await ctx.app.request(`/api/v1/steps/${step2.id}/resources/${createdResource.id}`, {
       method: "DELETE",
       headers: alice.cookieHeaders,
@@ -690,7 +962,6 @@ describe("paths and completions API", () => {
     expect(deleteRes.status).toBe(200);
     expect(await deleteRes.json()).toEqual({ id: createdResource.id, deleted: true });
 
-    // Confirm removed from Step detail
     const stepAfter = await (
       await ctx.app.request(`/api/v1/paths/${alicePath.id}/steps/${step2.id}`, {
         headers: alice.cookieHeaders,
