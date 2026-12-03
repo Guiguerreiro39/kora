@@ -1,0 +1,179 @@
+import type {
+  AiPort,
+  GenerateDraftPathInput,
+  RawDraftPath,
+  StreamChapterSummaryInput,
+  StreamIntakeReplyInput,
+} from "@/core/ports/ai.port";
+import { createGoogleGenerativeAI } from "@ai-sdk/google";
+import { generateText, streamText } from "ai";
+
+import { ServiceUnavailableError } from "@/core/errors";
+import { RawDraftPathSchema } from "@/core/ports/ai.port";
+
+export interface GeminiAiAdapterConfig {
+  apiKey?: string;
+  model: string;
+}
+
+const INTAKE_SYSTEM_PROMPT = `You are Kora's calm, concise learning architect conducting a short Intake conversation to design a private learning Path.
+
+Rules:
+- Ask at most 1 focused clarifying question per turn.
+- Over 3 to 5 total turns, cover: (1) current background/experience, (2) concrete end goal, (3) weekly time budget & desired depth, and (4) preferred resource styles (docs, labs, articles, videos, books).
+- Keep replies under 3 sentences. No fluff, no emoji, no hype.
+- Use Kora domain vocabulary: Path, Chapter, Step, Study Brief, Resource, Draft Path, Quiz.
+- Once you have enough context (usually after 3–5 Learner replies), briefly confirm you are ready to generate their Draft Path.`;
+
+const DRAFT_PATH_SYSTEM_PROMPT = `You are Kora's curriculum architect. Use Google Search to ground real, authoritative, currently reachable HTTPS learning Resources (official documentation, interactive labs, reputable engineering guides, books, or videos). Never invent or guess URLs.
+
+Return ONLY valid JSON (no markdown code fence, no prose before or after) matching this exact shape:
+{
+  "title": "Concise Path title (max 160 chars)",
+  "description": "1-2 sentence overview of the Path (max 1000 chars)",
+  "chapters": [
+    {
+      "title": "Chapter title",
+      "description": "1 sentence chapter focus",
+      "steps": [
+        {
+          "title": "Concrete Step title",
+          "studyBriefMarkdown": "Concise 2-4 sentence in-app Study Brief stating learning objectives and core concepts",
+          "xp": 50,
+          "completionMode": "quiz" | "manual",
+          "resources": [
+            {
+              "title": "Resource title",
+              "url": "https://...",
+              "kind": "docs" | "article" | "lab" | "video" | "book" | "course"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
+
+Constraints:
+- 2 to 6 ordered Chapters, each with 2 to 6 ordered Steps.
+- XP must be an integer between 25 and 250 (25 small action, 50 standard topic, 75-100 deep topic, 125-250 major hands-on milestone).
+- Use "quiz" for conceptual/knowledge Steps and "manual" for hands-on deliverables or projects.
+- Every Resource URL must be a real, specific https:// URL discovered via Google Search.`;
+
+function extractJsonObject(raw: string): unknown {
+  const trimmed = raw.trim();
+  const fenceStart = trimmed.indexOf("```");
+  let candidate = trimmed;
+  if (fenceStart !== -1) {
+    const afterStart = trimmed.indexOf("\n", fenceStart);
+    const fenceEnd = afterStart !== -1 ? trimmed.indexOf("```", afterStart + 1) : -1;
+    if (afterStart !== -1 && fenceEnd !== -1) {
+      candidate = trimmed.slice(afterStart + 1, fenceEnd).trim();
+    }
+  }
+
+  const firstBrace = candidate.indexOf("{");
+  const lastBrace = candidate.lastIndexOf("}");
+  if (firstBrace === -1 || lastBrace === -1 || lastBrace <= firstBrace) {
+    throw new Error("Model output did not contain a JSON object");
+  }
+
+  return JSON.parse(candidate.slice(firstBrace, lastBrace + 1));
+}
+
+export function createGeminiAiAdapter(config: GeminiAiAdapterConfig): AiPort {
+  function requireGoogleProvider() {
+    if (!config.apiKey) {
+      throw new ServiceUnavailableError(
+        "AI generation is not configured on this server (missing GOOGLE_GENERATIVE_AI_API_KEY).",
+        { code: "AI_NOT_CONFIGURED" },
+      );
+    }
+    return createGoogleGenerativeAI({ apiKey: config.apiKey });
+  }
+
+  return {
+    async* streamIntakeReply(input: StreamIntakeReplyInput): AsyncIterable<string> {
+      const google = requireGoogleProvider();
+      const draftContext = input.existingDraft
+        ? `\n\nCurrent Draft Path title: "${input.existingDraft.title}" (${input.existingDraft.chapters.length} Chapters).`
+        : "";
+
+      const result = streamText({
+        model: google(config.model),
+        system: `${INTAKE_SYSTEM_PROMPT}\n\nLearner topic: "${input.topic || "not yet specified"}"${draftContext}`,
+        messages: input.messages.map(m => ({
+          role: m.role,
+          content: m.content,
+        })),
+        abortSignal: input.signal,
+      });
+
+      for await (const delta of result.textStream) {
+        if (delta.length > 0) {
+          yield delta;
+        }
+      }
+    },
+
+    async generateDraftPath(input: GenerateDraftPathInput): Promise<RawDraftPath> {
+      const google = requireGoogleProvider();
+      const transcript = input.messages
+        .map(m => `${m.role === "user" ? "Learner" : "Kora"}: ${m.content}`)
+        .join("\n");
+
+      const revisionContext = input.existingDraft
+        ? `\n\nExisting Draft Path to revise:\n${JSON.stringify(input.existingDraft)}`
+        : "";
+      const instructionContext = input.instruction
+        ? `\n\nAdditional Learner instruction: ${input.instruction}`
+        : "";
+
+      const { text } = await generateText({
+        model: google(config.model),
+        system: DRAFT_PATH_SYSTEM_PROMPT,
+        prompt: `Topic: ${input.topic || "General"}\n\nIntake conversation:\n${transcript}${revisionContext}${instructionContext}\n\nGenerate the Search-grounded Draft Path JSON now.`,
+        tools: {
+          google_search: google.tools.googleSearch({}),
+        },
+        abortSignal: input.signal,
+      });
+
+      try {
+        const parsed = extractJsonObject(text);
+        return RawDraftPathSchema.parse(parsed);
+      }
+      catch (err) {
+        throw new ServiceUnavailableError("AI returned an invalid Draft Path payload. Please try again.", {
+          code: "AI_INVALID_OUTPUT",
+          cause: err,
+        });
+      }
+    },
+
+    async* streamChapterSummary(input: StreamChapterSummaryInput): AsyncIterable<string> {
+      const google = requireGoogleProvider();
+      const stepsText = input.steps
+        .map((s, index) => {
+          const noteSection = s.noteMarkdown?.trim()
+            ? `\nLearner Note:\n${s.noteMarkdown.trim()}`
+            : "";
+          return `### Step ${index + 1}: ${s.title}\nStudy Brief: ${s.studyBriefMarkdown}${noteSection}`;
+        })
+        .join("\n\n");
+
+      const result = streamText({
+        model: google(config.model),
+        system: "Synthesize the Chapter's Steps, Study Briefs, and Learner Notes into a crisp Markdown revision sheet covering Key Takeaways, Mental Models, and Common Pitfalls.",
+        prompt: `Path: ${input.pathTitle}\nChapter: ${input.chapterTitle}\n${input.chapterDescription}\n\n${stepsText}`,
+        abortSignal: input.signal,
+      });
+
+      for await (const delta of result.textStream) {
+        if (delta.length > 0) {
+          yield delta;
+        }
+      }
+    },
+  };
+}

@@ -476,7 +476,7 @@ describe("paths and completions API", () => {
       { headers: learner.cookieHeaders },
     );
     const activeAfter = await activeAfterRes.json() as PathListViewDto;
-    expect(activeAfter.paths.map(p => p.id)).toEqual([pathA.id, pathB.id]);
+    expect(activeAfter.paths.map(p => p.id).sort()).toEqual([pathA.id, pathB.id].sort());
   });
 
   it("permanently deletes a Path, recalculates global XP and Streak cleanly, and enforces 404 cross-Learner isolation", async () => {

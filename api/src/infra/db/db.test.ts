@@ -22,13 +22,16 @@ describe("database kernel", () => {
     await expect(ping()).resolves.toBeUndefined();
 
     const tables = await client.execute(
-      "SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('__drizzle_migrations', 'user', 'session', 'account', 'verification', 'path', 'chapter', 'step', 'resource', 'completion') ORDER BY name",
+      "SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('__drizzle_migrations', 'user', 'session', 'account', 'verification', 'path', 'chapter', 'step', 'resource', 'completion', 'intake', 'intake_message', 'ai_usage_event') ORDER BY name",
     );
     expect(tables.rows.map(row => row.name)).toEqual([
       "__drizzle_migrations",
       "account",
+      "ai_usage_event",
       "chapter",
       "completion",
+      "intake",
+      "intake_message",
       "path",
       "resource",
       "session",
@@ -46,6 +49,7 @@ describe("database kernel", () => {
       "status",
       "created_at",
       "updated_at",
+      "intake_id",
     ]);
 
     const chapterColumns = await client.execute("PRAGMA table_info('chapter')");

@@ -35,11 +35,55 @@ function defaultAuthConfigHandler() {
   return HttpResponse.json({ inviteCodeRequired: false });
 }
 
+function defaultAiQuotasHandler() {
+  return HttpResponse.json({
+    windowMinutes: 1440,
+    quotas: [
+      {
+        operation: "intake_chat",
+        label: "Intake chat turns",
+        used: 0,
+        limit: 40,
+        remaining: 40,
+        resetAt: null,
+      },
+      {
+        operation: "draft_path",
+        label: "Draft Path generations",
+        used: 0,
+        limit: 10,
+        remaining: 10,
+        resetAt: null,
+      },
+      {
+        operation: "quiz_generate",
+        label: "Quiz generations",
+        used: 0,
+        limit: 30,
+        remaining: 30,
+        resetAt: null,
+      },
+      {
+        operation: "chapter_summary",
+        label: "Chapter Summaries",
+        used: 0,
+        limit: 20,
+        remaining: 20,
+        resetAt: null,
+      },
+    ],
+  });
+}
+
 export const defaultHandlers = [
   http.get(`${API_BASE}/api/auth/config`, defaultAuthConfigHandler),
   http.get("http://localhost:3000/api/auth/config", defaultAuthConfigHandler),
   http.get("http://localhost:3001/api/auth/config", defaultAuthConfigHandler),
   http.get("/api/auth/config", defaultAuthConfigHandler),
+  http.get(`${API_BASE}/api/v1/ai/quotas`, defaultAiQuotasHandler),
+  http.get("http://localhost:3000/api/v1/ai/quotas", defaultAiQuotasHandler),
+  http.get("http://localhost:3001/api/v1/ai/quotas", defaultAiQuotasHandler),
+  http.get("/api/v1/ai/quotas", defaultAiQuotasHandler),
   http.get(`${API_BASE}/api/v1/paths`, pathsListHandler),
   http.get("http://localhost:3000/api/v1/paths", pathsListHandler),
   http.get("http://localhost:3001/api/v1/paths", pathsListHandler),

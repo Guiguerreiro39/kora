@@ -4,6 +4,7 @@ import * as React from "react";
 import { authClient } from "@/features/auth/api/client";
 import { authSessionQueryOptions } from "@/features/auth/api/session";
 import { useLearnerProfile, useUpdateLearnerTimezone } from "@/features/settings/api/me";
+import { AiQuotasSection } from "@/features/settings/ui/ai-quotas-section";
 import { ArchivedPathsSection } from "@/features/settings/ui/archived-paths-section";
 import { decodeApiError } from "@/shared/api/contracts";
 import { DEFAULT_TIME_ZONE } from "@/shared/lib/format";
@@ -150,6 +151,8 @@ export function SettingsPage() {
           </Button>
         </form>
       </section>
+
+      <AiQuotasSection />
 
       <ArchivedPathsSection />
 

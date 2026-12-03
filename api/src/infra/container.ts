@@ -6,8 +6,14 @@ import type { Env } from "@/env";
 import type { AppAuth } from "@/infra/auth";
 import type { AppDatabase } from "@/infra/db/client";
 import { createLogger } from "@/core/logger";
+import { createFakeAiAdapter } from "@/infra/ai/fake-ai.adapter";
+import { createFakeUrlReachabilityAdapter } from "@/infra/ai/fake-url-reachability.adapter";
+import { createGeminiAiAdapter } from "@/infra/ai/gemini-ai.adapter";
+import { createHttpUrlReachabilityAdapter } from "@/infra/ai/http-url-reachability.adapter";
 import { createAuthAdapter } from "@/infra/auth";
 import { createDb } from "@/infra/db/client";
+import { createDrizzleAiQuotaRepository } from "@/infra/db/repositories/drizzle-ai-quota.repository";
+import { createDrizzleIntakeRepository } from "@/infra/db/repositories/drizzle-intake.repository";
 import { createDrizzlePathRepository } from "@/infra/db/repositories/drizzle-path.repository";
 import { MemoryRateLimiterAdapter } from "@/infra/rate-limit/memory-rate-limiter";
 
@@ -44,6 +50,20 @@ export function createContainer(env: Env): Container {
   const { db, client, ping, close: closeDb } = createDb(env);
   const { auth: betterAuth, port: auth } = createAuthAdapter(env, db);
   const pathRepository = createDrizzlePathRepository(db);
+  const intakeRepository = createDrizzleIntakeRepository(db);
+  const aiQuotaRepository = createDrizzleAiQuotaRepository(db);
+  const ai = env.AI_MODE === "fake"
+    ? createFakeAiAdapter()
+    : createGeminiAiAdapter({
+        apiKey: env.GOOGLE_GENERATIVE_AI_API_KEY,
+        model: env.AI_MODEL,
+      });
+  const urlReachability = env.AI_MODE === "fake"
+    ? createFakeUrlReachabilityAdapter()
+    : createHttpUrlReachabilityAdapter({
+        timeoutMs: env.URL_REACHABILITY_TIMEOUT_MS,
+        concurrency: env.URL_REACHABILITY_CONCURRENCY,
+      });
   let shuttingDown = false;
   let closePromise: Promise<void> | null = null;
 
@@ -60,6 +80,10 @@ export function createContainer(env: Env): Container {
     rateLimiter,
     betterAuth,
     pathRepository,
+    intakeRepository,
+    aiQuotaRepository,
+    ai,
+    urlReachability,
     db,
     client,
     checkDb: ping,

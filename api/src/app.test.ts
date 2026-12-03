@@ -1,3 +1,5 @@
+import type { AiQuotaRepository } from "@/core/ports/ai-quota.port";
+import type { IntakeRepository } from "@/modules/intakes/intakes.repository";
 import type { PathRepository } from "@/modules/paths/paths.repository";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
@@ -10,6 +12,8 @@ import { createApp } from "@/app";
 import { createLogger } from "@/core/logger";
 import { AUTH_SECURITY } from "@/core/openapi";
 import { parseEnv } from "@/env";
+import { createFakeAiAdapter } from "@/infra/ai/fake-ai.adapter";
+import { createFakeUrlReachabilityAdapter } from "@/infra/ai/fake-url-reachability.adapter";
 import { MemoryRateLimiterAdapter } from "@/infra/rate-limit/memory-rate-limiter";
 import { createTestApp } from "../tests/helpers/test-app";
 
@@ -25,6 +29,28 @@ const stubPathRepository: PathRepository = {
   listCompletionsByLearner: async () => [],
   upsertCompletion: async () => {},
   removeCompletion: async () => {},
+};
+
+const stubIntakeRepository: IntakeRepository = {
+  create: async () => {
+    throw new Error("Not implemented");
+  },
+  findByIdForLearner: async () => null,
+  listByLearner: async () => [],
+  updateTopic: async () => {},
+  appendMessage: async () => {
+    throw new Error("Not implemented");
+  },
+  saveDraftPath: async () => null,
+  startPathTransaction: async () => {
+    throw new Error("Not implemented");
+  },
+};
+
+const stubAiQuotaRepository: AiQuotaRepository = {
+  countEventsSince: async () => ({ count: 0, oldestEventAt: null }),
+  recordEvent: async () => {},
+  listEventsSince: async () => [],
 };
 
 function collectTsFiles(dir: string): string[] {
@@ -130,6 +156,10 @@ describe("createApp global middleware stack", () => {
       },
       rateLimiter: new MemoryRateLimiterAdapter(),
       pathRepository: stubPathRepository,
+      intakeRepository: stubIntakeRepository,
+      aiQuotaRepository: stubAiQuotaRepository,
+      ai: createFakeAiAdapter(),
+      urlReachability: createFakeUrlReachabilityAdapter(),
       checkDb: () => new Promise(() => {}),
       isShuttingDown: () => false,
     });
@@ -208,6 +238,10 @@ describe("createApp global middleware stack", () => {
       },
       rateLimiter: new MemoryRateLimiterAdapter(),
       pathRepository: stubPathRepository,
+      intakeRepository: stubIntakeRepository,
+      aiQuotaRepository: stubAiQuotaRepository,
+      ai: createFakeAiAdapter(),
+      urlReachability: createFakeUrlReachabilityAdapter(),
       checkDb: async () => {},
       isShuttingDown: () => false,
     });
