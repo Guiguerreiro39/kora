@@ -1,7 +1,6 @@
 import type { ProcessLifecycle, ProcessSignalTarget } from "@/core/lifecycle";
 import type { Env } from "@/env";
 import type { Container } from "@/infra/container";
-import type { Completion } from "@/modules/progress/domain/types";
 import { serve } from "@hono/node-server";
 
 import { createApp } from "@/app";
@@ -12,10 +11,6 @@ import {
 } from "@/core/lifecycle";
 import { loadEnv } from "@/env";
 import { createContainer } from "@/infra/container";
-import {
-  findOrphanedCompletionStepIds,
-  formatOrphanedCompletionsWarning,
-} from "@/modules/progress/domain/roadmap-lock";
 
 export interface ApiServerLike {
   close: (callback?: (err?: Error) => void) => unknown;
@@ -40,22 +35,6 @@ export interface ApiRuntime {
   server: ApiServerLike;
   lifecycle: ProcessLifecycle;
   close: () => Promise<void>;
-}
-
-async function warnOrphanedCompletions(container: Container): Promise<void> {
-  let completions: Completion[];
-  try {
-    completions = await container.completionRepository.list();
-  }
-  catch (err) {
-    container.logger.warn({ err }, "could not check for orphaned completions");
-    return;
-  }
-
-  const orphanedStepIds = findOrphanedCompletionStepIds(container.roadmap, completions);
-  if (orphanedStepIds.length > 0) {
-    container.logger.warn(formatOrphanedCompletionsWarning(orphanedStepIds));
-  }
 }
 
 export async function startApiRuntime(options: StartApiRuntimeOptions): Promise<ApiRuntime> {
@@ -119,8 +98,6 @@ export async function startApiRuntime(options: StartApiRuntimeOptions): Promise<
 
   try {
     const app = createApp(container);
-
-    await warnOrphanedCompletions(container);
 
     container.logger.info({ port: env.PORT, env: env.NODE_ENV }, "Server starting");
 

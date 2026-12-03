@@ -28,7 +28,11 @@ import type {
   GetApiV1Me200,
   GetApiV1Me401,
   GetApiV1Me403,
-  GetApiV1Progress401,
+  GetApiV1Paths401,
+  GetApiV1Paths422,
+  GetApiV1PathsParams,
+  GetApiV1PathsPathId401,
+  GetApiV1PathsPathId404,
   GetHealth200,
   GetReady200,
   GetReady503,
@@ -37,7 +41,8 @@ import type {
   PatchApiV1Me403,
   PatchApiV1Me422,
   PatchApiV1MeBody,
-  ProgressView,
+  PathListView,
+  PathProgressView,
   PutApiV1CompletionsStepId401,
   PutApiV1CompletionsStepId404,
   PutApiV1CompletionsStepId422,
@@ -642,17 +647,24 @@ export function usePatchApiV1Me<TData = Awaited<ReturnType<typeof patchApiV1Me>>
 
 
 
-export const getGetApiV1ProgressUrl = () => {
+export const getGetApiV1PathsUrl = (params?: GetApiV1PathsParams,) => {
+  const normalizedParams = new URLSearchParams();
 
+  Object.entries(params || {}).forEach(([key, value]) => {
 
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
 
+  const stringifiedParams = normalizedParams.toString();
 
-  return `/api/v1/progress`
+  return stringifiedParams.length > 0 ? `/api/v1/paths?${stringifiedParams}` : `/api/v1/paths`
 }
 
-export const getApiV1Progress = async ( options?: RequestInit): Promise<ProgressView> => {
+export const getApiV1Paths = async (params?: GetApiV1PathsParams, options?: RequestInit): Promise<PathListView> => {
 
-  return customFetch<ProgressView>(getGetApiV1ProgressUrl(),
+  return customFetch<PathListView>(getGetApiV1PathsUrl(params),
   {
     ...options,
     method: 'GET'
@@ -665,65 +677,159 @@ export const getApiV1Progress = async ( options?: RequestInit): Promise<Progress
 
 
 
-export const getGetApiV1ProgressQueryKey = () => {
+export const getGetApiV1PathsQueryKey = (params?: GetApiV1PathsParams,) => {
     return [
-    `/api/v1/progress`
+    `/api/v1/paths`, ...(params ? [params] : [])
     ] as const;
     }
 
 
-export const getGetApiV1ProgressQueryOptions = <TData = Awaited<ReturnType<typeof getApiV1Progress>>, TError = GetApiV1Progress401>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getApiV1Progress>>, TError, TData>>, }
+export const getGetApiV1PathsQueryOptions = <TData = Awaited<ReturnType<typeof getApiV1Paths>>, TError = GetApiV1Paths401 | GetApiV1Paths422>(params?: GetApiV1PathsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getApiV1Paths>>, TError, TData>>, }
 ) => {
 
 const {query: queryOptions} = options ?? {};
 
-  const queryKey =  queryOptions?.queryKey ?? getGetApiV1ProgressQueryKey();
+  const queryKey =  queryOptions?.queryKey ?? getGetApiV1PathsQueryKey(params);
 
 
 
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof getApiV1Progress>>> = ({ signal }) => getApiV1Progress({ signal });
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getApiV1Paths>>> = ({ signal }) => getApiV1Paths(params, { signal });
 
 
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getApiV1Progress>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getApiV1Paths>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
 }
 
-export type GetApiV1ProgressQueryResult = NonNullable<Awaited<ReturnType<typeof getApiV1Progress>>>
-export type GetApiV1ProgressQueryError = GetApiV1Progress401
+export type GetApiV1PathsQueryResult = NonNullable<Awaited<ReturnType<typeof getApiV1Paths>>>
+export type GetApiV1PathsQueryError = GetApiV1Paths401 | GetApiV1Paths422
 
 
-export function useGetApiV1Progress<TData = Awaited<ReturnType<typeof getApiV1Progress>>, TError = GetApiV1Progress401>(
-  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getApiV1Progress>>, TError, TData>> & Pick<
+export function useGetApiV1Paths<TData = Awaited<ReturnType<typeof getApiV1Paths>>, TError = GetApiV1Paths401 | GetApiV1Paths422>(
+ params: undefined |  GetApiV1PathsParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getApiV1Paths>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
-          Awaited<ReturnType<typeof getApiV1Progress>>,
+          Awaited<ReturnType<typeof getApiV1Paths>>,
           TError,
-          Awaited<ReturnType<typeof getApiV1Progress>>
+          Awaited<ReturnType<typeof getApiV1Paths>>
         > , 'initialData'
       >, }
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetApiV1Progress<TData = Awaited<ReturnType<typeof getApiV1Progress>>, TError = GetApiV1Progress401>(
-  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getApiV1Progress>>, TError, TData>> & Pick<
+export function useGetApiV1Paths<TData = Awaited<ReturnType<typeof getApiV1Paths>>, TError = GetApiV1Paths401 | GetApiV1Paths422>(
+ params?: GetApiV1PathsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getApiV1Paths>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
-          Awaited<ReturnType<typeof getApiV1Progress>>,
+          Awaited<ReturnType<typeof getApiV1Paths>>,
           TError,
-          Awaited<ReturnType<typeof getApiV1Progress>>
+          Awaited<ReturnType<typeof getApiV1Paths>>
         > , 'initialData'
       >, }
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetApiV1Progress<TData = Awaited<ReturnType<typeof getApiV1Progress>>, TError = GetApiV1Progress401>(
-  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getApiV1Progress>>, TError, TData>>, }
+export function useGetApiV1Paths<TData = Awaited<ReturnType<typeof getApiV1Paths>>, TError = GetApiV1Paths401 | GetApiV1Paths422>(
+ params?: GetApiV1PathsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getApiV1Paths>>, TError, TData>>, }
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetApiV1Progress<TData = Awaited<ReturnType<typeof getApiV1Progress>>, TError = GetApiV1Progress401>(
-  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getApiV1Progress>>, TError, TData>>, }
+export function useGetApiV1Paths<TData = Awaited<ReturnType<typeof getApiV1Paths>>, TError = GetApiV1Paths401 | GetApiV1Paths422>(
+ params?: GetApiV1PathsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getApiV1Paths>>, TError, TData>>, }
  , queryClient?: QueryClient
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
-  const queryOptions = getGetApiV1ProgressQueryOptions(options)
+  const queryOptions = getGetApiV1PathsQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getGetApiV1PathsPathIdUrl = (pathId: string,) => {
+
+
+
+
+  return `/api/v1/paths/${pathId}`
+}
+
+export const getApiV1PathsPathId = async (pathId: string, options?: RequestInit): Promise<PathProgressView> => {
+
+  return customFetch<PathProgressView>(getGetApiV1PathsPathIdUrl(pathId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetApiV1PathsPathIdQueryKey = (pathId: string,) => {
+    return [
+    `/api/v1/paths/${pathId}`
+    ] as const;
+    }
+
+
+export const getGetApiV1PathsPathIdQueryOptions = <TData = Awaited<ReturnType<typeof getApiV1PathsPathId>>, TError = GetApiV1PathsPathId401 | GetApiV1PathsPathId404>(pathId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getApiV1PathsPathId>>, TError, TData>>, }
+) => {
+
+const {query: queryOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetApiV1PathsPathIdQueryKey(pathId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getApiV1PathsPathId>>> = ({ signal }) => getApiV1PathsPathId(pathId, { signal });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: pathId !== null && pathId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getApiV1PathsPathId>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetApiV1PathsPathIdQueryResult = NonNullable<Awaited<ReturnType<typeof getApiV1PathsPathId>>>
+export type GetApiV1PathsPathIdQueryError = GetApiV1PathsPathId401 | GetApiV1PathsPathId404
+
+
+export function useGetApiV1PathsPathId<TData = Awaited<ReturnType<typeof getApiV1PathsPathId>>, TError = GetApiV1PathsPathId401 | GetApiV1PathsPathId404>(
+ pathId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getApiV1PathsPathId>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getApiV1PathsPathId>>,
+          TError,
+          Awaited<ReturnType<typeof getApiV1PathsPathId>>
+        > , 'initialData'
+      >, }
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetApiV1PathsPathId<TData = Awaited<ReturnType<typeof getApiV1PathsPathId>>, TError = GetApiV1PathsPathId401 | GetApiV1PathsPathId404>(
+ pathId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getApiV1PathsPathId>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getApiV1PathsPathId>>,
+          TError,
+          Awaited<ReturnType<typeof getApiV1PathsPathId>>
+        > , 'initialData'
+      >, }
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetApiV1PathsPathId<TData = Awaited<ReturnType<typeof getApiV1PathsPathId>>, TError = GetApiV1PathsPathId401 | GetApiV1PathsPathId404>(
+ pathId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getApiV1PathsPathId>>, TError, TData>>, }
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetApiV1PathsPathId<TData = Awaited<ReturnType<typeof getApiV1PathsPathId>>, TError = GetApiV1PathsPathId401 | GetApiV1PathsPathId404>(
+ pathId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getApiV1PathsPathId>>, TError, TData>>, }
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetApiV1PathsPathIdQueryOptions(pathId,options)
 
   const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 

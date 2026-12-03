@@ -1,0 +1,338 @@
+import type { PathListViewDto, PathProgressViewDto } from "@/modules/paths/paths.schema";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { createTestApp } from "../../../tests/helpers/test-app";
+
+describe("paths and completions API", () => {
+  const cleanups: Array<() => Promise<void>> = [];
+
+  afterEach(async () => {
+    vi.useRealTimers();
+    while (cleanups.length > 0) {
+      await cleanups.pop()?.();
+    }
+  });
+
+  async function setup() {
+    const ctx = await createTestApp();
+    cleanups.push(ctx.cleanup);
+    return ctx;
+  }
+
+  it("rejects unauthenticated requests with 401", async () => {
+    const ctx = await setup();
+
+    expect((await ctx.app.request("/api/v1/paths")).status).toBe(401);
+    expect((await ctx.app.request("/api/v1/paths/any-id")).status).toBe(401);
+    expect((await ctx.app.request("/api/v1/completions/any-step", { method: "PUT" })).status).toBe(401);
+    expect((await ctx.app.request("/api/v1/completions/any-step", { method: "DELETE" })).status).toBe(401);
+  });
+
+  it("returns zero Paths and zero totals for a newly registered Learner", async () => {
+    const ctx = await setup();
+    const learner = await ctx.seedUser({ email: "fresh@example.com", timezone: "America/New_York" });
+
+    const res = await ctx.client.api.v1.paths.$get({ query: {} }, { headers: learner.cookieHeaders });
+    expect(res.status).toBe(200);
+    const body = await res.json() as PathListViewDto;
+
+    expect(body.paths).toEqual([]);
+    expect(body.totals).toEqual({
+      xp: 0,
+      activePathCount: 0,
+      archivedPathCount: 0,
+    });
+    expect(body.streak.current).toBe(0);
+    expect(body.streak.thisWeekCounted).toBe(false);
+    expect(body.streak.weeks).toHaveLength(12);
+  });
+
+  it("lists active/archived Paths, sums global XP across all non-deleted Paths, and computes global Streak in the Learner timezone", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-02T12:00:00.000Z"));
+
+    const ctx = await setup();
+    const learner = await ctx.seedUser({ email: "multi@example.com", timezone: "Europe/Lisbon" });
+
+    const pathA = await ctx.container.pathRepository.create({
+      learnerId: learner.user.id,
+      title: "Application Security",
+      description: "Web security mastery",
+      status: "active",
+      chapters: [
+        {
+          orderIndex: 0,
+          title: "Learn the attacks",
+          description: "Core attacks",
+          steps: [
+            {
+              orderIndex: 0,
+              title: "SQL injection",
+              studyBriefMarkdown: "Learn SQLi prevention.",
+              xp: 50,
+              completionMode: "quiz",
+              resources: [
+                {
+                  orderIndex: 0,
+                  title: "PortSwigger SQLi",
+                  url: "https://portswigger.net/web-security/sql-injection",
+                  kind: "lab",
+                },
+              ],
+            },
+            {
+              orderIndex: 1,
+              title: "Run Juice Shop",
+              studyBriefMarkdown: "Practice locally.",
+              xp: 100,
+              completionMode: "manual",
+              resources: [],
+            },
+          ],
+        },
+      ],
+    });
+
+    const pathB = await ctx.container.pathRepository.create({
+      learnerId: learner.user.id,
+      title: "Rust Foundations",
+      description: "Archived systems track",
+      status: "archived",
+      chapters: [
+        {
+          orderIndex: 0,
+          title: "Ownership",
+          description: "Borrow checker",
+          steps: [
+            {
+              orderIndex: 0,
+              title: "Borrowing",
+              studyBriefMarkdown: "Understand lifetimes.",
+              xp: 75,
+              completionMode: "quiz",
+              resources: [],
+            },
+          ],
+        },
+      ],
+    });
+
+    // Complete archived Path step last week, and active Path step this week
+    await ctx.container.pathRepository.upsertCompletion(
+      learner.user.id,
+      pathB.chapters[0].steps[0].id,
+      new Date("2026-11-25T10:00:00.000Z"),
+      "quiz",
+    );
+    await ctx.container.pathRepository.upsertCompletion(
+      learner.user.id,
+      pathA.chapters[0].steps[0].id,
+      new Date("2026-12-01T10:00:00.000Z"),
+      "manual",
+    );
+
+    const activeRes = await ctx.client.api.v1.paths.$get({ query: {} }, { headers: learner.cookieHeaders });
+    expect(activeRes.status).toBe(200);
+    const activeBody = await activeRes.json() as PathListViewDto;
+
+    expect(activeBody.paths).toHaveLength(1);
+    expect(activeBody.paths[0]).toMatchObject({
+      id: pathA.id,
+      title: "Application Security",
+      done: 1,
+      total: 2,
+      xp: 50,
+      xpTotal: 150,
+      chapterCount: 1,
+      currentStepTitle: "Run Juice Shop",
+    });
+    expect(activeBody.totals).toEqual({
+      xp: 125,
+      activePathCount: 1,
+      archivedPathCount: 1,
+    });
+    expect(activeBody.streak.current).toBe(2);
+    expect(activeBody.streak.thisWeekCounted).toBe(true);
+
+    const archivedRes = await ctx.client.api.v1.paths.$get(
+      { query: { status: "archived" } },
+      { headers: learner.cookieHeaders },
+    );
+    expect(archivedRes.status).toBe(200);
+    const archivedBody = await archivedRes.json() as PathListViewDto;
+    expect(archivedBody.paths.map(p => p.id)).toEqual([pathB.id]);
+
+    const detailRes = await ctx.client.api.v1.paths[":pathId"].$get(
+      { param: { pathId: pathA.id } },
+      { headers: learner.cookieHeaders },
+    );
+    expect(detailRes.status).toBe(200);
+    const detail = await detailRes.json() as PathProgressViewDto;
+    expect(detail.totals).toEqual({ xp: 50, xpTotal: 150, done: 1, total: 2 });
+    expect(detail.learnerTotals).toEqual({ xp: 125, activePathCount: 1, archivedPathCount: 1 });
+    expect(detail.streak.current).toBe(2);
+    expect(detail.current).toEqual({
+      chapterId: pathA.chapters[0].id,
+      stepId: pathA.chapters[0].steps[1].id,
+    });
+    expect(detail.badges.map(b => b.id)).toEqual([
+      "first-step",
+      `chapter-${pathA.chapters[0].id}`,
+      "path-complete",
+    ]);
+    expect(detail.badges[0].earnedAt).toBe("2026-12-01T10:00:00.000Z");
+  });
+
+  it("enforces strict learner_id ownership returning 404 for another Learner's Path or Step", async () => {
+    const ctx = await setup();
+    const alice = await ctx.seedUser({ email: "alice@example.com" });
+    const bob = await ctx.seedUser({ email: "bob@example.com" });
+
+    const alicePath = await ctx.container.pathRepository.create({
+      learnerId: alice.user.id,
+      title: "Alice Private Path",
+      description: "Secret notes",
+      chapters: [
+        {
+          orderIndex: 0,
+          title: "Ch 1",
+          description: "",
+          steps: [
+            {
+              orderIndex: 0,
+              title: "Step 1",
+              studyBriefMarkdown: "Private brief",
+              xp: 50,
+              completionMode: "manual",
+              resources: [],
+            },
+          ],
+        },
+      ],
+    });
+    const aliceStepId = alicePath.chapters[0].steps[0].id;
+
+    // Bob cannot read Alice's Path list item, Path detail, or tick/untick Alice's Step
+    const bobList = await ctx.client.api.v1.paths.$get({ query: {} }, { headers: bob.cookieHeaders });
+    expect(bobList.status).toBe(200);
+    expect((await bobList.json() as PathListViewDto).paths).toEqual([]);
+
+    const bobGet = await ctx.app.request(`/api/v1/paths/${alicePath.id}`, {
+      headers: bob.cookieHeaders,
+    });
+    expect(bobGet.status).toBe(404);
+
+    const bobPut = await ctx.app.request(`/api/v1/completions/${aliceStepId}`, {
+      method: "PUT",
+      headers: { ...bob.cookieHeaders, "content-type": "application/json" },
+      body: JSON.stringify({}),
+    });
+    expect(bobPut.status).toBe(404);
+
+    const bobDelete = await ctx.app.request(`/api/v1/completions/${aliceStepId}`, {
+      method: "DELETE",
+      headers: bob.cookieHeaders,
+    });
+    expect(bobDelete.status).toBe(404);
+  });
+
+  it("ticks and unticks Steps with XP deltas, deterministic Badge unlocks, Streak updates, and 422 on future completedAt", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-02T12:00:00.000Z"));
+
+    const ctx = await setup();
+    const learner = await ctx.seedUser({ email: "ticker@example.com", timezone: "UTC" });
+
+    const created = await ctx.container.pathRepository.create({
+      learnerId: learner.user.id,
+      title: "Tiny Path",
+      description: "One chapter",
+      chapters: [
+        {
+          orderIndex: 0,
+          title: "Foundations",
+          description: "Start here",
+          steps: [
+            {
+              orderIndex: 0,
+              title: "Step One",
+              studyBriefMarkdown: "Brief 1",
+              xp: 50,
+              completionMode: "manual",
+              resources: [],
+            },
+            {
+              orderIndex: 1,
+              title: "Step Two",
+              studyBriefMarkdown: "Brief 2",
+              xp: 100,
+              completionMode: "manual",
+              resources: [],
+            },
+          ],
+        },
+      ],
+    });
+
+    const [step1, step2] = created.chapters[0].steps;
+
+    // Future completedAt rejected with 422
+    const futureRes = await ctx.app.request(`/api/v1/completions/${step1.id}`, {
+      method: "PUT",
+      headers: { ...learner.cookieHeaders, "content-type": "application/json" },
+      body: JSON.stringify({ completedAt: "2026-12-03T00:00:00.000Z" }),
+    });
+    expect(futureRes.status).toBe(422);
+
+    // Tick Step 1 -> +50 XP, First Step badge earned, streak becomes 1
+    const tick1Res = await ctx.app.request(`/api/v1/completions/${step1.id}`, {
+      method: "PUT",
+      headers: { ...learner.cookieHeaders, "content-type": "application/json" },
+      body: JSON.stringify({}),
+    });
+    expect(tick1Res.status).toBe(200);
+    const tick1 = await tick1Res.json();
+    expect(tick1.xpDelta).toBe(50);
+    expect(tick1.streakChanged).toBe(true);
+    expect(tick1.newlyEarnedBadgeIds).toEqual(["first-step"]);
+    expect(tick1.view.totals).toEqual({ xp: 50, xpTotal: 150, done: 1, total: 2 });
+    expect(tick1.view.learnerTotals.xp).toBe(50);
+
+    // Re-ticking Step 1 without completedAt is idempotent
+    const retickRes = await ctx.app.request(`/api/v1/completions/${step1.id}`, {
+      method: "PUT",
+      headers: { ...learner.cookieHeaders, "content-type": "application/json" },
+      body: JSON.stringify({}),
+    });
+    expect(retickRes.status).toBe(200);
+    const retick = await retickRes.json();
+    expect(retick.xpDelta).toBe(0);
+    expect(retick.newlyEarnedBadgeIds).toEqual([]);
+    expect(retick.streakChanged).toBe(false);
+
+    // Tick Step 2 -> +100 XP, Chapter Complete + Path Complete badges earned
+    const tick2Res = await ctx.app.request(`/api/v1/completions/${step2.id}`, {
+      method: "PUT",
+      headers: { ...learner.cookieHeaders, "content-type": "application/json" },
+      body: JSON.stringify({}),
+    });
+    expect(tick2Res.status).toBe(200);
+    const tick2 = await tick2Res.json();
+    expect(tick2.xpDelta).toBe(100);
+    expect(tick2.newlyEarnedBadgeIds).toEqual([
+      `chapter-${created.chapters[0].id}`,
+      "path-complete",
+    ]);
+    expect(tick2.view.current).toBeNull();
+
+    // Untick Step 2 -> -100 XP, Chapter & Path Complete revoked
+    const untickRes = await ctx.app.request(`/api/v1/completions/${step2.id}`, {
+      method: "DELETE",
+      headers: learner.cookieHeaders,
+    });
+    expect(untickRes.status).toBe(200);
+    const untick = await untickRes.json();
+    expect(untick.xpDelta).toBe(-100);
+    expect(untick.view.totals).toEqual({ xp: 50, xpTotal: 150, done: 1, total: 2 });
+    expect(untick.view.badges.find((b: { id: string }) => b.id === "path-complete").earnedAt).toBeNull();
+  });
+});

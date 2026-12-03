@@ -1,0 +1,105 @@
+import { createRoute } from "@hono/zod-openapi";
+
+import { createErrorResponses } from "@/core/errors";
+import { AUTH_SECURITY } from "@/core/openapi";
+import {
+  CompletionParamsSchema,
+  CompletionResultSchema,
+  ListPathsQuerySchema,
+  PathIdParamsSchema,
+  PathListViewSchema,
+  PathProgressViewSchema,
+  PutCompletionBodySchema,
+} from "./paths.schema";
+
+export const listPathsRoute = createRoute({
+  method: "get",
+  path: "/paths",
+  tags: ["Paths"],
+  security: AUTH_SECURITY,
+  request: {
+    query: ListPathsQuerySchema,
+  },
+  responses: {
+    200: {
+      description: "Learner's Paths with summary progress, global XP, and global Streak",
+      content: {
+        "application/json": {
+          schema: PathListViewSchema,
+        },
+      },
+    },
+    ...createErrorResponses(401, 422),
+  },
+});
+
+export const getPathRoute = createRoute({
+  method: "get",
+  path: "/paths/{pathId}",
+  tags: ["Paths"],
+  security: AUTH_SECURITY,
+  request: {
+    params: PathIdParamsSchema,
+  },
+  responses: {
+    200: {
+      description: "Derived Path progress view including Chapters, Steps, Badges, and global Streak",
+      content: {
+        "application/json": {
+          schema: PathProgressViewSchema,
+        },
+      },
+    },
+    ...createErrorResponses(401, 404),
+  },
+});
+
+export const putCompletionRoute = createRoute({
+  method: "put",
+  path: "/completions/{stepId}",
+  tags: ["Completions"],
+  security: AUTH_SECURITY,
+  request: {
+    params: CompletionParamsSchema,
+    body: {
+      required: false,
+      content: {
+        "application/json": {
+          schema: PutCompletionBodySchema,
+        },
+      },
+    },
+  },
+  responses: {
+    200: {
+      description: "Updated Path progress after recording a Step Completion",
+      content: {
+        "application/json": {
+          schema: CompletionResultSchema,
+        },
+      },
+    },
+    ...createErrorResponses(401, 404, 422),
+  },
+});
+
+export const deleteCompletionRoute = createRoute({
+  method: "delete",
+  path: "/completions/{stepId}",
+  tags: ["Completions"],
+  security: AUTH_SECURITY,
+  request: {
+    params: CompletionParamsSchema,
+  },
+  responses: {
+    200: {
+      description: "Updated Path progress after removing a Step Completion",
+      content: {
+        "application/json": {
+          schema: CompletionResultSchema,
+        },
+      },
+    },
+    ...createErrorResponses(401, 404),
+  },
+});

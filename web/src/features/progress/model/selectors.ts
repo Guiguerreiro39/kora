@@ -1,41 +1,42 @@
-import type { PhaseView } from "@/shared/api/generated/models/phaseView";
-import type { ProgressView } from "@/shared/api/generated/models/progressView";
+import type { ChapterView } from "@/shared/api/generated/models/chapterView";
+import type { PathProgressView } from "@/shared/api/generated/models/pathProgressView";
 import type { StepView } from "@/shared/api/generated/models/stepView";
 
-export function isEmptyHome(progress: ProgressView): boolean {
+export function isEmptyHome(progress: PathProgressView): boolean {
   return progress.totals.done === 0;
 }
 
-export function isRoadmapComplete(progress: ProgressView): boolean {
+export function isPathComplete(progress: PathProgressView): boolean {
   return progress.current === null;
 }
 
-function allSteps(progress: ProgressView): StepView[] {
-  return progress.phases.flatMap((phase) => phase.steps);
+function allSteps(progress: PathProgressView): StepView[] {
+  return progress.chapters.flatMap((chapter) => chapter.steps);
 }
 
-export function selectCurrentPhase(progress: ProgressView): PhaseView | null {
+export function selectCurrentChapter(progress: PathProgressView): ChapterView | null {
   if (!progress.current) return null;
-  return progress.phases.find((phase) => phase.id === progress.current?.phaseId) ?? null;
+  return progress.chapters.find((chapter) => chapter.id === progress.current?.chapterId) ?? null;
 }
 
-export function selectCurrentStep(progress: ProgressView): StepView | null {
-  const phase = selectCurrentPhase(progress);
-  if (!phase || !progress.current) return null;
-  return phase.steps.find((step) => step.id === progress.current?.stepId) ?? null;
+export function selectCurrentStep(progress: PathProgressView): StepView | null {
+  const chapter = selectCurrentChapter(progress);
+  if (!chapter || !progress.current) return null;
+  return chapter.steps.find((step) => step.id === progress.current?.stepId) ?? null;
 }
 
-export function selectFirstStep(progress: ProgressView): StepView | null {
-  return progress.phases[0]?.steps[0] ?? null;
+export function selectFirstStep(progress: PathProgressView): StepView | null {
+  return progress.chapters[0]?.steps[0] ?? null;
 }
 
-export function selectPhaseLede(progress: ProgressView): string | null {
-  const phase = selectCurrentPhase(progress);
-  if (!phase) return null;
-  return `Phase ${phase.number} of ${progress.phases.length}, months ${phase.months}`;
+export function selectChapterLede(progress: PathProgressView): string | null {
+  const chapter = selectCurrentChapter(progress);
+  if (!chapter) return null;
+  const base = `Chapter ${chapter.number} of ${progress.chapters.length}`;
+  return chapter.description ? `${base} — ${chapter.description}` : base;
 }
 
-export function selectThenSteps(progress: ProgressView, count = 3): StepView[] {
+export function selectThenSteps(progress: PathProgressView, count = 3): StepView[] {
   const current = selectCurrentStep(progress);
   if (!current) return [];
   const steps = allSteps(progress);
@@ -47,13 +48,13 @@ export function selectThenSteps(progress: ProgressView, count = 3): StepView[] {
     .slice(0, count);
 }
 
-export function selectRemainingInPhaseLabel(progress: ProgressView): string | null {
-  const phase = selectCurrentPhase(progress);
+export function selectRemainingInChapterLabel(progress: PathProgressView): string | null {
+  const chapter = selectCurrentChapter(progress);
   const current = selectCurrentStep(progress);
-  if (!phase || !current) return null;
-  const left = Math.max(0, phase.total - phase.done - 1);
+  if (!chapter || !current) return null;
+  const left = Math.max(0, chapter.total - chapter.done - 1);
   if (left === 0) {
-    return `last step in phase ${phase.number}`;
+    return `last Step in Chapter ${chapter.number}`;
   }
-  return `${left} left in phase ${phase.number}`;
+  return `${left} left in Chapter ${chapter.number}`;
 }

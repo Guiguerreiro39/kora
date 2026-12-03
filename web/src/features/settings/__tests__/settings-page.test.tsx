@@ -63,7 +63,7 @@ describe("Settings route & Learner preferences", () => {
       http.patch("/api/v1/me", patchMeHandler),
     );
 
-    const settingsLink = await screen.findByRole("link", { name: /settings/i });
+    const [settingsLink] = await screen.findAllByRole("link", { name: /settings/i });
     await user.click(settingsLink);
 
     await waitFor(() => {
@@ -103,6 +103,7 @@ describe("Settings route & Learner preferences", () => {
       http.patch("/api/v1/me", failPatch),
     );
 
+    expect(await screen.findByText("alice@example.com")).toBeInTheDocument();
     const tzSelect = (await screen.findByLabelText(/timezone/i)) as HTMLSelectElement;
     await user.selectOptions(tzSelect, "America/New_York");
     await user.click(screen.getByRole("button", { name: /save timezone/i }));

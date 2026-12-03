@@ -11,9 +11,10 @@ import { createDb } from "@/infra/db/client";
 import { normalizeDbError } from "@/infra/db/errors";
 import { timestamps, uuidPk } from "@/infra/db/helpers";
 import { migrateDatabase } from "@/infra/db/migrate";
+import { chapter, completion, path as pathTable, resource, step, user } from "@/infra/db/schema";
 
 describe("database kernel", () => {
-  it("runs baseline auth migrations on :memory: and probes via ping", async () => {
+  it("runs multi-Path and auth migrations on :memory:, probes via ping, and enforces cascades", async () => {
     const env = parseEnv({ NODE_ENV: "test", DATABASE_URL: ":memory:" });
     const { db, client, ping, close } = createDb(env);
 
@@ -21,41 +22,112 @@ describe("database kernel", () => {
     await expect(ping()).resolves.toBeUndefined();
 
     const tables = await client.execute(
-      "SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('__drizzle_migrations', 'user', 'session', 'account', 'verification', 'completion') ORDER BY name",
+      "SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('__drizzle_migrations', 'user', 'session', 'account', 'verification', 'path', 'chapter', 'step', 'resource', 'completion') ORDER BY name",
     );
     expect(tables.rows.map(row => row.name)).toEqual([
       "__drizzle_migrations",
       "account",
+      "chapter",
       "completion",
+      "path",
+      "resource",
       "session",
+      "step",
       "user",
       "verification",
     ]);
 
-    const completionColumns = await client.execute("PRAGMA table_info('completion')");
-    expect(completionColumns.rows.map(row => row.name)).toEqual([
-      "step_id",
-      "completed_at",
-      "created_at",
-    ]);
-
-    const userColumns = await client.execute("PRAGMA table_info('user')");
-    const userColNames = userColumns.rows.map(row => row.name);
-    expect(userColNames).toEqual(expect.arrayContaining([
+    const pathColumns = await client.execute("PRAGMA table_info('path')");
+    expect(pathColumns.rows.map(row => row.name)).toEqual([
       "id",
-      "email",
-      "email_verified",
+      "learner_id",
+      "title",
+      "description",
+      "status",
       "created_at",
       "updated_at",
-    ]));
+    ]);
 
-    const sessionColumns = await client.execute("PRAGMA table_info('session')");
-    expect(sessionColumns.rows.map(row => row.name)).toEqual(expect.arrayContaining([
+    const chapterColumns = await client.execute("PRAGMA table_info('chapter')");
+    expect(chapterColumns.rows.map(row => row.name)).toEqual([
       "id",
-      "token",
-      "user_id",
-      "expires_at",
-    ]));
+      "path_id",
+      "order_index",
+      "title",
+      "description",
+    ]);
+
+    const stepColumns = await client.execute("PRAGMA table_info('step')");
+    expect(stepColumns.rows.map(row => row.name)).toEqual([
+      "id",
+      "chapter_id",
+      "order_index",
+      "title",
+      "study_brief_markdown",
+      "xp",
+      "completion_mode",
+    ]);
+
+    const resourceColumns = await client.execute("PRAGMA table_info('resource')");
+    expect(resourceColumns.rows.map(row => row.name)).toEqual([
+      "id",
+      "step_id",
+      "order_index",
+      "title",
+      "url",
+      "kind",
+    ]);
+
+    const completionColumns = await client.execute("PRAGMA table_info('completion')");
+    expect(completionColumns.rows.map(row => row.name)).toEqual([
+      "learner_id",
+      "step_id",
+      "method",
+      "completed_at",
+    ]);
+
+    // Verify cascade deletion from path -> chapter -> step -> resource + completion
+    const [learner] = await db.insert(user).values({
+      name: "Cascade Learner",
+      email: "cascade@example.com",
+    }).returning();
+    const [insertedPath] = await db.insert(pathTable).values({
+      learnerId: learner.id,
+      title: "Cascade Path",
+      description: "Test",
+    }).returning();
+    const [insertedChapter] = await db.insert(chapter).values({
+      pathId: insertedPath.id,
+      orderIndex: 0,
+      title: "Chapter 1",
+    }).returning();
+    const [insertedStep] = await db.insert(step).values({
+      chapterId: insertedChapter.id,
+      orderIndex: 0,
+      title: "Step 1",
+      studyBriefMarkdown: "Brief",
+      xp: 50,
+      completionMode: "quiz",
+    }).returning();
+    await db.insert(resource).values({
+      stepId: insertedStep.id,
+      orderIndex: 0,
+      title: "Docs",
+      url: "https://example.com/docs",
+      kind: "docs",
+    });
+    await db.insert(completion).values({
+      learnerId: learner.id,
+      stepId: insertedStep.id,
+      method: "manual",
+      completedAt: new Date("2026-11-19T12:00:00.000Z"),
+    });
+
+    await db.delete(pathTable).where(eq(pathTable.id, insertedPath.id));
+    expect(await db.select().from(chapter)).toHaveLength(0);
+    expect(await db.select().from(step)).toHaveLength(0);
+    expect(await db.select().from(resource)).toHaveLength(0);
+    expect(await db.select().from(completion)).toHaveLength(0);
 
     await close();
     await expect(ping()).rejects.toThrow();

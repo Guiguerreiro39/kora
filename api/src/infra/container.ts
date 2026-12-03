@@ -8,9 +8,8 @@ import type { AppDatabase } from "@/infra/db/client";
 import { createLogger } from "@/core/logger";
 import { createAuthAdapter } from "@/infra/auth";
 import { createDb } from "@/infra/db/client";
-import { createDrizzleCompletionRepository } from "@/infra/db/repositories/drizzle-completion.repository";
+import { createDrizzlePathRepository } from "@/infra/db/repositories/drizzle-path.repository";
 import { MemoryRateLimiterAdapter } from "@/infra/rate-limit/memory-rate-limiter";
-import { loadRoadmap } from "@/modules/progress/domain/roadmap";
 
 export interface Container extends PlatformDeps {
   db: AppDatabase;
@@ -41,11 +40,10 @@ export async function executeCloseSteps(
 }
 
 export function createContainer(env: Env): Container {
-  const roadmap = loadRoadmap(env.ROADMAP_PATH);
   const logger = createLogger(env);
   const { db, client, ping, close: closeDb } = createDb(env);
   const { auth: betterAuth, port: auth } = createAuthAdapter(env, db);
-  const completionRepository = createDrizzleCompletionRepository(db);
+  const pathRepository = createDrizzlePathRepository(db);
   let shuttingDown = false;
   let closePromise: Promise<void> | null = null;
 
@@ -61,8 +59,7 @@ export function createContainer(env: Env): Container {
     auth,
     rateLimiter,
     betterAuth,
-    roadmap,
-    completionRepository,
+    pathRepository,
     db,
     client,
     checkDb: ping,

@@ -3,11 +3,12 @@ import { StepRow } from "@/features/progress/ui/step-row";
 import type { StepView } from "@/shared/api/generated/models/stepView";
 
 export interface ThenListProps {
+  pathId: string;
   steps: StepView[];
   remainingLabel: string | null;
 }
 
-export function ThenList({ steps, remainingLabel }: ThenListProps) {
+export function ThenList({ pathId, steps, remainingLabel }: ThenListProps) {
   const headingId = React.useId();
 
   if (steps.length === 0) {
@@ -27,7 +28,7 @@ export function ThenList({ steps, remainingLabel }: ThenListProps) {
       </h2>
       <ul className="list-none p-0">
         {steps.map((step) => (
-          <StepRow key={step.id} fromHome step={step} />
+          <StepRow key={step.id} fromHome pathId={pathId} step={step} />
         ))}
       </ul>
     </section>

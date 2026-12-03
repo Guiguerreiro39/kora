@@ -1,17 +1,20 @@
-import type { Roadmap } from "../src/modules/progress/domain/roadmap";
-import type { CompletionRepository } from "../src/modules/progress/progress.repository";
+import type { PathRepository } from "../src/modules/paths/paths.repository";
 
 import { createApp } from "../src/app";
 import { createLogger } from "../src/core/logger";
 import { parseEnv } from "../src/env";
 import { MemoryRateLimiterAdapter } from "../src/infra/rate-limit/memory-rate-limiter";
 
-const stubRoadmap = { phases: [], badges: [] } as Roadmap;
-
-const stubCompletionRepository: CompletionRepository = {
-  list: async () => [],
-  upsert: async () => {},
-  remove: async () => {},
+const stubPathRepository: PathRepository = {
+  listByLearner: async () => [],
+  findByIdForLearner: async () => null,
+  findStepForLearner: async () => null,
+  create: async () => {
+    throw new Error("Not implemented");
+  },
+  listCompletionsByLearner: async () => [],
+  upsertCompletion: async () => {},
+  removeCompletion: async () => {},
 };
 
 const env = parseEnv({
@@ -32,8 +35,7 @@ const app = createApp({
   rateLimiter: new MemoryRateLimiterAdapter(),
   checkDb: async () => {},
   isShuttingDown: () => false,
-  roadmap: stubRoadmap,
-  completionRepository: stubCompletionRepository,
+  pathRepository: stubPathRepository,
 });
 
 const response = await app.request("/doc");

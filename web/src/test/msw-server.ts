@@ -1,6 +1,6 @@
 import { HttpResponse, http } from "msw";
 import { setupServer } from "msw/node";
-import { progressFixture } from "@/test/fixtures/progress.fixture";
+import { defaultPathListFixture, progressFixture } from "@/test/fixtures/progress.fixture";
 
 export interface TestAuthUser {
   id: string;
@@ -12,8 +12,15 @@ export interface TestAuthUser {
 
 const API_BASE = "http://localhost:9999";
 
-function progressHandler() {
-  return HttpResponse.json(progressFixture);
+function pathsListHandler() {
+  return HttpResponse.json(defaultPathListFixture);
+}
+
+function pathDetailHandler({ params }: { params: { pathId?: string | readonly string[] } }) {
+  if (String(params.pathId) === progressFixture.path.id) {
+    return HttpResponse.json(progressFixture);
+  }
+  return honoErrorResponse(404, "NOT_FOUND", "Unknown path");
 }
 
 function defaultAuthConfigHandler() {
@@ -25,10 +32,14 @@ export const defaultHandlers = [
   http.get("http://localhost:3000/api/auth/config", defaultAuthConfigHandler),
   http.get("http://localhost:3001/api/auth/config", defaultAuthConfigHandler),
   http.get("/api/auth/config", defaultAuthConfigHandler),
-  http.get(`${API_BASE}/api/v1/progress`, progressHandler),
-  http.get("http://localhost:3000/api/v1/progress", progressHandler),
-  http.get("http://localhost:3001/api/v1/progress", progressHandler),
-  http.get("/api/v1/progress", progressHandler),
+  http.get(`${API_BASE}/api/v1/paths`, pathsListHandler),
+  http.get("http://localhost:3000/api/v1/paths", pathsListHandler),
+  http.get("http://localhost:3001/api/v1/paths", pathsListHandler),
+  http.get("/api/v1/paths", pathsListHandler),
+  http.get(`${API_BASE}/api/v1/paths/:pathId`, pathDetailHandler),
+  http.get("http://localhost:3000/api/v1/paths/:pathId", pathDetailHandler),
+  http.get("http://localhost:3001/api/v1/paths/:pathId", pathDetailHandler),
+  http.get("/api/v1/paths/:pathId", pathDetailHandler),
   http.get("http://localhost:3000/*.css", () => {
     return new HttpResponse("", { headers: { "content-type": "text/css" } });
   }),

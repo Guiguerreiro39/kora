@@ -1,10 +1,10 @@
 import { Progress } from "radix-ui";
 import * as React from "react";
-import type { ProgressTotals } from "@/shared/api/generated/models/progressTotals";
+import type { PathTotals } from "@/shared/api/generated/models/pathTotals";
 import { cn } from "@/shared/lib/utils";
 
 export interface RoadmapSummaryProps {
-  totals: ProgressTotals;
+  totals: PathTotals;
   className?: string;
 }
 
@@ -16,7 +16,7 @@ export function RoadmapSummary({ totals, className }: RoadmapSummaryProps) {
     <section aria-labelledby={headingId} className={cn("wide:hidden mt-8", className)}>
       <div className="border-rule flex items-baseline gap-2 border-b pb-2">
         <h2 className="text-ink text-base font-semibold tracking-[-0.01em]" id={headingId}>
-          Roadmap
+          Path
         </h2>
         <span className="text-pencil text-sm font-normal tracking-normal">
           <span className="font-mono font-medium tracking-normal tabular-nums">
@@ -26,7 +26,7 @@ export function RoadmapSummary({ totals, className }: RoadmapSummaryProps) {
         </span>
       </div>
       <Progress.Root
-        aria-label="Roadmap progress"
+        aria-label="Path progress"
         className="bg-rule mt-3 h-1 overflow-hidden rounded-[2px]"
         max={100}
         value={percent}
@@ -35,7 +35,7 @@ export function RoadmapSummary({ totals, className }: RoadmapSummaryProps) {
       </Progress.Root>
       <p className="text-graphite mt-2 text-sm text-pretty">
         <span className="font-mono font-medium tracking-normal tabular-nums">{totals.xp}</span> XP
-        so far.
+        in this Path.
       </p>
     </section>
   );

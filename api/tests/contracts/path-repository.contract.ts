@@ -1,0 +1,157 @@
+import type { PathRepository } from "@/modules/paths/paths.repository";
+import { afterEach, describe, expect, it } from "vitest";
+
+export interface PathRepositoryHarness {
+  repo: PathRepository;
+  createLearner: (email: string) => Promise<string>;
+  cleanup: () => Promise<void>;
+}
+
+export function definePathRepositoryContract(
+  name: string,
+  createHarness: () => Promise<PathRepositoryHarness>,
+): void {
+  describe(`PathRepository contract (${name})`, () => {
+    const cleanups: Array<() => Promise<void>> = [];
+
+    afterEach(async () => {
+      while (cleanups.length > 0) {
+        await cleanups.pop()?.();
+      }
+    });
+
+    async function setup() {
+      const harness = await createHarness();
+      cleanups.push(harness.cleanup);
+      return harness;
+    }
+
+    it("creates and reads a Path with ordered Chapters, Steps, and Resources isolated by learnerId", async () => {
+      const { repo, createLearner } = await setup();
+      const learnerA = await createLearner("a@example.com");
+      const learnerB = await createLearner("b@example.com");
+
+      const created = await repo.create({
+        learnerId: learnerA,
+        title: "AppSec",
+        description: "Security track",
+        chapters: [
+          {
+            orderIndex: 1,
+            title: "Chapter 2",
+            description: "Second",
+            steps: [
+              {
+                orderIndex: 0,
+                title: "Step 2.1",
+                studyBriefMarkdown: "Brief 2.1",
+                xp: 100,
+                completionMode: "manual",
+                resources: [],
+              },
+            ],
+          },
+          {
+            orderIndex: 0,
+            title: "Chapter 1",
+            description: "First",
+            steps: [
+              {
+                orderIndex: 1,
+                title: "Step 1.2",
+                studyBriefMarkdown: "Brief 1.2",
+                xp: 50,
+                completionMode: "quiz",
+                resources: [],
+              },
+              {
+                orderIndex: 0,
+                title: "Step 1.1",
+                studyBriefMarkdown: "Brief 1.1",
+                xp: 50,
+                completionMode: "quiz",
+                resources: [
+                  { orderIndex: 1, title: "Second Resource", url: "https://example.com/2", kind: "docs" },
+                  { orderIndex: 0, title: "First Resource", url: "https://example.com/1", kind: "lab" },
+                ],
+              },
+            ],
+          },
+        ],
+      });
+
+      const foundForA = await repo.findByIdForLearner(learnerA, created.id);
+      expect(foundForA).not.toBeNull();
+      expect(foundForA?.chapters.map(c => c.title)).toEqual(["Chapter 1", "Chapter 2"]);
+      expect(foundForA?.chapters[0].steps.map(s => s.title)).toEqual(["Step 1.1", "Step 1.2"]);
+      expect(foundForA?.chapters[0].steps[0].resources.map(r => r.title)).toEqual([
+        "First Resource",
+        "Second Resource",
+      ]);
+
+      // Cross-learner isolation
+      expect(await repo.findByIdForLearner(learnerB, created.id)).toBeNull();
+      expect(await repo.listByLearner(learnerB)).toEqual([]);
+
+      const stepId = foundForA!.chapters[0].steps[0].id;
+      expect(await repo.findStepForLearner(learnerA, stepId)).toEqual({
+        stepId,
+        chapterId: foundForA!.chapters[0].id,
+        pathId: created.id,
+        learnerId: learnerA,
+        completionMode: "quiz",
+      });
+      expect(await repo.findStepForLearner(learnerB, stepId)).toBeNull();
+    });
+
+    it("stores, updates, lists, and deletes completions strictly scoped to learnerId", async () => {
+      const { repo, createLearner } = await setup();
+      const learnerA = await createLearner("ca@example.com");
+      const learnerB = await createLearner("cb@example.com");
+
+      const pathA = await repo.create({
+        learnerId: learnerA,
+        title: "Path A",
+        description: "",
+        chapters: [
+          {
+            orderIndex: 0,
+            title: "Ch 1",
+            description: "",
+            steps: [
+              {
+                orderIndex: 0,
+                title: "St 1",
+                studyBriefMarkdown: "Brief",
+                xp: 50,
+                completionMode: "manual",
+                resources: [],
+              },
+            ],
+          },
+        ],
+      });
+
+      const stepA = pathA.chapters[0].steps[0].id;
+      const firstAt = new Date("2026-11-10T10:00:00.000Z");
+      const updatedAt = new Date("2026-11-12T10:00:00.000Z");
+
+      await repo.upsertCompletion(learnerA, stepA, firstAt, "manual");
+      expect(await repo.listCompletionsByLearner(learnerA)).toEqual([
+        { learnerId: learnerA, stepId: stepA, method: "manual", completedAt: firstAt },
+      ]);
+      expect(await repo.listCompletionsByLearner(learnerB)).toEqual([]);
+
+      await repo.upsertCompletion(learnerA, stepA, updatedAt, "override");
+      expect(await repo.listCompletionsByLearner(learnerA)).toEqual([
+        { learnerId: learnerA, stepId: stepA, method: "override", completedAt: updatedAt },
+      ]);
+
+      await repo.removeCompletion(learnerB, stepA);
+      expect(await repo.listCompletionsByLearner(learnerA)).toHaveLength(1);
+
+      await repo.removeCompletion(learnerA, stepA);
+      expect(await repo.listCompletionsByLearner(learnerA)).toEqual([]);
+    });
+  });
+}

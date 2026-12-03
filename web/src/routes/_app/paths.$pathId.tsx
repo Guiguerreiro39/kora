@@ -1,0 +1,23 @@
+import { createFileRoute, Outlet } from "@tanstack/react-router";
+import { PathTabs } from "@/features/progress/ui/path-tabs";
+import { getGetApiV1PathsPathIdQueryOptions } from "@/shared/api/generated/endpoints";
+
+export const Route = createFileRoute("/_app/paths/$pathId")({
+  loader: ({ context, params }) => {
+    if (typeof window !== "undefined") {
+      void context.queryClient.prefetchQuery(getGetApiV1PathsPathIdQueryOptions(params.pathId));
+    }
+  },
+  component: PathLayoutRoute,
+});
+
+function PathLayoutRoute() {
+  const { pathId } = Route.useParams();
+
+  return (
+    <div className="min-w-0">
+      <PathTabs pathId={pathId} />
+      <Outlet />
+    </div>
+  );
+}

@@ -4,7 +4,7 @@ import { defineContract, useEffectMutation, useEffectQuery } from "@/shared/api/
 import {
   getGetApiV1MeQueryKey,
   getGetApiV1MeQueryOptions,
-  getGetApiV1ProgressQueryKey,
+  getGetApiV1PathsQueryKey,
   patchApiV1Me,
 } from "@/shared/api/generated/endpoints";
 import { GetApiV1Me200Response, PatchApiV1Me200Response } from "@/shared/api/generated/schemas";
@@ -35,7 +35,12 @@ export function useUpdateLearnerTimezone() {
         queryClient.setQueryData(getGetApiV1MeQueryKey(), updated);
         await Promise.all([
           invalidateAuthSession(queryClient),
-          queryClient.invalidateQueries({ queryKey: getGetApiV1ProgressQueryKey() }),
+          queryClient.invalidateQueries({ queryKey: getGetApiV1PathsQueryKey() }),
+          queryClient.invalidateQueries({
+            predicate: (query) =>
+              typeof query.queryKey[0] === "string" &&
+              query.queryKey[0].startsWith("/api/v1/paths/"),
+          }),
         ]);
       },
     },

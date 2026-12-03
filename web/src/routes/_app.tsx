@@ -2,7 +2,7 @@ import { createFileRoute, Outlet, redirect } from "@tanstack/react-router";
 import { authSessionQueryOptions } from "@/features/auth/api/session";
 import { SessionFeedbackProvider } from "@/features/progress/model/session-feedback";
 import { CompletionHud } from "@/features/progress/ui/completion-hud";
-import { getGetApiV1ProgressQueryOptions } from "@/shared/api/generated/endpoints";
+import { getGetApiV1PathsQueryOptions } from "@/shared/api/generated/endpoints";
 import { AppShell } from "@/shared/ui/app-shell";
 
 export const Route = createFileRoute("/_app")({
@@ -24,7 +24,7 @@ export const Route = createFileRoute("/_app")({
   },
   loader: ({ context }) => {
     if (typeof window !== "undefined") {
-      void context.queryClient.prefetchQuery(getGetApiV1ProgressQueryOptions());
+      void context.queryClient.prefetchQuery(getGetApiV1PathsQueryOptions());
     }
   },
   component: AppLayout,

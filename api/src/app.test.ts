@@ -1,5 +1,4 @@
-import type { Roadmap } from "@/modules/progress/domain/roadmap";
-import type { CompletionRepository } from "@/modules/progress/progress.repository";
+import type { PathRepository } from "@/modules/paths/paths.repository";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { Writable } from "node:stream";
@@ -14,11 +13,16 @@ import { parseEnv } from "@/env";
 import { MemoryRateLimiterAdapter } from "@/infra/rate-limit/memory-rate-limiter";
 import { createTestApp } from "../tests/helpers/test-app";
 
-const stubRoadmap: Roadmap = { phases: [], badges: [] };
-const stubCompletionRepository: CompletionRepository = {
-  list: async () => [],
-  upsert: async () => {},
-  remove: async () => {},
+const stubPathRepository: PathRepository = {
+  listByLearner: async () => [],
+  findByIdForLearner: async () => null,
+  findStepForLearner: async () => null,
+  create: async () => {
+    throw new Error("Not implemented");
+  },
+  listCompletionsByLearner: async () => [],
+  upsertCompletion: async () => {},
+  removeCompletion: async () => {},
 };
 
 function collectTsFiles(dir: string): string[] {
@@ -123,8 +127,7 @@ describe("createApp global middleware stack", () => {
         handler: async () => new Response("Not implemented", { status: 501 }),
       },
       rateLimiter: new MemoryRateLimiterAdapter(),
-      roadmap: stubRoadmap,
-      completionRepository: stubCompletionRepository,
+      pathRepository: stubPathRepository,
       checkDb: () => new Promise(() => {}),
       isShuttingDown: () => false,
     });
@@ -202,8 +205,7 @@ describe("createApp global middleware stack", () => {
         }),
       },
       rateLimiter: new MemoryRateLimiterAdapter(),
-      roadmap: stubRoadmap,
-      completionRepository: stubCompletionRepository,
+      pathRepository: stubPathRepository,
       checkDb: async () => {},
       isShuttingDown: () => false,
     });

@@ -36,7 +36,7 @@ export function HomeSkeleton() {
           </li>
         ))}
       </ul>
-      <span className="sr-only">Loading your Roadmap</span>
+      <span className="sr-only">Loading your Path</span>
     </div>
   );
 }

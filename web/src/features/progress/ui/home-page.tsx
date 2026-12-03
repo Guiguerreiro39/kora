@@ -3,12 +3,12 @@ import { useAuthSession } from "@/features/auth/api/session";
 import { UnlockBand } from "@/features/badges/ui/unlock-band";
 import {
   isEmptyHome,
-  isRoadmapComplete,
-  selectCurrentPhase,
+  isPathComplete,
+  selectChapterLede,
+  selectCurrentChapter,
   selectCurrentStep,
   selectFirstStep,
-  selectPhaseLede,
-  selectRemainingInPhaseLabel,
+  selectRemainingInChapterLabel,
   selectThenSteps,
 } from "@/features/progress/model/selectors";
 import { useSessionFeedback } from "@/features/progress/model/session-feedback";
@@ -22,7 +22,7 @@ import { SegmentedProgress } from "@/features/progress/ui/segmented-progress";
 import { StepRow } from "@/features/progress/ui/step-row";
 import { ThenList } from "@/features/progress/ui/then-list";
 import { StreakSection } from "@/features/streak/ui/streak-section";
-import { useGetApiV1Progress } from "@/shared/api/generated/endpoints";
+import { useGetApiV1PathsPathId } from "@/shared/api/generated/endpoints";
 
 const SKELETON_DELAY_MS = 300;
 const MAIN_COLUMN_CLASS = "max-w-[var(--column)] min-w-0 flex-1";
@@ -48,18 +48,24 @@ function useDelayedPending(isPending: boolean, delayMs: number): boolean {
   return isPending && visible;
 }
 
-export function HomePage() {
+export interface HomePageProps {
+  pathId: string;
+}
+
+export function HomePage({ pathId }: HomePageProps) {
   const { user } = useAuthSession();
   const timeZone = user?.timezone ?? "UTC";
-  const { data: progress, isError, isPending, refetch } = useGetApiV1Progress();
+  const { data: progress, isError, isPending, refetch } = useGetApiV1PathsPathId(pathId);
   const { justId, clearJust, unlockedBadgeIds } = useSessionFeedback();
   const showSkeleton = useDelayedPending(isPending, SKELETON_DELAY_MS);
 
   React.useEffect(() => {
+    void pathId;
+    clearJust();
     return () => {
       clearJust();
     };
-  }, [clearJust]);
+  }, [clearJust, pathId]);
 
   if (isError) {
     return (
@@ -79,86 +85,95 @@ export function HomePage() {
 
   const unlockedBadges = progress.badges.filter((badge) => unlockedBadgeIds.includes(badge.id));
 
-  if (isRoadmapComplete(progress)) {
+  if (isPathComplete(progress)) {
     return (
-      <>
+      <div className="flex gap-12">
         <main className={MAIN_COLUMN_CLASS}>
-          <UnlockBand badges={unlockedBadges} phases={progress.phases} />
+          <UnlockBand badges={unlockedBadges} chapters={progress.chapters} pathId={pathId} />
           <h1 className="text-ink text-xl font-semibold tracking-[-0.02em] text-balance md:text-2xl">
-            Roadmap complete
+            Path complete
           </h1>
           <RoadmapSummary totals={progress.totals} />
         </main>
         <Ledger
           badges={progress.badges}
+          learnerTotals={progress.learnerTotals}
           streak={progress.streak}
           timeZone={timeZone}
           totals={progress.totals}
         />
-      </>
+      </div>
     );
   }
 
   if (isEmptyHome(progress)) {
     return (
-      <>
+      <div className="flex gap-12">
         <main className={MAIN_COLUMN_CLASS}>
-          <EmptyHome firstStep={selectFirstStep(progress)} />
+          <EmptyHome firstStep={selectFirstStep(progress)} pathId={pathId} />
         </main>
         <Ledger
           badges={progress.badges}
+          learnerTotals={progress.learnerTotals}
           streak={progress.streak}
           timeZone={timeZone}
           totals={progress.totals}
         />
-      </>
+      </div>
     );
   }
 
-  const phase = selectCurrentPhase(progress);
+  const chapter = selectCurrentChapter(progress);
   const currentStep = selectCurrentStep(progress);
-  const lede = selectPhaseLede(progress);
+  const lede = selectChapterLede(progress);
   const thenSteps = selectThenSteps(progress);
-  const remainingLabel = selectRemainingInPhaseLabel(progress);
+  const remainingLabel = selectRemainingInChapterLabel(progress);
 
-  if (!phase || !currentStep) {
+  if (!chapter || !currentStep) {
     return null;
   }
 
   const justStep = justId
-    ? phase.steps.find((step) => step.id === justId && step.completedAt !== null)
+    ? chapter.steps.find((step) => step.id === justId && step.completedAt !== null)
     : undefined;
 
   return (
-    <>
+    <div className="flex gap-12">
       <main className={MAIN_COLUMN_CLASS}>
-        <UnlockBand badges={unlockedBadges} phases={progress.phases} />
+        <UnlockBand badges={unlockedBadges} chapters={progress.chapters} pathId={pathId} />
         <h1 className="text-ink text-xl font-semibold tracking-[-0.02em] text-balance md:text-2xl">
-          {phase.title}
+          {chapter.title}
         </h1>
         {lede ? <p className="text-graphite mt-1 text-pretty">{lede}</p> : null}
         <SegmentedProgress
-          done={phase.done}
-          growIndex={justStep ? phase.done - 1 : undefined}
-          label={`Phase ${phase.number} progress`}
-          total={phase.total}
+          done={chapter.done}
+          growIndex={justStep ? chapter.done - 1 : undefined}
+          label={`Chapter ${chapter.number} progress`}
+          total={chapter.total}
         />
         {justStep ? (
           <ul className="mt-4 list-none p-0">
-            <StepRow key={justStep.id} state="just" step={justStep} timeZone={timeZone} />
+            <StepRow
+              key={justStep.id}
+              pathId={pathId}
+              state="just"
+              step={justStep}
+              timeZone={timeZone}
+            />
           </ul>
         ) : null}
-        <NextStep phaseTotal={phase.total} step={currentStep} />
-        <ThenList remainingLabel={remainingLabel} steps={thenSteps} />
+        <NextStep chapterTotal={chapter.total} pathId={pathId} step={currentStep} />
+        <ThenList pathId={pathId} remainingLabel={remainingLabel} steps={thenSteps} />
         <StreakSection streak={progress.streak} timeZone={timeZone} />
         <RoadmapSummary totals={progress.totals} />
       </main>
       <Ledger
         badges={progress.badges}
+        learnerTotals={progress.learnerTotals}
         streak={progress.streak}
         timeZone={timeZone}
         totals={progress.totals}
       />
-    </>
+    </div>
   );
 }

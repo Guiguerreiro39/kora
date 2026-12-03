@@ -1,12 +1,9 @@
-import type { StepId } from "@/modules/progress/domain/roadmap";
 import { EventEmitter } from "node:events";
-import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { parseEnv } from "@/env";
 import { startApiRuntime } from "@/index";
 import { createContainer } from "@/infra/container";
-import { migrateDatabase } from "@/infra/db/migrate";
 
 function createTestProcessTarget() {
   const emitter = new EventEmitter();
@@ -110,10 +107,8 @@ describe("api process lifecycle and drain order (src/index.ts)", () => {
       await origContainerClose();
     });
 
-    // Signal shutdown
     proc.emitter.emit("SIGTERM", "SIGTERM");
 
-    // Immediately: /ready returns 503 because isShuttingDown() is true during SHUTDOWN_DRAIN_DELAY_MS.
     expect(container.isShuttingDown?.()).toBe(true);
     const readyDuringDelay = await runtime.app.request("/ready");
     expect(readyDuringDelay.status).toBe(503);
@@ -125,7 +120,6 @@ describe("api process lifecycle and drain order (src/index.ts)", () => {
     });
     expect(server.close).not.toHaveBeenCalled();
 
-    // Advance past SHUTDOWN_DRAIN_DELAY_MS
     await vi.advanceTimersByTimeAsync(50);
 
     await vi.waitFor(() => {
@@ -152,9 +146,7 @@ describe("api process lifecycle and drain order (src/index.ts)", () => {
     const container = createContainer(env);
     const proc = createTestProcessTarget();
     const server = createFakeServer();
-    server.close = vi.fn(() => {
-      // Simulate hung HTTP connection keeping server.close pending
-    });
+    server.close = vi.fn(() => {});
 
     const runtime = await startApiRuntime({
       env,
@@ -207,213 +199,5 @@ describe("api process lifecycle and drain order (src/index.ts)", () => {
     expect(serverFatal).toHaveBeenCalledTimes(1);
     expect(serverClose).toHaveBeenCalledTimes(1);
     expect(serverContainer.client.closed).toBe(true);
-  });
-
-  it("refuses to boot with exit 1 and a readable error when the Roadmap file is invalid", async () => {
-    const env = parseEnv({
-      NODE_ENV: "test",
-      DATABASE_URL: ":memory:",
-      LOG_LEVEL: "silent",
-      PORT: 0,
-      ROADMAP_PATH: path.join(
-        process.cwd(),
-        "src/modules/progress/domain/__fixtures__/invalid-roadmap.json",
-      ),
-    });
-    const proc = createTestProcessTarget();
-    const stderrSpy = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
-
-    try {
-      await expect(
-        startApiRuntime({
-          env,
-          processTarget: proc.target,
-          serveFn: () => createFakeServer(),
-        }),
-      ).rejects.toThrow();
-
-      expect(proc.exit).toHaveBeenCalledWith(1);
-      const output = stderrSpy.mock.calls.map(([chunk]) => String(chunk)).join("");
-      expect(output).toContain("phases.0.steps.0.xp");
-    }
-    finally {
-      stderrSpy.mockRestore();
-    }
-  });
-
-  it("warns once at boot with orphaned Completion Step ids not in the Roadmap", async () => {
-    const env = parseEnv({
-      NODE_ENV: "test",
-      DATABASE_URL: ":memory:",
-      LOG_LEVEL: "silent",
-      PORT: 0,
-    });
-    const container = createContainer(env);
-    await migrateDatabase(container.db);
-    const completedAt = new Date("2026-01-15T10:00:00.000Z");
-    await container.completionRepository.upsert("apprentice-sql-injection" as StepId, completedAt);
-    await container.completionRepository.upsert("gone-from-roadmap" as StepId, completedAt);
-
-    const warnSpy = vi.spyOn(container.logger, "warn");
-    const proc = createTestProcessTarget();
-    const server = createFakeServer();
-
-    const runtime = await startApiRuntime({
-      env,
-      container,
-      processTarget: proc.target,
-      serveFn: (_opts, onListen) => {
-        onListen?.({ port: 9999 });
-        return server;
-      },
-    });
-    cleanups.push(async () => {
-      runtime.lifecycle.dispose();
-      await container.close();
-    });
-
-    expect(warnSpy).toHaveBeenCalledTimes(1);
-    expect(warnSpy).toHaveBeenCalledWith("orphaned completions: [gone-from-roadmap]");
-  });
-
-  it("logs multiple orphaned Completion Step ids in first-seen repository order", async () => {
-    const env = parseEnv({
-      NODE_ENV: "test",
-      DATABASE_URL: ":memory:",
-      LOG_LEVEL: "silent",
-      PORT: 0,
-    });
-    const container = createContainer(env);
-    await migrateDatabase(container.db);
-    const completedAt = new Date("2026-01-15T10:00:00.000Z");
-    await container.completionRepository.upsert("gone-b" as StepId, completedAt);
-    await container.completionRepository.upsert("gone-a" as StepId, completedAt);
-
-    const warnSpy = vi.spyOn(container.logger, "warn");
-    const proc = createTestProcessTarget();
-    const server = createFakeServer();
-
-    const runtime = await startApiRuntime({
-      env,
-      container,
-      processTarget: proc.target,
-      serveFn: (_opts, onListen) => {
-        onListen?.({ port: 9999 });
-        return server;
-      },
-    });
-    cleanups.push(async () => {
-      runtime.lifecycle.dispose();
-      await container.close();
-    });
-
-    expect(warnSpy).toHaveBeenCalledTimes(1);
-    expect(warnSpy).toHaveBeenCalledWith("orphaned completions: [gone-b, gone-a]");
-  });
-
-  it("does not log an orphaned-completions warning when there are no Completions", async () => {
-    const env = parseEnv({
-      NODE_ENV: "test",
-      DATABASE_URL: ":memory:",
-      LOG_LEVEL: "silent",
-      PORT: 0,
-    });
-    const container = createContainer(env);
-    await migrateDatabase(container.db);
-
-    const warnSpy = vi.spyOn(container.logger, "warn");
-    const proc = createTestProcessTarget();
-    const server = createFakeServer();
-
-    const runtime = await startApiRuntime({
-      env,
-      container,
-      processTarget: proc.target,
-      serveFn: (_opts, onListen) => {
-        onListen?.({ port: 9999 });
-        return server;
-      },
-    });
-    cleanups.push(async () => {
-      runtime.lifecycle.dispose();
-      await container.close();
-    });
-
-    const orphanWarnings = warnSpy.mock.calls.filter(args =>
-      args.some(arg => typeof arg === "string" && arg.startsWith("orphaned completions:")),
-    );
-    expect(orphanWarnings).toEqual([]);
-  });
-
-  it("does not log an orphaned-completions warning when all Completions belong to the Roadmap", async () => {
-    const env = parseEnv({
-      NODE_ENV: "test",
-      DATABASE_URL: ":memory:",
-      LOG_LEVEL: "silent",
-      PORT: 0,
-    });
-    const container = createContainer(env);
-    await migrateDatabase(container.db);
-    const completedAt = new Date("2026-01-15T10:00:00.000Z");
-    await container.completionRepository.upsert("apprentice-sql-injection" as StepId, completedAt);
-    await container.completionRepository.upsert("apprentice-authentication" as StepId, completedAt);
-
-    const warnSpy = vi.spyOn(container.logger, "warn");
-    const proc = createTestProcessTarget();
-    const server = createFakeServer();
-
-    const runtime = await startApiRuntime({
-      env,
-      container,
-      processTarget: proc.target,
-      serveFn: (_opts, onListen) => {
-        onListen?.({ port: 9999 });
-        return server;
-      },
-    });
-    cleanups.push(async () => {
-      runtime.lifecycle.dispose();
-      await container.close();
-    });
-
-    const orphanWarnings = warnSpy.mock.calls.filter(args =>
-      args.some(arg => typeof arg === "string" && arg.startsWith("orphaned completions:")),
-    );
-    expect(orphanWarnings).toEqual([]);
-  });
-
-  it("warns with the error and keeps booting when the Completions cannot be listed", async () => {
-    const env = parseEnv({
-      NODE_ENV: "test",
-      DATABASE_URL: ":memory:",
-      LOG_LEVEL: "silent",
-      PORT: 0,
-    });
-    const container = createContainer(env);
-
-    const warnSpy = vi.spyOn(container.logger, "warn");
-    const proc = createTestProcessTarget();
-    const server = createFakeServer();
-
-    const runtime = await startApiRuntime({
-      env,
-      container,
-      processTarget: proc.target,
-      serveFn: (_opts, onListen) => {
-        onListen?.({ port: 9999 });
-        return server;
-      },
-    });
-    cleanups.push(async () => {
-      runtime.lifecycle.dispose();
-      await container.close();
-    });
-
-    expect(runtime.server).toBe(server);
-    expect(warnSpy).toHaveBeenCalledTimes(1);
-    expect(warnSpy).toHaveBeenCalledWith(
-      expect.objectContaining({ err: expect.any(Error) }),
-      "could not check for orphaned completions",
-    );
   });
 });

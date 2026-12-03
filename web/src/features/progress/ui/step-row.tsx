@@ -14,6 +14,7 @@ import { cn } from "@/shared/lib/utils";
 export type StepRowState = "todo" | "cur" | "done" | "just";
 
 export interface StepRowProps {
+  pathId: string;
   step: StepView;
   state?: StepRowState;
   fromHome?: boolean;
@@ -28,12 +29,13 @@ function formatCurrentMeta(resourceCount: number): string {
 }
 
 export function StepRow({
+  pathId,
   step,
   state = "todo",
   fromHome = false,
   timeZone = DEFAULT_TIME_ZONE,
 }: StepRowProps) {
-  const { tick, untick, retry } = useCompletionActions();
+  const { tick, untick, retry } = useCompletionActions(pathId);
   const { failure } = useSessionFeedback();
   const isSaving = useIsStepSaving(step.id);
   const checkboxRef = React.useRef<HTMLButtonElement>(null);
@@ -121,7 +123,7 @@ export function StepRow({
             {step.resources.length > 0 ? (
               <ul className="mt-2 mr-3 list-none p-0">
                 {step.resources.map((resource) => (
-                  <ResourceLine key={resource.url} resource={resource} />
+                  <ResourceLine key={resource.id} resource={resource} />
                 ))}
               </ul>
             ) : (

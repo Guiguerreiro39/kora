@@ -3,13 +3,15 @@ import type { AppAuth } from "@/infra/auth";
 import type { AppDatabase } from "@/infra/db/client";
 import { realpathSync } from "node:fs";
 import { pathToFileURL } from "node:url";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 
 import { createLogger } from "@/core/logger";
 import { loadEnv } from "@/env";
 import { createBetterAuth } from "@/infra/auth";
 import { createDb } from "@/infra/db/client";
-import { user as userTable } from "@/infra/db/schema";
+import { createDrizzlePathRepository } from "@/infra/db/repositories/drizzle-path.repository";
+import { path as pathTable, user as userTable } from "@/infra/db/schema";
+import { APPSEC_SEED_PATH_TITLE, buildAppSecSeedPath } from "@/infra/db/seed-appsec-path";
 
 export interface SeedLearnerInput {
   db: AppDatabase;
@@ -21,23 +23,46 @@ export interface SeedLearnerInput {
 export interface SeedLearnerResult {
   status: "created" | "skipped";
   email: string;
+  learnerId: string;
+  appSecPathStatus: "created" | "skipped";
 }
 
-const MISSING_CREDENTIALS_MESSAGE = "LEARNER_EMAIL and LEARNER_PASSWORD must be set to seed the Learner";
+const MISSING_CREDENTIALS_MESSAGE
+  = "LEARNER_EMAIL (or SEED_LEARNER_EMAIL) and LEARNER_PASSWORD must be set to seed the Learner";
 const KNOWN_CLI_ERROR_MESSAGES = new Set([
   MISSING_CREDENTIALS_MESSAGE,
 ]);
 
 export function requireLearnerCredentials(
-  env: Pick<Env, "LEARNER_EMAIL" | "LEARNER_PASSWORD">,
+  env: Pick<Env, "LEARNER_EMAIL" | "SEED_LEARNER_EMAIL" | "LEARNER_PASSWORD">,
 ): { email: string; password: string } {
-  if (!env.LEARNER_EMAIL || !env.LEARNER_PASSWORD) {
+  const email = env.SEED_LEARNER_EMAIL ?? env.LEARNER_EMAIL;
+  if (!email || !env.LEARNER_PASSWORD) {
     throw new Error(MISSING_CREDENTIALS_MESSAGE);
   }
   return {
-    email: env.LEARNER_EMAIL,
+    email,
     password: env.LEARNER_PASSWORD,
   };
+}
+
+async function ensureFoundingAppSecPath(
+  db: AppDatabase,
+  learnerId: string,
+): Promise<"created" | "skipped"> {
+  const existingPath = await db
+    .select({ id: pathTable.id })
+    .from(pathTable)
+    .where(and(eq(pathTable.learnerId, learnerId), eq(pathTable.title, APPSEC_SEED_PATH_TITLE)))
+    .limit(1);
+
+  if (existingPath.length > 0) {
+    return "skipped";
+  }
+
+  const repo = createDrizzlePathRepository(db);
+  await repo.create(buildAppSecSeedPath(learnerId));
+  return "created";
 }
 
 export async function seedLearner(input: SeedLearnerInput): Promise<SeedLearnerResult> {
@@ -50,19 +75,28 @@ export async function seedLearner(input: SeedLearnerInput): Promise<SeedLearnerR
     .where(eq(userTable.email, email))
     .limit(1);
 
+  let status: "created" | "skipped";
+  let learnerId: string;
+
   if (existing.length > 0) {
-    return { status: "skipped", email };
+    status = "skipped";
+    learnerId = existing[0].id;
+  }
+  else {
+    const signUp = await auth.api.signUpEmail({
+      body: {
+        email,
+        password,
+        name: "Learner",
+      },
+    });
+    status = "created";
+    learnerId = signUp.user.id;
   }
 
-  await auth.api.signUpEmail({
-    body: {
-      email,
-      password,
-      name: "Learner",
-    },
-  });
+  const appSecPathStatus = await ensureFoundingAppSecPath(db, learnerId);
 
-  return { status: "created", email };
+  return { status, email, learnerId, appSecPathStatus };
 }
 
 function isDirectCliInvocation(): boolean {
@@ -90,7 +124,7 @@ if (isDirectCliInvocation()) {
     const auth = createBetterAuth(env, db, { allowSignUp: true, bypassInviteCode: true });
     const result = await seedLearner({ db, auth, ...credentials });
     logger.info(
-      { email: result.email },
+      { email: result.email, appSecPathStatus: result.appSecPathStatus },
       result.status === "created" ? "Learner created" : "Learner already exists, skipped",
     );
   }

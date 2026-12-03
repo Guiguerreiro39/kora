@@ -4,14 +4,20 @@
  * Kora
  * OpenAPI spec version: 1.0.0
  */
+import type { CompletionMethod } from './completionMethod.ts';
 import type { ResourceView } from './resourceView.ts';
+import type { StepCompletionMode } from './stepCompletionMode.ts';
 
 export interface StepView {
   id: string;
   number: number;
+  orderIndex: number;
   title: string;
+  studyBriefMarkdown: string;
   xp: number;
+  completionMode: StepCompletionMode;
   resources: ResourceView[];
   /** @nullable */
   completedAt: string | null;
+  completionMethod: CompletionMethod | null;
 }

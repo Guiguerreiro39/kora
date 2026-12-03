@@ -1,7 +1,13 @@
 import { HttpResponse, http } from "msw";
 import type { CompletionResult } from "@/shared/api/generated/models/completionResult";
-import type { ProgressView } from "@/shared/api/generated/models/progressView";
-import { badgesFor, progressFixture } from "@/test/fixtures/progress.fixture";
+import type { PathListView } from "@/shared/api/generated/models/pathListView";
+import type { PathProgressView } from "@/shared/api/generated/models/pathProgressView";
+import type { StreakView } from "@/shared/api/generated/models/streakView";
+import {
+  badgesForChapters,
+  progressFixture,
+  zeroStreakFixture,
+} from "@/test/fixtures/progress.fixture";
 import { honoErrorResponse, server } from "@/test/msw-server";
 
 const BASES = [
@@ -17,28 +23,43 @@ export interface FakeCall {
   body: { completedAt?: string } | null;
 }
 
-/** A tiny in-memory stand-in for the progress and completions API. */
-export function installFakeProgressServer(initial: ProgressView = progressFixture) {
+/** Stateful in-memory MSW stand-in for Kora's multi-Path and completions API. */
+export function installFakeProgressServer(
+  initial: PathProgressView | readonly PathProgressView[] = [progressFixture],
+) {
+  const initialPaths: PathProgressView[] = Array.isArray(initial)
+    ? [...initial]
+    : [initial as PathProgressView];
   const completed = new Map<string, string>();
-  for (const phase of initial.phases) {
-    for (const step of phase.steps) {
-      if (step.completedAt) completed.set(step.id, step.completedAt);
+  const stepToPathId = new Map<string, string>();
+
+  for (const pathView of initialPaths) {
+    for (const chapter of pathView.chapters) {
+      for (const step of chapter.steps) {
+        stepToPathId.set(step.id, pathView.path.id);
+        if (step.completedAt) {
+          completed.set(step.id, step.completedAt);
+        }
+      }
     }
   }
-  const knownIds = new Set(initial.phases.flatMap((phase) => phase.steps.map((step) => step.id)));
+
   const calls: FakeCall[] = [];
   const failures: Array<{ method: FakeCall["method"]; stepId?: string }> = [];
   const gates: Array<{ method: FakeCall["method"]; wait: Promise<void>; afterApply: boolean }> = [];
 
-  function streakOf(allSteps: ProgressView["phases"][number]["steps"]) {
-    const base = initial.streak;
+  function baseStreak(): StreakView {
+    return initialPaths[0]?.streak ?? zeroStreakFixture;
+  }
+
+  function deriveGlobalStreak(): StreakView {
+    const base = baseStreak();
     const thisWeek = base.weeks[base.weeks.length - 1];
     if (!thisWeek) return base;
     const thisWeekStart = `${thisWeek.weekStart}T00:00:00.000Z`;
-    const countedThisWeek = allSteps.some((step) => {
-      const at = step.completedAt;
-      return at !== null && at >= thisWeekStart && at < base.weekClosesAt;
-    });
+    const countedThisWeek = [...completed.values()].some(
+      (at) => at >= thisWeekStart && at < base.weekClosesAt,
+    );
     if (countedThisWeek === base.thisWeekCounted) {
       return {
         ...base,
@@ -47,7 +68,7 @@ export function installFakeProgressServer(initial: ProgressView = progressFixtur
         ),
       };
     }
-    const current = countedThisWeek ? base.current + 1 : base.current;
+    const current = countedThisWeek ? base.current + 1 : Math.max(0, base.current - 1);
     return {
       ...base,
       current,
@@ -59,37 +80,105 @@ export function installFakeProgressServer(initial: ProgressView = progressFixtur
     };
   }
 
-  function view(): ProgressView {
-    let current: ProgressView["current"] = null;
-    const phases = initial.phases.map((phase) => {
-      const steps = phase.steps.map((step) => ({
-        ...step,
-        completedAt: completed.get(step.id) ?? null,
-      }));
+  function computeLearnerTotals() {
+    let xp = 0;
+    let activePathCount = 0;
+    let archivedPathCount = 0;
+    for (const pathView of initialPaths) {
+      if (pathView.path.status === "active") {
+        activePathCount += 1;
+      } else {
+        archivedPathCount += 1;
+      }
+      for (const chapter of pathView.chapters) {
+        for (const step of chapter.steps) {
+          if (completed.has(step.id)) {
+            xp += step.xp;
+          }
+        }
+      }
+    }
+    return { xp, activePathCount, archivedPathCount };
+  }
+
+  function viewFor(pathId: string): PathProgressView | null {
+    const template = initialPaths.find((p) => p.path.id === pathId);
+    if (!template) return null;
+
+    let current: PathProgressView["current"] = null;
+    const chapters = template.chapters.map((chapter) => {
+      const steps = chapter.steps.map((step) => {
+        const at = completed.get(step.id) ?? null;
+        return {
+          ...step,
+          completedAt: at,
+          completionMethod: at ? (step.completionMethod ?? "manual") : null,
+        };
+      });
       if (current === null) {
         const next = steps.find((step) => step.completedAt === null);
-        if (next) current = { phaseId: phase.id, stepId: next.id };
+        if (next) {
+          current = { chapterId: chapter.id, stepId: next.id };
+        }
       }
-      return { ...phase, steps, done: steps.filter((step) => step.completedAt).length };
+      return { ...chapter, steps, done: steps.filter((step) => step.completedAt !== null).length };
     });
-    const allSteps = phases.flatMap((phase) => phase.steps);
+
+    const allSteps = chapters.flatMap((chapter) => chapter.steps);
+    const hydratedChapters = chapters.map((chapter) => ({
+      ...chapter,
+      isCurrent: chapter.id === current?.chapterId,
+    }));
+
     return {
-      ...initial,
-      phases: phases.map((phase) => ({ ...phase, isCurrent: phase.id === current?.phaseId })),
+      ...template,
+      chapters: hydratedChapters,
       totals: {
-        ...initial.totals,
-        done: allSteps.filter((step) => step.completedAt).length,
         xp: allSteps.reduce((sum, step) => sum + (step.completedAt ? step.xp : 0), 0),
+        xpTotal: allSteps.reduce((sum, step) => sum + step.xp, 0),
+        done: allSteps.filter((step) => step.completedAt !== null).length,
+        total: allSteps.length,
       },
+      learnerTotals: computeLearnerTotals(),
       current,
-      streak: streakOf(allSteps),
-      badges: badgesFor(phases, initial.badges),
+      streak: deriveGlobalStreak(),
+      badges: badgesForChapters(hydratedChapters),
     };
   }
 
-  function newlyEarned(before: ProgressView, after: ProgressView): string[] {
+  function listView(statusFilter: string | null = "active"): PathListView {
+    const effective = statusFilter ?? "active";
+    const views = initialPaths
+      .map((p) => viewFor(p.path.id))
+      .filter((v): v is PathProgressView => v !== null);
+    const filtered = effective === "all" ? views : views.filter((v) => v.path.status === effective);
+
+    return {
+      paths: filtered.map((v) => {
+        const currentStep = v.current
+          ? (v.chapters.flatMap((c) => c.steps).find((s) => s.id === v.current?.stepId)?.title ??
+            null)
+          : null;
+        return {
+          ...v.path,
+          done: v.totals.done,
+          total: v.totals.total,
+          xp: v.totals.xp,
+          xpTotal: v.totals.xpTotal,
+          chapterCount: v.chapters.length,
+          currentStepTitle: currentStep,
+        };
+      }),
+      totals: computeLearnerTotals(),
+      streak: deriveGlobalStreak(),
+    };
+  }
+
+  function newlyEarned(before: PathProgressView, after: PathProgressView): string[] {
     const had = new Set(before.badges.filter((badge) => badge.earnedAt).map((badge) => badge.id));
-    return after.badges.filter((badge) => badge.earnedAt && !had.has(badge.id)).map((b) => b.id);
+    return after.badges
+      .filter((badge) => badge.earnedAt && !had.has(badge.id))
+      .map((badge) => badge.id);
   }
 
   async function handle(method: FakeCall["method"], request: Request, stepId: string) {
@@ -105,8 +194,11 @@ export function installFakeProgressServer(initial: ProgressView = progressFixtur
       failures.splice(failure, 1);
       return honoErrorResponse(500, "INTERNAL", "boom");
     }
-    if (!knownIds.has(stepId)) return honoErrorResponse(404, "NOT_FOUND", "Unknown step");
-    const before = view();
+    const pathId = stepToPathId.get(stepId);
+    if (!pathId) return honoErrorResponse(404, "NOT_FOUND", "Unknown step");
+    const before = viewFor(pathId);
+    if (!before) return honoErrorResponse(404, "NOT_FOUND", "Unknown path");
+
     if (method === "PUT") {
       const requested = (text ? JSON.parse(text) : {}).completedAt as string | undefined;
       if (requested || !completed.has(stepId)) {
@@ -115,12 +207,17 @@ export function installFakeProgressServer(initial: ProgressView = progressFixtur
     } else {
       completed.delete(stepId);
     }
-    const after = view();
+
+    const after = viewFor(pathId);
+    if (!after) return honoErrorResponse(404, "NOT_FOUND", "Unknown path");
+
     const result: CompletionResult = {
       view: after,
       xpDelta: after.totals.xp - before.totals.xp,
       newlyEarnedBadgeIds: newlyEarned(before, after),
-      streakChanged: false,
+      streakChanged:
+        after.streak.current !== before.streak.current ||
+        after.streak.thisWeekCounted !== before.streak.thisWeekCounted,
     };
     if (gate?.afterApply) await gate.wait;
     return HttpResponse.json(result);
@@ -128,7 +225,17 @@ export function installFakeProgressServer(initial: ProgressView = progressFixtur
 
   server.use(
     ...BASES.flatMap((base) => [
-      http.get(`${base}/api/v1/progress`, () => HttpResponse.json(view())),
+      http.get(`${base}/api/v1/paths`, ({ request }) => {
+        const url = new URL(request.url, "http://localhost:9999");
+        return HttpResponse.json(listView(url.searchParams.get("status")));
+      }),
+      http.get(`${base}/api/v1/paths/:pathId`, ({ params }) => {
+        const found = viewFor(String(params.pathId));
+        if (!found) {
+          return honoErrorResponse(404, "NOT_FOUND", "Unknown path");
+        }
+        return HttpResponse.json(found);
+      }),
       http.put(`${base}/api/v1/completions/:stepId`, ({ request, params }) =>
         handle("PUT", request, String(params.stepId)),
       ),
@@ -140,11 +247,17 @@ export function installFakeProgressServer(initial: ProgressView = progressFixtur
 
   return {
     calls,
-    view,
+    view(pathId: string = initialPaths[0]?.path.id ?? "path-appsec") {
+      const found = viewFor(pathId);
+      if (!found) {
+        throw new Error(`Unknown pathId ${pathId}`);
+      }
+      return found;
+    },
+    listView,
     failNext(method: FakeCall["method"], stepId?: string) {
       failures.push({ method, stepId });
     },
-    /** Hold the next request before the server applies it, or (afterApply) hold only its response. */
     holdNext(method: FakeCall["method"], options: { afterApply?: boolean } = {}) {
       let release!: () => void;
       const wait = new Promise<void>((resolve) => {

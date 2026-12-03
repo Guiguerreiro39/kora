@@ -8,4 +8,19 @@ export {
   verification,
 } from "./auth";
 
-export { completion } from "./completions";
+export {
+  chapter,
+  chapterRelations,
+  completion,
+  COMPLETION_METHODS,
+  completionRelations,
+  path,
+  PATH_STATUSES,
+  pathRelations,
+  resource,
+  resourceRelations,
+  step,
+  STEP_COMPLETION_MODES,
+  stepRelations,
+} from "./paths";
+export type { CompletionMethod, PathStatus, StepCompletionMode } from "./paths";

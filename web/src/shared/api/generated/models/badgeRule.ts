@@ -8,9 +8,8 @@
 export type BadgeRule = {
   kind: 'firstCompletion';
 } | {
-  kind: 'phaseComplete';
-  phaseId: string;
+  kind: 'chapterComplete';
+  chapterId: string;
 } | {
-  kind: 'stepComplete';
-  stepId: string;
+  kind: 'pathComplete';
 };

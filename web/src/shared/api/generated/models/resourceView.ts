@@ -6,7 +6,10 @@
  */
 
 export interface ResourceView {
+  id: string;
+  orderIndex: number;
   title: string;
   url: string;
+  kind: string;
   domain: string;
 }

@@ -1,9 +1,9 @@
 import { Progress } from "radix-ui";
-import type { ProgressTotals } from "@/shared/api/generated/models/progressTotals";
+import type { PathTotals } from "@/shared/api/generated/models/pathTotals";
 import { cn } from "@/shared/lib/utils";
 
 export interface OverallProgressProps {
-  totals: ProgressTotals;
+  totals: PathTotals;
   className?: string;
 }
 
@@ -14,7 +14,7 @@ export function OverallProgress({ totals, className }: OverallProgressProps) {
 
   return (
     <Progress.Root
-      aria-label="Roadmap progress"
+      aria-label="Path progress"
       className={cn("w-[200px]", className)}
       getValueLabel={(current, limit) => `${current}/${limit} Steps`}
       max={max}

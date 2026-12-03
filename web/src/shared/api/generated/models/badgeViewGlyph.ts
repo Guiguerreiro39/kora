@@ -12,6 +12,4 @@ export const BadgeViewGlyph = {
   numeral: 'numeral',
   flag: 'flag',
   award: 'award',
-  bug: 'bug',
-  pen: 'pen',
 } as const;

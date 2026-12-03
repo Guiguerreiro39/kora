@@ -6,6 +6,6 @@
  */
 
 export interface CurrentStep {
-  phaseId: string;
+  chapterId: string;
   stepId: string;
 }
