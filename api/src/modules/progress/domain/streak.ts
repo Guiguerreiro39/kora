@@ -1,13 +1,18 @@
 import type { StreakView, StreakWeek } from "./types";
-import { addWeeks, lisbonWeekStart, weekClosesAt } from "./week";
+import { DEFAULT_TIME_ZONE } from "@/core/timezone";
+import { addWeeks, weekClosesAt, weekStartInTimeZone } from "./week";
 
 const STREAK_WINDOW_WEEKS = 12;
 
-export function deriveStreak(completedAts: readonly Date[], now: Date): StreakView {
-  const thisWeek = lisbonWeekStart(now);
+export function deriveStreak(
+  completedAts: readonly Date[],
+  now: Date,
+  timeZone: string = DEFAULT_TIME_ZONE,
+): StreakView {
+  const thisWeek = weekStartInTimeZone(now, timeZone);
   const counted = new Set<string>();
   for (const completedAt of completedAts) {
-    const weekStart = lisbonWeekStart(completedAt);
+    const weekStart = weekStartInTimeZone(completedAt, timeZone);
     if (weekStart <= thisWeek) {
       counted.add(weekStart);
     }
@@ -44,7 +49,7 @@ export function deriveStreak(completedAts: readonly Date[], now: Date): StreakVi
     current,
     longest,
     thisWeekCounted,
-    weekClosesAt: weekClosesAt(thisWeek),
+    weekClosesAt: weekClosesAt(thisWeek, timeZone),
     weeks,
   };
 }

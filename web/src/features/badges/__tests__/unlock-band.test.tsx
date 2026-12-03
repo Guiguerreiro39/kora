@@ -34,13 +34,13 @@ describe("unlock band", () => {
     expect(link).toHaveClass("border-rule-strong");
   });
 
-  it("is a burp-wash band, a polite live region and not a status", async () => {
+  it("is an accent-wash band, a polite live region and not a status", async () => {
     const { container } = await renderWithProviders(
       <UnlockBand badges={[badge("learned-the-attacks")]} phases={phases} />,
     );
 
     expect(container.querySelector('[aria-live="polite"]')).not.toBeNull();
-    expect(container.querySelector(".bg-burp-wash")).not.toBeNull();
+    expect(container.querySelector(".bg-accent-wash")).not.toBeNull();
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });

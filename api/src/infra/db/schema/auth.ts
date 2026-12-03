@@ -9,6 +9,7 @@ export const user = sqliteTable("user", {
   email: text().notNull().unique(),
   emailVerified: integer({ mode: "boolean" }).notNull().default(false),
   image: text(),
+  timezone: text().notNull().default("UTC"),
   ...timestamps(),
 });
 

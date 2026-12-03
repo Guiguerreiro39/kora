@@ -2,7 +2,23 @@ import { createRoute } from "@hono/zod-openapi";
 
 import { createErrorResponses } from "@/core/errors";
 import { AUTH_SECURITY } from "@/core/openapi";
-import { MeSchema, PatchMeSchema } from "./auth.schema";
+import { AuthConfigSchema, MeSchema, PatchMeSchema } from "./auth.schema";
+
+export const getAuthConfigRoute = createRoute({
+  method: "get",
+  path: "/config",
+  tags: ["Auth"],
+  responses: {
+    200: {
+      description: "Public authentication capabilities and sign-up requirements",
+      content: {
+        "application/json": {
+          schema: AuthConfigSchema,
+        },
+      },
+    },
+  },
+});
 
 export const getMeRoute = createRoute({
   method: "get",
@@ -11,7 +27,7 @@ export const getMeRoute = createRoute({
   security: AUTH_SECURITY,
   responses: {
     200: {
-      description: "Current authenticated user profile",
+      description: "Current authenticated Learner profile",
       content: {
         "application/json": {
           schema: MeSchema,
@@ -39,7 +55,7 @@ export const patchMeRoute = createRoute({
   },
   responses: {
     200: {
-      description: "Updated authenticated user profile",
+      description: "Updated authenticated Learner profile",
       content: {
         "application/json": {
           schema: MeSchema,

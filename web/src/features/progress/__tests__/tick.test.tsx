@@ -55,7 +55,7 @@ describe("ticking a Step", () => {
     const xpCell = within(totals).getByText((_, element) => {
       return element?.tagName === "DD" && (element.textContent ?? "").includes("450");
     });
-    expect(xpCell).toHaveClass("text-burp");
+    expect(xpCell).toHaveClass("text-accent");
 
     const hud = screen.getByRole("status");
     expect(hud).toHaveTextContent("Step 9 done");

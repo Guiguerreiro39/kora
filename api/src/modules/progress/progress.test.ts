@@ -120,6 +120,28 @@ describe("get /api/v1/progress", () => {
     });
     expect(doc.components?.schemas?.ProgressView).toBeDefined();
   });
+
+  it("derives streak.weekClosesAt using the authenticated Learner's stored timezone", async () => {
+    const ctx = await createTestApp();
+    cleanups.push(ctx.cleanup);
+
+    const tokyoLearner = await ctx.seedUser({ email: "tokyo@example.com", timezone: "Asia/Tokyo" });
+    const nyLearner = await ctx.seedUser({ email: "ny@example.com", timezone: "America/New_York" });
+
+    const tokyoRes = await ctx.client.api.v1.progress.$get(undefined, { headers: tokyoLearner.cookieHeaders });
+    const nyRes = await ctx.client.api.v1.progress.$get(undefined, { headers: nyLearner.cookieHeaders });
+
+    expect(tokyoRes.status).toBe(200);
+    expect(nyRes.status).toBe(200);
+    if (tokyoRes.status === 200 && nyRes.status === 200) {
+      const tokyoBody = await tokyoRes.json();
+      const nyBody = await nyRes.json();
+      // Tokyo (UTC+9) closes on Sunday 15:00 UTC; New York (UTC-5/UTC-4) closes on Monday 04:00 or 05:00 UTC.
+      expect(tokyoBody.streak.weekClosesAt).not.toBe(nyBody.streak.weekClosesAt);
+      expect(new Date(tokyoBody.streak.weekClosesAt).getUTCHours()).toBe(15);
+      expect([4, 5]).toContain(new Date(nyBody.streak.weekClosesAt).getUTCHours());
+    }
+  });
 });
 
 const SSRF_STEP_ID = "apprentice-ssrf";

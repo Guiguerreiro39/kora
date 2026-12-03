@@ -15,7 +15,7 @@ export function Wordmark({ className }: WordmarkProps) {
     >
       <svg
         aria-hidden="true"
-        className="text-burp size-[18px] shrink-0"
+        className="text-accent size-[18px] shrink-0"
         fill="none"
         stroke="currentColor"
         strokeLinecap="round"
@@ -26,7 +26,7 @@ export function Wordmark({ className }: WordmarkProps) {
         <path d="M4 18 9 12l4 3 7-9" />
         <circle cx="20" cy="6" fill="currentColor" r="1.6" />
       </svg>
-      <span>Security Path</span>
+      <span>Kora</span>
     </div>
   );
 }

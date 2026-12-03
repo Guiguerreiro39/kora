@@ -42,17 +42,19 @@ describe("Theme Hygiene & Single-Source Tokens", () => {
     expect(normalized).toContain("--paper: #ffffff");
     expect(normalized).toContain("--paper-2: #fafafa");
     expect(normalized).toContain("--ink: #171717");
-    expect(normalized).toContain("--burp: #c4460f");
-    expect(normalized).toContain("--burp-hover: #a83b0b");
+    expect(normalized).toContain("--accent: #c4460f");
+    expect(normalized).toContain("--accent-hover: #a83b0b");
     expect(normalized).toContain("--alarm: #b42318");
 
     expect(content).toMatch(/prefers-color-scheme:\s*dark/);
     expect(normalized).toContain("--paper: #0a0a0a");
-    expect(normalized).toContain("--burp: #e8825a");
+    expect(normalized).toContain("--accent: #e8825a");
 
     expect(content).toContain("@theme inline");
     expect(content).toContain("--color-paper: var(--paper)");
-    expect(content).toContain("--color-burp: var(--burp)");
+    expect(content).toContain("--color-accent: var(--accent)");
+    expect(normalized).not.toContain("--burp");
+    expect(normalized).not.toContain("--color-burp");
     expect(content).toContain("--font-sans: var(--font-ui)");
     expect(content).toContain("--font-mono: var(--font-num)");
     expect(content).toContain("--breakpoint-md: 768px");

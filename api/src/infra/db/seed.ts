@@ -24,10 +24,8 @@ export interface SeedLearnerResult {
 }
 
 const MISSING_CREDENTIALS_MESSAGE = "LEARNER_EMAIL and LEARNER_PASSWORD must be set to seed the Learner";
-const DIFFERENT_USER_EXISTS_MESSAGE = "A user already exists with a different email; refusing to seed a second Learner";
 const KNOWN_CLI_ERROR_MESSAGES = new Set([
   MISSING_CREDENTIALS_MESSAGE,
-  DIFFERENT_USER_EXISTS_MESSAGE,
 ]);
 
 export function requireLearnerCredentials(
@@ -54,15 +52,6 @@ export async function seedLearner(input: SeedLearnerInput): Promise<SeedLearnerR
 
   if (existing.length > 0) {
     return { status: "skipped", email };
-  }
-
-  const otherUser = await db
-    .select({ id: userTable.id })
-    .from(userTable)
-    .limit(1);
-
-  if (otherUser.length > 0) {
-    throw new Error(DIFFERENT_USER_EXISTS_MESSAGE);
   }
 
   await auth.api.signUpEmail({
@@ -98,7 +87,7 @@ if (isDirectCliInvocation()) {
     const credentials = requireLearnerCredentials(env);
     const { db, close } = createDb(env);
     closeDb = close;
-    const auth = createBetterAuth(env, db, { allowSignUp: true });
+    const auth = createBetterAuth(env, db, { allowSignUp: true, bypassInviteCode: true });
     const result = await seedLearner({ db, auth, ...credentials });
     logger.info(
       { email: result.email },

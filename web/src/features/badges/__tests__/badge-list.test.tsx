@@ -11,7 +11,7 @@ function rowsOf(list: HTMLElement) {
 }
 
 describe("badge list", () => {
-  it("lists earned Badges with the ring closed, name, description and a burp mono date", () => {
+  it("lists earned Badges with the ring closed, name, description and an accent mono date", () => {
     render(<BadgeList badges={earned} phases={progressFixture.phases} title="Earned" />);
 
     expect(screen.getByRole("heading", { level: 2, name: "Earned 1" })).toBeInTheDocument();
@@ -20,7 +20,7 @@ describe("badge list", () => {
     expect(within(row).getByText("Complete your first Step.")).toBeInTheDocument();
     expect(within(row).getByRole("img", { name: "Earned" })).toBeInTheDocument();
     const date = within(row).getByText("2 Nov 2026");
-    expect(date).toHaveClass("text-burp", "font-mono");
+    expect(date).toHaveClass("text-accent", "font-mono");
   });
 
   it("lists locked Badges in file order with the unlock rule and real progress", () => {
@@ -56,7 +56,7 @@ describe("badge list", () => {
     const rows = rowsOf(screen.getByRole("list"));
     const progress = within(rows[0]).getByText("8/28");
     expect(progress).toHaveClass("font-mono", "text-pencil");
-    expect(progress).not.toHaveClass("text-burp");
+    expect(progress).not.toHaveClass("text-accent");
     const phase = within(rows[2]).getByText("Phase 2");
     expect(phase).toHaveClass("text-pencil");
     expect(phase).not.toHaveClass("font-mono");

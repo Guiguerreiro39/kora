@@ -14,6 +14,7 @@ function createTestUser(overrides?: Partial<AuthUser>): AuthUser {
     email: "user@example.com",
     emailVerified: true,
     image: null,
+    timezone: "UTC",
     createdAt: now,
     updatedAt: now,
     ...overrides,

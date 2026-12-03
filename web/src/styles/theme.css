@@ -1,4 +1,4 @@
-/* Security Path v2 tokens. Source of truth: DESIGN.md. */
+/* Kora design tokens. Source of truth: DESIGN.md. */
 
 @font-face {
   font-family: "Switzer";
@@ -41,10 +41,10 @@
   --pencil: #6b6b6b; /* tertiary text, meta */
   --rule: #e8e8e8; /* hairlines, empty segments */
   --rule-strong: #8a8a8a; /* checkbox and input borders (3:1) */
-  --burp: #c4460f; /* the one accent */
-  --burp-hover: #a83b0b;
-  --on-burp: #ffffff;
-  --burp-wash: #fff4ee; /* current Step row, unlock band */
+  --accent: #c4460f; /* the one accent */
+  --accent-hover: #a83b0b;
+  --on-accent: #ffffff;
+  --accent-wash: #fff4ee; /* current Step row, unlock band */
   --alarm: #b42318;
   --alarm-wash: #fef3f2;
   --hud: #171717;
@@ -100,10 +100,10 @@
     --pencil: #8f8f8f;
     --rule: #262626;
     --rule-strong: #737373;
-    --burp: #e8825a;
-    --burp-hover: #f0956e;
-    --on-burp: #0a0a0a;
-    --burp-wash: #24130b;
+    --accent: #e8825a;
+    --accent-hover: #f0956e;
+    --on-accent: #0a0a0a;
+    --accent-wash: #24130b;
     --alarm: #f97066;
     --alarm-wash: #2a1210;
     --hud: #ededed;
@@ -123,10 +123,10 @@
   --pencil: #8f8f8f;
   --rule: #262626;
   --rule-strong: #737373;
-  --burp: #e8825a;
-  --burp-hover: #f0956e;
-  --on-burp: #0a0a0a;
-  --burp-wash: #24130b;
+  --accent: #e8825a;
+  --accent-hover: #f0956e;
+  --on-accent: #0a0a0a;
+  --accent-wash: #24130b;
   --alarm: #f97066;
   --alarm-wash: #2a1210;
   --hud: #ededed;
@@ -145,10 +145,10 @@
   --color-pencil: var(--pencil);
   --color-rule: var(--rule);
   --color-rule-strong: var(--rule-strong);
-  --color-burp: var(--burp);
-  --color-burp-hover: var(--burp-hover);
-  --color-on-burp: var(--on-burp);
-  --color-burp-wash: var(--burp-wash);
+  --color-accent: var(--accent);
+  --color-accent-hover: var(--accent-hover);
+  --color-on-accent: var(--on-accent);
+  --color-accent-wash: var(--accent-wash);
   --color-alarm: var(--alarm);
   --color-alarm-wash: var(--alarm-wash);
   --color-hud: var(--hud);
@@ -197,12 +197,12 @@
   }
 
   :focus-visible {
-    outline: 2px solid var(--burp);
+    outline: 2px solid var(--accent);
     outline-offset: 2px;
   }
 
   ::selection {
-    background: var(--burp-wash);
+    background: var(--accent-wash);
     color: var(--ink);
   }
 }

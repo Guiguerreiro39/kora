@@ -149,7 +149,7 @@ describe("Home progress", () => {
       }),
     ).toBeInTheDocument();
     expect(mobileStreak).toHaveTextContent(
-      "Nothing ticked this week yet. It closes Sunday at 23:59, Lisbon time. Longest Streak: 4 weeks.",
+      "Nothing ticked this week yet. It closes Sunday at 23:59 (UTC). Longest Streak: 4 weeks.",
     );
 
     expect(within(totals).getByText("Streak")).toBeInTheDocument();

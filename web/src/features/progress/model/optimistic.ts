@@ -3,21 +3,38 @@ import type { PhaseView } from "@/shared/api/generated/models/phaseView";
 import type { ProgressView } from "@/shared/api/generated/models/progressView";
 import type { StepView } from "@/shared/api/generated/models/stepView";
 import type { StreakView } from "@/shared/api/generated/models/streakView";
+import { DEFAULT_TIME_ZONE } from "@/shared/lib/format";
 
-const lisbonDateFormatter = new Intl.DateTimeFormat("en-CA", {
-  timeZone: "Europe/Lisbon",
-  year: "numeric",
-  month: "2-digit",
-  day: "2-digit",
-});
+function getDateFormatter(timeZone: string): Intl.DateTimeFormat {
+  try {
+    return new Intl.DateTimeFormat("en-CA", {
+      timeZone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    });
+  } catch {
+    return new Intl.DateTimeFormat("en-CA", {
+      timeZone: DEFAULT_TIME_ZONE,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    });
+  }
+}
 
-function isInThisWeek(completedAt: string, weekStart: string, weekClosesAt: string): boolean {
+function isInThisWeek(
+  completedAt: string,
+  weekStart: string,
+  weekClosesAt: string,
+  timeZone: string,
+): boolean {
   const instant = Date.parse(completedAt);
   const closesAt = Date.parse(weekClosesAt);
   if (Number.isNaN(instant) || Number.isNaN(closesAt)) {
     return false;
   }
-  return lisbonDateFormatter.format(new Date(instant)) >= weekStart && instant < closesAt;
+  return getDateFormatter(timeZone).format(new Date(instant)) >= weekStart && instant < closesAt;
 }
 
 function tickStreak(streak: StreakView): StreakView {
@@ -38,7 +55,7 @@ function tickStreak(streak: StreakView): StreakView {
   };
 }
 
-function untickStreak(streak: StreakView, phases: PhaseView[]): StreakView {
+function untickStreak(streak: StreakView, phases: PhaseView[], timeZone: string): StreakView {
   if (!streak.thisWeekCounted || streak.weeks.length === 0) {
     return streak;
   }
@@ -53,7 +70,7 @@ function untickStreak(streak: StreakView, phases: PhaseView[]): StreakView {
     phase.steps.some(
       (step) =>
         step.completedAt !== null &&
-        isInThisWeek(step.completedAt, thisWeek.weekStart, streak.weekClosesAt),
+        isInThisWeek(step.completedAt, thisWeek.weekStart, streak.weekClosesAt, timeZone),
     ),
   );
   if (hasRemainingInThisWeek) {
@@ -98,6 +115,7 @@ function updateStepCompletion(
   view: ProgressView,
   stepId: string,
   completedAt: string | null,
+  timeZone: string,
 ): ProgressView {
   const target = findStep(view.phases, stepId);
   if (!target) {
@@ -128,7 +146,7 @@ function updateStepCompletion(
 
   const done = phases.reduce((sum, phase) => sum + phase.done, 0);
   const xp = view.totals.xp + (isTick ? target.xp : -target.xp);
-  const streak = isTick ? tickStreak(view.streak) : untickStreak(view.streak, phases);
+  const streak = isTick ? tickStreak(view.streak) : untickStreak(view.streak, phases, timeZone);
 
   return {
     ...view,
@@ -143,10 +161,19 @@ function updateStepCompletion(
   };
 }
 
-export function applyTick(view: ProgressView, stepId: string, at: string): ProgressView {
-  return updateStepCompletion(view, stepId, at);
+export function applyTick(
+  view: ProgressView,
+  stepId: string,
+  at: string,
+  timeZone: string = DEFAULT_TIME_ZONE,
+): ProgressView {
+  return updateStepCompletion(view, stepId, at, timeZone);
 }
 
-export function applyUntick(view: ProgressView, stepId: string): ProgressView {
-  return updateStepCompletion(view, stepId, null);
+export function applyUntick(
+  view: ProgressView,
+  stepId: string,
+  timeZone: string = DEFAULT_TIME_ZONE,
+): ProgressView {
+  return updateStepCompletion(view, stepId, null, timeZone);
 }

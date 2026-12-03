@@ -72,9 +72,26 @@ describe("auth module, better auth endpoints, and scalar docs", () => {
     }
   });
 
-  it("rejects public sign-up and serves /api/auth/* sign-in, cookie session, and sign-out flows", async () => {
+  it("serves public sign-up (with timezone), sign-in, cookie session, and sign-out flows when INVITE_CODE is unset", async () => {
     const ctx = await createTestApp();
     cleanups.push(ctx.cleanup);
+
+    const configRes = await ctx.app.request("/api/auth/config");
+    expect(configRes.status).toBe(200);
+    expect(await configRes.json()).toEqual({ inviteCodeRequired: false });
+
+    const invalidTzRes = await ctx.app.request("/api/auth/sign-up/email", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        email: "badtz@example.com",
+        password: "Password123!",
+        name: "Bad Tz",
+        timezone: "Mars/Olympus",
+      }),
+    });
+    expect(invalidTzRes.status).toBe(422);
+    expect(await ctx.container.db.select().from(user)).toHaveLength(0);
 
     const signUpRes = await ctx.app.request("/api/auth/sign-up/email", {
       method: "POST",
@@ -83,15 +100,11 @@ describe("auth module, better auth endpoints, and scalar docs", () => {
         email: "alice@example.com",
         password: "Password123!",
         name: "Alice",
+        timezone: "Asia/Tokyo",
       }),
     });
-    expect(signUpRes.status).toBe(400);
-    expect(await ctx.container.db.select().from(user)).toHaveLength(0);
-
-    await ctx.seedUser({
-      email: "alice@example.com",
-      password: "Password123!",
-    });
+    expect(signUpRes.status).toBe(200);
+    expect(await ctx.container.db.select().from(user)).toHaveLength(1);
 
     // Sign-in with invalid password -> 401
     const badSignInRes = await ctx.app.request("/api/auth/sign-in/email", {
@@ -117,13 +130,14 @@ describe("auth module, better auth endpoints, and scalar docs", () => {
     const cookieHeader = extractCookieHeader(signInRes);
     expect(cookieHeader).toContain("better-auth.session_token=");
 
-    // Cookie auth on /api/auth/get-session
+    // Cookie auth on /api/auth/get-session returns stored timezone
     const cookieSessionRes = await ctx.app.request("/api/auth/get-session", {
       headers: { cookie: cookieHeader },
     });
     expect(cookieSessionRes.status).toBe(200);
-    const cookieSessionJson = await cookieSessionRes.json() as { user: { email: string } };
+    const cookieSessionJson = await cookieSessionRes.json() as { user: { email: string; timezone: string } };
     expect(cookieSessionJson.user.email).toBe("alice@example.com");
+    expect(cookieSessionJson.user.timezone).toBe("Asia/Tokyo");
 
     // Sign-out invalidates cookie session
     const signOutRes = await ctx.app.request("/api/auth/sign-out", {
@@ -135,6 +149,63 @@ describe("auth module, better auth endpoints, and scalar docs", () => {
       headers: { cookie: cookieHeader },
     });
     expect(signedOutMe.status).toBe(401);
+  });
+
+  it("enforces INVITE_CODE on sign-up when configured and reports inviteCodeRequired in /api/auth/config", async () => {
+    const ctx = await createTestApp({ INVITE_CODE: "kora-beta-42" });
+    cleanups.push(ctx.cleanup);
+
+    const configRes = await ctx.app.request("/api/auth/config");
+    expect(configRes.status).toBe(200);
+    expect(await configRes.json()).toEqual({ inviteCodeRequired: true });
+
+    const missingCodeRes = await ctx.app.request("/api/auth/sign-up/email", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        email: "missing@example.com",
+        password: "Password123!",
+        name: "Missing Code",
+      }),
+    });
+    expect(missingCodeRes.status).toBe(422);
+    expect(await missingCodeRes.json()).toMatchObject({
+      code: "INVALID_INVITE_CODE",
+      message: expect.any(String),
+    });
+
+    const wrongCodeRes = await ctx.app.request("/api/auth/sign-up/email", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        email: "wrong@example.com",
+        password: "Password123!",
+        name: "Wrong Code",
+        inviteCode: "not-the-code",
+      }),
+    });
+    expect(wrongCodeRes.status).toBe(422);
+    expect(await wrongCodeRes.json()).toMatchObject({
+      code: "INVALID_INVITE_CODE",
+      message: expect.any(String),
+    });
+    expect(await ctx.container.db.select().from(user)).toHaveLength(0);
+
+    const validCodeRes = await ctx.app.request("/api/auth/sign-up/email", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        email: "invited@example.com",
+        password: "Password123!",
+        name: "Invited Learner",
+        inviteCode: "kora-beta-42",
+      }),
+    });
+    expect(validCodeRes.status).toBe(200);
+    const created = await ctx.container.db.select().from(user);
+    expect(created).toHaveLength(1);
+    expect(created[0].email).toBe("invited@example.com");
+    expect(created[0].timezone).toBe("UTC");
   });
 
   it("issues 90-day sessions on sign-in", async () => {
@@ -239,6 +310,7 @@ describe("auth module, better auth endpoints, and scalar docs", () => {
         email: "profile@example.com",
         name: "Original Name",
         image: null,
+        timezone: "UTC",
       });
     }
 
@@ -286,15 +358,48 @@ describe("auth module, better auth endpoints, and scalar docs", () => {
       expect(cleared.image).toBeNull();
     }
 
-    // OpenAPI /doc includes /api/v1/me with AUTH_SECURITY
+    // Update timezone with valid IANA timezone, reject invalid timezone with 422
+    const invalidTzPatch = await ctx.client.api.v1.me.$patch({
+      json: { timezone: "Not/A_Zone" },
+    }, {
+      headers: seeded.cookieHeaders,
+    });
+    expect(invalidTzPatch.status).toBe(422);
+    expect(await invalidTzPatch.json()).toMatchObject({
+      error: { code: "VALIDATION_ERROR" },
+    });
+
+    const validTzPatch = await ctx.client.api.v1.me.$patch({
+      json: { timezone: "America/New_York" },
+    }, {
+      headers: seeded.cookieHeaders,
+    });
+    expect(validTzPatch.status).toBe(200);
+    if (validTzPatch.status === 200) {
+      const updatedTz = await validTzPatch.json();
+      expect(updatedTz.timezone).toBe("America/New_York");
+    }
+
+    const refreshedMe = await ctx.client.api.v1.me.$get(undefined, {
+      headers: seeded.cookieHeaders,
+    });
+    expect(refreshedMe.status).toBe(200);
+    if (refreshedMe.status === 200) {
+      expect((await refreshedMe.json()).timezone).toBe("America/New_York");
+    }
+
+    // OpenAPI /doc includes /api/v1/me with AUTH_SECURITY and /api/auth/config publicly
     const docRes = await ctx.app.request("/doc");
     expect(docRes.status).toBe(200);
     const doc = await docRes.json() as {
+      info?: { title?: string };
       paths?: Record<string, {
         get?: { security?: unknown };
         patch?: { security?: unknown };
       }>;
     };
+    expect(doc.info?.title).toBe("Kora");
+    expect(doc.paths?.["/api/auth/config"]?.get).toBeDefined();
     expect(doc.paths?.["/api/v1/me"]?.get?.security).toEqual(AUTH_SECURITY);
     expect(doc.paths?.["/api/v1/me"]?.patch?.security).toEqual(AUTH_SECURITY);
   });

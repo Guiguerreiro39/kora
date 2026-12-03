@@ -131,13 +131,13 @@ describe("learner seeding", () => {
     expect(await db.select().from(userTable)).toHaveLength(1);
   });
 
-  it("refuses to seed when a user already exists with a different email", async () => {
+  it("allows seeding the founding Learner even when another Learner already exists", async () => {
     const env = parseEnv({ NODE_ENV: "test", DATABASE_URL: ":memory:" });
     const { db, close } = createDb(env);
     cleanups.push(close);
     await migrateDatabase(db);
 
-    const seedAuth = createBetterAuth(env, db, { allowSignUp: true });
+    const seedAuth = createBetterAuth(env, db, { allowSignUp: true, bypassInviteCode: true });
     const first = await seedLearner({
       db,
       auth: seedAuth,
@@ -149,18 +149,20 @@ describe("learner seeding", () => {
       email: "learner@example.com",
     });
 
-    await expect(seedLearner({
+    const second = await seedLearner({
       db,
       auth: seedAuth,
       email: "other@example.com",
       password: "CorrectHorseBattery1!",
-    })).rejects.toThrow(
-      "A user already exists with a different email; refusing to seed a second Learner",
-    );
+    });
+    expect(second).toEqual({
+      status: "created",
+      email: "other@example.com",
+    });
 
     const rows = await db.select().from(userTable);
-    expect(rows).toHaveLength(1);
-    expect(rows[0].email).toBe("learner@example.com");
+    expect(rows).toHaveLength(2);
+    expect(rows.map(r => r.email).sort()).toEqual(["learner@example.com", "other@example.com"]);
   });
 
   it("requires both LEARNER_EMAIL and LEARNER_PASSWORD in requireLearnerCredentials", () => {

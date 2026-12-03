@@ -51,8 +51,8 @@ describe("badge ring", () => {
 
     const ring = screen.getByRole("img", { name: "Earned" });
     expect(arcOf(ring)).toBeNull();
-    expect(ring.querySelector('[data-slot="track"]')).toHaveClass("stroke-burp");
-    expect(ring.querySelector('[data-slot="glyph"]')).toHaveClass("stroke-burp");
+    expect(ring.querySelector('[data-slot="track"]')).toHaveClass("stroke-accent");
+    expect(ring.querySelector('[data-slot="glyph"]')).toHaveClass("stroke-accent");
   });
 
   it("keeps the locked track on the rule colour and the glyph graphite", () => {
