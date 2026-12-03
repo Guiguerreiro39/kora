@@ -3,18 +3,24 @@ import { WeekStrip } from "@/features/streak/ui/week-strip";
 import type { BadgeView } from "@/shared/api/generated/models/badgeView";
 import type { ProgressTotals } from "@/shared/api/generated/models/progressTotals";
 import type { StreakView } from "@/shared/api/generated/models/streakView";
-import { formatBadgeCount, formatWeekClose, formatWeekUnit } from "@/shared/lib/format";
+import {
+  DEFAULT_TIME_ZONE,
+  formatBadgeCount,
+  formatWeekClose,
+  formatWeekUnit,
+} from "@/shared/lib/format";
 import { cn } from "@/shared/lib/utils";
 
 export interface LedgerProps {
   totals: ProgressTotals;
   streak: StreakView;
   badges: readonly BadgeView[];
+  timeZone?: string;
 }
 
-export function Ledger({ totals, streak, badges }: LedgerProps) {
+export function Ledger({ totals, streak, badges, timeZone = DEFAULT_TIME_ZONE }: LedgerProps) {
   const { gain, hud } = useSessionFeedback();
-  const { weekday, time } = formatWeekClose(streak.weekClosesAt);
+  const { weekday, time } = formatWeekClose(streak.weekClosesAt, timeZone);
   const growThisWeek = typeof hud?.streakCurrent === "number";
 
   return (
@@ -27,7 +33,7 @@ export function Ledger({ totals, streak, badges }: LedgerProps) {
         <dd
           className={cn(
             "border-rule border-b py-[9px] text-right font-mono text-sm font-medium tracking-normal tabular-nums",
-            gain !== null ? "text-burp" : "text-ink",
+            gain !== null ? "text-accent" : "text-ink",
           )}
         >
           {totals.xp}

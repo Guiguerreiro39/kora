@@ -8,7 +8,7 @@ import { useSessionFeedback } from "@/features/progress/model/session-feedback";
 import { CompletionError } from "@/features/progress/ui/completion-error";
 import { ResourceLine } from "@/features/progress/ui/resource-line";
 import type { StepView } from "@/shared/api/generated/models/stepView";
-import { formatDoneDate } from "@/shared/lib/format";
+import { DEFAULT_TIME_ZONE, formatDoneDate } from "@/shared/lib/format";
 import { cn } from "@/shared/lib/utils";
 
 export type StepRowState = "todo" | "cur" | "done" | "just";
@@ -17,6 +17,7 @@ export interface StepRowProps {
   step: StepView;
   state?: StepRowState;
   fromHome?: boolean;
+  timeZone?: string;
 }
 
 function formatCurrentMeta(resourceCount: number): string {
@@ -26,7 +27,12 @@ function formatCurrentMeta(resourceCount: number): string {
   return `Next Step, ${resourceCount} ${resourceCount === 1 ? "Resource" : "Resources"}`;
 }
 
-export function StepRow({ step, state = "todo", fromHome = false }: StepRowProps) {
+export function StepRow({
+  step,
+  state = "todo",
+  fromHome = false,
+  timeZone = DEFAULT_TIME_ZONE,
+}: StepRowProps) {
   const { tick, untick, retry } = useCompletionActions();
   const { failure } = useSessionFeedback();
   const isSaving = useIsStepSaving(step.id);
@@ -49,7 +55,7 @@ export function StepRow({ step, state = "todo", fromHome = false }: StepRowProps
     <li
       className={cn(
         "grid min-h-12 grid-cols-[var(--hit)_28px_1fr_auto] items-start border-b",
-        isCurrent ? "bg-burp-wash -mx-3 rounded-md border-transparent px-3" : "border-rule",
+        isCurrent ? "bg-accent-wash -mx-3 rounded-md border-transparent px-3" : "border-rule",
       )}
     >
       <span className="grid size-[var(--hit)] place-items-center">
@@ -69,9 +75,9 @@ export function StepRow({ step, state = "todo", fromHome = false }: StepRowProps
         >
           <span
             className={cn(
-              "text-on-burp grid size-[18px] place-items-center rounded-[4px] border-[1.5px] transition-colors duration-[var(--t-press)] ease-out motion-reduce:transition-none",
-              isChecked && "border-burp bg-burp",
-              !isChecked && isCurrent && "border-burp bg-paper",
+              "text-on-accent grid size-[18px] place-items-center rounded-[4px] border-[1.5px] transition-colors duration-[var(--t-press)] ease-out motion-reduce:transition-none",
+              isChecked && "border-accent bg-accent",
+              !isChecked && isCurrent && "border-accent bg-paper",
               !isChecked && !isCurrent && "border-rule-strong bg-paper",
             )}
           >
@@ -93,7 +99,7 @@ export function StepRow({ step, state = "todo", fromHome = false }: StepRowProps
       <span
         className={cn(
           "pt-[13px] font-mono text-xs font-medium tracking-normal tabular-nums",
-          isCurrent ? "text-burp" : "text-pencil",
+          isCurrent ? "text-accent" : "text-pencil",
         )}
       >
         {stepNumber}
@@ -104,7 +110,7 @@ export function StepRow({ step, state = "todo", fromHome = false }: StepRowProps
         </span>
         {isDone && step.completedAt ? (
           <span className="text-pencil mt-0.5 block font-mono text-sm font-medium tracking-normal tabular-nums">
-            {formatDoneDate(step.completedAt)}
+            {formatDoneDate(step.completedAt, timeZone)}
           </span>
         ) : null}
         {isCurrent ? (
@@ -127,7 +133,7 @@ export function StepRow({ step, state = "todo", fromHome = false }: StepRowProps
       <span
         className={cn(
           "pt-[13px] pl-3 text-right font-mono text-xs font-medium tracking-normal whitespace-nowrap tabular-nums",
-          isCurrent || isJust ? "text-burp" : "text-pencil",
+          isCurrent || isJust ? "text-accent" : "text-pencil",
         )}
       >
         <span>{isJust ? `+${step.xp}` : step.xp}</span> XP

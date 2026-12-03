@@ -9,6 +9,7 @@ export interface PhaseSectionProps {
   phase: PhaseView;
   currentStepId: string | null;
   forceOpen?: boolean;
+  timeZone?: string;
 }
 
 function getStepRowState(step: StepView, currentStepId: string | null): StepRowState {
@@ -21,7 +22,12 @@ function getStepRowState(step: StepView, currentStepId: string | null): StepRowS
   return "todo";
 }
 
-export function PhaseSection({ phase, currentStepId, forceOpen = false }: PhaseSectionProps) {
+export function PhaseSection({
+  phase,
+  currentStepId,
+  forceOpen = false,
+  timeZone,
+}: PhaseSectionProps) {
   const headingId = React.useId();
   const [expanded, setExpanded] = React.useState(phase.isCurrent);
   if (phase.isCurrent && !expanded) {
@@ -104,7 +110,12 @@ export function PhaseSection({ phase, currentStepId, forceOpen = false }: PhaseS
       {isOpen ? (
         <ul className="list-none p-0">
           {phase.steps.map((step) => (
-            <StepRow key={step.id} state={getStepRowState(step, currentStepId)} step={step} />
+            <StepRow
+              key={step.id}
+              state={getStepRowState(step, currentStepId)}
+              step={step}
+              timeZone={timeZone}
+            />
           ))}
         </ul>
       ) : null}

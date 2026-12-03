@@ -10,7 +10,7 @@ describe("Application Smoke Test", () => {
     });
 
     expect(router.state.location.pathname).toBe("/");
-    expect(await screen.findByText("Security Path")).toBeInTheDocument();
+    expect(await screen.findByText("Kora")).toBeInTheDocument();
   });
 
   it("renders arbitrary UI with renderWithProviders", async () => {

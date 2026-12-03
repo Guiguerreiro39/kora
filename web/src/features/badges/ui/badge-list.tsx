@@ -3,12 +3,13 @@ import { BadgeRing } from "@/features/badges/ui/badge-ring";
 import type { BadgeRule } from "@/shared/api/generated/models/badgeRule";
 import type { BadgeView } from "@/shared/api/generated/models/badgeView";
 import type { PhaseView } from "@/shared/api/generated/models/phaseView";
-import { formatBadgeDate } from "@/shared/lib/format";
+import { DEFAULT_TIME_ZONE, formatBadgeDate } from "@/shared/lib/format";
 
 export interface BadgeListProps {
   title: "Earned" | "Locked";
   badges: readonly BadgeView[];
   phases: readonly PhaseView[];
+  timeZone?: string;
 }
 
 export function findPhaseNumber(rule: BadgeRule, phases: readonly PhaseView[]): number | undefined {
@@ -21,11 +22,19 @@ export function findPhaseNumber(rule: BadgeRule, phases: readonly PhaseView[]): 
   return undefined;
 }
 
-function BadgeMeta({ badge, phaseNumber }: { badge: BadgeView; phaseNumber: number | undefined }) {
+function BadgeMeta({
+  badge,
+  phaseNumber,
+  timeZone,
+}: {
+  badge: BadgeView;
+  phaseNumber: number | undefined;
+  timeZone: string;
+}) {
   if (badge.earnedAt !== null) {
     return (
-      <span className="text-burp text-right font-mono text-xs font-medium tracking-normal whitespace-nowrap tabular-nums">
-        {formatBadgeDate(badge.earnedAt)}
+      <span className="text-accent text-right font-mono text-xs font-medium tracking-normal whitespace-nowrap tabular-nums">
+        {formatBadgeDate(badge.earnedAt, timeZone)}
       </span>
     );
   }
@@ -44,7 +53,7 @@ function BadgeMeta({ badge, phaseNumber }: { badge: BadgeView; phaseNumber: numb
   return null;
 }
 
-export function BadgeList({ title, badges, phases }: BadgeListProps) {
+export function BadgeList({ title, badges, phases, timeZone = DEFAULT_TIME_ZONE }: BadgeListProps) {
   const headingId = React.useId();
 
   return (
@@ -80,7 +89,7 @@ export function BadgeList({ title, badges, phases }: BadgeListProps) {
                   {earned ? badge.description : badge.ruleLabel}
                 </p>
               </div>
-              <BadgeMeta badge={badge} phaseNumber={phaseNumber} />
+              <BadgeMeta badge={badge} phaseNumber={phaseNumber} timeZone={timeZone} />
             </li>
           );
         })}

@@ -13,6 +13,7 @@ export const AuthUserSchema = Schema.Struct({
   email: Schema.String,
   emailVerified: Schema.optionalWith(Schema.Boolean, { default: () => false }),
   image: Schema.optionalWith(Schema.NullOr(Schema.String), { default: () => null }),
+  timezone: Schema.optionalWith(Schema.String, { default: () => "UTC" }),
   createdAt: Schema.optional(DateOrString),
   updatedAt: Schema.optional(DateOrString),
 });

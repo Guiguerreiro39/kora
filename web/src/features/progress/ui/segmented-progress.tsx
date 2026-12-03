@@ -46,7 +46,7 @@ export function SegmentedProgress({
               key={segment}
               className={cn(
                 "rounded-[1px]",
-                isFilled ? "bg-burp" : "bg-rule",
+                isFilled ? "bg-accent" : "bg-rule",
                 isFilled && index === growIndex && "seg-grow",
               )}
             />

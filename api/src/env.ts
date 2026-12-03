@@ -88,7 +88,7 @@ function normalizeOrigin(value: string): string | null {
 
 const RawEnvSchema = z.object({
   NODE_ENV: z.preprocess(emptyToUndefined, NodeEnvSchema.default("development")),
-  APP_NAME: z.preprocess(emptyToUndefined, z.string().trim().min(1).default("Security Path")),
+  APP_NAME: z.preprocess(emptyToUndefined, z.string().trim().min(1).default("Kora")),
   PORT: z.preprocess(emptyToUndefined, z.coerce.number().int().min(0).max(65535).default(9999)),
   LOG_LEVEL: z.preprocess(emptyToUndefined, LogLevelSchema.optional()),
   DATABASE_URL: z.preprocess(
@@ -114,6 +114,7 @@ const RawEnvSchema = z.object({
   ROADMAP_PATH: z.preprocess(emptyToUndefined, z.string().trim().min(1).default("./roadmap.json")),
   LEARNER_EMAIL: z.preprocess(emptyToUndefined, z.string().trim().pipe(z.email()).optional()),
   LEARNER_PASSWORD: z.preprocess(emptyToUndefined, z.string().min(12).optional()),
+  INVITE_CODE: z.preprocess(emptyToUndefined, z.string().trim().min(1).optional()),
 });
 
 export interface Env {
@@ -134,6 +135,7 @@ export interface Env {
   ROADMAP_PATH: string;
   LEARNER_EMAIL?: string;
   LEARNER_PASSWORD?: string;
+  INVITE_CODE?: string;
 }
 
 export interface EnvOverrides extends Partial<Record<keyof Env, string | number | boolean | string[] | undefined>> {}
@@ -246,6 +248,7 @@ export const EnvSchema = RawEnvSchema.transform((input, ctx): Env => {
     ROADMAP_PATH: input.ROADMAP_PATH,
     LEARNER_EMAIL: input.LEARNER_EMAIL,
     LEARNER_PASSWORD: input.LEARNER_PASSWORD,
+    INVITE_CODE: input.INVITE_CODE,
   };
 });
 

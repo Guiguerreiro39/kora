@@ -2,18 +2,23 @@ import * as React from "react";
 import { useSessionFeedback } from "@/features/progress/model/session-feedback";
 import { WeekStrip } from "@/features/streak/ui/week-strip";
 import type { StreakView } from "@/shared/api/generated/models/streakView";
-import { formatWeekClose, formatWeekUnit } from "@/shared/lib/format";
+import { DEFAULT_TIME_ZONE, formatWeekClose, formatWeekUnit } from "@/shared/lib/format";
 import { cn } from "@/shared/lib/utils";
 
 export interface StreakSectionProps {
   streak: StreakView;
+  timeZone?: string;
   className?: string;
 }
 
-export function StreakSection({ streak, className }: StreakSectionProps) {
+export function StreakSection({
+  streak,
+  timeZone = DEFAULT_TIME_ZONE,
+  className,
+}: StreakSectionProps) {
   const headingId = React.useId();
   const { hud } = useSessionFeedback();
-  const { weekday, time } = formatWeekClose(streak.weekClosesAt);
+  const { weekday, time } = formatWeekClose(streak.weekClosesAt, timeZone);
   const growThisWeek = typeof hud?.streakCurrent === "number";
 
   return (
@@ -42,7 +47,7 @@ export function StreakSection({ streak, className }: StreakSectionProps) {
           </>
         ) : (
           <>
-            Nothing ticked this week yet. It closes {weekday} at {time}, Lisbon time. Longest
+            Nothing ticked this week yet. It closes {weekday} at {time} ({timeZone}). Longest
             Streak:{" "}
             <span className="font-mono font-medium tracking-normal tabular-nums">
               {streak.longest}

@@ -1,10 +1,10 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useNavigate, useRouter } from "@tanstack/react-router";
+import { Link, useNavigate, useRouter } from "@tanstack/react-router";
 import { Schema } from "effect";
 import * as React from "react";
 import { authClient } from "@/features/auth/api/client";
 import { invalidateAuthSession } from "@/features/auth/api/session";
-import { SignInSchema } from "@/features/auth/model/schemas";
+import { SignInSchema, sanitizeRedirect } from "@/features/auth/model/schemas";
 import { Button } from "@/shared/ui/button";
 import { useAppForm } from "@/shared/ui/form";
 import { Input } from "@/shared/ui/input";
@@ -24,7 +24,7 @@ function firstError(errors: ReadonlyArray<unknown>): string | null {
   return null;
 }
 
-export function SignInForm({ redirectTo: _redirectTo }: SignInFormProps) {
+export function SignInForm({ redirectTo }: SignInFormProps) {
   const queryClient = useQueryClient();
   const router = useRouter();
   const navigate = useNavigate();
@@ -57,7 +57,9 @@ export function SignInForm({ redirectTo: _redirectTo }: SignInFormProps) {
 
       await invalidateAuthSession(queryClient);
       await router.invalidate();
-      await navigate({ to: "/" });
+      const dest = sanitizeRedirect(redirectTo);
+      // biome-ignore lint/suspicious/noExplicitAny: Dynamic validated redirect target
+      await navigate({ to: dest as any });
     },
   });
 
@@ -149,6 +151,17 @@ export function SignInForm({ redirectTo: _redirectTo }: SignInFormProps) {
           )}
         </form.Subscribe>
       </form>
+
+      <p className="border-rule text-graphite border-t pt-4 text-sm">
+        New to Kora?{" "}
+        <Link
+          className="text-ink underline-offset-4 hover:underline"
+          search={redirectTo ? { redirect: redirectTo } : {}}
+          to="/signup"
+        >
+          Create an account
+        </Link>
+      </p>
     </div>
   );
 }

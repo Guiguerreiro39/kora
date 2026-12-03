@@ -4,6 +4,7 @@ export interface AuthUser {
   email: string;
   emailVerified: boolean;
   image: string | null;
+  timezone: string;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -25,6 +26,7 @@ export interface AuthSessionResult {
 export interface AuthProfileUpdate {
   name?: string;
   image?: string | null;
+  timezone?: string;
 }
 
 export interface AuthPort {

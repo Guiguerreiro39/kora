@@ -5,6 +5,7 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import * as React from "react";
+import type { AuthEnvelope } from "@/features/auth/api/session";
 import { applyTick, applyUntick } from "@/features/progress/model/optimistic";
 import { useSessionFeedback } from "@/features/progress/model/session-feedback";
 import {
@@ -15,6 +16,7 @@ import {
 import type { CompletionResult } from "@/shared/api/generated/models/completionResult";
 import type { ProgressView } from "@/shared/api/generated/models/progressView";
 import type { StepView } from "@/shared/api/generated/models/stepView";
+import { DEFAULT_TIME_ZONE } from "@/shared/lib/format";
 
 const COMPLETION_MUTATION_KEY = ["completion"] as const;
 const skippedSuccess = new WeakSet<QueryClient>();
@@ -96,10 +98,13 @@ export function useCompletionActions(): CompletionActions {
           }
 
           const { step, stepNumber } = found;
+          const timeZone =
+            queryClient.getQueryData<AuthEnvelope | null>(["auth", "session"])?.user.timezone ??
+            DEFAULT_TIME_ZONE;
 
           if (action === "tick") {
             const at = completedAt ?? new Date().toISOString();
-            const next = applyTick(snapshot, stepId, at);
+            const next = applyTick(snapshot, stepId, at, timeZone);
             const optimistic = queryClient.setQueryData<ProgressView>(progressKey, next);
             if (announce) {
               const streakChanged =
@@ -114,14 +119,14 @@ export function useCompletionActions(): CompletionActions {
             return {
               snapshot,
               optimistic,
-              inverse: (view: ProgressView) => applyUntick(view, stepId),
+              inverse: (view: ProgressView) => applyUntick(view, stepId, timeZone),
             };
           }
 
           const previousCompletedAt = step.completedAt;
           const optimistic = queryClient.setQueryData<ProgressView>(
             progressKey,
-            applyUntick(snapshot, stepId),
+            applyUntick(snapshot, stepId, timeZone),
           );
           if (announce && previousCompletedAt) {
             feedbackRef.current.unticked({ stepId, stepNumber, previousCompletedAt });
@@ -130,7 +135,7 @@ export function useCompletionActions(): CompletionActions {
             snapshot,
             optimistic,
             inverse: previousCompletedAt
-              ? (view: ProgressView) => applyTick(view, stepId, previousCompletedAt)
+              ? (view: ProgressView) => applyTick(view, stepId, previousCompletedAt, timeZone)
               : undefined,
           };
         },

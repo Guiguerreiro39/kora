@@ -1,5 +1,6 @@
 import type { Roadmap, StepId } from "./roadmap";
 import type { Completion, CurrentStep, PhaseView, ProgressView, StepView } from "./types";
+import { DEFAULT_TIME_ZONE } from "@/core/timezone";
 import { deriveBadges } from "./badges";
 import { deriveStreak } from "./streak";
 
@@ -7,6 +8,7 @@ export function deriveProgress(
   roadmap: Roadmap,
   completions: readonly Completion[],
   now: Date,
+  timeZone: string = DEFAULT_TIME_ZONE,
 ): ProgressView {
   const completionByStepId = new Map<StepId, Completion>();
   for (const completion of completions) {
@@ -79,7 +81,7 @@ export function deriveProgress(
       total: totalSteps,
     },
     current,
-    streak: deriveStreak(knownCompletedAts, now),
+    streak: deriveStreak(knownCompletedAts, now, timeZone),
     badges: deriveBadges(roadmap, completionByStepId),
   };
 }

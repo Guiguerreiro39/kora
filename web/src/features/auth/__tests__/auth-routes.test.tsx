@@ -20,7 +20,7 @@ describe("Auth Routes & Guards", () => {
 
     expect(router.state.location.pathname).toBe("/");
     expect(await screen.findByRole("heading", { name: "Learn the attacks" })).toBeInTheDocument();
-    expect(screen.getByText("Security Path")).toBeInTheDocument();
+    expect(screen.getByText("Kora")).toBeInTheDocument();
   });
 
   it("redirects unauthenticated access from protected route to /login?redirect=...", async () => {

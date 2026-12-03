@@ -24,7 +24,7 @@ describe("parseEnv", () => {
     });
 
     expect(env.NODE_ENV).toBe("test");
-    expect(env.APP_NAME).toBe("Security Path");
+    expect(env.APP_NAME).toBe("Kora");
     expect(env.DATABASE_URL).toBe(":memory:");
     expect(env.LOG_LEVEL).toBe("silent");
     expect(env.PORT).toBe(9999);
@@ -269,6 +269,13 @@ describe("parseEnv", () => {
     })).toThrow(EnvValidationError);
   });
 
+  it("validates optional INVITE_CODE key", () => {
+    expect(parseEnv({ NODE_ENV: "test", INVITE_CODE: undefined }).INVITE_CODE).toBeUndefined();
+    expect(parseEnv({ NODE_ENV: "test", INVITE_CODE: "" }).INVITE_CODE).toBeUndefined();
+    expect(parseEnv({ NODE_ENV: "test", INVITE_CODE: "   " }).INVITE_CODE).toBeUndefined();
+    expect(parseEnv({ NODE_ENV: "test", INVITE_CODE: "  early-kora-2026  " }).INVITE_CODE).toBe("early-kora-2026");
+  });
+
   it("parses .env.example cleanly via EnvSchema, covers all Env keys, and boots with zero external services", async () => {
     const repoRoot = path.resolve(__dirname, "..");
     const rawExample = readFileSync(path.join(repoRoot, ".env.example"), "utf8");
@@ -276,7 +283,7 @@ describe("parseEnv", () => {
     const validated = EnvSchema.parse(parsedExample);
 
     expect(validated.NODE_ENV).toBe("development");
-    expect(validated.APP_NAME).toBe("Security Path");
+    expect(validated.APP_NAME).toBe("Kora");
     expect(validated.PORT).toBe(9999);
     expect(validated.LOG_LEVEL).toBe("debug");
     expect(validated.DATABASE_URL).toBe("file:dev.db");

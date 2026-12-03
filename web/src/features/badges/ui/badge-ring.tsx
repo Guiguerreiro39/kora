@@ -54,7 +54,7 @@ export function BadgeRing({
       width={size}
     >
       <circle
-        className={earned ? "stroke-burp" : "stroke-rule"}
+        className={earned ? "stroke-accent" : "stroke-rule"}
         cx={20}
         cy={20}
         data-slot="track"
@@ -64,7 +64,7 @@ export function BadgeRing({
       />
       {earned && closing ? (
         <circle
-          className="stroke-burp ring-close"
+          className="stroke-accent ring-close"
           cx={20}
           cy={20}
           data-slot="closing-arc"
@@ -78,7 +78,7 @@ export function BadgeRing({
       ) : null}
       {fraction !== null ? (
         <circle
-          className="stroke-burp"
+          className="stroke-accent"
           cx={20}
           cy={20}
           data-slot="arc"
@@ -96,7 +96,7 @@ export function BadgeRing({
         <text
           className={cn(
             "font-mono text-sm font-medium tracking-normal tabular-nums",
-            earned ? "fill-burp" : "fill-graphite",
+            earned ? "fill-accent" : "fill-graphite",
           )}
           textAnchor="middle"
           x={20}
@@ -106,7 +106,7 @@ export function BadgeRing({
         </text>
       ) : (
         <g
-          className={earned ? "stroke-burp" : "stroke-graphite"}
+          className={earned ? "stroke-accent" : "stroke-graphite"}
           data-slot="glyph"
           fill="none"
           strokeLinecap="round"

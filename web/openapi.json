@@ -2,7 +2,7 @@
   "openapi": "3.0.0",
   "info": {
     "version": "1.0.0",
-    "title": "Security Path"
+    "title": "Kora"
   },
   "components": {
     "securitySchemes": {
@@ -387,6 +387,33 @@
     "parameters": {}
   },
   "paths": {
+    "/api/auth/config": {
+      "get": {
+        "tags": [
+          "Auth"
+        ],
+        "responses": {
+          "200": {
+            "description": "Public authentication capabilities and sign-up requirements",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "inviteCodeRequired": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "inviteCodeRequired"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/": {
       "get": {
         "tags": [
@@ -591,7 +618,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Current authenticated user profile",
+            "description": "Current authenticated Learner profile",
             "content": {
               "application/json": {
                 "schema": {
@@ -614,6 +641,9 @@
                       "type": "string",
                       "nullable": true
                     },
+                    "timezone": {
+                      "type": "string"
+                    },
                     "createdAt": {
                       "type": "string",
                       "format": "date-time"
@@ -629,6 +659,7 @@
                     "email",
                     "emailVerified",
                     "image",
+                    "timezone",
                     "createdAt",
                     "updatedAt"
                   ]
@@ -738,6 +769,9 @@
                     "nullable": true,
                     "minLength": 1,
                     "maxLength": 2048
+                  },
+                  "timezone": {
+                    "type": "string"
                   }
                 }
               }
@@ -746,7 +780,7 @@
         },
         "responses": {
           "200": {
-            "description": "Updated authenticated user profile",
+            "description": "Updated authenticated Learner profile",
             "content": {
               "application/json": {
                 "schema": {
@@ -769,6 +803,9 @@
                       "type": "string",
                       "nullable": true
                     },
+                    "timezone": {
+                      "type": "string"
+                    },
                     "createdAt": {
                       "type": "string",
                       "format": "date-time"
@@ -784,6 +821,7 @@
                     "email",
                     "emailVerified",
                     "image",
+                    "timezone",
                     "createdAt",
                     "updatedAt"
                   ]

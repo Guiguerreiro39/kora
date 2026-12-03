@@ -8,7 +8,7 @@ const buttonVariants = cva(
   {
     variants: {
       variant: {
-        go: "bg-burp text-on-burp hover:bg-burp-hover disabled:hover:bg-burp",
+        go: "bg-accent text-on-accent hover:bg-accent-hover disabled:hover:bg-accent",
         line: "border-rule-strong text-ink hover:bg-paper-2 bg-transparent disabled:hover:bg-transparent",
         text: "text-graphite hover:text-ink bg-transparent px-2 underline-offset-4 hover:underline md:px-2",
       },

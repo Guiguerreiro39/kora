@@ -23,7 +23,7 @@ export const Route = createRootRouteWithContext<RouterAppContext>()({
         content: "light dark",
       },
       {
-        title: "Security Path",
+        title: "Kora",
       },
     ],
     links: [

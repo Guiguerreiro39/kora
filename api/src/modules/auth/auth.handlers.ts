@@ -1,10 +1,15 @@
-import type { getMeRoute, patchMeRoute } from "./auth.routes";
+import type { getAuthConfigRoute, getMeRoute, patchMeRoute } from "./auth.routes";
 import type { MeDto } from "./auth.schema";
 import type { AuthUser } from "@/core/ports/auth";
 import type { AppRouteHandler, PlatformDeps } from "@/core/types";
+import type { Env } from "@/env";
 
 export interface AuthModuleDeps {
   auth: PlatformDeps["auth"];
+}
+
+export interface PublicAuthModuleDeps {
+  env: Pick<Env, "INVITE_CODE">;
 }
 
 function formatMe(user: AuthUser): MeDto {
@@ -14,8 +19,21 @@ function formatMe(user: AuthUser): MeDto {
     email: user.email,
     emailVerified: user.emailVerified,
     image: user.image,
+    timezone: user.timezone,
     createdAt: user.createdAt.toISOString(),
     updatedAt: user.updatedAt.toISOString(),
+  };
+}
+
+export function createPublicAuthHandlers(deps: PublicAuthModuleDeps) {
+  const getAuthConfig: AppRouteHandler<typeof getAuthConfigRoute> = (c) => {
+    return c.json({
+      inviteCodeRequired: Boolean(deps.env.INVITE_CODE),
+    }, 200);
+  };
+
+  return {
+    getAuthConfig,
   };
 }
 

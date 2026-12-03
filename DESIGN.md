@@ -1,4 +1,4 @@
-# Security Path design system (v2)
+# Kora design system (v2)
 
 Design for the MVP in `docs/prd.md`. The vocabulary follows `GLOSSARY.md`: Roadmap, Phase, Step, Resource, Completion, XP, Badge, Streak. Mockup source is in `design/mockups/src/` and the PNGs sit next to it in `design/mockups/`. Everything below matches `design/mockups/src/tokens.css` exactly.
 
@@ -23,10 +23,10 @@ v2 replaces v1 completely: indigo, Geist, zinc, green XP, a bottom sheet and rou
 | `--pencil` | `#6B6B6B` | `#8F8F8F` | Meta, Step numbers, XP values in lists |
 | `--rule` | `#E8E8E8` | `#262626` | Hairlines, empty segments, empty weeks |
 | `--rule-strong` | `#8A8A8A` | `#737373` | Checkbox and input borders (3:1 or better) |
-| `--burp` | `#C4460F` | `#E8825A` | The accent: filled segments and weeks, checked boxes, the primary button, XP just gained, focus |
-| `--burp-hover` | `#A83B0B` | `#F0956E` | Primary button hover |
-| `--on-burp` | `#FFFFFF` | `#0A0A0A` | Text on the accent |
-| `--burp-wash` | `#FFF4EE` | `#24130B` | Current Step row, Badge-unlock band |
+| `--accent` | `#C4460F` | `#E8825A` | The accent: filled segments and weeks, checked boxes, the primary button, XP just gained, focus |
+| `--accent-hover` | `#A83B0B` | `#F0956E` | Primary button hover |
+| `--on-accent` | `#FFFFFF` | `#0A0A0A` | Text on the accent |
+| `--accent-wash` | `#FFF4EE` | `#24130B` | Current Step row, Badge-unlock band |
 | `--alarm` | `#B42318` | `#F97066` | Errors only |
 | `--alarm-wash` | `#FEF3F2` | `#2A1210` | Error background |
 | `--hud` / `--on-hud` | `#171717` / `#FFFFFF` | `#EDEDED` / `#0A0A0A` | The HUD is inverted in each theme |
@@ -80,7 +80,7 @@ The ratio is about 1.25 between heading steps. Paragraphs use `text-wrap: pretty
 ### CSS variables (paste-ready)
 
 ```css
-/* Security Path v2 tokens. Source of truth: DESIGN.md. */
+/* Kora design tokens. Source of truth: DESIGN.md. */
 :root {
   color-scheme: light;
   --paper: #FFFFFF;
@@ -90,10 +90,10 @@ The ratio is about 1.25 between heading steps. Paragraphs use `text-wrap: pretty
   --pencil: #6B6B6B;       /* tertiary text, meta */
   --rule: #E8E8E8;         /* hairlines, empty segments */
   --rule-strong: #8A8A8A;  /* checkbox and input borders (3:1) */
-  --burp: #C4460F;         /* the one accent */
-  --burp-hover: #A83B0B;
-  --on-burp: #FFFFFF;
-  --burp-wash: #FFF4EE;    /* current Step row, unlock band */
+  --accent: #C4460F;       /* the one accent */
+  --accent-hover: #A83B0B;
+  --on-accent: #FFFFFF;
+  --accent-wash: #FFF4EE;  /* current Step row, unlock band */
   --alarm: #B42318;
   --alarm-wash: #FEF3F2;
   --hud: #171717;
@@ -125,10 +125,10 @@ The ratio is about 1.25 between heading steps. Paragraphs use `text-wrap: pretty
   --pencil: #8F8F8F;
   --rule: #262626;
   --rule-strong: #737373;
-  --burp: #E8825A;
-  --burp-hover: #F0956E;
-  --on-burp: #0A0A0A;
-  --burp-wash: #24130B;
+  --accent: #E8825A;
+  --accent-hover: #F0956E;
+  --on-accent: #0A0A0A;
+  --accent-wash: #24130B;
   --alarm: #F97066;
   --alarm-wash: #2A1210;
   --hud: #EDEDED;
@@ -154,10 +154,10 @@ Dark mode follows `prefers-color-scheme` by default. Set `data-theme` on `<html>
   --color-pencil: var(--pencil);
   --color-rule: var(--rule);
   --color-rule-strong: var(--rule-strong);
-  --color-burp: var(--burp);
-  --color-burp-hover: var(--burp-hover);
-  --color-on-burp: var(--on-burp);
-  --color-burp-wash: var(--burp-wash);
+  --color-accent: var(--accent);
+  --color-accent-hover: var(--accent-hover);
+  --color-on-accent: var(--on-accent);
+  --color-accent-wash: var(--accent-wash);
   --color-alarm: var(--alarm);
   --color-alarm-wash: var(--alarm-wash);
   --color-hud: var(--hud);

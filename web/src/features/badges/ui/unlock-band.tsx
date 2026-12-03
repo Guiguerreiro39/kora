@@ -42,7 +42,7 @@ export function UnlockBand({ badges, phases }: UnlockBandProps) {
           <div className="min-h-0 overflow-hidden">
             <section
               aria-label="Badges earned"
-              className="bg-burp-wash border-rule border-b px-4 py-5 md:flex md:items-center md:gap-4 md:rounded-md md:border-b-0 md:p-5"
+              className="bg-accent-wash border-rule border-b px-4 py-5 md:flex md:items-center md:gap-4 md:rounded-md md:border-b-0 md:p-5"
             >
               <div className="flex flex-col gap-4 md:min-w-0 md:flex-1">
                 {badges.map((badge) => (

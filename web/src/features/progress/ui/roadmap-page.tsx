@@ -1,9 +1,12 @@
+import { useAuthSession } from "@/features/auth/api/session";
 import { LoadError } from "@/features/progress/ui/load-error";
 import { OverallProgress } from "@/features/progress/ui/overall-progress";
 import { PhaseSection } from "@/features/progress/ui/phase-section";
 import { useGetApiV1Progress } from "@/shared/api/generated/endpoints";
 
 export function RoadmapPage() {
+  const { user } = useAuthSession();
+  const timeZone = user?.timezone ?? "UTC";
   const { data: progress, isError, isPending, refetch } = useGetApiV1Progress();
 
   if (isError) {
@@ -42,6 +45,7 @@ export function RoadmapPage() {
           currentStepId={progress.current?.stepId ?? null}
           forceOpen={progress.current === null && index === progress.phases.length - 1}
           phase={phase}
+          timeZone={timeZone}
         />
       ))}
     </>

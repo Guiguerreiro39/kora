@@ -128,33 +128,56 @@ describe("deriveStreak", () => {
     expect(streak.weeks).toHaveLength(12);
   });
 
-  describe("week boundaries in Lisbon time", () => {
-    const pairs: Array<[label: string, sunday: string, monday: string, laterNow: string]> = [
-      ["winter", "2026-12-06T23:59:00.000Z", "2026-12-07T00:01:00.000Z", "2026-12-08T10:00:00.000Z"],
-      ["summer", "2026-07-26T22:59:00.000Z", "2026-07-26T23:01:00.000Z", "2026-07-28T10:00:00.000Z"],
-      ["the DST Sunday 2026-10-25", "2026-10-25T23:59:00.000Z", "2026-10-26T00:01:00.000Z", "2026-10-27T10:00:00.000Z"],
-      ["the DST Sunday 2027-03-28", "2027-03-28T22:59:00.000Z", "2027-03-28T23:01:00.000Z", "2027-03-30T10:00:00.000Z"],
+  describe("week boundaries across timezones and DST", () => {
+    const pairs: Array<[label: string, timeZone: string, sunday: string, monday: string, laterNow: string]> = [
+      ["UTC", "UTC", "2026-12-06T23:59:00.000Z", "2026-12-07T00:01:00.000Z", "2026-12-08T10:00:00.000Z"],
+      ["Lisbon winter", "Europe/Lisbon", "2026-12-06T23:59:00.000Z", "2026-12-07T00:01:00.000Z", "2026-12-08T10:00:00.000Z"],
+      ["Lisbon summer", "Europe/Lisbon", "2026-07-26T22:59:00.000Z", "2026-07-26T23:01:00.000Z", "2026-07-28T10:00:00.000Z"],
+      ["Lisbon DST end 2026-10-25", "Europe/Lisbon", "2026-10-25T23:59:00.000Z", "2026-10-26T00:01:00.000Z", "2026-10-27T10:00:00.000Z"],
+      ["Lisbon DST start 2027-03-28", "Europe/Lisbon", "2027-03-28T22:59:00.000Z", "2027-03-28T23:01:00.000Z", "2027-03-30T10:00:00.000Z"],
+      ["New York spring-forward 2026-03-08", "America/New_York", "2026-03-09T03:59:00.000Z", "2026-03-09T04:01:00.000Z", "2026-03-10T15:00:00.000Z"],
+      ["New York fall-back 2026-11-01", "America/New_York", "2026-11-02T04:59:00.000Z", "2026-11-02T05:01:00.000Z", "2026-11-03T15:00:00.000Z"],
+      ["Kolkata UTC+5:30", "Asia/Kolkata", "2026-12-06T18:29:00.000Z", "2026-12-06T18:31:00.000Z", "2026-12-08T10:00:00.000Z"],
+      ["Auckland spring-forward 2026-09-27", "Pacific/Auckland", "2026-09-27T10:59:00.000Z", "2026-09-27T11:01:00.000Z", "2026-09-29T00:00:00.000Z"],
     ];
 
-    it.each(pairs)("sunday 23:59 and Monday 00:01 land in consecutive weeks in %s", (_label, sunday, monday, laterNow) => {
-      const streak = deriveStreak([new Date(sunday), new Date(monday)], new Date(laterNow));
+    it.each(pairs)("sunday 23:59 and Monday 00:01 land in consecutive weeks in %s", (_label, timeZone, sunday, monday, laterNow) => {
+      const streak = deriveStreak([new Date(sunday), new Date(monday)], new Date(laterNow), timeZone);
 
       expect(streak.current).toBe(2);
       expect(streak.thisWeekCounted).toBe(true);
       expect(streak.weeks.filter(week => week.counted)).toHaveLength(2);
     });
 
-    it.each(pairs)("sunday 23:59 completion alone does not count for the next week in %s", (_label, sunday, _monday, laterNow) => {
-      const streak = deriveStreak([new Date(sunday)], new Date(laterNow));
+    it.each(pairs)("sunday 23:59 completion alone does not count for the next week in %s", (_label, timeZone, sunday, _monday, laterNow) => {
+      const streak = deriveStreak([new Date(sunday)], new Date(laterNow), timeZone);
 
       expect(streak.thisWeekCounted).toBe(false);
       expect(streak.current).toBe(1);
     });
 
-    it("weekClosesAt is the next Monday 00:00 Lisbon for the week of now", () => {
-      expect(deriveStreak([], new Date("2026-07-22T10:00:00.000Z")).weekClosesAt).toBe("2026-07-26T23:00:00.000Z");
-      expect(deriveStreak([], new Date("2026-10-22T10:00:00.000Z")).weekClosesAt).toBe("2026-10-26T00:00:00.000Z");
-      expect(deriveStreak([], new Date("2027-03-24T10:00:00.000Z")).weekClosesAt).toBe("2027-03-28T23:00:00.000Z");
+    it("evaluates the same UTC instant differently based on the Learner timezone", () => {
+      // Monday 2026-12-07 02:00 UTC is Monday morning in Tokyo (+9) and Sunday 21:00 in New York (-5).
+      const instant = new Date("2026-12-07T02:00:00.000Z");
+      const wednesday = new Date("2026-12-09T12:00:00.000Z");
+
+      const tokyo = deriveStreak([instant], wednesday, "Asia/Tokyo");
+      expect(tokyo.thisWeekCounted).toBe(true);
+      expect(tokyo.current).toBe(1);
+      expect(tokyo.weekClosesAt).toBe("2026-12-13T15:00:00.000Z");
+
+      const newYork = deriveStreak([instant], wednesday, "America/New_York");
+      expect(newYork.thisWeekCounted).toBe(false);
+      expect(newYork.current).toBe(1);
+      expect(newYork.weekClosesAt).toBe("2026-12-14T05:00:00.000Z");
+    });
+
+    it("weekClosesAt reflects the Learner timezone including DST transitions", () => {
+      expect(deriveStreak([], new Date("2026-07-22T10:00:00.000Z"), "Europe/Lisbon").weekClosesAt).toBe("2026-07-26T23:00:00.000Z");
+      expect(deriveStreak([], new Date("2026-10-22T10:00:00.000Z"), "Europe/Lisbon").weekClosesAt).toBe("2026-10-26T00:00:00.000Z");
+      expect(deriveStreak([], new Date("2027-03-24T10:00:00.000Z"), "Europe/Lisbon").weekClosesAt).toBe("2027-03-28T23:00:00.000Z");
+      expect(deriveStreak([], new Date("2026-03-04T15:00:00.000Z"), "America/New_York").weekClosesAt).toBe("2026-03-09T04:00:00.000Z");
+      expect(deriveStreak([], new Date("2026-10-28T15:00:00.000Z"), "America/New_York").weekClosesAt).toBe("2026-11-02T05:00:00.000Z");
     });
   });
 });

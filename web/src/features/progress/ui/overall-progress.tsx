@@ -22,7 +22,7 @@ export function OverallProgress({ totals, className }: OverallProgressProps) {
     >
       <div aria-hidden="true" className="bg-rule h-1 overflow-hidden rounded-[2px]">
         <Progress.Indicator
-          className="bg-burp block h-full"
+          className="bg-accent block h-full"
           style={{ width: `${widthPercent}%` }}
         />
       </div>

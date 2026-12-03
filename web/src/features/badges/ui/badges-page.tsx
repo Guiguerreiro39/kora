@@ -1,9 +1,12 @@
+import { useAuthSession } from "@/features/auth/api/session";
 import { BadgeList } from "@/features/badges/ui/badge-list";
 import { BadgesEmpty } from "@/features/badges/ui/badges-empty";
 import { LoadError } from "@/features/progress/ui/load-error";
 import { useGetApiV1Progress } from "@/shared/api/generated/endpoints";
 
 export function BadgesPage() {
+  const { user } = useAuthSession();
+  const timeZone = user?.timezone ?? "UTC";
   const { data: progress, isError, isPending, refetch } = useGetApiV1Progress();
 
   if (isError) {
@@ -32,11 +35,11 @@ export function BadgesPage() {
         {`${earned.length} of ${progress.badges.length} earned.`}
       </p>
       {earned.length > 0 ? (
-        <BadgeList badges={earned} phases={progress.phases} title="Earned" />
+        <BadgeList badges={earned} phases={progress.phases} timeZone={timeZone} title="Earned" />
       ) : (
         <BadgesEmpty />
       )}
-      <BadgeList badges={locked} phases={progress.phases} title="Locked" />
+      <BadgeList badges={locked} phases={progress.phases} timeZone={timeZone} title="Locked" />
     </>
   );
 }

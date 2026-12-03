@@ -67,7 +67,25 @@ function BadgesIcon({ className }: IconProps) {
   );
 }
 
-type NavRoute = "/" | "/roadmap" | "/badges";
+function SettingsIcon({ className }: IconProps) {
+  return (
+    <svg
+      aria-hidden="true"
+      className={className}
+      fill="none"
+      stroke="currentColor"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      strokeWidth={1.6}
+      viewBox="0 0 24 24"
+    >
+      <circle cx="12" cy="12" r="3" />
+      <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z" />
+    </svg>
+  );
+}
+
+type NavRoute = "/" | "/roadmap" | "/badges" | "/settings";
 
 interface NavDestination {
   label: string;
@@ -87,6 +105,7 @@ export function AppShell({ children, className }: AppShellProps) {
     { label: "Home", to: "/", icon: HomeIcon },
     { label: "Roadmap", to: "/roadmap", icon: RoadmapIcon, count: roadmapCount },
     { label: "Badges", to: "/badges", icon: BadgesIcon, count: badgesCount },
+    { label: "Settings", to: "/settings", icon: SettingsIcon },
   ];
 
   return (
@@ -104,21 +123,25 @@ export function AppShell({ children, className }: AppShellProps) {
 
         <nav
           aria-label="Primary"
-          className="bg-paper border-rule fixed inset-x-0 bottom-0 z-20 grid h-[var(--tabbar)] grid-cols-3 border-t pb-[env(safe-area-inset-bottom)] md:static md:z-auto md:flex md:h-auto md:flex-col md:border-t-0 md:bg-transparent md:pb-0"
+          className="bg-paper border-rule fixed inset-x-0 bottom-0 z-20 grid h-[var(--tabbar)] grid-cols-4 border-t pb-[env(safe-area-inset-bottom)] md:static md:z-auto md:flex md:h-auto md:flex-1 md:flex-col md:border-t-0 md:bg-transparent md:pb-0"
         >
           {navItems.map((item) => {
             const Icon = item.icon;
+            const isSettings = item.to === "/settings";
             return (
               <Link
                 key={item.to}
                 activeOptions={{ exact: item.to === "/" }}
                 activeProps={{ "aria-current": "page" }}
-                className="text-pencil md:text-graphite md:hover:bg-rule md:hover:text-ink aria-[current=page]:text-ink md:aria-[current=page]:text-ink flex min-h-[var(--hit)] flex-col items-center justify-center gap-[3px] text-xs font-medium no-underline md:h-[34px] md:min-h-0 md:flex-row md:justify-start md:gap-3 md:rounded-md md:px-2 md:text-sm"
+                className={cn(
+                  "text-pencil md:text-graphite md:hover:bg-rule md:hover:text-ink aria-[current=page]:text-ink md:aria-[current=page]:text-ink flex min-h-[var(--hit)] flex-col items-center justify-center gap-[3px] text-xs font-medium no-underline md:h-[34px] md:min-h-0 md:flex-row md:justify-start md:gap-3 md:rounded-md md:px-2 md:text-sm",
+                  isSettings && "md:mt-auto",
+                )}
                 to={item.to}
               >
                 {({ isActive }) => (
                   <>
-                    <Icon className={cn("size-5 shrink-0 md:size-4", isActive && "text-burp")} />
+                    <Icon className={cn("size-5 shrink-0 md:size-4", isActive && "text-accent")} />
                     <span>{item.label}</span>
                     {item.count ? (
                       <span className="text-pencil hidden font-mono text-xs font-medium tracking-normal tabular-nums md:ml-auto md:inline">

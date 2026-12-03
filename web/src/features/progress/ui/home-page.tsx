@@ -1,4 +1,5 @@
 import * as React from "react";
+import { useAuthSession } from "@/features/auth/api/session";
 import { UnlockBand } from "@/features/badges/ui/unlock-band";
 import {
   isEmptyHome,
@@ -48,6 +49,8 @@ function useDelayedPending(isPending: boolean, delayMs: number): boolean {
 }
 
 export function HomePage() {
+  const { user } = useAuthSession();
+  const timeZone = user?.timezone ?? "UTC";
   const { data: progress, isError, isPending, refetch } = useGetApiV1Progress();
   const { justId, clearJust, unlockedBadgeIds } = useSessionFeedback();
   const showSkeleton = useDelayedPending(isPending, SKELETON_DELAY_MS);
@@ -86,7 +89,12 @@ export function HomePage() {
           </h1>
           <RoadmapSummary totals={progress.totals} />
         </main>
-        <Ledger badges={progress.badges} streak={progress.streak} totals={progress.totals} />
+        <Ledger
+          badges={progress.badges}
+          streak={progress.streak}
+          timeZone={timeZone}
+          totals={progress.totals}
+        />
       </>
     );
   }
@@ -97,7 +105,12 @@ export function HomePage() {
         <main className={MAIN_COLUMN_CLASS}>
           <EmptyHome firstStep={selectFirstStep(progress)} />
         </main>
-        <Ledger badges={progress.badges} streak={progress.streak} totals={progress.totals} />
+        <Ledger
+          badges={progress.badges}
+          streak={progress.streak}
+          timeZone={timeZone}
+          totals={progress.totals}
+        />
       </>
     );
   }
@@ -132,15 +145,20 @@ export function HomePage() {
         />
         {justStep ? (
           <ul className="mt-4 list-none p-0">
-            <StepRow key={justStep.id} state="just" step={justStep} />
+            <StepRow key={justStep.id} state="just" step={justStep} timeZone={timeZone} />
           </ul>
         ) : null}
         <NextStep phaseTotal={phase.total} step={currentStep} />
         <ThenList remainingLabel={remainingLabel} steps={thenSteps} />
-        <StreakSection streak={progress.streak} />
+        <StreakSection streak={progress.streak} timeZone={timeZone} />
         <RoadmapSummary totals={progress.totals} />
       </main>
-      <Ledger badges={progress.badges} streak={progress.streak} totals={progress.totals} />
+      <Ledger
+        badges={progress.badges}
+        streak={progress.streak}
+        timeZone={timeZone}
+        totals={progress.totals}
+      />
     </>
   );
 }

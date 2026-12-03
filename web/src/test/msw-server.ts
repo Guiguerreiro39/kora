@@ -7,6 +7,7 @@ export interface TestAuthUser {
   name: string;
   email: string;
   image?: string | null;
+  timezone?: string;
 }
 
 const API_BASE = "http://localhost:9999";
@@ -15,7 +16,15 @@ function progressHandler() {
   return HttpResponse.json(progressFixture);
 }
 
+function defaultAuthConfigHandler() {
+  return HttpResponse.json({ inviteCodeRequired: false });
+}
+
 export const defaultHandlers = [
+  http.get(`${API_BASE}/api/auth/config`, defaultAuthConfigHandler),
+  http.get("http://localhost:3000/api/auth/config", defaultAuthConfigHandler),
+  http.get("http://localhost:3001/api/auth/config", defaultAuthConfigHandler),
+  http.get("/api/auth/config", defaultAuthConfigHandler),
   http.get(`${API_BASE}/api/v1/progress`, progressHandler),
   http.get("http://localhost:3000/api/v1/progress", progressHandler),
   http.get("http://localhost:3001/api/v1/progress", progressHandler),
@@ -66,16 +75,18 @@ export function mockAuthSession(user: TestAuthUser | null) {
       return HttpResponse.json(null);
     }
     const now = new Date().toISOString();
+    const userPayload = {
+      id: user.id,
+      name: user.name,
+      email: user.email,
+      emailVerified: true,
+      image: user.image ?? null,
+      timezone: user.timezone ?? "UTC",
+      createdAt: now,
+      updatedAt: now,
+    };
     return HttpResponse.json({
-      user: {
-        id: user.id,
-        name: user.name,
-        email: user.email,
-        emailVerified: true,
-        image: user.image ?? null,
-        createdAt: now,
-        updatedAt: now,
-      },
+      user: userPayload,
       session: {
         id: `session-${user.id}`,
         userId: user.id,
@@ -87,11 +98,42 @@ export function mockAuthSession(user: TestAuthUser | null) {
     });
   };
 
+  const meHandler = () => {
+    if (!user) {
+      return honoErrorResponse(401, "UNAUTHORIZED", "Unauthorized");
+    }
+    const now = new Date().toISOString();
+    return HttpResponse.json({
+      id: user.id,
+      name: user.name,
+      email: user.email,
+      emailVerified: true,
+      image: user.image ?? null,
+      timezone: user.timezone ?? "UTC",
+      createdAt: now,
+      updatedAt: now,
+    });
+  };
+
   server.use(
     http.get(`${API_BASE}/api/auth/get-session`, handler),
     http.get("http://localhost:3000/api/auth/get-session", handler),
     http.get("http://localhost:3001/api/auth/get-session", handler),
     http.get("/api/auth/get-session", handler),
+    http.get(`${API_BASE}/api/v1/me`, meHandler),
+    http.get("http://localhost:3000/api/v1/me", meHandler),
+    http.get("http://localhost:3001/api/v1/me", meHandler),
+    http.get("/api/v1/me", meHandler),
+  );
+}
+
+export function mockAuthConfig(inviteCodeRequired: boolean) {
+  const handler = () => HttpResponse.json({ inviteCodeRequired });
+  server.use(
+    http.get(`${API_BASE}/api/auth/config`, handler),
+    http.get("http://localhost:3000/api/auth/config", handler),
+    http.get("http://localhost:3001/api/auth/config", handler),
+    http.get("/api/auth/config", handler),
   );
 }
 

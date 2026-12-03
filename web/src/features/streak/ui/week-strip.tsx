@@ -33,9 +33,9 @@ export function WeekStrip({ streak, growThisWeek = false, className }: WeekStrip
               className={cn(
                 "aspect-square rounded-[2px]",
                 status === "empty" && "bg-rule",
-                status === "counted" && "bg-burp",
-                status === "current" && "bg-transparent shadow-[inset_0_0_0_1.5px_var(--burp)]",
-                status === "current-counted" && "bg-burp",
+                status === "counted" && "bg-accent",
+                status === "current" && "bg-transparent shadow-[inset_0_0_0_1.5px_var(--accent)]",
+                status === "current-counted" && "bg-accent",
                 status === "current-counted" && growThisWeek && "week-fill",
               )}
               data-week={status}

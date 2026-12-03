@@ -15,7 +15,7 @@ import { createHttpLogger } from "@/core/logger";
 import { traceContext } from "@/core/observability/trace";
 import { createOpenAPIDocumentConfig, registerOpenAPISecuritySchemes } from "@/core/openapi";
 import { createApiRateLimiter, createAuthRateLimiter } from "@/core/rate-limit";
-import { createAuthModule } from "@/modules/auth/auth.index";
+import { createAuthModule, createPublicAuthModule } from "@/modules/auth/auth.index";
 import { createProgressModule } from "@/modules/progress/progress.index";
 import { createSystemModule } from "@/modules/system/system.index";
 
@@ -85,6 +85,7 @@ export function createApp(deps: PlatformDeps) {
         }),
       )
       .use("/api/auth/*", createAuthRateLimiter(deps))
+      .route("/api/auth", createPublicAuthModule(deps))
       .on(["POST", "GET"], "/api/auth/*", c => deps.auth.handler(c.req.raw)),
   );
 
