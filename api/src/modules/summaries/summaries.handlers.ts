@@ -50,8 +50,12 @@ export function createSummariesHandlers({ summaryService }: SummariesHandlersDep
 
     return streamSSE(c, async (stream) => {
       let fullMarkdown = "";
+      let producedOutput = false;
       try {
         for await (const delta of prepared.streamChunks(c.req.raw.signal)) {
+          if (delta.trim().length > 0) {
+            producedOutput = true;
+          }
           fullMarkdown += delta;
           await stream.writeSSE({
             event: "chunk",
@@ -69,6 +73,9 @@ export function createSummariesHandlers({ summaryService }: SummariesHandlersDep
         });
       }
       catch (err) {
+        if (!producedOutput) {
+          await prepared.releaseQuota();
+        }
         const code = err instanceof AppError ? err.code : "STREAM_ERROR";
         const message = err instanceof AppError
           ? err.message

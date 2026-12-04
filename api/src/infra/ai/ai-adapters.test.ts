@@ -142,4 +142,67 @@ describe("aI adapters", () => {
     expect(parsedV2).toHaveLength(5);
     expect(parsedV2[0].prompt).not.toBe(parsedV1[0].prompt);
   });
+
+  it("geminiAiAdapter parses valid JSON (raw or outer-fenced) containing embedded Markdown code fences", async () => {
+    const validDraftJsonWithCodeFences = JSON.stringify({
+      title: "SQL Fundamentals",
+      description: "Learn SQL with practical queries.",
+      chapters: [
+        {
+          title: "Queries",
+          description: "Basic SELECT queries",
+          steps: [
+            {
+              title: "Filtering with WHERE",
+              studyBriefMarkdown: "Use WHERE to filter rows:\n```sql\nSELECT * FROM users WHERE active = 1;\n```",
+              xp: 50,
+              completionMode: "quiz",
+              resources: [{ title: "SQLite Docs", url: "https://sqlite.org/lang_select.html", kind: "docs" }],
+            },
+            {
+              title: "Aggregating with GROUP BY",
+              studyBriefMarkdown: "Group rows cleanly:\n```sql\nSELECT role, COUNT(*) FROM users GROUP BY role;\n```",
+              xp: 50,
+              completionMode: "quiz",
+              resources: [{ title: "SQLite Docs", url: "https://sqlite.org/lang_select.html", kind: "docs" }],
+            },
+          ],
+        },
+      ],
+    }, null, 2);
+
+    const payloads = [
+      validDraftJsonWithCodeFences,
+      `\`\`\`json\n${validDraftJsonWithCodeFences}\n\`\`\``,
+    ];
+
+    const origFetch = globalThis.fetch;
+    try {
+      for (const payload of payloads) {
+        globalThis.fetch = (async () => new Response(JSON.stringify({
+          candidates: [
+            {
+              content: {
+                role: "model",
+                parts: [{ text: payload }],
+              },
+              finishReason: "STOP",
+            },
+          ],
+          usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 50, totalTokenCount: 60 },
+        }), { status: 200, headers: { "content-type": "application/json" } })) as typeof fetch;
+
+        const adapter = createGeminiAiAdapter({ apiKey: "fake-key", model: "gemini-2.5-flash" });
+        const parsed = await adapter.generateDraftPath({
+          topic: "SQL",
+          messages: [{ role: "user", content: "Teach me SQL" }],
+        });
+        expect(parsed.title).toBe("SQL Fundamentals");
+        expect(parsed.chapters[0]?.steps).toHaveLength(2);
+      }
+    }
+    finally {
+      globalThis.fetch = origFetch;
+    }
+  });
 });

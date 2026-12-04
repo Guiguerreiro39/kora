@@ -9,6 +9,7 @@ import {
   postApiV1StepsStepIdResources,
 } from "@/shared/api/generated/endpoints";
 import type { ResourceView } from "@/shared/api/generated/models/resourceView";
+import { isSafeExternalUrl } from "@/shared/lib/url";
 import { Button } from "@/shared/ui/button";
 import {
   FormControl,
@@ -149,37 +150,45 @@ export function StepResourcesSection({ pathId, stepId, resources }: StepResource
         <ul className="mt-3 list-none p-0">
           {resources.map((resource) => {
             const isRemoving = removingId === resource.id;
+            const safeHref = isSafeExternalUrl(resource.url) ? resource.url.trim() : null;
             return (
               <li
                 className="border-rule flex min-h-[var(--hit)] items-center justify-between gap-3 border-t last:border-b"
                 key={resource.id}
               >
-                <a
-                  className="group grid min-h-[var(--hit)] min-w-0 flex-1 grid-cols-[1fr_auto] grid-rows-[auto_auto] items-center gap-x-3 py-2 no-underline"
-                  href={resource.url}
-                  rel="noopener noreferrer"
-                  target="_blank"
-                >
-                  <span className="text-ink decoration-rule-strong min-w-0 font-medium underline-offset-[3px] group-hover:underline">
-                    {resource.title}
-                  </span>
-                  <span className="text-pencil col-start-1 truncate text-sm">
-                    {resource.domain}
-                  </span>
-                  <svg
-                    aria-hidden="true"
-                    className="text-pencil col-start-2 row-span-2 row-start-1 size-[14px] shrink-0"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    strokeWidth={1.6}
-                    viewBox="0 0 24 24"
+                {safeHref ? (
+                  <a
+                    className="group grid min-h-[var(--hit)] min-w-0 flex-1 grid-cols-[1fr_auto] grid-rows-[auto_auto] items-center gap-x-3 py-2 no-underline"
+                    href={safeHref}
+                    rel="noopener noreferrer"
+                    target="_blank"
                   >
-                    <path d="M9 5h10v10M19 5 6 18" />
-                  </svg>
-                  <span className="sr-only"> (opens in a new tab)</span>
-                </a>
+                    <span className="text-ink decoration-rule-strong min-w-0 font-medium underline-offset-[3px] group-hover:underline">
+                      {resource.title}
+                    </span>
+                    <span className="text-pencil col-start-1 truncate text-sm">
+                      {resource.domain}
+                    </span>
+                    <svg
+                      aria-hidden="true"
+                      className="text-pencil col-start-2 row-span-2 row-start-1 size-[14px] shrink-0"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      strokeWidth={1.6}
+                      viewBox="0 0 24 24"
+                    >
+                      <path d="M9 5h10v10M19 5 6 18" />
+                    </svg>
+                    <span className="sr-only"> (opens in a new tab)</span>
+                  </a>
+                ) : (
+                  <div className="grid min-h-[var(--hit)] min-w-0 flex-1 grid-cols-[1fr] grid-rows-[auto_auto] items-center py-2">
+                    <span className="text-ink min-w-0 font-medium">{resource.title}</span>
+                    <span className="text-pencil truncate text-sm">{resource.domain}</span>
+                  </div>
+                )}
                 <Button
                   aria-busy={isRemoving || undefined}
                   aria-label={`Remove “${resource.title}”`}

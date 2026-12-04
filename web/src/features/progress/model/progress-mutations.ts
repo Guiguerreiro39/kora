@@ -113,13 +113,16 @@ function updateStepDetailOptimistically(
   };
 }
 
-function invalidatePathStepDetails(queryClient: QueryClient, pathId: string) {
-  const prefix = `/api/v1/paths/${pathId}/steps/`;
+function invalidateRelatedPathQueries(queryClient: QueryClient, currentPathId: string) {
+  const currentPathKey = `/api/v1/paths/${currentPathId}`;
   void queryClient.invalidateQueries({
-    predicate: (query) =>
-      Array.isArray(query.queryKey) &&
-      typeof query.queryKey[0] === "string" &&
-      query.queryKey[0].startsWith(prefix),
+    predicate: (query) => {
+      if (!Array.isArray(query.queryKey) || typeof query.queryKey[0] !== "string") {
+        return false;
+      }
+      const key = query.queryKey[0];
+      return key.startsWith("/api/v1/paths/") && key !== currentPathKey;
+    },
   });
 }
 
@@ -303,7 +306,7 @@ export function useCompletionActions(pathId?: string): CompletionActions {
             skippedSuccess.delete(queryClient);
             void queryClient.invalidateQueries({ queryKey: pathKey });
             void queryClient.invalidateQueries({ queryKey: listKey });
-            invalidatePathStepDetails(queryClient, targetPathId);
+            invalidateRelatedPathQueries(queryClient, targetPathId);
           } else {
             skippedSuccess.add(queryClient);
           }
@@ -315,7 +318,7 @@ export function useCompletionActions(pathId?: string): CompletionActions {
           if (queryClient.isMutating({ mutationKey: COMPLETION_MUTATION_KEY }) <= 1) {
             queryClient.setQueryData<PathProgressView>(pathKey, result.view);
             void queryClient.invalidateQueries({ queryKey: listKey });
-            invalidatePathStepDetails(queryClient, targetPathId);
+            invalidateRelatedPathQueries(queryClient, targetPathId);
             if (skippedSuccess.delete(queryClient)) {
               void queryClient.invalidateQueries({ queryKey: pathKey });
             }

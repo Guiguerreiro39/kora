@@ -5,6 +5,7 @@ import {
   getGetApiV1ChaptersChapterIdSummaryQueryKey,
 } from "@/shared/api/generated/endpoints";
 import { GetApiV1ChaptersChapterIdSummary200Response } from "@/shared/api/generated/schemas";
+import { consumeSseStream } from "@/shared/api/sse";
 import { resolveApiUrl } from "@/shared/config/env";
 import { resetAuthSessionCache } from "@/shared/lib/auth-session-bridge";
 
@@ -42,31 +43,6 @@ export interface StreamChapterSummaryCallbacks {
   onDone?: (payload: { summary: ChapterSummaryData; cached: boolean }) => void;
   onStreamError?: (error: { code: string; message: string; details?: unknown }) => void;
   signal?: AbortSignal;
-}
-
-function parseSseBlock(block: string): { event: string; data: unknown } | null {
-  const lines = block.split("\n");
-  let eventName = "message";
-  const dataLines: string[] = [];
-
-  for (const line of lines) {
-    if (line.startsWith("event:")) {
-      eventName = line.slice("event:".length).trim();
-    } else if (line.startsWith("data:")) {
-      dataLines.push(line.slice("data:".length).trim());
-    }
-  }
-
-  if (dataLines.length === 0) {
-    return null;
-  }
-
-  const rawData = dataLines.join("\n");
-  try {
-    return { event: eventName, data: JSON.parse(rawData) };
-  } catch {
-    return { event: eventName, data: rawData };
-  }
 }
 
 export async function streamChapterSummary(
@@ -121,19 +97,7 @@ export async function streamChapterSummary(
     return;
   }
 
-  const decoder = new TextDecoder();
-  let buffer = "";
-
-  const dispatchBlock = (rawBlock: string) => {
-    const trimmed = rawBlock.trim();
-    if (!trimmed) {
-      return;
-    }
-    const parsed = parseSseBlock(trimmed);
-    if (!parsed) {
-      return;
-    }
-
+  await consumeSseStream(reader, (parsed) => {
     if (parsed.event === "chunk" && parsed.data && typeof parsed.data === "object") {
       const delta = (parsed.data as { delta?: unknown }).delta;
       if (typeof delta === "string" && delta.length > 0) {
@@ -158,26 +122,5 @@ export async function streamChapterSummary(
         details: payload.details,
       });
     }
-  };
-
-  while (true) {
-    const { value, done } = await reader.read();
-    if (done) {
-      break;
-    }
-
-    buffer += decoder.decode(value, { stream: true }).replaceAll("\r\n", "\n");
-    let separatorIndex = buffer.indexOf("\n\n");
-    while (separatorIndex !== -1) {
-      const block = buffer.slice(0, separatorIndex);
-      buffer = buffer.slice(separatorIndex + 2);
-      dispatchBlock(block);
-      separatorIndex = buffer.indexOf("\n\n");
-    }
-  }
-
-  buffer += decoder.decode().replaceAll("\r\n", "\n");
-  if (buffer.trim().length > 0) {
-    dispatchBlock(buffer);
-  }
+  });
 }

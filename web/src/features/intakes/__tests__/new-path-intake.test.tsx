@@ -1,6 +1,8 @@
-import { screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import { HttpResponse, http } from "msw";
 import { describe, expect, it } from "vitest";
+import { streamIntakeMessage } from "@/features/intakes/api/intakes";
+import { DraftPathPreview } from "@/features/intakes/ui/draft-path-preview";
 import { honoErrorResponse, server } from "@/test/msw-server";
 import { renderAppRoutes } from "@/test/render";
 
@@ -698,5 +700,130 @@ describe("New Path Intake flow", () => {
     expect(await screen.findByText("Hands-on: build a mini Tokio")).toBeInTheDocument();
     expect(screen.getByText("Added a hands-on project.")).toBeInTheDocument();
     expect(screen.queryByText("Build a minimal single-threaded executor")).not.toBeInTheDocument();
+  });
+
+  it("handles split CRLF (\\r\\n\\r + \\n) across SSE chunks in streamIntakeMessage", async () => {
+    const encoder = new TextEncoder();
+    server.use(
+      http.post("*/api/v1/intakes/intake-split/messages", () => {
+        const stream = new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(encoder.encode('event: chunk\r\ndata: {"delta":"Hello"}\r\n\r'));
+            controller.enqueue(
+              encoder.encode(
+                '\nevent: done\r\ndata: {"message":null,"intake":{"id":"intake-split","topic":"Rust","status":"in_progress","messages":[],"draftPath":null,"createdPathId":null,"createdAt":"2026-01-01T00:00:00.000Z","updatedAt":"2026-01-01T00:00:00.000Z"}}\r\n\r\n',
+              ),
+            );
+            controller.close();
+          },
+        });
+        return new HttpResponse(stream, {
+          status: 200,
+          headers: { "content-type": "text/event-stream" },
+        });
+      }),
+    );
+
+    const chunks: string[] = [];
+    let doneCalled = false;
+    await streamIntakeMessage("intake-split", "hi", {
+      onChunk: (d) => chunks.push(d),
+      onDone: () => {
+        doneCalled = true;
+      },
+    });
+
+    expect(chunks).toEqual(["Hello"]);
+    expect(doneCalled).toBe(true);
+  });
+
+  it("rolls back optimistic user message and restores reply input when SSE emits event: error", async () => {
+    const intake = {
+      id: "intake-err-1",
+      topic: "Rust Async",
+      status: "in_progress" as const,
+      messages: [
+        {
+          id: "m-1",
+          role: "assistant" as const,
+          content: "What is your goal?",
+          orderIndex: 0,
+          createdAt: "2026-01-01T00:00:00.000Z",
+        },
+      ],
+      draftPath: null,
+      createdPathId: null,
+      createdAt: "2026-01-01T00:00:00.000Z",
+      updatedAt: "2026-01-01T00:00:00.000Z",
+    };
+
+    const encoder = new TextEncoder();
+    server.use(
+      http.get("*/api/v1/intakes/intake-err-1", () => HttpResponse.json(intake)),
+      http.post("*/api/v1/intakes/intake-err-1/messages", () => {
+        const stream = new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(
+              encoder.encode(
+                'event: error\ndata: {"code":"AI_UNAVAILABLE","message":"Model failed mid-stream"}\n\n',
+              ),
+            );
+            controller.close();
+          },
+        });
+        return new HttpResponse(stream, {
+          status: 200,
+          headers: { "content-type": "text/event-stream" },
+        });
+      }),
+    );
+
+    const { user } = await renderAppRoutes({
+      initialEntries: ["/new?intakeId=intake-err-1"],
+      user: learner,
+    });
+
+    const replyBox = await screen.findByLabelText("Your reply");
+    await user.type(replyBox, "Build a Tokio runtime from scratch");
+    await user.click(screen.getByRole("button", { name: "Send" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Model failed mid-stream");
+    expect(replyBox).toHaveValue("Build a Tokio runtime from scratch");
+    const messagesList = screen.getByRole("list");
+    expect(
+      within(messagesList).queryByText("Build a Tokio runtime from scratch"),
+    ).not.toBeInTheDocument();
+  });
+
+  it("never renders unsafe data: or javascript: Resource URLs as clickable links in DraftPathPreview", () => {
+    const unsafeUrls = ["data:text/html,<script>alert(1)</script>", "javascript:alert(1)"];
+    for (const unsafeUrl of unsafeUrls) {
+      const { container } = render(
+        <DraftPathPreview
+          draftPath={{
+            title: "Test Path",
+            description: "Desc",
+            chapters: [
+              {
+                title: "Ch 1",
+                description: "Ch desc",
+                steps: [
+                  {
+                    title: "Step 1",
+                    studyBriefMarkdown: "Brief",
+                    xp: 50,
+                    completionMode: "quiz",
+                    resources: [{ title: "Untrusted Draft Link", url: unsafeUrl, kind: "article" }],
+                  },
+                ],
+              },
+            ],
+          }}
+          isGenerating={false}
+        />,
+      );
+      expect(container.querySelector("a")).toBeNull();
+      expect(container).toHaveTextContent("Untrusted Draft Link");
+    }
   });
 });

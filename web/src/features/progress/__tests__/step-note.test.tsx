@@ -1,8 +1,10 @@
 import { screen, waitFor } from "@testing-library/react";
+import { HttpResponse, http } from "msw";
 import { describe, expect, it } from "vitest";
 import { StepNoteSection } from "@/features/progress/ui/step-note-section";
 import { installFakeProgressServer } from "@/test/fake-progress-server";
 import { progressFixture } from "@/test/fixtures/progress.fixture";
+import { server as mswServer } from "@/test/msw-server";
 import { renderAppRoutes, renderWithProviders } from "@/test/render";
 
 const learner = { id: "u-1", name: "Learner", email: "learner@example.com" };
@@ -118,6 +120,52 @@ describe("Step Note section", () => {
     view.unmount();
 
     await waitFor(() => expect(server.noteFor(STEP_ID)?.contentMarkdown).toBe("unsaved thought"));
+  });
+
+  it("flushes edits typed while an in-flight PUT fails even after the Learner unmounts", async () => {
+    const savedBodies: string[] = [];
+    let rejectFirst!: () => void;
+    let putCount = 0;
+
+    mswServer.use(
+      http.get("*/api/v1/steps/step-race/note", () => HttpResponse.json({ note: null })),
+      http.put("*/api/v1/steps/step-race/note", async ({ request }) => {
+        putCount += 1;
+        const body = (await request.json()) as { contentMarkdown: string };
+        savedBodies.push(body.contentMarkdown);
+        if (putCount === 1) {
+          await new Promise<void>((resolve) => {
+            rejectFirst = resolve;
+          });
+          return HttpResponse.json(
+            { error: { code: "INTERNAL", message: "boom" } },
+            { status: 500 },
+          );
+        }
+        return HttpResponse.json({
+          note: {
+            stepId: "step-race",
+            contentMarkdown: body.contentMarkdown,
+            updatedAt: new Date().toISOString(),
+          },
+        });
+      }),
+    );
+
+    const view = await renderWithProviders(
+      <StepNoteSection debounceMs={20} pathId={PATH_ID} stepId="step-race" />,
+      { user: learner },
+    );
+
+    const editor = await screen.findByRole("textbox", { name: "Note" });
+    await view.user.type(editor, "First");
+    await waitFor(() => expect(putCount).toBe(1));
+
+    await view.user.type(editor, " + critical edit");
+    view.unmount();
+
+    rejectFirst();
+    await waitFor(() => expect(savedBodies).toContain("First + critical edit"));
   });
 });
 

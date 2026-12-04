@@ -11,7 +11,7 @@ import type {
   StartPathTransactionInput,
   StartPathTransactionResult,
 } from "@/modules/intakes/intakes.repository";
-import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray } from "drizzle-orm";
 
 import { ConflictError, NotFoundError } from "@/core/errors";
 import { DraftPathSchema } from "@/core/ports/ai.port";
@@ -23,6 +23,14 @@ import {
   resource as resourceTable,
   step as stepTable,
 } from "@/infra/db/schema";
+
+function isUniqueIntakeConstraintError(err: unknown): boolean {
+  if (!(err instanceof Error)) {
+    return false;
+  }
+  const msg = `${err.message} ${err.cause instanceof Error ? err.cause.message : ""}`;
+  return msg.includes("UNIQUE constraint failed") && msg.includes("path.intake_id");
+}
 
 function parseDraftPathJson(raw: string | null): DraftPath | null {
   if (!raw) {
@@ -142,7 +150,11 @@ export function createDrizzleIntakeRepository(db: AppDatabase): IntakeRepository
       await db
         .update(intakeTable)
         .set({ topic, updatedAt: new Date() })
-        .where(and(eq(intakeTable.id, intakeId), eq(intakeTable.learnerId, learnerId)));
+        .where(and(
+          eq(intakeTable.id, intakeId),
+          eq(intakeTable.learnerId, learnerId),
+          eq(intakeTable.status, "in_progress"),
+        ));
     },
 
     async appendMessage(
@@ -150,34 +162,43 @@ export function createDrizzleIntakeRepository(db: AppDatabase): IntakeRepository
       role: IntakeMessageRole,
       content: string,
     ): Promise<IntakeMessageRecord> {
-      const [maxRow] = await db
-        .select({
-          maxOrder: sql<number | null>`max(${intakeMessageTable.orderIndex})`,
-        })
-        .from(intakeMessageTable)
-        .where(eq(intakeMessageTable.intakeId, intakeId));
-
-      const nextOrderIndex = maxRow?.maxOrder !== null && maxRow?.maxOrder !== undefined
-        ? maxRow.maxOrder + 1
-        : 0;
-
-      const messageId = crypto.randomUUID();
       const now = new Date();
+      const messageId = crypto.randomUUID();
 
-      await db.batch([
-        db.insert(intakeMessageTable).values({
-          id: messageId,
-          intakeId,
-          role,
-          content,
-          orderIndex: nextOrderIndex,
-          createdAt: now,
-        }),
-        db
-          .update(intakeTable)
-          .set({ updatedAt: now })
-          .where(eq(intakeTable.id, intakeId)),
-      ]);
+      const insertResult = await db.$client.execute({
+        sql: `INSERT INTO intake_message (id, intake_id, role, content, order_index, created_at)
+SELECT ?, id, ?, ?, COALESCE((SELECT MAX(order_index) FROM intake_message WHERE intake_id = ?), -1) + 1, ?
+FROM intake
+WHERE id = ? AND status = 'in_progress'
+RETURNING order_index`,
+        args: [messageId, role, content, intakeId, now.getTime(), intakeId],
+      });
+
+      const insertedRow = insertResult.rows[0];
+      if (!insertedRow) {
+        const [existing] = await db
+          .select({ status: intakeTable.status })
+          .from(intakeTable)
+          .where(eq(intakeTable.id, intakeId))
+          .limit(1);
+
+        if (!existing) {
+          throw new NotFoundError("Intake not found");
+        }
+        throw new ConflictError(`Intake is already ${existing.status} and cannot be modified`, {
+          code: "INTAKE_NOT_ACTIVE",
+        });
+      }
+
+      const nextOrderIndex = Number(insertedRow.order_index);
+
+      await db
+        .update(intakeTable)
+        .set({ updatedAt: now })
+        .where(and(
+          eq(intakeTable.id, intakeId),
+          eq(intakeTable.status, "in_progress"),
+        ));
 
       return {
         id: messageId,
@@ -200,7 +221,11 @@ export function createDrizzleIntakeRepository(db: AppDatabase): IntakeRepository
           draftPathJson: JSON.stringify(draftPath),
           updatedAt: new Date(),
         })
-        .where(and(eq(intakeTable.id, intakeId), eq(intakeTable.learnerId, learnerId)))
+        .where(and(
+          eq(intakeTable.id, intakeId),
+          eq(intakeTable.learnerId, learnerId),
+          eq(intakeTable.status, "in_progress"),
+        ))
         .returning({ id: intakeTable.id });
 
       if (updatedRows.length === 0) {
@@ -234,27 +259,6 @@ export function createDrizzleIntakeRepository(db: AppDatabase): IntakeRepository
     async startPathTransaction(
       input: StartPathTransactionInput,
     ): Promise<StartPathTransactionResult> {
-      const [existing] = await db
-        .select({
-          id: intakeTable.id,
-          status: intakeTable.status,
-        })
-        .from(intakeTable)
-        .where(and(
-          eq(intakeTable.id, input.intakeId),
-          eq(intakeTable.learnerId, input.learnerId),
-        ))
-        .limit(1);
-
-      if (!existing) {
-        throw new NotFoundError("Intake not found");
-      }
-      if (existing.status !== "in_progress") {
-        throw new ConflictError(`Cannot start a Path from a ${existing.status} Intake`, {
-          code: "INTAKE_NOT_ACTIVE",
-        });
-      }
-
       const pathId = crypto.randomUUID();
       const chapterValues: Array<typeof chapterTable.$inferInsert> = [];
       const stepValues: Array<typeof stepTable.$inferInsert> = [];
@@ -295,6 +299,43 @@ export function createDrizzleIntakeRepository(db: AppDatabase): IntakeRepository
         });
       });
 
+      // Atomically claim the active Intake before inserting the Path so concurrent callers
+      // cannot create duplicate Paths for the same Intake.
+      const claimed = await db
+        .update(intakeTable)
+        .set({
+          status: "completed",
+          draftPathJson: JSON.stringify(input.draftPath),
+          updatedAt: new Date(),
+        })
+        .where(and(
+          eq(intakeTable.id, input.intakeId),
+          eq(intakeTable.learnerId, input.learnerId),
+          eq(intakeTable.status, "in_progress"),
+        ))
+        .returning({ id: intakeTable.id });
+
+      if (claimed.length === 0) {
+        const [existing] = await db
+          .select({
+            id: intakeTable.id,
+            status: intakeTable.status,
+          })
+          .from(intakeTable)
+          .where(and(
+            eq(intakeTable.id, input.intakeId),
+            eq(intakeTable.learnerId, input.learnerId),
+          ))
+          .limit(1);
+
+        if (!existing) {
+          throw new NotFoundError("Intake not found");
+        }
+        throw new ConflictError(`Cannot start a Path from a ${existing.status} Intake`, {
+          code: "INTAKE_NOT_ACTIVE",
+        });
+      }
+
       const statements: [BatchItem<"sqlite">, ...BatchItem<"sqlite">[]] = [
         db.insert(pathTable).values({
           id: pathId,
@@ -316,21 +357,27 @@ export function createDrizzleIntakeRepository(db: AppDatabase): IntakeRepository
         statements.push(db.insert(resourceTable).values(resourceValues));
       }
 
-      statements.push(
-        db
+      try {
+        await db.batch(statements);
+      }
+      catch (err) {
+        if (isUniqueIntakeConstraintError(err)) {
+          throw new ConflictError("Cannot start a Path from a completed Intake", {
+            code: "INTAKE_NOT_ACTIVE",
+          });
+        }
+        // Compensate the claim if Path creation failed unexpectedly
+        await db
           .update(intakeTable)
-          .set({
-            status: "completed",
-            draftPathJson: JSON.stringify(input.draftPath),
-            updatedAt: new Date(),
-          })
+          .set({ status: "in_progress", updatedAt: new Date() })
           .where(and(
             eq(intakeTable.id, input.intakeId),
             eq(intakeTable.learnerId, input.learnerId),
-          )),
-      );
-
-      await db.batch(statements);
+            eq(intakeTable.status, "completed"),
+          ))
+          .catch(() => {});
+        throw err;
+      }
 
       return {
         pathId,

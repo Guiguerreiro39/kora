@@ -168,15 +168,21 @@ export function createQuizzesService(deps: QuizzesServiceDeps): QuizzesService {
     context: StepContext,
     version: number,
   ): Promise<StepQuizRecord> {
-    await aiQuota.assertWithinQuota(learnerId, "quiz_generate");
-    const questions = await ai.generateQuiz({
-      pathTitle: context.pathTitle,
-      chapterTitle: context.chapterTitle,
-      stepTitle: context.stepTitle,
-      studyBriefMarkdown: context.studyBriefMarkdown,
-      version,
-    });
-    await aiQuota.recordUsage(learnerId, "quiz_generate");
+    const reservation = await aiQuota.reserveSlot(learnerId, "quiz_generate");
+    let questions: GeneratedQuizQuestion[];
+    try {
+      questions = await ai.generateQuiz({
+        pathTitle: context.pathTitle,
+        chapterTitle: context.chapterTitle,
+        stepTitle: context.stepTitle,
+        studyBriefMarkdown: context.studyBriefMarkdown,
+        version,
+      });
+    }
+    catch (err) {
+      await aiQuota.releaseSlot(reservation.eventId).catch(() => {});
+      throw err;
+    }
 
     try {
       return await quizRepository.createQuiz({ learnerId, stepId, version, questions });

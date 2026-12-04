@@ -55,6 +55,7 @@ export function SignInForm({ redirectTo }: SignInFormProps) {
         return;
       }
 
+      queryClient.clear();
       await invalidateAuthSession(queryClient);
       await router.invalidate();
       const dest = sanitizeRedirect(redirectTo);

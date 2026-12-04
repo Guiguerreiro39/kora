@@ -200,6 +200,8 @@ export function NewPathPage({ intakeId }: NewPathPageProps) {
 
     const controller = new AbortController();
     abortRef.current = controller;
+    let completed = false;
+    let streamErrored = false;
 
     try {
       await streamIntakeMessage(intake.id, trimmed, {
@@ -212,6 +214,7 @@ export function NewPathPage({ intakeId }: NewPathPageProps) {
           setVerificationSummary(summary ?? null);
         },
         onDone: ({ intake: updatedIntake, verificationSummary: summary }) => {
+          completed = true;
           setIntake(updatedIntake);
           setMessages(updatedIntake.messages);
           setDraftPath(updatedIntake.draftPath);
@@ -227,9 +230,14 @@ export function NewPathPage({ intakeId }: NewPathPageProps) {
           });
         },
         onStreamError: (streamErr) => {
+          streamErrored = true;
           setErrorMessage(streamErr.message);
         },
       });
+      if (streamErrored && !completed) {
+        setMessages((prev) => prev.filter((msg) => msg.id !== optimisticUserMessage.id));
+        setReplyInput(trimmed);
+      }
       void queryClient.invalidateQueries({ queryKey: getGetApiV1AiQuotasQueryKey() });
     } catch (err) {
       if (!(err instanceof DOMException && err.name === "AbortError")) {

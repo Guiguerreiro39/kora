@@ -5,7 +5,7 @@ import type {
   IntakeStatus,
   StartPathTransactionResult,
 } from "./intakes.repository";
-import type { AiQuotaService } from "@/core/ai-quota";
+import type { AiQuotaReservation, AiQuotaService } from "@/core/ai-quota";
 import type { AiPort, DraftPath, RawDraftPath } from "@/core/ports/ai.port";
 import type { UrlReachabilityPort } from "@/core/ports/url-reachability.port";
 import { ConflictError, NotFoundError, ServiceUnavailableError, ValidationError } from "@/core/errors";
@@ -189,23 +189,33 @@ export function createIntakeService(deps: IntakeServiceDeps) {
     intake: IntakeRecord,
     instruction?: string,
     signal?: AbortSignal,
+    existingReservation?: AiQuotaReservation,
   ): Promise<GenerateDraftPathResult> {
-    await deps.aiQuota.assertWithinQuota(intake.learnerId, "draft_path");
-    await deps.aiQuota.recordUsage(intake.learnerId, "draft_path");
+    const reservation = existingReservation ?? await deps.aiQuota.reserveSlot(intake.learnerId, "draft_path");
 
-    const rawDraft = await deps.ai.generateDraftPath({
-      topic: intake.topic,
-      messages: intake.messages.map(m => ({ role: m.role, content: m.content })),
-      existingDraft: intake.draftPath,
-      instruction,
-      signal,
-    });
+    let draftPath: DraftPath;
+    let verificationSummary: UrlVerificationSummary;
+    try {
+      const rawDraft = await deps.ai.generateDraftPath({
+        topic: intake.topic,
+        messages: intake.messages.map(m => ({ role: m.role, content: m.content })),
+        existingDraft: intake.draftPath,
+        instruction,
+        signal,
+      });
 
-    const { draftPath, verificationSummary } = await verifyAndValidateDraftPath(
-      rawDraft,
-      deps.urlReachability,
-      signal,
-    );
+      const verified = await verifyAndValidateDraftPath(
+        rawDraft,
+        deps.urlReachability,
+        signal,
+      );
+      draftPath = verified.draftPath;
+      verificationSummary = verified.verificationSummary;
+    }
+    catch (err) {
+      await deps.aiQuota.releaseSlot(reservation.eventId).catch(() => {});
+      throw err;
+    }
 
     const updated = await deps.intakeRepository.saveDraftPath(
       intake.learnerId,
@@ -213,7 +223,13 @@ export function createIntakeService(deps: IntakeServiceDeps) {
       draftPath,
     );
     if (!updated) {
-      throw new NotFoundError("Intake not found");
+      const current = await deps.intakeRepository.findByIdForLearner(intake.learnerId, intake.id);
+      if (!current) {
+        throw new NotFoundError("Intake not found");
+      }
+      throw new ConflictError(`Intake is already ${current.status} and cannot be modified`, {
+        code: "INTAKE_NOT_ACTIVE",
+      });
     }
 
     return {
@@ -269,20 +285,36 @@ export function createIntakeService(deps: IntakeServiceDeps) {
       const existing = await requireActiveIntake(learnerId, intakeId);
       const shouldRefineDraft = existing.draftPath !== null;
 
-      // Enforce quotas BEFORE streaming starts so callers get a clean 429 JSON error
-      await deps.aiQuota.assertWithinQuota(learnerId, "intake_chat");
+      // Atomically reserve quotas BEFORE streaming starts so callers get a clean 429 JSON error
+      // and concurrent callers cannot bypass limits.
+      const chatReservation = await deps.aiQuota.reserveSlot(learnerId, "intake_chat");
+      let draftReservation: AiQuotaReservation | undefined;
       if (shouldRefineDraft) {
-        await deps.aiQuota.assertWithinQuota(learnerId, "draft_path");
+        try {
+          draftReservation = await deps.aiQuota.reserveSlot(learnerId, "draft_path");
+        }
+        catch (err) {
+          await deps.aiQuota.releaseSlot(chatReservation.eventId).catch(() => {});
+          throw err;
+        }
       }
 
       let resolvedTopic = existing.topic;
-      if (!resolvedTopic) {
-        resolvedTopic = content.slice(0, 160);
-        await deps.intakeRepository.updateTopic(learnerId, intakeId, resolvedTopic);
+      let userMessage: IntakeMessageRecord;
+      try {
+        if (!resolvedTopic) {
+          resolvedTopic = content.slice(0, 160);
+          await deps.intakeRepository.updateTopic(learnerId, intakeId, resolvedTopic);
+        }
+        userMessage = await deps.intakeRepository.appendMessage(intakeId, "user", content);
       }
-
-      const userMessage = await deps.intakeRepository.appendMessage(intakeId, "user", content);
-      await deps.aiQuota.recordUsage(learnerId, "intake_chat");
+      catch (err) {
+        await deps.aiQuota.releaseSlot(chatReservation.eventId).catch(() => {});
+        if (draftReservation) {
+          await deps.aiQuota.releaseSlot(draftReservation.eventId).catch(() => {});
+        }
+        throw err;
+      }
 
       const conversation = [
         ...existing.messages.map(m => ({ role: m.role, content: m.content })),
@@ -292,6 +324,7 @@ export function createIntakeService(deps: IntakeServiceDeps) {
       const userTurnCount = conversation.filter(m => m.role === "user").length;
       const shouldAutoGenerateDraft = !shouldRefineDraft && userTurnCount >= AUTO_GENERATE_USER_TURN_THRESHOLD;
       const shouldGenerateDraft = shouldRefineDraft || shouldAutoGenerateDraft;
+      let draftReservationConsumed = false;
 
       return {
         intakeId,
@@ -308,6 +341,15 @@ export function createIntakeService(deps: IntakeServiceDeps) {
           existingDraft: existing.draftPath,
           signal,
         }),
+        releaseChatQuota: async () => {
+          await deps.aiQuota.releaseSlot(chatReservation.eventId).catch(() => {});
+        },
+        releaseUnusedDraftQuota: async () => {
+          if (draftReservation && !draftReservationConsumed) {
+            draftReservationConsumed = true;
+            await deps.aiQuota.releaseSlot(draftReservation.eventId).catch(() => {});
+          }
+        },
         finalizeAssistantMessage: async (assistantContent: string): Promise<IntakeView> => {
           const text = assistantContent.trim() || "Ready to generate your Draft Path whenever you are.";
           await deps.intakeRepository.appendMessage(intakeId, "assistant", text);
@@ -315,11 +357,22 @@ export function createIntakeService(deps: IntakeServiceDeps) {
           return serializeIntake(refreshed);
         },
         generateOrRefineDraft: async (signal?: AbortSignal): Promise<GenerateDraftPathResult> => {
-          const refreshed = await requireActiveIntake(learnerId, intakeId);
+          draftReservationConsumed = true;
+          let refreshed: IntakeRecord;
+          try {
+            refreshed = await requireActiveIntake(learnerId, intakeId);
+          }
+          catch (err) {
+            if (draftReservation) {
+              await deps.aiQuota.releaseSlot(draftReservation.eventId).catch(() => {});
+            }
+            throw err;
+          }
           return generateDraftForActiveIntake(
             refreshed,
             shouldRefineDraft ? content : undefined,
             signal,
+            draftReservation,
           );
         },
       };

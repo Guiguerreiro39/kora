@@ -58,8 +58,10 @@ export function createIntakesHandlers({ intakeService, aiQuota }: IntakesHandler
 
     return streamSSE(c, async (stream) => {
       let fullReply = "";
+      let producedChunk = false;
       try {
         for await (const delta of prepared.streamChunks(c.req.raw.signal)) {
+          producedChunk = true;
           fullReply += delta;
           await stream.writeSSE({
             event: "chunk",
@@ -112,6 +114,10 @@ export function createIntakesHandlers({ intakeService, aiQuota }: IntakesHandler
         });
       }
       catch (err) {
+        if (!producedChunk) {
+          await prepared.releaseChatQuota();
+        }
+        await prepared.releaseUnusedDraftQuota();
         const code = err instanceof AppError ? err.code : "STREAM_ERROR";
         const message = err instanceof AppError
           ? err.message

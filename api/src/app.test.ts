@@ -82,6 +82,8 @@ const stubIntakeRepository: IntakeRepository = {
 const stubAiQuotaRepository: AiQuotaRepository = {
   countEventsSince: async () => ({ count: 0, oldestEventAt: null }),
   recordEvent: async () => {},
+  tryReserveEvent: async () => "stub-event-id",
+  deleteEvent: async () => {},
   listEventsSince: async () => [],
 };
 

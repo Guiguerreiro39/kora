@@ -1,4 +1,5 @@
 import type { DraftPathData, UrlVerificationSummaryData } from "@/features/intakes/api/intakes";
+import { isSafeExternalUrl } from "@/shared/lib/url";
 
 export interface DraftPathPreviewProps {
   draftPath: DraftPathData | null;
@@ -155,38 +156,53 @@ export function DraftPathPreview({
 
                       {step.resources && step.resources.length > 0 ? (
                         <ul className="mt-2.5 space-y-1 pl-[36px]">
-                          {step.resources.map((resource) => (
-                            <li key={resource.url}>
-                              <a
-                                className="border-rule hover:bg-paper-2 flex min-h-[40px] items-center justify-between gap-2 border-t py-1.5 no-underline transition-colors"
-                                href={resource.url}
-                                rel="noopener noreferrer"
-                                target="_blank"
-                              >
-                                <span className="min-w-0">
-                                  <span className="text-ink block truncate text-sm font-medium">
-                                    {resource.title}
-                                  </span>
-                                  <span className="text-pencil block truncate text-xs">
-                                    {extractHostDomain(resource.url)}
-                                  </span>
-                                </span>
-                                <span className="sr-only">(opens in a new tab)</span>
-                                <svg
-                                  aria-hidden="true"
-                                  className="text-pencil size-3.5 shrink-0"
-                                  fill="none"
-                                  stroke="currentColor"
-                                  strokeLinecap="round"
-                                  strokeLinejoin="round"
-                                  strokeWidth={1.6}
-                                  viewBox="0 0 24 24"
-                                >
-                                  <path d="M7 17 17 7M9 7h8v8" />
-                                </svg>
-                              </a>
-                            </li>
-                          ))}
+                          {step.resources.map((resource) => {
+                            const safeHref = isSafeExternalUrl(resource.url)
+                              ? resource.url.trim()
+                              : null;
+                            return (
+                              <li key={resource.url}>
+                                {safeHref ? (
+                                  <a
+                                    className="border-rule hover:bg-paper-2 flex min-h-[40px] items-center justify-between gap-2 border-t py-1.5 no-underline transition-colors"
+                                    href={safeHref}
+                                    rel="noopener noreferrer"
+                                    target="_blank"
+                                  >
+                                    <span className="min-w-0">
+                                      <span className="text-ink block truncate text-sm font-medium">
+                                        {resource.title}
+                                      </span>
+                                      <span className="text-pencil block truncate text-xs">
+                                        {extractHostDomain(safeHref)}
+                                      </span>
+                                    </span>
+                                    <span className="sr-only">(opens in a new tab)</span>
+                                    <svg
+                                      aria-hidden="true"
+                                      className="text-pencil size-3.5 shrink-0"
+                                      fill="none"
+                                      stroke="currentColor"
+                                      strokeLinecap="round"
+                                      strokeLinejoin="round"
+                                      strokeWidth={1.6}
+                                      viewBox="0 0 24 24"
+                                    >
+                                      <path d="M7 17 17 7M9 7h8v8" />
+                                    </svg>
+                                  </a>
+                                ) : (
+                                  <div className="border-rule flex min-h-[40px] items-center border-t py-1.5">
+                                    <span className="min-w-0">
+                                      <span className="text-ink block truncate text-sm font-medium">
+                                        {resource.title}
+                                      </span>
+                                    </span>
+                                  </div>
+                                )}
+                              </li>
+                            );
+                          })}
                         </ul>
                       ) : (
                         <p className="text-pencil mt-2 pl-[36px] text-xs">

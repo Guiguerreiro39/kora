@@ -1,14 +1,6 @@
 import * as React from "react";
+import { isSafeExternalUrl } from "@/shared/lib/url";
 import { cn } from "@/shared/lib/utils";
-
-function isSafeLinkUrl(raw: string): boolean {
-  try {
-    const parsed = new URL(raw.trim());
-    return parsed.protocol === "https:" || parsed.protocol === "http:";
-  } catch {
-    return false;
-  }
-}
 
 const INLINE_TOKEN_SOURCE =
   "(`[^`\\n]+`)|(\\*\\*[^*\\n]+?\\*\\*)|(__[^_\\n]+?__)|(\\*[^*\\n]+?\\*)|(_[^_\\n]+?_)|(~~[^~\\n]+?~~)|(\\[([^\\]\\n]+)\\]\\(([^)\\n]+)\\))";
@@ -55,7 +47,7 @@ function renderInline(text: string, keyPrefix: string): React.ReactNode[] {
       nodes.push(<del key={key}>{renderInline(inner, `${key}-s`)}</del>);
     } else if (linkFull && label && url) {
       const trimmedUrl = url.trim();
-      if (isSafeLinkUrl(trimmedUrl)) {
+      if (isSafeExternalUrl(trimmedUrl)) {
         nodes.push(
           <a
             className="text-accent decoration-accent/50 hover:decoration-accent underline underline-offset-[3px]"

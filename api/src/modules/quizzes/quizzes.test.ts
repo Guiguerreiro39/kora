@@ -374,5 +374,77 @@ describe("step quizzes API", () => {
       const stepRes = await ctx.app.request(`/api/v1/paths/${pathId}/steps/${step3.id}`, { headers: learner.cookieHeaders });
       expect((await stepRes.json() as { step: { completedAt: string | null } }).step.completedAt).toBeNull();
     });
+
+    it("atomically reserves quiz_generate quota under concurrent requests and releases it on AI failure", async () => {
+      let aiCalls = 0;
+      const base = createFakeAiAdapter();
+      const slowAi = {
+        ...base,
+        async generateQuiz(input: Parameters<typeof base.generateQuiz>[0]) {
+          aiCalls += 1;
+          await new Promise(resolve => setTimeout(resolve, 30));
+          return base.generateQuiz(input);
+        },
+      };
+
+      const ctx = await createTestApp({ AI_QUOTA_QUIZ_GENERATE_LIMIT: 1 }, { ai: slowAi });
+      cleanups.push(ctx.cleanup);
+      const learner = await ctx.seedUser();
+      const { pathId, step1 } = await seedPath(ctx, learner);
+
+      const responses = await Promise.all([
+        ctx.app.request(`/api/v1/paths/${pathId}/steps/${step1.id}/quiz`, {
+          method: "POST",
+          headers: { ...learner.cookieHeaders, "content-type": "application/json" },
+          body: JSON.stringify({ fresh: true }),
+        }),
+        ctx.app.request(`/api/v1/paths/${pathId}/steps/${step1.id}/quiz`, {
+          method: "POST",
+          headers: { ...learner.cookieHeaders, "content-type": "application/json" },
+          body: JSON.stringify({ fresh: true }),
+        }),
+        ctx.app.request(`/api/v1/paths/${pathId}/steps/${step1.id}/quiz`, {
+          method: "POST",
+          headers: { ...learner.cookieHeaders, "content-type": "application/json" },
+          body: JSON.stringify({ fresh: true }),
+        }),
+      ]);
+
+      expect(aiCalls).toBe(1);
+      expect(responses.filter(r => r.status === 200)).toHaveLength(1);
+      expect(responses.filter(r => r.status === 429)).toHaveLength(2);
+
+      // Failed AI call should release its reserved quota slot
+      let shouldFail = true;
+      const flakyAi = {
+        ...base,
+        async generateQuiz(input: Parameters<typeof base.generateQuiz>[0]) {
+          if (shouldFail) {
+            throw new Error("Upstream Gemini 503");
+          }
+          return base.generateQuiz(input);
+        },
+      };
+
+      const ctx2 = await createTestApp({ AI_QUOTA_QUIZ_GENERATE_LIMIT: 1 }, { ai: flakyAi });
+      cleanups.push(ctx2.cleanup);
+      const learner2 = await ctx2.seedUser();
+      const seeded2 = await seedPath(ctx2, learner2);
+
+      const failRes = await ctx2.app.request(`/api/v1/paths/${seeded2.pathId}/steps/${seeded2.step1.id}/quiz`, {
+        method: "POST",
+        headers: { ...learner2.cookieHeaders, "content-type": "application/json" },
+        body: JSON.stringify({ fresh: true }),
+      });
+      expect(failRes.status).toBe(500);
+
+      shouldFail = false;
+      const retryRes = await ctx2.app.request(`/api/v1/paths/${seeded2.pathId}/steps/${seeded2.step1.id}/quiz`, {
+        method: "POST",
+        headers: { ...learner2.cookieHeaders, "content-type": "application/json" },
+        body: JSON.stringify({ fresh: true }),
+      });
+      expect(retryRes.status).toBe(200);
+    });
   });
 });

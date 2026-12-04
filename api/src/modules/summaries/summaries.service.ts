@@ -20,6 +20,7 @@ export type PreparedChapterSummaryStream
     cached: false;
     streamChunks: (signal?: AbortSignal) => AsyncIterable<string>;
     finalizeSummary: (markdown: string) => Promise<ChapterSummaryViewDto>;
+    releaseQuota: () => Promise<void>;
   };
 
 function serializeSummary(record: ChapterSummaryRecord): ChapterSummaryViewDto {
@@ -66,9 +67,9 @@ export function createChapterSummaryService(deps: ChapterSummaryServiceDeps) {
         };
       }
 
-      // Enforce per-Learner chapter_summary quota BEFORE starting SSE stream so callers receive a clean 429 JSON error
-      await deps.aiQuota.assertWithinQuota(learnerId, "chapter_summary");
-      await deps.aiQuota.recordUsage(learnerId, "chapter_summary");
+      // Atomically reserve per-Learner chapter_summary quota BEFORE starting SSE stream so callers
+      // receive a clean 429 JSON error and failed streams before output can release the slot.
+      const reservation = await deps.aiQuota.reserveSlot(learnerId, "chapter_summary");
 
       const aiSteps = source.steps.map(step => ({
         title: step.title,
@@ -85,6 +86,9 @@ export function createChapterSummaryService(deps: ChapterSummaryServiceDeps) {
           steps: aiSteps,
           signal,
         }),
+        releaseQuota: async () => {
+          await deps.aiQuota.releaseSlot(reservation.eventId).catch(() => {});
+        },
         finalizeSummary: async (rawMarkdown: string): Promise<ChapterSummaryViewDto> => {
           const trimmed = rawMarkdown.trim();
           if (!trimmed) {
