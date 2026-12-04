@@ -1,6 +1,8 @@
 import type {
   AiPort,
+  GeneratedQuizQuestion,
   GenerateDraftPathInput,
+  GenerateQuizInput,
   RawDraftPath,
   StreamChapterSummaryInput,
   StreamIntakeReplyInput,
@@ -9,7 +11,7 @@ import { createGoogleGenerativeAI } from "@ai-sdk/google";
 import { generateText, streamText } from "ai";
 
 import { ServiceUnavailableError } from "@/core/errors";
-import { RawDraftPathSchema } from "@/core/ports/ai.port";
+import { GeneratedQuizQuestionsSchema, RawDraftPathSchema } from "@/core/ports/ai.port";
 
 export interface GeminiAiAdapterConfig {
   apiKey?: string;
@@ -59,6 +61,28 @@ Constraints:
 - XP must be an integer between 25 and 250 (25 small action, 50 standard topic, 75-100 deep topic, 125-250 major hands-on milestone).
 - Use "quiz" for conceptual/knowledge Steps and "manual" for hands-on deliverables or projects.
 - Every Resource URL must be a real, specific https:// URL discovered via Google Search.`;
+
+const QUIZ_SYSTEM_PROMPT = `You are Kora's active-recall Quiz author. Write 4 to 5 conceptual or scenario-based multiple-choice questions grounded strictly in the provided Path topic, Chapter, Step title, and Study Brief.
+
+Return ONLY valid JSON (no markdown code fence, no prose before or after) matching this exact shape:
+{
+  "questions": [
+    {
+      "prompt": "Clear conceptual or scenario question",
+      "selectionMode": "single" | "multi",
+      "options": ["Option A", "Option B", "Option C", "Option D"],
+      "correctIndices": [0],
+      "explanation": "Concise 1-2 sentence explanation of why the correct option(s) hold and why distractors fail."
+    }
+  ]
+}
+
+Constraints:
+- Exactly 4 or 5 questions, mixing both "single" and "multi" selection modes.
+- Every question has exactly 4 concise, plausible options (no "All of the above" or trivial throwaways).
+- "single" questions have exactly 1 index in correctIndices; "multi" questions have 2 or 3 unique indices.
+- Indices are 0-based integers within [0, 3].
+- Keep tone calm, precise, and free of fluff.`;
 
 function extractJsonObject(raw: string): unknown {
   const trimmed = raw.trim();
@@ -145,6 +169,34 @@ export function createGeminiAiAdapter(config: GeminiAiAdapterConfig): AiPort {
       }
       catch (err) {
         throw new ServiceUnavailableError("AI returned an invalid Draft Path payload. Please try again.", {
+          code: "AI_INVALID_OUTPUT",
+          cause: err,
+        });
+      }
+    },
+
+    async generateQuiz(input: GenerateQuizInput): Promise<GeneratedQuizQuestion[]> {
+      const google = requireGoogleProvider();
+      const versionNote = input.version > 1
+        ? `\n\nThis is fresh question set version ${input.version}. Write brand-new scenarios and angles distinct from prior attempts so the Learner cannot rely on memorized answer positions.`
+        : "";
+
+      const { text } = await generateText({
+        model: google(config.model),
+        system: QUIZ_SYSTEM_PROMPT,
+        prompt: `Path: ${input.pathTitle}\nChapter: ${input.chapterTitle}\nStep: ${input.stepTitle}\n\nStudy Brief:\n${input.studyBriefMarkdown || "(No additional Study Brief provided; ground questions in the Path, Chapter, and Step topic.)"}${versionNote}\n\nGenerate the 4-5 question Quiz JSON now.`,
+        abortSignal: input.signal,
+      });
+
+      try {
+        const parsed = extractJsonObject(text);
+        const candidate = parsed && typeof parsed === "object" && "questions" in parsed
+          ? (parsed as { questions: unknown }).questions
+          : parsed;
+        return GeneratedQuizQuestionsSchema.parse(candidate);
+      }
+      catch (err) {
+        throw new ServiceUnavailableError("AI returned an invalid Quiz payload. Please try again.", {
           code: "AI_INVALID_OUTPUT",
           cause: err,
         });

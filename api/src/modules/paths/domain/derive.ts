@@ -1,4 +1,5 @@
 import type {
+  BadgeView,
   ChapterView,
   CompletionRecord,
   CurrentStep,
@@ -13,6 +14,7 @@ import type {
   StepLockState,
   StepNavigationLink,
   StepView,
+  StreakView,
 } from "./types";
 import { DEFAULT_TIME_ZONE } from "@/core/timezone";
 import { derivePathBadges } from "./badges";
@@ -314,5 +316,35 @@ export function deriveStepDetail(
     step: entry.step,
     previousStep: toNavLink(flat[index - 1]),
     nextStep: toNavLink(flat[index + 1]),
+  };
+}
+
+export interface ProgressDelta {
+  xpDelta: number;
+  newlyEarnedBadgeIds: string[];
+  streakChanged: boolean;
+}
+
+function hasStreakChanged(before: StreakView, after: StreakView): boolean {
+  return after.current !== before.current || after.thisWeekCounted !== before.thisWeekCounted;
+}
+
+function findNewlyEarnedBadgeIds(before: readonly BadgeView[], after: readonly BadgeView[]): string[] {
+  const earnedBefore = new Set(
+    before.filter(badge => badge.earnedAt !== null).map(badge => badge.id),
+  );
+  return after
+    .filter(badge => badge.earnedAt !== null && !earnedBefore.has(badge.id))
+    .map(badge => badge.id);
+}
+
+export function deriveProgressDelta(
+  before: PathProgressView,
+  after: PathProgressView,
+): ProgressDelta {
+  return {
+    xpDelta: after.totals.xp - before.totals.xp,
+    newlyEarnedBadgeIds: findNewlyEarnedBadgeIds(before.badges, after.badges),
+    streakChanged: hasStreakChanged(before.streak, after.streak),
   };
 }

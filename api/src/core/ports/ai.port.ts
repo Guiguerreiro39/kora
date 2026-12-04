@@ -96,13 +96,48 @@ export interface GenerateDraftPathInput {
   signal?: AbortSignal;
 }
 
-export interface GeneratedQuizQuestion {
-  prompt: string;
-  selectionMode: "single" | "multi";
-  options: [string, string, string, string];
-  correctIndices: number[];
-  explanation: string;
-}
+export const QUIZ_SELECTION_MODES = ["single", "multi"] as const;
+export type QuizSelectionMode = (typeof QUIZ_SELECTION_MODES)[number];
+
+export const GeneratedQuizQuestionSchema = z.object({
+  prompt: z.string().trim().min(1).max(1000),
+  selectionMode: z.enum(QUIZ_SELECTION_MODES),
+  options: z.array(z.string().trim().min(1).max(400)).min(2).max(6),
+  correctIndices: z.array(z.number().int().min(0)).min(1),
+  explanation: z.string().trim().min(1).max(1500),
+}).superRefine((question, ctx) => {
+  const unique = new Set(question.correctIndices);
+  if (unique.size !== question.correctIndices.length) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["correctIndices"],
+      message: "correctIndices must not contain duplicates",
+    });
+  }
+  for (const idx of question.correctIndices) {
+    if (idx < 0 || idx >= question.options.length) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["correctIndices"],
+        message: `correctIndex ${idx} is out of bounds for ${question.options.length} options`,
+      });
+    }
+  }
+  if (question.selectionMode === "single" && question.correctIndices.length !== 1) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["correctIndices"],
+      message: "single-select questions must have exactly one correct index",
+    });
+  }
+});
+
+export const GeneratedQuizQuestionsSchema = z
+  .array(GeneratedQuizQuestionSchema)
+  .min(4)
+  .max(5);
+
+export type GeneratedQuizQuestion = z.infer<typeof GeneratedQuizQuestionSchema>;
 
 export interface GenerateQuizInput {
   pathTitle: string;
@@ -128,6 +163,6 @@ export interface StreamChapterSummaryInput {
 export interface AiPort {
   streamIntakeReply: (input: StreamIntakeReplyInput) => AsyncIterable<string>;
   generateDraftPath: (input: GenerateDraftPathInput) => Promise<RawDraftPath>;
-  generateQuiz?: (input: GenerateQuizInput) => Promise<GeneratedQuizQuestion[]>;
+  generateQuiz: (input: GenerateQuizInput) => Promise<GeneratedQuizQuestion[]>;
   streamChapterSummary?: (input: StreamChapterSummaryInput) => AsyncIterable<string>;
 }

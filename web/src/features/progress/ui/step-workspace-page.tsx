@@ -9,6 +9,7 @@ import { useSessionFeedback } from "@/features/progress/model/session-feedback";
 import { CompletionError } from "@/features/progress/ui/completion-error";
 import { LoadError } from "@/features/progress/ui/load-error";
 import { StepNoteSection } from "@/features/progress/ui/step-note-section";
+import { StepQuizSection } from "@/features/progress/ui/step-quiz-section";
 import { StepResourcesSection } from "@/features/progress/ui/step-resources-section";
 import { useGetApiV1PathsPathIdStepsStepId } from "@/shared/api/generated/endpoints";
 import { DEFAULT_TIME_ZONE, formatDoneDate } from "@/shared/lib/format";
@@ -153,6 +154,8 @@ export function StepWorkspacePage({ pathId, stepId }: StepWorkspacePageProps) {
       <StepResourcesSection pathId={pathId} resources={step.resources} stepId={step.id} />
 
       <StepNoteSection pathId={pathId} stepId={step.id} />
+
+      {isLocked ? null : <StepQuizSection pathId={pathId} step={step} />}
 
       <section aria-labelledby={completionHeadingId} className="border-rule mt-8 border-t pt-5">
         <h2

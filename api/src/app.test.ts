@@ -2,6 +2,7 @@ import type { AiQuotaRepository } from "@/core/ports/ai-quota.port";
 import type { IntakeRepository } from "@/modules/intakes/intakes.repository";
 import type { NoteRepository } from "@/modules/notes/notes.repository";
 import type { PathRepository } from "@/modules/paths/paths.repository";
+import type { QuizRepository } from "@/modules/quizzes/quizzes.repository";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { Writable } from "node:stream";
@@ -32,6 +33,19 @@ const stubPathRepository: PathRepository = {
   removeCompletion: async () => {},
   addResourceForLearner: async () => null,
   deleteResourceForLearner: async () => false,
+};
+
+const stubQuizRepository: QuizRepository = {
+  findLatestQuizForStep: async () => null,
+  findQuizByIdForLearner: async () => null,
+  createQuiz: async () => {
+    throw new Error("Not implemented");
+  },
+  findLatestAttemptForQuiz: async () => null,
+  countAttemptsForStep: async () => 0,
+  recordAttemptAndOptionalCompletion: async () => {
+    throw new Error("Not implemented");
+  },
 };
 
 const stubNoteRepository: NoteRepository = {
@@ -169,6 +183,7 @@ describe("createApp global middleware stack", () => {
       pathRepository: stubPathRepository,
       noteRepository: stubNoteRepository,
       intakeRepository: stubIntakeRepository,
+      quizRepository: stubQuizRepository,
       aiQuotaRepository: stubAiQuotaRepository,
       ai: createFakeAiAdapter(),
       urlReachability: createFakeUrlReachabilityAdapter(),
@@ -252,6 +267,7 @@ describe("createApp global middleware stack", () => {
       pathRepository: stubPathRepository,
       noteRepository: stubNoteRepository,
       intakeRepository: stubIntakeRepository,
+      quizRepository: stubQuizRepository,
       aiQuotaRepository: stubAiQuotaRepository,
       ai: createFakeAiAdapter(),
       urlReachability: createFakeUrlReachabilityAdapter(),
