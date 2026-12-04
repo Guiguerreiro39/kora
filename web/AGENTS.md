@@ -10,7 +10,7 @@ Configured at the repo root. See [../AGENTS.md](../AGENTS.md).
 
 ## Engineering guardrails
 
-- **Layer boundaries (`src/app/` -> `src/routes/` -> `src/features/<slice>/` -> `src/shared/`).** Keep `Feature Slice`s (`auth`) isolated inside `api/`, `model/`, and `ui/` `Segment`s with direct file imports, zero barrel `index.ts` files, and zero cross-slice imports (`style/noRestrictedImports`).
+- **Layer boundaries (`src/app/` -> `src/routes/` -> `src/features/<slice>/` -> `src/shared/`).** Keep `Feature Slice`s (`auth`, `intakes`, `progress`, `badges`, `streak`, `settings`) isolated inside `api/`, `model/`, and `ui/` `Segment`s with direct file imports and zero barrel `index.ts` files (`style/noRestrictedImports`).
 
 - **Side-effect-free composition.** Wire `QueryClient` and the Effect `ManagedRuntime` exclusively inside `getRouter(options?)` (`src/router.tsx`) and `createAppRuntime(deps?)` (`src/app/runtime.ts`), delegate `<QueryClientProvider>` to `setupRouterSsrQueryIntegration`, and keep all `process.env` / `import.meta.env` reads isolated to `src/shared/config/env.ts` (`style/noProcessEnv`).
 

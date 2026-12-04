@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 
-import { parseEnv } from "@/env";
+import { EnvValidationError, parseEnv } from "@/env";
 
 const REPO_ROOT = path.resolve(__dirname, "../..");
 
@@ -85,5 +85,60 @@ describe("compose infra scaffold", () => {
     expect(apiBlock).toContain("service_completed_successfully");
 
     expect(composeYaml).toMatch(/^ {2}db_data:$/m);
+  });
+
+  it("configures docker-compose.e2e.yml with deterministic fake-AI mode outside production", () => {
+    const composeYaml = readFileSync(path.join(REPO_ROOT, "../docker-compose.e2e.yml"), "utf8");
+    const sharedEnvBlock = composeYaml.split(/^services:$/m)[0] ?? "";
+
+    expect(sharedEnvBlock).toContain("NODE_ENV: test");
+    expect(sharedEnvBlock).toContain("AI_MODE: fake");
+    expect(sharedEnvBlock).toContain("DATABASE_URL: file:/data/e2e.db");
+    expect(sharedEnvBlock).not.toContain("NODE_ENV: production");
+    expect(sharedEnvBlock).not.toContain("LEARNER_PASSWORD");
+
+    const secretFallbackMatch = sharedEnvBlock.match(/BETTER_AUTH_SECRET:\s*\$\{BETTER_AUTH_SECRET:-([^}]+)\}/);
+    expect(secretFallbackMatch?.[1]).toBeDefined();
+
+    const parsedE2eEnv = parseEnv({
+      NODE_ENV: "test",
+      AI_MODE: "fake",
+      LOG_LEVEL: "info",
+      PORT: "9999",
+      DATABASE_URL: "file:/data/e2e.db",
+      BETTER_AUTH_SECRET: secretFallbackMatch![1],
+      BETTER_AUTH_URL: "http://localhost:3000",
+      CORS_ORIGINS: "http://localhost:3000",
+    });
+    expect(parsedE2eEnv.NODE_ENV).toBe("test");
+    expect(parsedE2eEnv.AI_MODE).toBe("fake");
+    expect(parsedE2eEnv.GOOGLE_GENERATIVE_AI_API_KEY).toBeUndefined();
+
+    expect(() => parseEnv({
+      NODE_ENV: "production",
+      AI_MODE: "fake",
+      PORT: "9999",
+      DATABASE_URL: "file:/data/e2e.db",
+      BETTER_AUTH_SECRET: secretFallbackMatch![1],
+      BETTER_AUTH_URL: "http://localhost:3000",
+    })).toThrow(EnvValidationError);
+
+    const migrateBlock = extractServiceBlock(composeYaml, "migrate");
+    expect(migrateBlock).toContain("dist/src/infra/db/migrate.js");
+    expect(migrateBlock).toContain("dist/src/infra/db/seed.js");
+    expect(migrateBlock).toContain("E2E_LEARNER_EMAIL");
+    expect(migrateBlock).toContain("E2E_LEARNER_PASSWORD");
+    expect(migrateBlock).toContain("e2e_data:/data");
+
+    const apiBlock = extractServiceBlock(composeYaml, "api");
+    expect(apiBlock).not.toContain("LEARNER_PASSWORD");
+    expect(apiBlock).toContain("e2e_data:/data");
+    expect(apiBlock).toContain("http://127.0.0.1:9999/health");
+    expect(apiBlock).toContain("service_completed_successfully");
+
+    const webBlock = extractServiceBlock(composeYaml, "web");
+    expect(webBlock).toContain("API_INTERNAL_URL: http://api:9999");
+    expect(webBlock).toContain("http://127.0.0.1:3000/health");
+    expect(webBlock).toContain("service_healthy");
   });
 });

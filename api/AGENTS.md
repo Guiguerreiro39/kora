@@ -14,9 +14,9 @@ Configured at the repo root. See [../AGENTS.md](../AGENTS.md).
 
 - **Uniform errors and payloads.** Throw `AppError` subclasses from `src/core/errors.ts` (`{ error: { code, message, requestId, details? } }`), return `201` on resource creation, and reject empty `PATCH {}` with `422`.
 
-- **Auth.** Single Learner with public sign-up disabled: `/api/v1/*` is guarded by `requireAuth` in `src/app.ts` using Better Auth cookie sessions (`/api/auth/*`); there is no RBAC or per-record ownership check.
+- **Auth & isolation.** Multi-user email/password auth via Better Auth cookie sessions (`/api/auth/*`) with optional `INVITE_CODE` sign-up gating (`GET /api/auth/config`) and IANA `timezone` on the Learner profile; `/api/v1/*` is guarded by `requireAuth` in `src/app.ts`, and every Path, Chapter, Step, Resource, Note, Quiz, Chapter Summary, Completion, and Intake query enforces strict `learner_id` ownership (returning `404` on foreign lookups).
 
-- **Ports and fallbacks.** Consume `AuthPort` and `RateLimiterPort` through `PlatformDeps` so zero-dependency `Adapter`s work identically in `development` and `test`.
+- **Ports and fallbacks.** Consume `AuthPort`, `RateLimiterPort`, `AiPort`, and `UrlReachabilityPort` through `PlatformDeps` so zero-dependency / fake adapters (`AI_MODE=fake`, forbidden when `NODE_ENV=production`) work deterministically in `development`, `test`, and E2E Compose.
 
 - **Database and migrations.** Keep Drizzle tables and queries inside `src/infra/db/` (`casing: "snake_case"`, `.returning({ id })`, committed SQL migrations via `pnpm db:generate` and `pnpm db:migrate`).
 
