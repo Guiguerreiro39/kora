@@ -16,5 +16,7 @@ export interface ChapterView {
   done: number;
   total: number;
   isCurrent: boolean;
+  /** @nullable */
+  summaryGeneratedAt: string | null;
   steps: StepView[];
 }

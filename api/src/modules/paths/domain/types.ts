@@ -26,6 +26,8 @@ export interface ChapterRecord {
   orderIndex: number;
   title: string;
   description: string;
+  summaryMarkdown?: string | null;
+  summaryGeneratedAt?: Date | null;
   steps: StepRecord[];
 }
 
@@ -106,6 +108,7 @@ export interface ChapterView {
   done: number;
   total: number;
   isCurrent: boolean;
+  summaryGeneratedAt: string | null;
   steps: StepView[];
 }
 

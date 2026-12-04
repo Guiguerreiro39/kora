@@ -38,6 +38,8 @@ export const chapter = sqliteTable("chapter", {
   orderIndex: integer().notNull(),
   title: text().notNull(),
   description: text().notNull().default(""),
+  summaryMarkdown: text(),
+  summaryGeneratedAt: integer({ mode: "timestamp_ms" }),
 }, table => [
   index("chapter_path_order_idx").on(table.pathId, table.orderIndex),
 ]);

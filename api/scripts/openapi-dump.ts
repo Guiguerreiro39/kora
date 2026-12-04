@@ -3,6 +3,7 @@ import type { IntakeRepository } from "../src/modules/intakes/intakes.repository
 import type { NoteRepository } from "../src/modules/notes/notes.repository";
 import type { PathRepository } from "../src/modules/paths/paths.repository";
 import type { QuizRepository } from "../src/modules/quizzes/quizzes.repository";
+import type { ChapterSummaryRepository } from "../src/modules/summaries/summaries.repository";
 
 import { createApp } from "../src/app";
 import { createLogger } from "../src/core/logger";
@@ -32,6 +33,12 @@ const stubNoteRepository: NoteRepository = {
   upsertStepNoteForLearner: async () => ({ exists: false }),
   deleteStepNoteForLearner: async () => ({ exists: false }),
   findPathNotesForLearner: async () => null,
+};
+
+const stubChapterSummaryRepository: ChapterSummaryRepository = {
+  findSummaryForLearner: async () => null,
+  findChapterSourceForLearner: async () => null,
+  saveSummaryForLearner: async () => null,
 };
 
 const stubIntakeRepository: IntakeRepository = {
@@ -90,6 +97,7 @@ const app = createApp({
   isShuttingDown: () => false,
   pathRepository: stubPathRepository,
   noteRepository: stubNoteRepository,
+  chapterSummaryRepository: stubChapterSummaryRepository,
   intakeRepository: stubIntakeRepository,
   quizRepository: stubQuizRepository,
   aiQuotaRepository: stubAiQuotaRepository,

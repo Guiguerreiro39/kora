@@ -94,6 +94,8 @@ async function hydratePaths(
       orderIndex: row.orderIndex,
       title: row.title,
       description: row.description,
+      summaryMarkdown: row.summaryMarkdown,
+      summaryGeneratedAt: row.summaryGeneratedAt,
       steps: stepsByChapter.get(row.id) ?? [],
     });
     chaptersByPath.set(row.pathId, list);

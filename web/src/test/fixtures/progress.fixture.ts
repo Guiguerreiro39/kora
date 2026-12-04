@@ -125,6 +125,7 @@ const appSecChapters: ChapterView[] = withSequentialLockState([
     done: 2,
     total: 5,
     isCurrent: true,
+    summaryGeneratedAt: null,
     steps: [
       {
         id: "apprentice-sql-injection",
@@ -245,6 +246,7 @@ const appSecChapters: ChapterView[] = withSequentialLockState([
     done: 0,
     total: 2,
     isCurrent: false,
+    summaryGeneratedAt: null,
     steps: [
       {
         id: "pass-bscp-exam",
@@ -354,6 +356,7 @@ const rustChapters: ChapterView[] = withSequentialLockState([
     done: 1,
     total: 2,
     isCurrent: true,
+    summaryGeneratedAt: null,
     steps: [
       {
         id: "rust-stack-heap",
