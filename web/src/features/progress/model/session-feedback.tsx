@@ -8,7 +8,7 @@ export type HudUndo =
   | { action: "untick"; pathId: string; stepId: string }
   | { action: "tick"; pathId: string; stepId: string; completedAt: string; override?: boolean };
 
-export type SessionHudItem = HudItem & { undo: HudUndo };
+export type SessionHudItem = HudItem & { undo?: HudUndo };
 
 export interface CompletionFailure {
   action: "tick" | "untick";
@@ -25,6 +25,8 @@ export interface TickedInput {
   stepNumber: number;
   xp: number;
   streakCurrent?: number;
+  /** Sticky Completions (a passed Quiz) cannot be unticked, so the HUD omits Undo. */
+  sticky?: boolean;
 }
 
 export interface UntickedInput {
@@ -87,7 +89,7 @@ function reducer(state: FeedbackState, action: FeedbackAction): FeedbackState {
   switch (action.type) {
     case "ticked": {
       const id = state.nextId;
-      const { pathId, stepId, stepNumber, xp, streakCurrent } = action.input;
+      const { pathId, stepId, stepNumber, xp, streakCurrent, sticky } = action.input;
       return {
         nextId: id + 1,
         justId: stepId,
@@ -97,7 +99,7 @@ function reducer(state: FeedbackState, action: FeedbackAction): FeedbackState {
           message: `Step ${stepNumber} done`,
           accent: `+${xp} XP`,
           ...(streakCurrent !== undefined ? { streakCurrent } : {}),
-          undo: { action: "untick", pathId, stepId },
+          ...(sticky ? {} : { undo: { action: "untick", pathId, stepId } }),
         },
         failure: null,
         unlockedBadgeIds: NO_BADGES,

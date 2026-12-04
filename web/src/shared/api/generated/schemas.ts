@@ -1424,3 +1424,331 @@ export const PostApiV1IntakesIntakeIdStart422Response = S.Struct({
   "details": S.optional(S.Unknown)
 })
 })
+
+
+
+
+
+
+export const GetApiV1PathsPathIdStepsStepIdQuizParams = S.Struct({
+  "pathId": S.String.pipe(S.minLength(1)),
+  "stepId": S.String.pipe(S.minLength(1))
+})
+
+export const GetApiV1PathsPathIdStepsStepIdQuiz200Response = S.Struct({
+  "id": S.String,
+  "stepId": S.String,
+  "version": S.Number,
+  "createdAt": S.String.pipe(S.pattern(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:?\d{2})?$/)),
+  "questions": S.Array(S.Struct({
+  "prompt": S.String,
+  "selectionMode": S.Literal('single', 'multi'),
+  "options": S.Array(S.String)
+})),
+  "latestAttempt": S.Union(S.Struct({
+  "id": S.String,
+  "scorePercent": S.Number,
+  "passed": S.Boolean,
+  "createdAt": S.String.pipe(S.pattern(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:?\d{2})?$/))
+}), S.Null)
+})
+
+export const GetApiV1PathsPathIdStepsStepIdQuiz401Response = S.Struct({
+  "error": S.Struct({
+  "code": S.String,
+  "message": S.String,
+  "requestId": S.String,
+  "details": S.optional(S.Unknown)
+})
+})
+
+export const GetApiV1PathsPathIdStepsStepIdQuiz404Response = S.Struct({
+  "error": S.Struct({
+  "code": S.String,
+  "message": S.String,
+  "requestId": S.String,
+  "details": S.optional(S.Unknown)
+})
+})
+
+export const GetApiV1PathsPathIdStepsStepIdQuiz409Response = S.Struct({
+  "error": S.Struct({
+  "code": S.String,
+  "message": S.String,
+  "requestId": S.String,
+  "details": S.optional(S.Unknown)
+})
+})
+
+export const GetApiV1PathsPathIdStepsStepIdQuiz429Response = S.Struct({
+  "error": S.Struct({
+  "code": S.String,
+  "message": S.String,
+  "requestId": S.String,
+  "details": S.optional(S.Unknown)
+})
+})
+
+export const GetApiV1PathsPathIdStepsStepIdQuiz503Response = S.Struct({
+  "error": S.Struct({
+  "code": S.String,
+  "message": S.String,
+  "requestId": S.String,
+  "details": S.optional(S.Unknown)
+})
+})
+
+
+
+
+
+
+export const PostApiV1PathsPathIdStepsStepIdQuizParams = S.Struct({
+  "pathId": S.String.pipe(S.minLength(1)),
+  "stepId": S.String.pipe(S.minLength(1))
+})
+
+export const PostApiV1PathsPathIdStepsStepIdQuizBody = S.Struct({
+  "fresh": S.optional(S.Boolean)
+})
+
+export const PostApiV1PathsPathIdStepsStepIdQuiz200Response = S.Struct({
+  "id": S.String,
+  "stepId": S.String,
+  "version": S.Number,
+  "createdAt": S.String.pipe(S.pattern(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:?\d{2})?$/)),
+  "questions": S.Array(S.Struct({
+  "prompt": S.String,
+  "selectionMode": S.Literal('single', 'multi'),
+  "options": S.Array(S.String)
+})),
+  "latestAttempt": S.Union(S.Struct({
+  "id": S.String,
+  "scorePercent": S.Number,
+  "passed": S.Boolean,
+  "createdAt": S.String.pipe(S.pattern(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:?\d{2})?$/))
+}), S.Null)
+})
+
+export const PostApiV1PathsPathIdStepsStepIdQuiz401Response = S.Struct({
+  "error": S.Struct({
+  "code": S.String,
+  "message": S.String,
+  "requestId": S.String,
+  "details": S.optional(S.Unknown)
+})
+})
+
+export const PostApiV1PathsPathIdStepsStepIdQuiz404Response = S.Struct({
+  "error": S.Struct({
+  "code": S.String,
+  "message": S.String,
+  "requestId": S.String,
+  "details": S.optional(S.Unknown)
+})
+})
+
+export const PostApiV1PathsPathIdStepsStepIdQuiz409Response = S.Struct({
+  "error": S.Struct({
+  "code": S.String,
+  "message": S.String,
+  "requestId": S.String,
+  "details": S.optional(S.Unknown)
+})
+})
+
+export const PostApiV1PathsPathIdStepsStepIdQuiz422Response = S.Struct({
+  "error": S.Struct({
+  "code": S.String,
+  "message": S.String,
+  "requestId": S.String,
+  "details": S.optional(S.Unknown)
+})
+})
+
+export const PostApiV1PathsPathIdStepsStepIdQuiz429Response = S.Struct({
+  "error": S.Struct({
+  "code": S.String,
+  "message": S.String,
+  "requestId": S.String,
+  "details": S.optional(S.Unknown)
+})
+})
+
+export const PostApiV1PathsPathIdStepsStepIdQuiz503Response = S.Struct({
+  "error": S.Struct({
+  "code": S.String,
+  "message": S.String,
+  "requestId": S.String,
+  "details": S.optional(S.Unknown)
+})
+})
+
+
+
+
+
+
+export const PostApiV1PathsPathIdStepsStepIdQuizAttemptsParams = S.Struct({
+  "pathId": S.String.pipe(S.minLength(1)),
+  "stepId": S.String.pipe(S.minLength(1))
+})
+
+
+export const postApiV1PathsPathIdStepsStepIdQuizAttemptsBodyAnswersMax = 5;
+
+export const postApiV1PathsPathIdStepsStepIdQuizAttemptsBodyAnswersItemMax = 6;
+
+export const postApiV1PathsPathIdStepsStepIdQuizAttemptsBodyAnswersItemItemMin = 0;
+
+
+
+export const PostApiV1PathsPathIdStepsStepIdQuizAttemptsBody = S.Struct({
+  "quizId": S.String.pipe(S.minLength(1)),
+  "answers": S.Array(S.Array(S.Number.pipe(S.greaterThanOrEqualTo(postApiV1PathsPathIdStepsStepIdQuizAttemptsBodyAnswersItemItemMin))).pipe(S.maxItems(postApiV1PathsPathIdStepsStepIdQuizAttemptsBodyAnswersItemMax))).pipe(S.minItems(1), S.maxItems(postApiV1PathsPathIdStepsStepIdQuizAttemptsBodyAnswersMax))
+})
+
+export const PostApiV1PathsPathIdStepsStepIdQuizAttempts200Response = S.Struct({
+  "attemptId": S.String,
+  "quizId": S.String,
+  "version": S.Number,
+  "scorePercent": S.Number,
+  "correctCount": S.Number,
+  "totalQuestions": S.Number,
+  "passed": S.Boolean,
+  "practice": S.Boolean,
+  "results": S.Array(S.Struct({
+  "questionIndex": S.Number,
+  "selectedIndices": S.Array(S.Number),
+  "correctIndices": S.Array(S.Number),
+  "isCorrect": S.Boolean,
+  "explanation": S.String
+})),
+  "completion": S.Union(S.Struct({
+  "view": S.Struct({
+  "path": S.Struct({
+  "id": S.String,
+  "title": S.String,
+  "description": S.String,
+  "status": S.Literal('active', 'archived'),
+  "createdAt": S.String.pipe(S.pattern(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:?\d{2})?$/)),
+  "updatedAt": S.String.pipe(S.pattern(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:?\d{2})?$/))
+}),
+  "chapters": S.Array(S.Struct({
+  "id": S.String,
+  "number": S.Number,
+  "orderIndex": S.Number,
+  "title": S.String,
+  "description": S.String,
+  "xpTotal": S.Number,
+  "done": S.Number,
+  "total": S.Number,
+  "isCurrent": S.Boolean,
+  "steps": S.Array(S.Struct({
+  "id": S.String,
+  "number": S.Number,
+  "orderIndex": S.Number,
+  "title": S.String,
+  "studyBriefMarkdown": S.String,
+  "xp": S.Number,
+  "completionMode": S.Literal('quiz', 'manual'),
+  "lockState": S.Literal('unlocked', 'locked'),
+  "resources": S.Array(S.Struct({
+  "id": S.String,
+  "orderIndex": S.Number,
+  "title": S.String,
+  "url": S.String,
+  "kind": S.String,
+  "domain": S.String
+})),
+  "completedAt": S.NullOr(S.String.pipe(S.pattern(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:?\d{2})?$/))),
+  "completionMethod": S.NullOr(S.Union(S.Literal('quiz'), S.Literal('manual'), S.Literal('override'), S.Literal(null)))
+}))
+})),
+  "totals": S.Struct({
+  "xp": S.Number,
+  "xpTotal": S.Number,
+  "done": S.Number,
+  "total": S.Number
+}),
+  "learnerTotals": S.Struct({
+  "xp": S.Number,
+  "activePathCount": S.Number,
+  "archivedPathCount": S.Number
+}),
+  "current": S.Union(S.Struct({
+  "chapterId": S.String,
+  "stepId": S.String
+}), S.Null),
+  "streak": S.Struct({
+  "current": S.Number,
+  "longest": S.Number,
+  "thisWeekCounted": S.Boolean,
+  "weekClosesAt": S.String,
+  "weeks": S.Array(S.Struct({
+  "weekStart": S.String,
+  "counted": S.Boolean
+}))
+}),
+  "badges": S.Array(S.Struct({
+  "id": S.String,
+  "name": S.String,
+  "description": S.String,
+  "glyph": S.Literal('numeral', 'flag', 'award'),
+  "rule": S.Union(S.Struct({
+  "kind": S.Literal('firstCompletion')
+}), S.Struct({
+  "kind": S.Literal('chapterComplete'),
+  "chapterId": S.String
+}), S.Struct({
+  "kind": S.Literal('pathComplete')
+})),
+  "ruleLabel": S.String,
+  "earnedAt": S.NullOr(S.String.pipe(S.pattern(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:?\d{2})?$/))),
+  "progress": S.Union(S.Struct({
+  "done": S.Number,
+  "total": S.Number
+}), S.Null)
+}))
+}),
+  "xpDelta": S.Number,
+  "newlyEarnedBadgeIds": S.Array(S.String),
+  "streakChanged": S.Boolean
+}), S.Null)
+})
+
+export const PostApiV1PathsPathIdStepsStepIdQuizAttempts401Response = S.Struct({
+  "error": S.Struct({
+  "code": S.String,
+  "message": S.String,
+  "requestId": S.String,
+  "details": S.optional(S.Unknown)
+})
+})
+
+export const PostApiV1PathsPathIdStepsStepIdQuizAttempts404Response = S.Struct({
+  "error": S.Struct({
+  "code": S.String,
+  "message": S.String,
+  "requestId": S.String,
+  "details": S.optional(S.Unknown)
+})
+})
+
+export const PostApiV1PathsPathIdStepsStepIdQuizAttempts409Response = S.Struct({
+  "error": S.Struct({
+  "code": S.String,
+  "message": S.String,
+  "requestId": S.String,
+  "details": S.optional(S.Unknown)
+})
+})
+
+export const PostApiV1PathsPathIdStepsStepIdQuizAttempts422Response = S.Struct({
+  "error": S.Struct({
+  "code": S.String,
+  "message": S.String,
+  "requestId": S.String,
+  "details": S.optional(S.Unknown)
+})
+})

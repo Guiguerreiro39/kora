@@ -6,5 +6,5 @@ export function CompletionHud() {
   const { hud, dismissHud } = useSessionFeedback();
   const { undo } = useCompletionActions();
 
-  return <Hud item={hud} onDismiss={dismissHud} onUndo={undo} />;
+  return <Hud item={hud} onDismiss={dismissHud} onUndo={hud?.undo ? undo : undefined} />;
 }

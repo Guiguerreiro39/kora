@@ -13,14 +13,15 @@ export interface HudItem {
 
 export interface HudProps {
   item: HudItem | null;
-  onUndo: () => void;
+  /** Omit for feedback that cannot be undone, such as a sticky Quiz Completion. */
+  onUndo?: () => void;
   onDismiss: () => void;
   className?: string;
 }
 
 interface HudPillProps {
   item: HudItem;
-  onUndo: () => void;
+  onUndo?: () => void;
   onDismiss: () => void;
 }
 
@@ -58,7 +59,10 @@ function HudPill({ item, onUndo, onDismiss }: HudPillProps) {
 
   return (
     <output
-      className="hud-pill bg-hud text-on-hud shadow-hud pointer-events-auto flex max-w-full items-center gap-3 rounded-full py-1 pr-1 pl-4 text-sm whitespace-nowrap"
+      className={cn(
+        "hud-pill bg-hud text-on-hud shadow-hud pointer-events-auto flex max-w-full items-center gap-3 rounded-full py-1 pl-4 text-sm whitespace-nowrap",
+        onUndo ? "pr-1" : "py-2 pr-4",
+      )}
       data-slot="hud"
       onBlur={(event) => {
         const nextTarget = event.relatedTarget;
@@ -104,13 +108,15 @@ function HudPill({ item, onUndo, onDismiss }: HudPillProps) {
           {formatWeekUnit(item.streakCurrent)}
         </span>
       ) : null}
-      <button
-        className="text-on-hud h-[var(--hit)] shrink-0 cursor-pointer rounded-full border-0 bg-transparent px-4 font-semibold"
-        onClick={onUndo}
-        type="button"
-      >
-        Undo
-      </button>
+      {onUndo ? (
+        <button
+          className="text-on-hud h-[var(--hit)] shrink-0 cursor-pointer rounded-full border-0 bg-transparent px-4 font-semibold"
+          onClick={onUndo}
+          type="button"
+        >
+          Undo
+        </button>
+      ) : null}
     </output>
   );
 }
