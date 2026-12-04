@@ -168,9 +168,14 @@ export function createFakeAiAdapter(options: FakeAiAdapterOptions = {}): AiPort 
       if (options.generateQuiz) {
         return options.generateQuiz(input);
       }
+      const setTag = input.version > 1 ? ` (Fresh set v${input.version})` : "";
+      const stepLabel = input.stepTitle.trim() || "this Step";
+      const chapterLabel = input.chapterTitle.trim() || "this Chapter";
+      const pathLabel = input.pathTitle.trim() || "this Path";
+
       return [
         {
-          prompt: `Which principle best captures the goal of "${input.stepTitle}"?`,
+          prompt: `Which principle best captures the core goal of "${stepLabel}" in ${chapterLabel}?${setTag}`,
           selectionMode: "single",
           options: [
             "Understanding core mechanics and verifying assumptions systematically",
@@ -179,7 +184,55 @@ export function createFakeAiAdapter(options: FakeAiAdapterOptions = {}): AiPort 
             "Ignoring failure modes until production",
           ],
           correctIndices: [0],
-          explanation: "Building clear mental models and verifying assumptions systematically is the core objective.",
+          explanation: `Building accurate mental models for "${stepLabel}" lets you reason about edge cases instead of guessing.`,
+        },
+        {
+          prompt: `Select all practices that strengthen mastery while applying "${stepLabel}" across ${pathLabel}.${setTag}`,
+          selectionMode: "multi",
+          options: [
+            "Testing edge cases and boundary conditions deliberately",
+            "Assuming default configurations are always safe",
+            "Documenting trade-offs and failure modes in your Notes",
+            "Avoiding verification once the happy path works",
+          ],
+          correctIndices: [0, 2],
+          explanation: "Verifying boundary conditions and capturing trade-offs turn passive reading into durable recall.",
+        },
+        {
+          prompt: `When troubleshooting an unexpected result in "${stepLabel}", what is the most reliable first move?${setTag}`,
+          selectionMode: "single",
+          options: [
+            "Change multiple variables simultaneously until output looks right",
+            "Reproduce the failure minimally and inspect the violated invariant",
+            "Disable checks so the operation completes without errors",
+            "Rewrite unrelated components in the Chapter",
+          ],
+          correctIndices: [1],
+          explanation: "Isolating a minimal reproduction against explicit invariants pinpoints the root cause directly.",
+        },
+        {
+          prompt: `Which two signals indicate that a solution for "${stepLabel}" is ready to ship?${setTag}`,
+          selectionMode: "multi",
+          options: [
+            "It only works on a single hard-coded sample input",
+            "Key failure modes are handled explicitly and predictably",
+            "Error messages are silently swallowed to keep logs short",
+            "Behavior is verified against the objectives in the Study Brief",
+          ],
+          correctIndices: [1, 3],
+          explanation: "Explicit failure handling and verification against the Study Brief objectives confirm genuine readiness.",
+        },
+        {
+          prompt: `How does "${stepLabel}" connect to the rest of "${chapterLabel}"?${setTag}`,
+          selectionMode: "single",
+          options: [
+            "It establishes a foundational concept reused by later Steps in the Chapter",
+            "It is an isolated trivia fact unrelated to subsequent Steps",
+            "It replaces all later hands-on deliverables automatically",
+            "It only applies when working outside the target domain",
+          ],
+          correctIndices: [0],
+          explanation: `Each Step in "${chapterLabel}" builds sequentially so earlier mental models unlock later work.`,
         },
       ];
     },

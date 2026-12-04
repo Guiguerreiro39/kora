@@ -18,6 +18,7 @@ import { createApiRateLimiter, createAuthRateLimiter } from "@/core/rate-limit";
 import { createAuthModule, createPublicAuthModule } from "@/modules/auth/auth.index";
 import { createIntakesModule } from "@/modules/intakes/intakes.index";
 import { createPathsModule } from "@/modules/paths/paths.index";
+import { createQuizzesModule } from "@/modules/quizzes/quizzes.index";
 import { createSystemModule } from "@/modules/system/system.index";
 
 const DEFAULT_BODY_LIMIT_BYTES = 1024 * 1024;
@@ -118,7 +119,8 @@ export function createApp(deps: PlatformDeps) {
   )
     .route("/", createAuthModule(deps))
     .route("/", createPathsModule(deps))
-    .route("/", createIntakesModule(deps));
+    .route("/", createIntakesModule(deps))
+    .route("/", createQuizzesModule(deps));
 
   return withDocsAndAuth
     .route("/", createSystemModule(deps))

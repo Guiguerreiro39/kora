@@ -11,6 +11,7 @@ import type { UrlReachabilityPort } from "@/core/ports/url-reachability.port";
 import type { Env } from "@/env";
 import type { IntakeRepository } from "@/modules/intakes/intakes.repository";
 import type { PathRepository } from "@/modules/paths/paths.repository";
+import type { QuizRepository } from "@/modules/quizzes/quizzes.repository";
 
 export interface PlatformDeps {
   env: Env;
@@ -19,6 +20,7 @@ export interface PlatformDeps {
   rateLimiter: RateLimiterPort;
   pathRepository: PathRepository;
   intakeRepository: IntakeRepository;
+  quizRepository: QuizRepository;
   aiQuotaRepository: AiQuotaRepository;
   ai: AiPort;
   urlReachability: UrlReachabilityPort;

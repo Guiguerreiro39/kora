@@ -1,5 +1,4 @@
 import type {
-  BadgeView,
   LearnerTotals,
   PathListView,
   PathProgressView,
@@ -11,20 +10,7 @@ import type {
 import type { PathRepository } from "./paths.repository";
 import { ConflictError, NotFoundError, ValidationError } from "@/core/errors";
 import { DEFAULT_TIME_ZONE } from "@/core/timezone";
-import { derivePathList, derivePathProgress, deriveStepDetail, extractDomain } from "./domain/derive";
-
-function hasStreakChanged(before: StreakView, after: StreakView): boolean {
-  return after.current !== before.current || after.thisWeekCounted !== before.thisWeekCounted;
-}
-
-function findNewlyEarnedBadgeIds(before: readonly BadgeView[], after: readonly BadgeView[]): string[] {
-  const earnedBefore = new Set(
-    before.filter(badge => badge.earnedAt !== null).map(badge => badge.id),
-  );
-  return after
-    .filter(badge => badge.earnedAt !== null && !earnedBefore.has(badge.id))
-    .map(badge => badge.id);
-}
+import { derivePathList, derivePathProgress, deriveProgressDelta, deriveStepDetail, extractDomain } from "./domain/derive";
 
 export interface PathsServiceDeps {
   pathRepository: PathRepository;
@@ -242,12 +228,7 @@ export function createPathsService(deps: PathsServiceDeps): PathsService {
       const afterCompletions = await pathRepository.listCompletionsByLearner(learnerId);
       const after = derivePathProgress(targetPath, allPaths, afterCompletions, now, timeZone);
 
-      return {
-        view: after,
-        xpDelta: after.totals.xp - before.totals.xp,
-        newlyEarnedBadgeIds: findNewlyEarnedBadgeIds(before.badges, after.badges),
-        streakChanged: hasStreakChanged(before.streak, after.streak),
-      };
+      return { view: after, ...deriveProgressDelta(before, after) };
     },
 
     async untickStep(learnerId, stepId, now, timeZone = DEFAULT_TIME_ZONE) {
@@ -280,12 +261,7 @@ export function createPathsService(deps: PathsServiceDeps): PathsService {
       const afterCompletions = await pathRepository.listCompletionsByLearner(learnerId);
       const after = derivePathProgress(targetPath, allPaths, afterCompletions, now, timeZone);
 
-      return {
-        view: after,
-        xpDelta: after.totals.xp - before.totals.xp,
-        newlyEarnedBadgeIds: findNewlyEarnedBadgeIds(before.badges, after.badges),
-        streakChanged: hasStreakChanged(before.streak, after.streak),
-      };
+      return { view: after, ...deriveProgressDelta(before, after) };
     },
 
     async addStepResource(learnerId, stepId, input) {
