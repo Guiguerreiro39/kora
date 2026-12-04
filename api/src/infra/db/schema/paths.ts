@@ -1,5 +1,5 @@
-import { relations } from "drizzle-orm";
-import { index, integer, primaryKey, sqliteTable, text } from "drizzle-orm/sqlite-core";
+import { relations, sql } from "drizzle-orm";
+import { index, integer, primaryKey, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
 
 import { timestamps, uuidPk } from "../helpers";
 import { user } from "./auth";
@@ -28,6 +28,7 @@ export const path = sqliteTable("path", {
   index("path_learner_id_idx").on(table.learnerId),
   index("path_learner_status_idx").on(table.learnerId, table.status),
   index("path_intake_id_idx").on(table.intakeId),
+  uniqueIndex("path_intake_id_unique_idx").on(table.intakeId).where(sql`${table.intakeId} is not null`),
 ]);
 
 export const chapter = sqliteTable("chapter", {

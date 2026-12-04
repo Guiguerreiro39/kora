@@ -1,7 +1,12 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 
+import { createAiQuotaService, getQuotaConfigFromEnv } from "@/core/ai-quota";
 import { createFakeAiAdapter } from "@/infra/ai/fake-ai.adapter";
 import { createFakeUrlReachabilityAdapter } from "@/infra/ai/fake-url-reachability.adapter";
+import { createIntakeService } from "@/modules/intakes/intakes.service";
 import { createTestApp } from "../../../tests/helpers/test-app";
 
 interface ParsedSseEvent {
@@ -821,6 +826,205 @@ describe("intakes and AI Quotas API", () => {
         "https://botwalled.example.com/seccomp",
       ]);
       expect(draftData.verificationSummary).toEqual({ checked: 4, kept: 2, dropped: 2 });
+    }
+    finally {
+      await t.cleanup();
+    }
+  });
+
+  it("prevents concurrent start requests from creating duplicate Paths for a single Intake", async () => {
+    const tmpDir = mkdtempSync(path.join(tmpdir(), "kora-start-race-"));
+    const t = await createTestApp({ DATABASE_URL: `file:${path.join(tmpDir, "race.db")}` });
+    try {
+      const alice = await t.seedUser({ email: "start-race@example.com" });
+      const intakeService = createIntakeService({
+        intakeRepository: t.container.intakeRepository,
+        ai: t.container.ai,
+        urlReachability: t.container.urlReachability,
+        aiQuota: createAiQuotaService(t.container.aiQuotaRepository, getQuotaConfigFromEnv(t.env)),
+      });
+
+      const created = await intakeService.createIntake(alice.user.id, "Distributed Systems");
+      await intakeService.generateDraftPath(alice.user.id, created.id);
+
+      const settled = await Promise.allSettled([
+        intakeService.startPath(alice.user.id, created.id),
+        intakeService.startPath(alice.user.id, created.id),
+      ]);
+
+      const fulfilled = settled.filter(r => r.status === "fulfilled");
+      const rejected = settled.filter(r => r.status === "rejected");
+      expect(fulfilled).toHaveLength(1);
+      expect(rejected).toHaveLength(1);
+      expect(rejected[0]?.reason).toMatchObject({
+        status: 409,
+        code: "INTAKE_NOT_ACTIVE",
+      });
+
+      const listBody = await (await t.app.request("/api/v1/paths", {
+        headers: alice.cookieHeaders,
+      })).json() as { paths: Array<{ intakeId: string | null }> };
+      expect(listBody.paths.filter(p => p.intakeId === created.id)).toHaveLength(1);
+    }
+    finally {
+      await t.cleanup();
+      rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it("blocks in-flight generate and message streams from mutating a discarded Intake", async () => {
+    let releaseDraft!: () => void;
+    const draftGate = new Promise<void>((resolve) => {
+      releaseDraft = resolve;
+    });
+    let releaseStream!: () => void;
+    const streamGate = new Promise<void>((resolve) => {
+      releaseStream = resolve;
+    });
+
+    const slowAi = {
+      ...createFakeAiAdapter(),
+      async generateDraftPath(input: Parameters<ReturnType<typeof createFakeAiAdapter>["generateDraftPath"]>[0]) {
+        await draftGate;
+        return createFakeAiAdapter().generateDraftPath(input);
+      },
+      async* streamIntakeReply() {
+        yield "Working on it...";
+        await streamGate;
+        yield " done.";
+      },
+    };
+
+    const t = await createTestApp({}, { ai: slowAi });
+    try {
+      const alice = await t.seedUser({ email: "discard-mutate@example.com" });
+
+      // Case A: generateDraftPath in-flight while Intake is discarded
+      const i1 = await (await t.app.request("/api/v1/intakes", {
+        method: "POST",
+        headers: { ...alice.cookieHeaders, "content-type": "application/json" },
+        body: JSON.stringify({ topic: "Kernel Dev" }),
+      })).json() as { id: string };
+
+      const genPromise = t.app.request(`/api/v1/intakes/${i1.id}/generate`, {
+        method: "POST",
+        headers: alice.cookieHeaders,
+      });
+      await new Promise(resolve => setTimeout(resolve, 20));
+      const disc1 = await t.app.request(`/api/v1/intakes/${i1.id}/discard`, {
+        method: "POST",
+        headers: alice.cookieHeaders,
+      });
+      expect(disc1.status).toBe(200);
+      releaseDraft();
+      const genRes = await genPromise;
+      expect(genRes.status).toBe(409);
+      const genErr = await genRes.json() as { error: { code: string } };
+      expect(genErr.error.code).toBe("INTAKE_NOT_ACTIVE");
+
+      const i1After = await (await t.app.request(`/api/v1/intakes/${i1.id}`, {
+        headers: alice.cookieHeaders,
+      })).json() as { status: string; draftPath: unknown };
+      expect(i1After.status).toBe("discarded");
+      expect(i1After.draftPath).toBeNull();
+
+      // Case B: POST /messages streaming while Intake is discarded
+      const i2 = await (await t.app.request("/api/v1/intakes", {
+        method: "POST",
+        headers: { ...alice.cookieHeaders, "content-type": "application/json" },
+        body: JSON.stringify({ topic: "Compilers" }),
+      })).json() as { id: string };
+
+      const msgPromise = Promise.resolve(t.app.request(`/api/v1/intakes/${i2.id}/messages`, {
+        method: "POST",
+        headers: { ...alice.cookieHeaders, "content-type": "application/json" },
+        body: JSON.stringify({ content: "Beginner level" }),
+      })).then(r => r.text());
+
+      await new Promise(resolve => setTimeout(resolve, 20));
+      const disc2 = await t.app.request(`/api/v1/intakes/${i2.id}/discard`, {
+        method: "POST",
+        headers: alice.cookieHeaders,
+      });
+      expect(disc2.status).toBe(200);
+      const msgCountAtDiscard = ((await disc2.json()) as { messages: unknown[] }).messages.length;
+      releaseStream();
+      const sseBody = await msgPromise;
+      const events = parseSseBody(sseBody);
+      expect(events.some(e => e.event === "error")).toBe(true);
+      expect(events.some(e => e.event === "done")).toBe(false);
+
+      const i2After = await (await t.app.request(`/api/v1/intakes/${i2.id}`, {
+        headers: alice.cookieHeaders,
+      })).json() as { status: string; messages: unknown[] };
+      expect(i2After.status).toBe("discarded");
+      expect(i2After.messages).toHaveLength(msgCountAtDiscard);
+    }
+    finally {
+      await t.cleanup();
+    }
+  });
+
+  it("releases draft_path and intake_chat quota when upstream AI fails before producing output", async () => {
+    const failingAi = {
+      ...createFakeAiAdapter(),
+      async generateDraftPath(): Promise<never> {
+        throw new Error("Upstream Gemini 503");
+      },
+      async* streamIntakeReply(): AsyncIterable<string> {
+        throw new Error("Upstream Gemini 503");
+        yield "";
+      },
+    };
+
+    const t = await createTestApp(
+      {
+        AI_QUOTA_DRAFT_PATH_LIMIT: 1,
+        AI_QUOTA_INTAKE_CHAT_LIMIT: 1,
+      },
+      { ai: failingAi },
+    );
+    try {
+      const alice = await t.seedUser({ email: "quota-fail-intake@example.com" });
+      const intake = await (await t.app.request("/api/v1/intakes", {
+        method: "POST",
+        headers: { ...alice.cookieHeaders, "content-type": "application/json" },
+        body: JSON.stringify({ topic: "Test" }),
+      })).json() as { id: string };
+
+      const genFail = await t.app.request(`/api/v1/intakes/${intake.id}/generate`, {
+        method: "POST",
+        headers: alice.cookieHeaders,
+      });
+      expect(genFail.status).toBe(500);
+
+      const retryGen = await t.app.request(`/api/v1/intakes/${intake.id}/generate`, {
+        method: "POST",
+        headers: alice.cookieHeaders,
+      });
+      expect(retryGen.status).not.toBe(429);
+
+      const msgFail = await t.app.request(`/api/v1/intakes/${intake.id}/messages`, {
+        method: "POST",
+        headers: { ...alice.cookieHeaders, "content-type": "application/json" },
+        body: JSON.stringify({ content: "Hello" }),
+      });
+      expect(msgFail.status).toBe(200);
+      await msgFail.text();
+
+      const retryMsg = await t.app.request(`/api/v1/intakes/${intake.id}/messages`, {
+        method: "POST",
+        headers: { ...alice.cookieHeaders, "content-type": "application/json" },
+        body: JSON.stringify({ content: "Hello again" }),
+      });
+      expect(retryMsg.status).not.toBe(429);
+      await retryMsg.text();
+
+      const quotas = await (await t.app.request("/api/v1/ai/quotas", {
+        headers: alice.cookieHeaders,
+      })).json() as { quotas: Array<{ operation: string; used: number }> };
+      expect(quotas.quotas.find(q => q.operation === "draft_path")?.used).toBe(0);
+      expect(quotas.quotas.find(q => q.operation === "intake_chat")?.used).toBe(0);
     }
     finally {
       await t.cleanup();

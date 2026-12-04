@@ -101,4 +101,85 @@ describe("httpUrlReachabilityAdapter", () => {
     const results = await adapter.checkUrls(["https://slow.example.com/hang"]);
     expect(results.get("https://slow.example.com/hang")?.reachable).toBe(false);
   });
+
+  it("blocks SSRF targets (loopback, link-local, RFC1918, ULA, CGNAT, unspecified, IPv4-mapped IPv6) without issuing fetch", async () => {
+    const contacted: string[] = [];
+    const fakeFetch: typeof fetch = async (input) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      contacted.push(url);
+      return new Response(null, { status: 200 });
+    };
+
+    const adapter = createHttpUrlReachabilityAdapter({ fetchImpl: fakeFetch });
+    const ssrfUrls = [
+      "https://127.0.0.1/admin",
+      "https://127.255.0.1/internal",
+      "https://localhost:8443/internal",
+      "https://api.localhost/secret",
+      "https://[::1]/secret",
+      "https://[::]/zero",
+      "https://0.0.0.0/zero",
+      "https://169.254.169.254/latest/meta-data/",
+      "https://[fe80::1]/link-local",
+      "https://10.0.0.1/internal",
+      "https://172.16.0.1/vpc",
+      "https://172.31.255.254/vpc",
+      "https://192.168.1.1/router",
+      "https://[fc00::1]/ula",
+      "https://[fd12:3456::1]/ula",
+      "https://100.64.0.1/cgnat",
+      "https://100.127.255.254/cgnat",
+      "https://[::ffff:127.0.0.1]/mapped",
+      "https://[::ffff:169.254.169.254]/mapped-meta",
+    ];
+
+    const results = await adapter.checkUrls(ssrfUrls);
+    expect(contacted).toHaveLength(0);
+    for (const url of ssrfUrls) {
+      expect(results.get(url)?.reachable, `Expected ${url} to be rejected`).toBe(false);
+    }
+  });
+
+  it("follows safe HTTPS redirects manually with bounded hops and blocks redirects to HTTP or private targets", async () => {
+    const contacted: Array<{ url: string; redirect?: RequestRedirect }> = [];
+    const fakeFetch: typeof fetch = async (input, init) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      contacted.push({ url, redirect: init?.redirect });
+
+      if (url === "https://docs.example.com/start") {
+        return new Response(null, { status: 301, headers: { location: "/moved" } });
+      }
+      if (url === "https://docs.example.com/moved") {
+        return new Response(null, { status: 200 });
+      }
+      if (url === "https://docs.example.com/to-http") {
+        return new Response(null, { status: 302, headers: { location: "http://docs.example.com/insecure" } });
+      }
+      if (url === "https://docs.example.com/to-ssrf") {
+        return new Response(null, { status: 302, headers: { location: "https://169.254.169.254/latest/meta-data/" } });
+      }
+      if (url.startsWith("https://docs.example.com/loop/")) {
+        const step = Number(url.split("/").pop() ?? "0");
+        return new Response(null, { status: 302, headers: { location: `/loop/${step + 1}` } });
+      }
+      return new Response(null, { status: 404 });
+    };
+
+    const adapter = createHttpUrlReachabilityAdapter({ fetchImpl: fakeFetch });
+    const results = await adapter.checkUrls([
+      "https://docs.example.com/start",
+      "https://docs.example.com/to-http",
+      "https://docs.example.com/to-ssrf",
+      "https://docs.example.com/loop/0",
+    ]);
+
+    expect(contacted.every(c => c.redirect === "manual")).toBe(true);
+    expect(results.get("https://docs.example.com/start")?.reachable).toBe(true);
+    expect(results.get("https://docs.example.com/to-http")?.reachable).toBe(false);
+    expect(results.get("https://docs.example.com/to-ssrf")?.reachable).toBe(false);
+    expect(results.get("https://docs.example.com/loop/0")?.reachable).toBe(false);
+
+    expect(contacted.some(c => c.url.includes("169.254.169.254"))).toBe(false);
+    expect(contacted.some(c => c.url.startsWith("http://"))).toBe(false);
+  });
 });

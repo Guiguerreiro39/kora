@@ -96,15 +96,36 @@ Rules:
 - Use plain Markdown only (headings, bullet lists, inline code, bold). Never output raw HTML.
 - Keep it focused, scannable, and calm—no hype, no filler, no emoji.`;
 
+function tryParseJsonObject(text: string): unknown | undefined {
+  try {
+    const parsed: unknown = JSON.parse(text);
+    if (parsed !== null && typeof parsed === "object") {
+      return parsed;
+    }
+  }
+  catch {
+    // Fall through to alternate extraction strategies
+  }
+  return undefined;
+}
+
 function extractJsonObject(raw: string): unknown {
   const trimmed = raw.trim();
-  const fenceStart = trimmed.indexOf("```");
+  const direct = tryParseJsonObject(trimmed);
+  if (direct !== undefined) {
+    return direct;
+  }
+
   let candidate = trimmed;
-  if (fenceStart !== -1) {
-    const afterStart = trimmed.indexOf("\n", fenceStart);
-    const fenceEnd = afterStart !== -1 ? trimmed.indexOf("```", afterStart + 1) : -1;
-    if (afterStart !== -1 && fenceEnd !== -1) {
+  if (trimmed.startsWith("```")) {
+    const afterStart = trimmed.indexOf("\n");
+    const fenceEnd = afterStart !== -1 ? trimmed.lastIndexOf("```") : -1;
+    if (afterStart !== -1 && fenceEnd > afterStart) {
       candidate = trimmed.slice(afterStart + 1, fenceEnd).trim();
+      const unfenced = tryParseJsonObject(candidate);
+      if (unfenced !== undefined) {
+        return unfenced;
+      }
     }
   }
 

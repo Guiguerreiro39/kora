@@ -426,4 +426,47 @@ describe("chapter Summaries API", () => {
       await t.cleanup();
     }
   });
+
+  it("releases chapter_summary quota when AI stream fails before producing output", async () => {
+    const failingAi = {
+      ...createFakeAiAdapter(),
+      async* streamChapterSummary(): AsyncIterable<string> {
+        throw new Error("Upstream Gemini 503");
+        yield "";
+      },
+    };
+
+    const t = await createTestApp(
+      { AI_QUOTA_CHAPTER_SUMMARY_LIMIT: 1 },
+      { ai: failingAi },
+    );
+    try {
+      const alice = await t.seedUser({ email: "quota-fail-summary@example.com" });
+      const alicePath = await seedPathForLearner(t, alice.user.id);
+      const chapterId = alicePath.chapters[0].id;
+
+      const failRes = await t.app.request(`/api/v1/chapters/${chapterId}/summary`, {
+        method: "POST",
+        headers: alice.cookieHeaders,
+      });
+      expect(failRes.status).toBe(200);
+      const events = parseSseBody(await failRes.text());
+      expect(events.some(e => e.event === "error")).toBe(true);
+
+      const retryRes = await t.app.request(`/api/v1/chapters/${chapterId}/summary`, {
+        method: "POST",
+        headers: alice.cookieHeaders,
+      });
+      expect(retryRes.status).not.toBe(429);
+      await retryRes.text();
+
+      const quotas = await (await t.app.request("/api/v1/ai/quotas", {
+        headers: alice.cookieHeaders,
+      })).json() as { quotas: Array<{ operation: string; used: number }> };
+      expect(quotas.quotas.find(q => q.operation === "chapter_summary")?.used).toBe(0);
+    }
+    finally {
+      await t.cleanup();
+    }
+  });
 });

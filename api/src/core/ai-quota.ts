@@ -23,6 +23,10 @@ export interface AiQuotaOverview {
   quotas: AiOperationQuotaStatus[];
 }
 
+export interface AiQuotaReservation {
+  eventId: string;
+}
+
 const OPERATION_LABELS: Record<AiOperation, string> = {
   intake_chat: "Intake chat turns",
   draft_path: "Draft Path generations",
@@ -58,6 +62,34 @@ export function createAiQuotaService(
 ) {
   const windowMs = config.windowMinutes * 60_000;
 
+  function buildQuotaExceededError(
+    operation: AiOperation,
+    count: number,
+    limit: number,
+    oldestEventAt: Date | null,
+    now: Date,
+  ): RateLimitError {
+    const resetAt = new Date((oldestEventAt ?? now).getTime() + windowMs);
+    const retryAfterSeconds = Math.max(1, Math.ceil((resetAt.getTime() - now.getTime()) / 1000));
+    const label = OPERATION_LABELS[operation];
+    return new RateLimitError(
+      `AI quota reached for ${label} (${count}/${limit} in the last ${config.windowMinutes} minutes). Try again after ${resetAt.toISOString()}.`,
+      {
+        code: "AI_QUOTA_EXCEEDED",
+        details: {
+          operation,
+          label,
+          used: count,
+          limit,
+          remaining: 0,
+          windowMinutes: config.windowMinutes,
+          resetAt: resetAt.toISOString(),
+          retryAfterSeconds,
+        },
+      },
+    );
+  }
+
   return {
     async assertWithinQuota(learnerId: string, operation: AiOperation): Promise<void> {
       const now = clock();
@@ -66,25 +98,7 @@ export function createAiQuotaService(
       const { count, oldestEventAt } = await repo.countEventsSince(learnerId, operation, since);
 
       if (count >= limit) {
-        const resetAt = new Date((oldestEventAt ?? now).getTime() + windowMs);
-        const retryAfterSeconds = Math.max(1, Math.ceil((resetAt.getTime() - now.getTime()) / 1000));
-        const label = OPERATION_LABELS[operation];
-        throw new RateLimitError(
-          `AI quota reached for ${label} (${count}/${limit} in the last ${config.windowMinutes} minutes). Try again after ${resetAt.toISOString()}.`,
-          {
-            code: "AI_QUOTA_EXCEEDED",
-            details: {
-              operation,
-              label,
-              used: count,
-              limit,
-              remaining: 0,
-              windowMinutes: config.windowMinutes,
-              resetAt: resetAt.toISOString(),
-              retryAfterSeconds,
-            },
-          },
-        );
+        throw buildQuotaExceededError(operation, count, limit, oldestEventAt, now);
       }
     },
 
@@ -92,9 +106,32 @@ export function createAiQuotaService(
       await repo.recordEvent(learnerId, operation, clock());
     },
 
+    async reserveSlot(learnerId: string, operation: AiOperation): Promise<AiQuotaReservation> {
+      const now = clock();
+      const since = new Date(now.getTime() - windowMs);
+      const limit = config.limits[operation];
+      const eventId = await repo.tryReserveEvent({
+        learnerId,
+        operation,
+        since,
+        limit,
+        createdAt: now,
+      });
+
+      if (!eventId) {
+        const { count, oldestEventAt } = await repo.countEventsSince(learnerId, operation, since);
+        throw buildQuotaExceededError(operation, Math.max(count, limit), limit, oldestEventAt, now);
+      }
+
+      return { eventId };
+    },
+
+    async releaseSlot(eventId: string): Promise<void> {
+      await repo.deleteEvent(eventId);
+    },
+
     async checkAndConsume(learnerId: string, operation: AiOperation): Promise<void> {
-      await this.assertWithinQuota(learnerId, operation);
-      await this.recordUsage(learnerId, operation);
+      await this.reserveSlot(learnerId, operation);
     },
 
     async getOverview(learnerId: string): Promise<AiQuotaOverview> {
