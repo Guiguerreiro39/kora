@@ -12,6 +12,7 @@ import type { Env } from "@/env";
 import type { IntakeRepository } from "@/modules/intakes/intakes.repository";
 import type { NoteRepository } from "@/modules/notes/notes.repository";
 import type { PathRepository } from "@/modules/paths/paths.repository";
+import type { QuizRepository } from "@/modules/quizzes/quizzes.repository";
 import type { ChapterSummaryRepository } from "@/modules/summaries/summaries.repository";
 
 export interface PlatformDeps {
@@ -23,6 +24,7 @@ export interface PlatformDeps {
   noteRepository: NoteRepository;
   chapterSummaryRepository: ChapterSummaryRepository;
   intakeRepository: IntakeRepository;
+  quizRepository: QuizRepository;
   aiQuotaRepository: AiQuotaRepository;
   ai: AiPort;
   urlReachability: UrlReachabilityPort;

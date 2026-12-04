@@ -2,6 +2,7 @@ import type { AiQuotaRepository } from "../src/core/ports/ai-quota.port";
 import type { IntakeRepository } from "../src/modules/intakes/intakes.repository";
 import type { NoteRepository } from "../src/modules/notes/notes.repository";
 import type { PathRepository } from "../src/modules/paths/paths.repository";
+import type { QuizRepository } from "../src/modules/quizzes/quizzes.repository";
 import type { ChapterSummaryRepository } from "../src/modules/summaries/summaries.repository";
 
 import { createApp } from "../src/app";
@@ -57,6 +58,19 @@ const stubIntakeRepository: IntakeRepository = {
   },
 };
 
+const stubQuizRepository: QuizRepository = {
+  findLatestQuizForStep: async () => null,
+  findQuizByIdForLearner: async () => null,
+  createQuiz: async () => {
+    throw new Error("Not implemented");
+  },
+  findLatestAttemptForQuiz: async () => null,
+  countAttemptsForStep: async () => 0,
+  recordAttemptAndOptionalCompletion: async () => {
+    throw new Error("Not implemented");
+  },
+};
+
 const stubAiQuotaRepository: AiQuotaRepository = {
   countEventsSince: async () => ({ count: 0, oldestEventAt: null }),
   recordEvent: async () => {},
@@ -85,6 +99,7 @@ const app = createApp({
   noteRepository: stubNoteRepository,
   chapterSummaryRepository: stubChapterSummaryRepository,
   intakeRepository: stubIntakeRepository,
+  quizRepository: stubQuizRepository,
   aiQuotaRepository: stubAiQuotaRepository,
   ai: createFakeAiAdapter(),
   urlReachability: createFakeUrlReachabilityAdapter(),

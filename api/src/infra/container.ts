@@ -17,6 +17,7 @@ import { createDrizzleChapterSummaryRepository } from "@/infra/db/repositories/d
 import { createDrizzleIntakeRepository } from "@/infra/db/repositories/drizzle-intake.repository";
 import { createDrizzleNoteRepository } from "@/infra/db/repositories/drizzle-note.repository";
 import { createDrizzlePathRepository } from "@/infra/db/repositories/drizzle-path.repository";
+import { createDrizzleQuizRepository } from "@/infra/db/repositories/drizzle-quiz.repository";
 import { MemoryRateLimiterAdapter } from "@/infra/rate-limit/memory-rate-limiter";
 
 export interface Container extends PlatformDeps {
@@ -55,6 +56,7 @@ export function createContainer(env: Env): Container {
   const noteRepository = createDrizzleNoteRepository(db);
   const chapterSummaryRepository = createDrizzleChapterSummaryRepository(db);
   const intakeRepository = createDrizzleIntakeRepository(db);
+  const quizRepository = createDrizzleQuizRepository(db);
   const aiQuotaRepository = createDrizzleAiQuotaRepository(db);
   const ai = env.AI_MODE === "fake"
     ? createFakeAiAdapter()
@@ -87,6 +89,7 @@ export function createContainer(env: Env): Container {
     noteRepository,
     chapterSummaryRepository,
     intakeRepository,
+    quizRepository,
     aiQuotaRepository,
     ai,
     urlReachability,

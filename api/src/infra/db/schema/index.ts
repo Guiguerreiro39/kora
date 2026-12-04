@@ -42,3 +42,10 @@ export {
   stepRelations,
 } from "./paths";
 export type { CompletionMethod, PathStatus, StepCompletionMode } from "./paths";
+
+export {
+  quizAttempt,
+  quizAttemptRelations,
+  stepQuiz,
+  stepQuizRelations,
+} from "./quizzes";

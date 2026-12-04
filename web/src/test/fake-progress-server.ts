@@ -581,6 +581,23 @@ export function installFakeProgressServer(
     return HttpResponse.json(result);
   }
 
+  /** Mirrors the API recording a sticky `quiz` Completion when a Quiz Attempt first passes. */
+  function recordQuizCompletion(pathId: string, stepId: string): CompletionResult | null {
+    const before = viewFor(pathId);
+    if (!before || completed.has(stepId)) return null;
+    completed.set(stepId, { completedAt: new Date().toISOString(), method: "quiz" });
+    const after = viewFor(pathId);
+    if (!after) return null;
+    return {
+      view: after,
+      xpDelta: after.totals.xp - before.totals.xp,
+      newlyEarnedBadgeIds: newlyEarned(before, after),
+      streakChanged:
+        before.streak.current !== after.streak.current ||
+        before.streak.thisWeekCounted !== after.streak.thisWeekCounted,
+    };
+  }
+
   server.use(
     ...BASES.flatMap((base) => [
       http.get(`${base}/api/v1/intakes`, () => {
@@ -810,6 +827,7 @@ export function installFakeProgressServer(
     stepDetail(pathId: string, stepId: string) {
       return stepDetailFor(pathId, stepId);
     },
+    recordQuizCompletion,
     listView,
     failNext(method: FakeCall["method"], stepId?: string) {
       failures.push({ method, stepId });

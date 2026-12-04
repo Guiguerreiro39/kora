@@ -1,0 +1,378 @@
+import type { QuizAttemptResultDto, QuizViewDto } from "@/modules/quizzes/quizzes.schema";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { createFakeAiAdapter } from "@/infra/ai/fake-ai.adapter";
+import { createTestApp } from "../../../tests/helpers/test-app";
+
+type TestApp = Awaited<ReturnType<typeof createTestApp>>;
+type Learner = Awaited<ReturnType<TestApp["seedUser"]>>;
+
+describe("step quizzes API", () => {
+  const cleanups: Array<() => Promise<void>> = [];
+
+  afterEach(async () => {
+    vi.useRealTimers();
+    while (cleanups.length > 0) {
+      await cleanups.pop()?.();
+    }
+  });
+
+  function countingAi() {
+    const base = createFakeAiAdapter();
+    const calls = { generateQuiz: 0 };
+    const ai = {
+      ...base,
+      generateQuiz: async (input: Parameters<typeof base.generateQuiz>[0]) => {
+        calls.generateQuiz += 1;
+        return base.generateQuiz(input);
+      },
+    };
+    return { ai, calls };
+  }
+
+  async function setup(envOverrides: Record<string, string> = {}) {
+    const { ai, calls } = countingAi();
+    const ctx = await createTestApp(envOverrides, { ai });
+    cleanups.push(ctx.cleanup);
+    return { ...ctx, calls };
+  }
+
+  async function seedPath(ctx: TestApp, learner: Learner) {
+    const path = await ctx.container.pathRepository.create({
+      learnerId: learner.user.id,
+      title: "Application Security",
+      description: "Web security mastery",
+      status: "active",
+      chapters: [
+        {
+          orderIndex: 0,
+          title: "Learn the attacks",
+          description: "Core attacks",
+          steps: [
+            {
+              orderIndex: 0,
+              title: "SQL injection",
+              studyBriefMarkdown: "Learn how SQL injection works and how to prevent it.",
+              xp: 50,
+              completionMode: "quiz",
+              resources: [],
+            },
+            {
+              orderIndex: 1,
+              title: "Cross-site scripting",
+              studyBriefMarkdown: "Learn reflected, stored, and DOM XSS defenses.",
+              xp: 75,
+              completionMode: "quiz",
+              resources: [],
+            },
+            {
+              orderIndex: 2,
+              title: "Run Juice Shop",
+              studyBriefMarkdown: "Practice the attacks against a local Juice Shop.",
+              xp: 100,
+              completionMode: "manual",
+              resources: [],
+            },
+          ],
+        },
+      ],
+    });
+    const [step1, step2, step3] = path.chapters[0].steps;
+    return { pathId: path.id, step1, step2, step3 };
+  }
+
+  function quizUrl(pathId: string, stepId: string) {
+    return `/api/v1/paths/${pathId}/steps/${stepId}/quiz`;
+  }
+
+  async function getQuiz(ctx: TestApp, learner: Learner, pathId: string, stepId: string) {
+    return ctx.app.request(quizUrl(pathId, stepId), { headers: learner.cookieHeaders });
+  }
+
+  async function postQuiz(
+    ctx: TestApp,
+    learner: Learner,
+    pathId: string,
+    stepId: string,
+    body?: { fresh?: boolean },
+  ) {
+    return ctx.app.request(quizUrl(pathId, stepId), {
+      method: "POST",
+      headers: { ...learner.cookieHeaders, "content-type": "application/json" },
+      body: JSON.stringify(body ?? {}),
+    });
+  }
+
+  it("rejects unauthenticated quiz requests with 401", async () => {
+    const ctx = await setup();
+
+    expect((await ctx.app.request(quizUrl("p", "s"))).status).toBe(401);
+    expect((await ctx.app.request(quizUrl("p", "s"), { method: "POST" })).status).toBe(401);
+    expect((await ctx.app.request(`${quizUrl("p", "s")}/attempts`, { method: "POST" })).status).toBe(401);
+  });
+
+  it("lazily generates a 4-5 question Quiz on first request, caches it, and never leaks answers or explanations", async () => {
+    const ctx = await setup();
+    const learner = await ctx.seedUser();
+    const { pathId, step1 } = await seedPath(ctx, learner);
+
+    const first = await getQuiz(ctx, learner, pathId, step1.id);
+    expect(first.status).toBe(200);
+    const quiz = await first.json() as QuizViewDto;
+
+    expect(quiz.version).toBe(1);
+    expect(quiz.stepId).toBe(step1.id);
+    expect(quiz.questions.length).toBeGreaterThanOrEqual(4);
+    expect(quiz.questions.length).toBeLessThanOrEqual(5);
+    expect(quiz.questions.map(q => q.selectionMode)).toContain("single");
+    expect(quiz.questions.map(q => q.selectionMode)).toContain("multi");
+    expect(quiz.latestAttempt).toBeNull();
+    expect(JSON.stringify(quiz)).not.toContain("correctIndices");
+    expect(JSON.stringify(quiz)).not.toContain("explanation");
+    expect(ctx.calls.generateQuiz).toBe(1);
+
+    const second = await getQuiz(ctx, learner, pathId, step1.id);
+    const cached = await second.json() as QuizViewDto;
+    expect(cached.id).toBe(quiz.id);
+    expect(cached.questions).toEqual(quiz.questions);
+
+    const viaPost = await postQuiz(ctx, learner, pathId, step1.id);
+    expect(viaPost.status).toBe(200);
+    expect((await viaPost.json() as QuizViewDto).id).toBe(quiz.id);
+
+    expect(ctx.calls.generateQuiz).toBe(1);
+    const quotas = await ctx.app.request("/api/v1/ai/quotas", { headers: learner.cookieHeaders });
+    const overview = await quotas.json() as { quotas: Array<{ operation: string; used: number }> };
+    expect(overview.quotas.find(q => q.operation === "quiz_generate")?.used).toBe(1);
+  });
+
+  it("returns 409 for a locked Step and 404 for another Learner's Step", async () => {
+    const ctx = await setup();
+    const alice = await ctx.seedUser();
+    const bob = await ctx.seedUser();
+    const { pathId, step2 } = await seedPath(ctx, alice);
+
+    const locked = await getQuiz(ctx, alice, pathId, step2.id);
+    expect(locked.status).toBe(409);
+    expect((await locked.json() as { error: { code: string } }).error.code).toBe("STEP_LOCKED");
+    expect((await postQuiz(ctx, alice, pathId, step2.id)).status).toBe(409);
+    expect(ctx.calls.generateQuiz).toBe(0);
+
+    expect((await getQuiz(ctx, bob, pathId, step2.id)).status).toBe(404);
+    expect((await postQuiz(ctx, bob, pathId, step2.id)).status).toBe(404);
+    expect((await getQuiz(ctx, alice, pathId, "missing-step")).status).toBe(404);
+  });
+
+  it("generates a fresh question set as version + 1 on request and returns 429 once quota is exhausted", async () => {
+    const ctx = await setup({ AI_QUOTA_QUIZ_GENERATE_LIMIT: "2" });
+    const learner = await ctx.seedUser();
+    const { pathId, step1 } = await seedPath(ctx, learner);
+
+    const v1 = await (await getQuiz(ctx, learner, pathId, step1.id)).json() as QuizViewDto;
+    const freshRes = await postQuiz(ctx, learner, pathId, step1.id, { fresh: true });
+    expect(freshRes.status).toBe(200);
+    const v2 = await freshRes.json() as QuizViewDto;
+
+    expect(v2.version).toBe(2);
+    expect(v2.id).not.toBe(v1.id);
+    expect(v2.questions[0].prompt).not.toBe(v1.questions[0].prompt);
+
+    const latest = await (await getQuiz(ctx, learner, pathId, step1.id)).json() as QuizViewDto;
+    expect(latest.id).toBe(v2.id);
+    expect(ctx.calls.generateQuiz).toBe(2);
+
+    const blocked = await postQuiz(ctx, learner, pathId, step1.id, { fresh: true });
+    expect(blocked.status).toBe(429);
+    expect((await blocked.json() as { error: { code: string } }).error.code).toBe("AI_QUOTA_EXCEEDED");
+    expect(ctx.calls.generateQuiz).toBe(2);
+    expect(((await (await getQuiz(ctx, learner, pathId, step1.id)).json()) as QuizViewDto).version).toBe(2);
+  });
+
+  it("returns 429 on the first Quiz request when the Learner's quota is already spent", async () => {
+    const ctx = await setup({ AI_QUOTA_QUIZ_GENERATE_LIMIT: "1" });
+    const learner = await ctx.seedUser();
+    const { pathId, step1 } = await seedPath(ctx, learner);
+    await ctx.container.aiQuotaRepository.recordEvent(learner.user.id, "quiz_generate");
+
+    const res = await getQuiz(ctx, learner, pathId, step1.id);
+    expect(res.status).toBe(429);
+    expect(ctx.calls.generateQuiz).toBe(0);
+  });
+
+  describe("quiz attempts", () => {
+    function submit(
+      ctx: TestApp,
+      learner: Learner,
+      pathId: string,
+      stepId: string,
+      body: { quizId: string; answers: number[][] },
+    ) {
+      return ctx.app.request(`${quizUrl(pathId, stepId)}/attempts`, {
+        method: "POST",
+        headers: { ...learner.cookieHeaders, "content-type": "application/json" },
+        body: JSON.stringify(body),
+      });
+    }
+
+    // Fake AI: q1 single [0], q2 multi [0,2], q3 single [1], q4 multi [1,3], q5 single [0]
+    const CORRECT = [[0], [0, 2], [1], [1, 3], [0]];
+    const WRONG_ONE = [[0], [0, 2], [1], [1, 3], [3]];
+    const WRONG_TWO = [[0], [0, 2], [1], [0], [3]];
+
+    async function startQuiz(ctx: TestApp, learner: Learner, pathId: string, stepId: string) {
+      return await (await getQuiz(ctx, learner, pathId, stepId)).json() as QuizViewDto;
+    }
+
+    it("grades exactly at the 80% boundary, reveals correct indices and explanations, and records a sticky quiz Completion with the progress delta", async () => {
+      const ctx = await setup();
+      const learner = await ctx.seedUser();
+      const { pathId, step1, step2 } = await seedPath(ctx, learner);
+      const quiz = await startQuiz(ctx, learner, pathId, step1.id);
+
+      const res = await submit(ctx, learner, pathId, step1.id, { quizId: quiz.id, answers: WRONG_ONE });
+      expect(res.status).toBe(200);
+      const result = await res.json() as QuizAttemptResultDto;
+
+      expect(result.scorePercent).toBe(80);
+      expect(result.passed).toBe(true);
+      expect(result.practice).toBe(false);
+      expect(result.results).toHaveLength(5);
+      expect(result.results[4]).toMatchObject({ isCorrect: false, correctIndices: [0], selectedIndices: [3] });
+      expect(result.results[1]).toMatchObject({ isCorrect: true, correctIndices: [0, 2] });
+      expect(result.results[0].explanation.length).toBeGreaterThan(0);
+
+      expect(result.completion).not.toBeNull();
+      expect(result.completion?.xpDelta).toBe(50);
+      expect(result.completion?.streakChanged).toBe(true);
+      expect(result.completion?.newlyEarnedBadgeIds.length).toBeGreaterThan(0);
+      const step1View = result.completion?.view.chapters[0].steps.find(s => s.id === step1.id);
+      expect(step1View).toMatchObject({ completionMethod: "quiz" });
+      expect(result.completion?.view.chapters[0].steps.find(s => s.id === step2.id)?.lockState).toBe("unlocked");
+
+      const unlocked = await getQuiz(ctx, learner, pathId, step2.id);
+      expect(unlocked.status).toBe(200);
+
+      const latest = await startQuiz(ctx, learner, pathId, step1.id);
+      expect(latest.latestAttempt).toMatchObject({ scorePercent: 80, passed: true });
+    });
+
+    it("fails below 80%, keeps the Step locked, and lets the Learner retake without Completion", async () => {
+      const ctx = await setup();
+      const learner = await ctx.seedUser();
+      const { pathId, step1, step2 } = await seedPath(ctx, learner);
+      const quiz = await startQuiz(ctx, learner, pathId, step1.id);
+
+      const failed = await (await submit(ctx, learner, pathId, step1.id, {
+        quizId: quiz.id,
+        answers: WRONG_TWO,
+      })).json() as QuizAttemptResultDto;
+
+      expect(failed.scorePercent).toBe(60);
+      expect(failed.passed).toBe(false);
+      expect(failed.completion).toBeNull();
+      expect((await getQuiz(ctx, learner, pathId, step2.id)).status).toBe(409);
+
+      const retake = await (await submit(ctx, learner, pathId, step1.id, {
+        quizId: quiz.id,
+        answers: CORRECT,
+      })).json() as QuizAttemptResultDto;
+      expect(retake.scorePercent).toBe(100);
+      expect(retake.completion?.xpDelta).toBe(50);
+    });
+
+    it("treats retaking a passed Quiz as practice that never revokes Completion or re-awards XP", async () => {
+      const ctx = await setup();
+      const learner = await ctx.seedUser();
+      const { pathId, step1 } = await seedPath(ctx, learner);
+      const quiz = await startQuiz(ctx, learner, pathId, step1.id);
+
+      await submit(ctx, learner, pathId, step1.id, { quizId: quiz.id, answers: CORRECT });
+
+      const again = await (await submit(ctx, learner, pathId, step1.id, {
+        quizId: quiz.id,
+        answers: CORRECT,
+      })).json() as QuizAttemptResultDto;
+      expect(again.passed).toBe(true);
+      expect(again.practice).toBe(true);
+      expect(again.completion).toBeNull();
+
+      const failedPractice = await (await submit(ctx, learner, pathId, step1.id, {
+        quizId: quiz.id,
+        answers: WRONG_TWO,
+      })).json() as QuizAttemptResultDto;
+      expect(failedPractice.passed).toBe(false);
+      expect(failedPractice.practice).toBe(true);
+
+      const stepRes = await ctx.app.request(`/api/v1/paths/${pathId}/steps/${step1.id}`, { headers: learner.cookieHeaders });
+      const detail = await stepRes.json() as { step: { completionMethod: string | null } };
+      expect(detail.step.completionMethod).toBe("quiz");
+
+      const pathRes = await ctx.app.request(`/api/v1/paths/${pathId}`, { headers: learner.cookieHeaders });
+      const progress = await pathRes.json() as { totals: { xp: number } };
+      expect(progress.totals.xp).toBe(50);
+    });
+
+    it("rejects malformed answers with 422, unknown quizzes with 404, locked Steps with 409, and other Learners with 404", async () => {
+      const ctx = await setup();
+      const alice = await ctx.seedUser();
+      const bob = await ctx.seedUser();
+      const { pathId, step1, step2 } = await seedPath(ctx, alice);
+      const quiz = await startQuiz(ctx, alice, pathId, step1.id);
+
+      expect((await submit(ctx, alice, pathId, step1.id, { quizId: quiz.id, answers: [[0]] })).status).toBe(422);
+      expect((await submit(ctx, alice, pathId, step1.id, {
+        quizId: quiz.id,
+        answers: [[9], [0], [0], [0], [0]],
+      })).status).toBe(422);
+      expect((await submit(ctx, alice, pathId, step1.id, {
+        quizId: quiz.id,
+        answers: [[0, 1], [0], [0], [0], [0]],
+      })).status).toBe(422);
+      expect((await submit(ctx, alice, pathId, step1.id, { quizId: "nope", answers: CORRECT })).status).toBe(404);
+      expect((await submit(ctx, alice, pathId, step2.id, { quizId: quiz.id, answers: CORRECT })).status).toBe(409);
+      expect((await submit(ctx, bob, pathId, step1.id, { quizId: quiz.id, answers: CORRECT })).status).toBe(404);
+    });
+
+    it("cascades Quizzes and Quiz Attempts away when the Path is deleted", async () => {
+      const ctx = await setup();
+      const learner = await ctx.seedUser();
+      const { pathId, step1 } = await seedPath(ctx, learner);
+      const quiz = await startQuiz(ctx, learner, pathId, step1.id);
+      await submit(ctx, learner, pathId, step1.id, { quizId: quiz.id, answers: CORRECT });
+
+      const deleted = await ctx.app.request(`/api/v1/paths/${pathId}`, {
+        method: "DELETE",
+        headers: learner.cookieHeaders,
+      });
+      expect(deleted.status).toBe(200);
+
+      expect(await ctx.container.quizRepository.findQuizByIdForLearner(learner.user.id, step1.id, quiz.id)).toBeNull();
+      expect(await ctx.container.quizRepository.countAttemptsForStep(learner.user.id, step1.id)).toBe(0);
+    });
+
+    it("allows an optional practice Quiz on a manual Step without completing it", async () => {
+      const ctx = await setup();
+      const learner = await ctx.seedUser();
+      const { pathId, step1, step2, step3 } = await seedPath(ctx, learner);
+      for (const stepId of [step1.id, step2.id]) {
+        const res = await ctx.app.request(`/api/v1/completions/${stepId}`, {
+          method: "PUT",
+          headers: { ...learner.cookieHeaders, "content-type": "application/json" },
+          body: JSON.stringify({ override: true }),
+        });
+        expect(res.status).toBe(200);
+      }
+
+      const quiz = await startQuiz(ctx, learner, pathId, step3.id);
+      const result = await (await submit(ctx, learner, pathId, step3.id, {
+        quizId: quiz.id,
+        answers: CORRECT,
+      })).json() as QuizAttemptResultDto;
+      expect(result.passed).toBe(true);
+      expect(result.practice).toBe(true);
+      expect(result.completion).toBeNull();
+
+      const stepRes = await ctx.app.request(`/api/v1/paths/${pathId}/steps/${step3.id}`, { headers: learner.cookieHeaders });
+      expect((await stepRes.json() as { step: { completedAt: string | null } }).step.completedAt).toBeNull();
+    });
+  });
+});

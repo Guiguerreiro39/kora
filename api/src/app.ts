@@ -19,6 +19,7 @@ import { createAuthModule, createPublicAuthModule } from "@/modules/auth/auth.in
 import { createIntakesModule } from "@/modules/intakes/intakes.index";
 import { createNotesModule } from "@/modules/notes/notes.index";
 import { createPathsModule } from "@/modules/paths/paths.index";
+import { createQuizzesModule } from "@/modules/quizzes/quizzes.index";
 import { createSummariesModule } from "@/modules/summaries/summaries.index";
 import { createSystemModule } from "@/modules/system/system.index";
 
@@ -123,7 +124,8 @@ export function createApp(deps: PlatformDeps) {
     .route("/", createPathsModule(deps))
     .route("/", createNotesModule(deps))
     .route("/", createSummariesModule(deps))
-    .route("/", createIntakesModule(deps));
+    .route("/", createIntakesModule(deps))
+    .route("/", createQuizzesModule(deps));
 
   return withDocsAndAuth
     .route("/", createSystemModule(deps))
