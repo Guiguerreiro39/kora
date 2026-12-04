@@ -165,6 +165,7 @@ export interface BadgeView {
 
 export interface PathMetadataView {
   id: string;
+  intakeId: string | null;
   title: string;
   description: string;
   status: PathStatus;

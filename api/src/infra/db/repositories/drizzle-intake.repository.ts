@@ -210,6 +210,27 @@ export function createDrizzleIntakeRepository(db: AppDatabase): IntakeRepository
       return this.findByIdForLearner(learnerId, intakeId);
     },
 
+    async discard(learnerId: string, intakeId: string): Promise<IntakeRecord | null> {
+      const updatedRows = await db
+        .update(intakeTable)
+        .set({
+          status: "discarded",
+          updatedAt: new Date(),
+        })
+        .where(and(
+          eq(intakeTable.id, intakeId),
+          eq(intakeTable.learnerId, learnerId),
+          eq(intakeTable.status, "in_progress"),
+        ))
+        .returning({ id: intakeTable.id });
+
+      if (updatedRows.length === 0) {
+        return null;
+      }
+
+      return this.findByIdForLearner(learnerId, intakeId);
+    },
+
     async startPathTransaction(
       input: StartPathTransactionInput,
     ): Promise<StartPathTransactionResult> {

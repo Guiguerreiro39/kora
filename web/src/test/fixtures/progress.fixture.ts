@@ -315,6 +315,7 @@ export const noBadgesEarnedFixture: BadgeView[] = badgesForChapters(
 export const progressFixture: PathProgressView = {
   path: {
     id: "path-appsec",
+    intakeId: null,
     title: "Application Security",
     description:
       "From core OWASP web vulnerabilities through Burp Suite certification and an AppSec role.",
@@ -398,6 +399,7 @@ const rustChapters: ChapterView[] = withSequentialLockState([
 export const rustPathFixture: PathProgressView = {
   path: {
     id: "path-rust",
+    intakeId: null,
     title: "Rust Systems",
     description: "Hands-on systems programming in Rust.",
     status: "active",

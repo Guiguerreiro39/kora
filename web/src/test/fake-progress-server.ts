@@ -501,6 +501,9 @@ export function installFakeProgressServer(
 
   server.use(
     ...BASES.flatMap((base) => [
+      http.get(`${base}/api/v1/intakes`, () => {
+        return HttpResponse.json({ intakes: [] });
+      }),
       http.get(`${base}/api/v1/paths`, ({ request }) => {
         const url = new URL(request.url, "http://localhost:9999");
         return HttpResponse.json(listView(url.searchParams.get("status")));

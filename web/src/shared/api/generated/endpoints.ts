@@ -38,8 +38,11 @@ import type {
   Get200,
   GetApiAuthConfig200,
   GetApiV1AiQuotas401,
+  GetApiV1Intakes401,
+  GetApiV1Intakes422,
   GetApiV1IntakesIntakeId401,
   GetApiV1IntakesIntakeId404,
+  GetApiV1IntakesParams,
   GetApiV1Me200,
   GetApiV1Me401,
   GetApiV1Me403,
@@ -57,6 +60,7 @@ import type {
   GetHealth200,
   GetReady200,
   GetReady503,
+  IntakeListView,
   IntakeView,
   PatchApiV1Me200,
   PatchApiV1Me401,
@@ -72,6 +76,9 @@ import type {
   PathProgressView,
   PostApiV1Intakes401,
   PostApiV1Intakes422,
+  PostApiV1IntakesIntakeIdDiscard401,
+  PostApiV1IntakesIntakeIdDiscard404,
+  PostApiV1IntakesIntakeIdDiscard409,
   PostApiV1IntakesIntakeIdGenerate401,
   PostApiV1IntakesIntakeIdGenerate404,
   PostApiV1IntakesIntakeIdGenerate409,
@@ -2034,6 +2041,107 @@ export function useGetApiV1AiQuotas<TData = Awaited<ReturnType<typeof getApiV1Ai
 
 
 
+export const getGetApiV1IntakesUrl = (params?: GetApiV1IntakesParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/v1/intakes?${stringifiedParams}` : `/api/v1/intakes`
+}
+
+export const getApiV1Intakes = async (params?: GetApiV1IntakesParams, options?: RequestInit): Promise<IntakeListView> => {
+
+  return customFetch<IntakeListView>(getGetApiV1IntakesUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetApiV1IntakesQueryKey = (params?: GetApiV1IntakesParams,) => {
+    return [
+    `/api/v1/intakes`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getGetApiV1IntakesQueryOptions = <TData = Awaited<ReturnType<typeof getApiV1Intakes>>, TError = GetApiV1Intakes401 | GetApiV1Intakes422>(params?: GetApiV1IntakesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getApiV1Intakes>>, TError, TData>>, }
+) => {
+
+const {query: queryOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetApiV1IntakesQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getApiV1Intakes>>> = ({ signal }) => getApiV1Intakes(params, { signal });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getApiV1Intakes>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetApiV1IntakesQueryResult = NonNullable<Awaited<ReturnType<typeof getApiV1Intakes>>>
+export type GetApiV1IntakesQueryError = GetApiV1Intakes401 | GetApiV1Intakes422
+
+
+export function useGetApiV1Intakes<TData = Awaited<ReturnType<typeof getApiV1Intakes>>, TError = GetApiV1Intakes401 | GetApiV1Intakes422>(
+ params: undefined |  GetApiV1IntakesParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getApiV1Intakes>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getApiV1Intakes>>,
+          TError,
+          Awaited<ReturnType<typeof getApiV1Intakes>>
+        > , 'initialData'
+      >, }
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetApiV1Intakes<TData = Awaited<ReturnType<typeof getApiV1Intakes>>, TError = GetApiV1Intakes401 | GetApiV1Intakes422>(
+ params?: GetApiV1IntakesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getApiV1Intakes>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getApiV1Intakes>>,
+          TError,
+          Awaited<ReturnType<typeof getApiV1Intakes>>
+        > , 'initialData'
+      >, }
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetApiV1Intakes<TData = Awaited<ReturnType<typeof getApiV1Intakes>>, TError = GetApiV1Intakes401 | GetApiV1Intakes422>(
+ params?: GetApiV1IntakesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getApiV1Intakes>>, TError, TData>>, }
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetApiV1Intakes<TData = Awaited<ReturnType<typeof getApiV1Intakes>>, TError = GetApiV1Intakes401 | GetApiV1Intakes422>(
+ params?: GetApiV1IntakesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getApiV1Intakes>>, TError, TData>>, }
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetApiV1IntakesQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
 export const getPostApiV1IntakesUrl = () => {
 
 
@@ -2454,6 +2562,100 @@ export function usePostApiV1IntakesIntakeIdGenerate<TData = Awaited<ReturnType<t
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
   const queryOptions = getPostApiV1IntakesIntakeIdGenerateQueryOptions(intakeId,generateDraftPathBody,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getPostApiV1IntakesIntakeIdDiscardUrl = (intakeId: string,) => {
+
+
+
+
+  return `/api/v1/intakes/${intakeId}/discard`
+}
+
+export const postApiV1IntakesIntakeIdDiscard = async (intakeId: string, options?: RequestInit): Promise<IntakeView> => {
+
+  return customFetch<IntakeView>(getPostApiV1IntakesIntakeIdDiscardUrl(intakeId),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+
+export const getPostApiV1IntakesIntakeIdDiscardQueryKey = (intakeId: string,) => {
+    return [
+    'POST', `/api/v1/intakes/${intakeId}/discard`
+    ] as const;
+    }
+
+
+export const getPostApiV1IntakesIntakeIdDiscardQueryOptions = <TData = Awaited<ReturnType<typeof postApiV1IntakesIntakeIdDiscard>>, TError = PostApiV1IntakesIntakeIdDiscard401 | PostApiV1IntakesIntakeIdDiscard404 | PostApiV1IntakesIntakeIdDiscard409>(intakeId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof postApiV1IntakesIntakeIdDiscard>>, TError, TData>>, }
+) => {
+
+const {query: queryOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getPostApiV1IntakesIntakeIdDiscardQueryKey(intakeId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof postApiV1IntakesIntakeIdDiscard>>> = ({ signal }) => postApiV1IntakesIntakeIdDiscard(intakeId, { signal });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: intakeId !== null && intakeId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof postApiV1IntakesIntakeIdDiscard>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type PostApiV1IntakesIntakeIdDiscardQueryResult = NonNullable<Awaited<ReturnType<typeof postApiV1IntakesIntakeIdDiscard>>>
+export type PostApiV1IntakesIntakeIdDiscardQueryError = PostApiV1IntakesIntakeIdDiscard401 | PostApiV1IntakesIntakeIdDiscard404 | PostApiV1IntakesIntakeIdDiscard409
+
+
+export function usePostApiV1IntakesIntakeIdDiscard<TData = Awaited<ReturnType<typeof postApiV1IntakesIntakeIdDiscard>>, TError = PostApiV1IntakesIntakeIdDiscard401 | PostApiV1IntakesIntakeIdDiscard404 | PostApiV1IntakesIntakeIdDiscard409>(
+ intakeId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof postApiV1IntakesIntakeIdDiscard>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof postApiV1IntakesIntakeIdDiscard>>,
+          TError,
+          Awaited<ReturnType<typeof postApiV1IntakesIntakeIdDiscard>>
+        > , 'initialData'
+      >, }
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function usePostApiV1IntakesIntakeIdDiscard<TData = Awaited<ReturnType<typeof postApiV1IntakesIntakeIdDiscard>>, TError = PostApiV1IntakesIntakeIdDiscard401 | PostApiV1IntakesIntakeIdDiscard404 | PostApiV1IntakesIntakeIdDiscard409>(
+ intakeId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof postApiV1IntakesIntakeIdDiscard>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof postApiV1IntakesIntakeIdDiscard>>,
+          TError,
+          Awaited<ReturnType<typeof postApiV1IntakesIntakeIdDiscard>>
+        > , 'initialData'
+      >, }
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function usePostApiV1IntakesIntakeIdDiscard<TData = Awaited<ReturnType<typeof postApiV1IntakesIntakeIdDiscard>>, TError = PostApiV1IntakesIntakeIdDiscard401 | PostApiV1IntakesIntakeIdDiscard404 | PostApiV1IntakesIntakeIdDiscard409>(
+ intakeId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof postApiV1IntakesIntakeIdDiscard>>, TError, TData>>, }
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function usePostApiV1IntakesIntakeIdDiscard<TData = Awaited<ReturnType<typeof postApiV1IntakesIntakeIdDiscard>>, TError = PostApiV1IntakesIntakeIdDiscard401 | PostApiV1IntakesIntakeIdDiscard404 | PostApiV1IntakesIntakeIdDiscard409>(
+ intakeId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof postApiV1IntakesIntakeIdDiscard>>, TError, TData>>, }
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getPostApiV1IntakesIntakeIdDiscardQueryOptions(intakeId,options)
 
   const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 

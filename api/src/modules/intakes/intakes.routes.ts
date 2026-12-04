@@ -8,7 +8,9 @@ import {
   GenerateDraftPathBodySchema,
   GenerateDraftPathResponseSchema,
   IntakeIdParamsSchema,
+  IntakeListViewSchema,
   IntakeViewSchema,
+  ListIntakesQuerySchema,
   PostIntakeMessageBodySchema,
   StartPathResponseSchema,
 } from "./intakes.schema";
@@ -28,6 +30,27 @@ export const getAiQuotasRoute = createRoute({
       },
     },
     ...createErrorResponses(401),
+  },
+});
+
+export const listIntakesRoute = createRoute({
+  method: "get",
+  path: "/intakes",
+  tags: ["Intakes"],
+  security: AUTH_SECURITY,
+  request: {
+    query: ListIntakesQuerySchema,
+  },
+  responses: {
+    200: {
+      description: "Learner's Intakes ordered by most recently updated first",
+      content: {
+        "application/json": {
+          schema: IntakeListViewSchema,
+        },
+      },
+    },
+    ...createErrorResponses(401, 422),
   },
 });
 
@@ -135,6 +158,27 @@ export const generateDraftPathRoute = createRoute({
       },
     },
     ...createErrorResponses(401, 404, 409, 422, 429, 503),
+  },
+});
+
+export const discardIntakeRoute = createRoute({
+  method: "post",
+  path: "/intakes/{intakeId}/discard",
+  tags: ["Intakes"],
+  security: AUTH_SECURITY,
+  request: {
+    params: IntakeIdParamsSchema,
+  },
+  responses: {
+    200: {
+      description: "Discarded Intake",
+      content: {
+        "application/json": {
+          schema: IntakeViewSchema,
+        },
+      },
+    },
+    ...createErrorResponses(401, 404, 409),
   },
 });
 

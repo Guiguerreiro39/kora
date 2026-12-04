@@ -18,6 +18,7 @@ import { Route as AppSettingsRouteImport } from './routes/_app/settings'
 import { Route as AppPathsPathIdRouteImport } from './routes/_app/paths.$pathId'
 import { Route as AppPathsPathIdIndexRouteImport } from './routes/_app/paths.$pathId.index'
 import { Route as AppPathsPathIdBadgesRouteImport } from './routes/_app/paths.$pathId.badges'
+import { Route as AppPathsPathIdIntakeRouteImport } from './routes/_app/paths.$pathId.intake'
 import { Route as AppPathsPathIdNotesRouteImport } from './routes/_app/paths.$pathId.notes'
 import { Route as AppPathsPathIdPlanRouteImport } from './routes/_app/paths.$pathId.plan'
 import { Route as AppPathsPathIdStepsStepIdRouteImport } from './routes/_app/paths.$pathId.steps.$stepId'
@@ -66,6 +67,11 @@ const AppPathsPathIdBadgesRoute = AppPathsPathIdBadgesRouteImport.update({
   path: '/badges',
   getParentRoute: () => AppPathsPathIdRoute,
 } as any)
+const AppPathsPathIdIntakeRoute = AppPathsPathIdIntakeRouteImport.update({
+  id: '/intake',
+  path: '/intake',
+  getParentRoute: () => AppPathsPathIdRoute,
+} as any)
 const AppPathsPathIdNotesRoute = AppPathsPathIdNotesRouteImport.update({
   id: '/notes',
   path: '/notes',
@@ -91,6 +97,7 @@ export interface FileRoutesByFullPath {
   '/settings': typeof AppSettingsRoute
   '/paths/$pathId': typeof AppPathsPathIdRouteWithChildren
   '/paths/$pathId/badges': typeof AppPathsPathIdBadgesRoute
+  '/paths/$pathId/intake': typeof AppPathsPathIdIntakeRoute
   '/paths/$pathId/notes': typeof AppPathsPathIdNotesRoute
   '/paths/$pathId/plan': typeof AppPathsPathIdPlanRoute
   '/paths/$pathId/': typeof AppPathsPathIdIndexRoute
@@ -103,6 +110,7 @@ export interface FileRoutesByTo {
   '/settings': typeof AppSettingsRoute
   '/': typeof AppIndexRoute
   '/paths/$pathId/badges': typeof AppPathsPathIdBadgesRoute
+  '/paths/$pathId/intake': typeof AppPathsPathIdIntakeRoute
   '/paths/$pathId/notes': typeof AppPathsPathIdNotesRoute
   '/paths/$pathId/plan': typeof AppPathsPathIdPlanRoute
   '/paths/$pathId': typeof AppPathsPathIdIndexRoute
@@ -118,6 +126,7 @@ export interface FileRoutesById {
   '/_app/': typeof AppIndexRoute
   '/_app/paths/$pathId': typeof AppPathsPathIdRouteWithChildren
   '/_app/paths/$pathId/badges': typeof AppPathsPathIdBadgesRoute
+  '/_app/paths/$pathId/intake': typeof AppPathsPathIdIntakeRoute
   '/_app/paths/$pathId/notes': typeof AppPathsPathIdNotesRoute
   '/_app/paths/$pathId/plan': typeof AppPathsPathIdPlanRoute
   '/_app/paths/$pathId/': typeof AppPathsPathIdIndexRoute
@@ -133,6 +142,7 @@ export interface FileRouteTypes {
     | '/settings'
     | '/paths/$pathId'
     | '/paths/$pathId/badges'
+    | '/paths/$pathId/intake'
     | '/paths/$pathId/notes'
     | '/paths/$pathId/plan'
     | '/paths/$pathId/'
@@ -145,6 +155,7 @@ export interface FileRouteTypes {
     | '/settings'
     | '/'
     | '/paths/$pathId/badges'
+    | '/paths/$pathId/intake'
     | '/paths/$pathId/notes'
     | '/paths/$pathId/plan'
     | '/paths/$pathId'
@@ -159,6 +170,7 @@ export interface FileRouteTypes {
     | '/_app/'
     | '/_app/paths/$pathId'
     | '/_app/paths/$pathId/badges'
+    | '/_app/paths/$pathId/intake'
     | '/_app/paths/$pathId/notes'
     | '/_app/paths/$pathId/plan'
     | '/_app/paths/$pathId/'
@@ -236,6 +248,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppPathsPathIdBadgesRouteImport
       parentRoute: typeof AppPathsPathIdRoute
     }
+    '/_app/paths/$pathId/intake': {
+      id: '/_app/paths/$pathId/intake'
+      path: '/intake'
+      fullPath: '/paths/$pathId/intake'
+      preLoaderRoute: typeof AppPathsPathIdIntakeRouteImport
+      parentRoute: typeof AppPathsPathIdRoute
+    }
     '/_app/paths/$pathId/notes': {
       id: '/_app/paths/$pathId/notes'
       path: '/notes'
@@ -262,6 +281,7 @@ declare module '@tanstack/react-router' {
 
 interface AppPathsPathIdRouteChildren {
   AppPathsPathIdBadgesRoute: typeof AppPathsPathIdBadgesRoute
+  AppPathsPathIdIntakeRoute: typeof AppPathsPathIdIntakeRoute
   AppPathsPathIdNotesRoute: typeof AppPathsPathIdNotesRoute
   AppPathsPathIdPlanRoute: typeof AppPathsPathIdPlanRoute
   AppPathsPathIdIndexRoute: typeof AppPathsPathIdIndexRoute
@@ -270,6 +290,7 @@ interface AppPathsPathIdRouteChildren {
 
 const AppPathsPathIdRouteChildren: AppPathsPathIdRouteChildren = {
   AppPathsPathIdBadgesRoute: AppPathsPathIdBadgesRoute,
+  AppPathsPathIdIntakeRoute: AppPathsPathIdIntakeRoute,
   AppPathsPathIdNotesRoute: AppPathsPathIdNotesRoute,
   AppPathsPathIdPlanRoute: AppPathsPathIdPlanRoute,
   AppPathsPathIdIndexRoute: AppPathsPathIdIndexRoute,
