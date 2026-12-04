@@ -31,7 +31,8 @@ export function SignUpForm({ redirectTo }: SignUpFormProps) {
   const router = useRouter();
   const navigate = useNavigate();
   const authConfig = useAuthConfig();
-  const inviteCodeRequired = authConfig.data?.inviteCodeRequired === true;
+  const [forceInviteCode, setForceInviteCode] = React.useState(false);
+  const inviteCodeRequired = authConfig.data?.inviteCodeRequired === true || forceInviteCode;
 
   const [serverError, setServerError] = React.useState<string | null>(null);
   const [inviteError, setInviteError] = React.useState<string | null>(null);
@@ -86,6 +87,7 @@ export function SignUpForm({ redirectTo }: SignUpFormProps) {
       if (res.error) {
         const message = res.error.message || "Could not create your account. Please try again.";
         if (res.error.code === "INVALID_INVITE_CODE") {
+          setForceInviteCode(true);
           setInviteError(message);
         } else {
           setServerError(message);
@@ -93,6 +95,7 @@ export function SignUpForm({ redirectTo }: SignUpFormProps) {
         return;
       }
 
+      queryClient.clear();
       await invalidateAuthSession(queryClient);
       await router.invalidate();
       const dest = sanitizeRedirect(redirectTo);

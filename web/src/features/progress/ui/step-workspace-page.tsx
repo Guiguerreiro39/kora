@@ -151,11 +151,16 @@ export function StepWorkspacePage({ pathId, stepId }: StepWorkspacePageProps) {
         )}
       </section>
 
-      <StepResourcesSection pathId={pathId} resources={step.resources} stepId={step.id} />
+      <StepResourcesSection
+        key={`resources-${step.id}`}
+        pathId={pathId}
+        resources={step.resources}
+        stepId={step.id}
+      />
 
       <StepNoteSection pathId={pathId} stepId={step.id} />
 
-      {isLocked ? null : <StepQuizSection pathId={pathId} step={step} />}
+      {isLocked ? null : <StepQuizSection key={`quiz-${step.id}`} pathId={pathId} step={step} />}
 
       <section aria-labelledby={completionHeadingId} className="border-rule mt-8 border-t pt-5">
         <h2

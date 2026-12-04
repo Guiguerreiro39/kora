@@ -64,8 +64,8 @@ export function SettingsPage() {
     setErrorMessage(null);
     try {
       await authClient.signOut();
+      queryClient.clear();
       queryClient.setQueryData(authSessionQueryOptions.queryKey, null);
-      queryClient.removeQueries({ queryKey: authSessionQueryOptions.queryKey });
       await router.invalidate();
       await navigate({ to: "/login" });
     } catch {

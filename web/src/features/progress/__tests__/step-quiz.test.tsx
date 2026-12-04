@@ -1,5 +1,10 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { QueryClient } from "@tanstack/react-query";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
+import {
+  getGetApiV1AiQuotasQueryKey,
+  getGetApiV1PathsPathIdQueryKey,
+} from "@/shared/api/generated/endpoints";
 import { installFakeProgressServer } from "@/test/fake-progress-server";
 import { FAKE_CORRECT_ANSWERS, installFakeQuizServer } from "@/test/fake-quiz-server";
 import {
@@ -205,5 +210,112 @@ describe("Step quiz section", () => {
     expect(
       screen.queryByRole("button", { name: /Take Quiz|Practice Quiz/ }),
     ).not.toBeInTheDocument();
+  });
+
+  it("resets StepQuizSection state when navigating between cached unlocked Steps", async () => {
+    const progress = installFakeProgressServer([progressFixture]);
+    installFakeQuizServer(progress);
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { staleTime: 1000 * 60, retry: false } },
+    });
+    const { user, router } = await renderAppRoutes({
+      initialEntries: [`/paths/${PATH_ID}/steps/${QUIZ_STEP}`],
+      user: learner,
+      queryClient,
+    });
+
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Apprentice labs: SSRF" }),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole("link", { name: /Previous Step/i }));
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe(
+        `/paths/${PATH_ID}/steps/apprentice-authentication`,
+      );
+    });
+
+    await user.click(await screen.findByRole("button", { name: "Practice Quiz" }));
+    await answerAll(user, FAKE_CORRECT_ANSWERS);
+
+    await user.click(screen.getByRole("link", { name: /Next Step/i }));
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe(`/paths/${PATH_ID}/steps/${QUIZ_STEP}`);
+    });
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Apprentice labs: SSRF" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Submit answers" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Take Quiz" })).toBeInTheDocument();
+  });
+
+  it("invalidates other cached Paths for fresh global XP/Streak and invalidates AI Quotas on Quiz load", async () => {
+    const progress = installFakeProgressServer([progressFixture, freshRustPath]);
+    installFakeQuizServer(progress);
+
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { staleTime: 1000 * 60, retry: false } },
+    });
+    queryClient.setQueryData(getGetApiV1AiQuotasQueryKey(), {
+      quotas: [
+        {
+          operation: "quiz_generate",
+          used: 0,
+          limit: 20,
+          remaining: 20,
+          windowHours: 24,
+          resetAt: null,
+        },
+      ],
+    });
+
+    const { user, router } = await renderAppRoutes({
+      initialEntries: ["/paths/path-appsec"],
+      user: learner,
+      queryClient,
+    });
+
+    expect(await screen.findByRole("heading", { name: "Learn the attacks" })).toBeInTheDocument();
+
+    await act(async () => {
+      await router.navigate({
+        to: "/paths/$pathId/steps/$stepId",
+        params: { pathId: "path-rust", stepId: "rust-stack-heap" },
+      });
+    });
+
+    await user.click(await screen.findByRole("button", { name: "Take Quiz" }));
+    await answerAll(user, FAKE_CORRECT_ANSWERS);
+    await user.click(screen.getByRole("button", { name: "Submit answers" }));
+    expect(await screen.findByText("Passed")).toBeInTheDocument();
+
+    expect(
+      queryClient.getQueryState(getGetApiV1PathsPathIdQueryKey("path-appsec"))?.isInvalidated,
+    ).toBe(true);
+    expect(queryClient.getQueryState(getGetApiV1AiQuotasQueryKey())?.isInvalidated).toBe(true);
+
+    // Navigating back to Path A refetches fresh global XP (100 + 50 from rust-stack-heap = 150)
+    await act(async () => {
+      await router.navigate({ to: "/paths/$pathId", params: { pathId: "path-appsec" } });
+    });
+    await waitFor(() => {
+      const updated = queryClient.getQueryData<{ learnerTotals: { xp: number } }>(
+        getGetApiV1PathsPathIdQueryKey("path-appsec"),
+      );
+      expect(updated?.learnerTotals.xp).toBe(150);
+    });
+
+    // Manual completion in Path B via useCompletionActions also invalidates cached Path A
+    await act(async () => {
+      await router.navigate({
+        to: "/paths/$pathId/steps/$stepId",
+        params: { pathId: "path-rust", stepId: "rust-echo-server" },
+      });
+    });
+    await user.click(await screen.findByRole("button", { name: "Mark complete" }));
+    await settled(queryClient);
+
+    expect(
+      queryClient.getQueryState(getGetApiV1PathsPathIdQueryKey("path-appsec"))?.isInvalidated,
+    ).toBe(true);
   });
 });

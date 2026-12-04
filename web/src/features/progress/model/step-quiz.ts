@@ -4,6 +4,7 @@ import { useSessionFeedback } from "@/features/progress/model/session-feedback";
 import { FetchError } from "@/shared/api/fetch";
 import {
   getApiV1PathsPathIdStepsStepIdQuiz,
+  getGetApiV1AiQuotasQueryKey,
   getGetApiV1PathsPathIdQueryKey,
   getGetApiV1PathsPathIdStepsStepIdQueryKey,
   getGetApiV1PathsQueryKey,
@@ -73,6 +74,17 @@ export function useStepQuiz(pathId: string, step: StepView): StepQuizState {
   const [answers, setAnswers] = React.useState<number[][]>([]);
   const [result, setResult] = React.useState<QuizAttemptResult | null>(null);
   const [error, setError] = React.useState<QuizError | null>(null);
+  const stepIdRef = React.useRef(step.id);
+
+  React.useEffect(() => {
+    if (stepIdRef.current !== step.id) {
+      stepIdRef.current = step.id;
+      setQuiz(null);
+      setAnswers([]);
+      setResult(null);
+      setError(null);
+    }
+  }, [step.id]);
 
   const loadMutation = useMutation({
     mutationFn: (fresh: boolean) =>
@@ -84,6 +96,7 @@ export function useStepQuiz(pathId: string, step: StepView): StepQuizState {
       setAnswers(loaded.questions.map(() => []));
       setResult(null);
       setError(null);
+      void queryClient.invalidateQueries({ queryKey: getGetApiV1AiQuotasQueryKey() });
     },
     onError: (failure) => {
       setError(toQuizError(failure, "load"));
@@ -102,15 +115,19 @@ export function useStepQuiz(pathId: string, step: StepView): StepQuizState {
         return;
       }
 
+      const currentPathKey = `/api/v1/paths/${pathId}`;
       queryClient.setQueryData(getGetApiV1PathsPathIdQueryKey(pathId), completion.view);
       void queryClient.invalidateQueries({ queryKey: getGetApiV1PathsQueryKey() });
       void queryClient.invalidateQueries({
         queryKey: getGetApiV1PathsPathIdStepsStepIdQueryKey(pathId, step.id),
       });
-      const stepsPrefix = `/api/v1/paths/${pathId}/steps/`;
       void queryClient.invalidateQueries({
-        predicate: (query) =>
-          typeof query.queryKey[0] === "string" && query.queryKey[0].startsWith(stepsPrefix),
+        predicate: (query) => {
+          const key = query.queryKey[0];
+          return (
+            typeof key === "string" && key.startsWith("/api/v1/paths/") && key !== currentPathKey
+          );
+        },
       });
 
       feedback.ticked({

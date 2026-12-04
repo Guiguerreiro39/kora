@@ -1,8 +1,12 @@
 import { screen, waitFor, within } from "@testing-library/react";
+import { HttpResponse, http } from "msw";
 import { describe, expect, it } from "vitest";
+import { streamChapterSummary } from "@/features/progress/api/chapter-summary";
+import { ChapterSummaryPanel } from "@/features/progress/ui/chapter-summary-panel";
 import { installFakeProgressServer } from "@/test/fake-progress-server";
 import { completeProgressFixture, progressFixture } from "@/test/fixtures/progress.fixture";
-import { renderAppRoutes } from "@/test/render";
+import { server } from "@/test/msw-server";
+import { renderAppRoutes, renderWithProviders } from "@/test/render";
 
 const learner = { id: "u-1", name: "Learner", email: "learner@example.com", timezone: "UTC" };
 const PATH_ID = progressFixture.path.id;
@@ -153,5 +157,109 @@ describe("Chapter Summaries on Path view", () => {
 
     expect(await within(ch1Section).findByText("Ready to review cached note.")).toBeInTheDocument();
     expect(fake.summaryCalls).toEqual([{ method: "GET", chapterId: CH1_ID }]);
+  });
+
+  it("handles split CRLF (\\r\\n\\r + \\n) across SSE chunks in streamChapterSummary", async () => {
+    const encoder = new TextEncoder();
+    server.use(
+      http.post("*/api/v1/chapters/ch-split/summary", () => {
+        const stream = new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(encoder.encode('event: chunk\r\ndata: {"delta":"# Summary"}\r\n\r'));
+            controller.enqueue(
+              encoder.encode(
+                '\nevent: done\r\ndata: {"summary":{"chapterId":"ch-split","summaryMarkdown":"# Summary","summaryGeneratedAt":"2026-01-01T00:00:00.000Z"},"cached":false}\r\n\r\n',
+              ),
+            );
+            controller.close();
+          },
+        });
+        return new HttpResponse(stream, {
+          status: 200,
+          headers: { "content-type": "text/event-stream" },
+        });
+      }),
+    );
+
+    const chunks: string[] = [];
+    let doneCalled = false;
+    await streamChapterSummary("ch-split", {
+      onChunk: (d) => chunks.push(d),
+      onDone: () => {
+        doneCalled = true;
+      },
+    });
+
+    expect(chunks).toEqual(["# Summary"]);
+    expect(doneCalled).toBe(true);
+  });
+
+  it("keeps streaming state active when collapsing and re-opening/re-triggering while a summary stream is in flight", async () => {
+    const firstChapter = progressFixture.chapters[0];
+    if (!firstChapter) {
+      throw new Error("Expected fixture chapter");
+    }
+    const completedChapter = {
+      ...firstChapter,
+      done: firstChapter.total,
+      summaryGeneratedAt: null,
+    };
+
+    let releaseStream!: () => void;
+    let streamCount = 0;
+    const encoder = new TextEncoder();
+
+    server.use(
+      http.post(`*/api/v1/chapters/${completedChapter.id}/summary`, ({ request }) => {
+        streamCount += 1;
+        const stream = new ReadableStream<Uint8Array>({
+          async start(controller) {
+            controller.enqueue(encoder.encode('event: chunk\ndata: {"delta":"Live chunk"}\n\n'));
+            await new Promise<void>((resolve) => {
+              releaseStream = resolve;
+              request.signal.addEventListener("abort", () => {
+                try {
+                  controller.error(new DOMException("Aborted", "AbortError"));
+                } catch {}
+                resolve();
+              });
+            });
+            try {
+              controller.enqueue(
+                encoder.encode(
+                  `event: done\ndata: {"summary":{"chapterId":"${completedChapter.id}","summaryMarkdown":"Complete summary","summaryGeneratedAt":"2026-01-01T00:00:00.000Z"},"cached":false}\n\n`,
+                ),
+              );
+              controller.close();
+            } catch {}
+          },
+        });
+        return new HttpResponse(stream, {
+          status: 200,
+          headers: { "content-type": "text/event-stream" },
+        });
+      }),
+    );
+
+    const { user } = await renderWithProviders(
+      <ChapterSummaryPanel chapter={completedChapter} pathId={PATH_ID} />,
+      { user: learner },
+    );
+
+    await user.click(screen.getByRole("button", { name: "Generate Chapter Summary" }));
+    expect(await screen.findByText(/Generating Chapter Summary/i)).toBeInTheDocument();
+
+    // Collapse panel while stream is active, then click callout button again
+    await user.click(screen.getByRole("button", { name: /Chapter Summary/i }));
+    await user.click(screen.getByRole("button", { name: "Generate Chapter Summary" }));
+
+    await new Promise((r) => setTimeout(r, 80));
+
+    expect(screen.queryByText(/Generating Chapter Summary/i)).not.toBeNull();
+    expect(screen.getByRole("button", { name: "Regenerate" })).toBeDisabled();
+    expect(streamCount).toBe(1);
+
+    releaseStream?.();
+    expect(await screen.findByText("Complete summary")).toBeInTheDocument();
   });
 });

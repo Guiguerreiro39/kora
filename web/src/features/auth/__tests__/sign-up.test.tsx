@@ -210,4 +210,40 @@ describe("Sign Up route & Invite Code gate", () => {
     });
     expect(receivedBodies[1]?.inviteCode).toBe("kora-beta-42");
   });
+
+  it("reveals the invite code field and displays a visible alert when server returns INVALID_INVITE_CODE even if config initially reported false", async () => {
+    mockAuthSession(null);
+    mockAuthConfig(false);
+
+    const postHandler = () =>
+      HttpResponse.json(
+        {
+          code: "INVALID_INVITE_CODE",
+          message: "A valid invite code is required to sign up.",
+        },
+        { status: 422 },
+      );
+
+    server.use(
+      http.post("http://localhost:3000/api/auth/sign-up/email", postHandler),
+      http.post("http://localhost:3001/api/auth/sign-up/email", postHandler),
+      http.post("http://localhost:9999/api/auth/sign-up/email", postHandler),
+      http.post("/api/auth/sign-up/email", postHandler),
+    );
+
+    await renderAppRoutes({ initialEntries: ["/signup"], user: null });
+
+    fireEvent.change(screen.getByLabelText(/name/i), { target: { value: "Jane" } });
+    fireEvent.change(screen.getByLabelText(/email/i), { target: { value: "jane@example.com" } });
+    fireEvent.change(screen.getByLabelText(/password/i), { target: { value: "Password123!" } });
+    const form = screen.getByRole("button", { name: /create account/i }).closest("form");
+    if (form) {
+      fireEvent.submit(form);
+    }
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      /a valid invite code is required to sign up/i,
+    );
+    expect(screen.getByLabelText(/invite code/i)).toBeInTheDocument();
+  });
 });

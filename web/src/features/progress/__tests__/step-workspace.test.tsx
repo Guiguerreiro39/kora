@@ -1,12 +1,15 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { QueryClient } from "@tanstack/react-query";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
+import { ResourceLine } from "@/features/progress/ui/resource-line";
+import { StepResourcesSection } from "@/features/progress/ui/step-resources-section";
 import { installFakeProgressServer } from "@/test/fake-progress-server";
 import {
   lastChapterOneStepFixture,
   progressFixture,
   rustPathFixture,
 } from "@/test/fixtures/progress.fixture";
-import { createTestQueryClient, renderAppRoutes } from "@/test/render";
+import { createTestQueryClient, renderAppRoutes, renderWithProviders } from "@/test/render";
 
 const learner = { id: "u-1", name: "Learner", email: "learner@example.com" };
 const PATH_ID = progressFixture.path.id;
@@ -239,5 +242,72 @@ describe("Step workspace", () => {
         screen.queryByRole("link", { name: /OWASP SSRF Cheat Sheet/i }),
       ).not.toBeInTheDocument(),
     );
+  });
+
+  it("resets open Add Resource form and draft inputs when navigating between cached Steps", async () => {
+    installFakeProgressServer([progressFixture]);
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { staleTime: 1000 * 60, retry: false } },
+    });
+    const { user, router } = await renderAppRoutes({
+      initialEntries: [`/paths/${PATH_ID}/steps/apprentice-authentication`],
+      user: learner,
+      queryClient,
+    });
+
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Apprentice labs: Authentication" }),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole("link", { name: /Previous Step/i }));
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe(
+        `/paths/${PATH_ID}/steps/apprentice-sql-injection`,
+      );
+    });
+
+    await user.click(await screen.findByRole("button", { name: "Add Resource" }));
+    await user.type(screen.getByLabelText("Title"), "SQLi Cheat Sheet");
+    await user.type(screen.getByLabelText("URL"), "https://cheatsheetseries.owasp.org/sqli");
+
+    await user.click(screen.getByRole("link", { name: /Next Step/i }));
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe(
+        `/paths/${PATH_ID}/steps/apprentice-authentication`,
+      );
+    });
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Apprentice labs: Authentication" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByLabelText("Title")).not.toBeInTheDocument();
+  });
+
+  it("never renders unsafe data: or javascript: Resource URLs as clickable links", async () => {
+    const unsafeUrls = ["data:text/html,<script>alert(1)</script>", "javascript:alert(1)"];
+
+    for (const unsafeUrl of unsafeUrls) {
+      const unsafeResource = {
+        id: "res-unsafe",
+        orderIndex: 0,
+        title: "Untrusted Resource",
+        url: unsafeUrl,
+        domain: "example.com",
+        kind: "article",
+      };
+
+      const { container: lineContainer } = render(
+        <ul>
+          <ResourceLine resource={unsafeResource} />
+        </ul>,
+      );
+      expect(lineContainer.querySelector("a")).toBeNull();
+      expect(lineContainer).toHaveTextContent("Untrusted Resource");
+
+      const { container: sectionContainer } = await renderWithProviders(
+        <StepResourcesSection pathId="path-1" resources={[unsafeResource]} stepId="step-1" />,
+        { user: learner },
+      );
+      expect(sectionContainer.querySelector("a")).toBeNull();
+      expect(sectionContainer).toHaveTextContent("Untrusted Resource");
+    }
   });
 });

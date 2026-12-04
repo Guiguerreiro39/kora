@@ -1,8 +1,13 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { QueryClient } from "@tanstack/react-query";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { HttpResponse, http } from "msw";
 import { describe, expect, it } from "vitest";
 import { installFakeProgressServer } from "@/test/fake-progress-server";
-import { progressFixture, rustPathFixture } from "@/test/fixtures/progress.fixture";
+import {
+  progressFixture,
+  rustPathFixture,
+  zeroStreakFixture,
+} from "@/test/fixtures/progress.fixture";
 import { honoErrorResponse, mockAuthSession, server } from "@/test/msw-server";
 import { renderAppRoutes } from "@/test/render";
 
@@ -257,5 +262,115 @@ describe("Settings route & Learner preferences", () => {
     await waitFor(() => {
       expect(within(totals).getByText("100 XP")).toBeInTheDocument();
     });
+  });
+
+  it("clears the entire QueryClient cache on sign-out and sign-in so Learner B never sees Learner A's cached Paths or profile", async () => {
+    const learnerB = {
+      id: "u-settings-2",
+      name: "Bob Fresh",
+      email: "bob@example.com",
+      timezone: "America/New_York",
+    };
+    let activeLearner: "A" | "B" = "A";
+    installFakeProgressServer([progressFixture]);
+
+    const pathsHandler = ({ request }: { request: Request }) => {
+      const url = new URL(request.url);
+      if (url.searchParams.get("status") === "archived" || activeLearner === "B") {
+        return HttpResponse.json({
+          paths: [],
+          totals: { xp: 0, activePathCount: 0, archivedPathCount: 0 },
+          streak: zeroStreakFixture,
+        });
+      }
+      return HttpResponse.json({
+        paths: [
+          {
+            id: progressFixture.path.id,
+            title: progressFixture.path.title,
+            description: progressFixture.path.description,
+            status: "active",
+            intakeId: null,
+            done: 2,
+            total: 4,
+            xp: 100,
+            xpTotal: 250,
+            chapterCount: 2,
+            createdAt: progressFixture.path.createdAt,
+            updatedAt: progressFixture.path.updatedAt,
+          },
+        ],
+        totals: { xp: 100, activePathCount: 1, archivedPathCount: 0 },
+        streak: progressFixture.streak,
+      });
+    };
+
+    const meHandler = () => {
+      const who = activeLearner === "A" ? learner : learnerB;
+      return HttpResponse.json({
+        id: who.id,
+        name: who.name,
+        email: who.email,
+        emailVerified: true,
+        image: null,
+        timezone: who.timezone,
+        createdAt: "2026-01-01T00:00:00.000Z",
+        updatedAt: "2026-01-01T00:00:00.000Z",
+      });
+    };
+
+    server.use(
+      http.get("*/api/v1/paths", pathsHandler),
+      http.get("*/api/v1/me", meHandler),
+      http.post("*/api/auth/sign-out", () => {
+        mockAuthSession(null);
+        return HttpResponse.json({ success: true });
+      }),
+      http.post("*/api/auth/sign-in/email", () => {
+        activeLearner = "B";
+        mockAuthSession(learnerB);
+        return HttpResponse.json({
+          user: {
+            ...learnerB,
+            emailVerified: true,
+            createdAt: new Date().toISOString(),
+            updatedAt: new Date().toISOString(),
+          },
+          token: "token-b",
+        });
+      }),
+    );
+
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { staleTime: 1000 * 60, retry: false } },
+    });
+
+    const { user, router } = await renderAppRoutes({
+      initialEntries: ["/settings"],
+      user: learner,
+      queryClient,
+    });
+
+    expect(await screen.findByText("Alice Learner")).toBeInTheDocument();
+    expect(await screen.findByRole("link", { name: /Application Security/i })).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Sign out" }));
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe("/login");
+    });
+
+    expect(queryClient.getQueryData(["/api/v1/me"])).toBeUndefined();
+
+    fireEvent.change(screen.getByLabelText(/email/i), { target: { value: learnerB.email } });
+    fireEvent.change(screen.getByLabelText(/password/i), { target: { value: "Password123!" } });
+    const form = screen.getByRole("button", { name: "Sign in" }).closest("form");
+    if (form) {
+      fireEvent.submit(form);
+    }
+
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe("/");
+    });
+    expect(screen.queryByRole("link", { name: /Application Security/i })).not.toBeInTheDocument();
   });
 });

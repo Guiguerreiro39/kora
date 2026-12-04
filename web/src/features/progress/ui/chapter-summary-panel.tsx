@@ -82,9 +82,11 @@ export function ChapterSummaryPanel({
           regenerate,
           signal: controller.signal,
           onChunk: (delta) => {
+            if (abortRef.current !== controller) return;
             setStreamedMarkdown((prev) => prev + delta);
           },
           onDone: ({ summary }) => {
+            if (abortRef.current !== controller) return;
             queryClient.setQueryData(
               getGetApiV1ChaptersChapterIdSummaryQueryKey(chapter.id),
               summary,
@@ -97,20 +99,21 @@ export function ChapterSummaryPanel({
             });
           },
           onStreamError: (error) => {
+            if (abortRef.current !== controller) return;
             setStreamedMarkdown("");
             setStreamError(error.message);
           },
         });
       } catch (err) {
-        if (!isAbortError(err)) {
+        if (abortRef.current === controller && !isAbortError(err)) {
           setStreamedMarkdown("");
           setStreamError(extractStreamErrorMessage(err));
         }
       } finally {
         if (abortRef.current === controller) {
           abortRef.current = null;
+          setIsStreaming(false);
         }
-        setIsStreaming(false);
       }
     },
     [chapter.id, pathId, queryClient],
@@ -144,6 +147,10 @@ export function ChapterSummaryPanel({
           ) : (
             <Button
               onClick={() => {
+                if (isStreaming) {
+                  setOpen(true);
+                  return;
+                }
                 void startGeneration(false);
               }}
               type="button"

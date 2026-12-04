@@ -36,6 +36,7 @@ export function useStepNoteAutosave({
   const draftRef = React.useRef(initialContent);
   const lastSavedRef = React.useRef(initialContent);
   const inFlightRef = React.useRef(false);
+  const unmountedRef = React.useRef(false);
   const timerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const mutation = useMutation({
@@ -51,6 +52,22 @@ export function useStepNoteAutosave({
       });
     },
     [pathId, queryClient, stepId],
+  );
+
+  const flushDirect = React.useCallback(
+    (content: string) => {
+      lastSavedRef.current = content;
+      void putApiV1StepsStepIdNote(stepId, { contentMarkdown: content })
+        .then((response) => {
+          cacheSavedNote(response);
+        })
+        .catch(() => {
+          void queryClient.invalidateQueries({
+            queryKey: getGetApiV1StepsStepIdNoteQueryKey(stepId),
+          });
+        });
+    },
+    [cacheSavedNote, queryClient, stepId],
   );
 
   const clearTimer = React.useCallback(() => {
@@ -74,6 +91,12 @@ export function useStepNoteAutosave({
       lastSavedRef.current = content;
       cacheSavedNote(response);
       inFlightRef.current = false;
+      if (unmountedRef.current) {
+        if (draftRef.current !== lastSavedRef.current) {
+          flushDirect(draftRef.current);
+        }
+        return;
+      }
       if (draftRef.current === lastSavedRef.current) {
         setStatus("saved");
       } else {
@@ -81,9 +104,22 @@ export function useStepNoteAutosave({
       }
     } catch {
       inFlightRef.current = false;
+      if (unmountedRef.current) {
+        if (draftRef.current !== content) {
+          flushDirect(draftRef.current);
+        } else {
+          void queryClient.invalidateQueries({
+            queryKey: getGetApiV1StepsStepIdNoteQueryKey(stepId),
+          });
+        }
+        return;
+      }
+      if (draftRef.current !== content) {
+        timerRef.current = setTimeout(() => void save(), debounceMs);
+      }
       setStatus("error");
     }
-  }, [cacheSavedNote, clearTimer, debounceMs, mutateAsync]);
+  }, [cacheSavedNote, clearTimer, debounceMs, flushDirect, mutateAsync, queryClient, stepId]);
 
   const setDraft = React.useCallback(
     (next: string) => {
@@ -102,22 +138,15 @@ export function useStepNoteAutosave({
   );
 
   React.useEffect(() => {
+    unmountedRef.current = false;
     return () => {
+      unmountedRef.current = true;
       clearTimer();
       const pending = draftRef.current;
       if (pending === lastSavedRef.current || inFlightRef.current) return;
-      lastSavedRef.current = pending;
-      void putApiV1StepsStepIdNote(stepId, { contentMarkdown: pending })
-        .then((response) => {
-          cacheSavedNote(response);
-        })
-        .catch(() => {
-          void queryClient.invalidateQueries({
-            queryKey: getGetApiV1StepsStepIdNoteQueryKey(stepId),
-          });
-        });
+      flushDirect(pending);
     };
-  }, [cacheSavedNote, clearTimer, queryClient, stepId]);
+  }, [clearTimer, flushDirect]);
 
   return { draft, setDraft, status, retry: save };
 }
