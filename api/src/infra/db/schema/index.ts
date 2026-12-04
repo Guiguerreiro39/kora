@@ -22,6 +22,11 @@ export {
 export type { AiUsageOperation, IntakeMessageRole, IntakeStatus } from "./intakes";
 
 export {
+  stepNote,
+  stepNoteRelations,
+} from "./notes";
+
+export {
   chapter,
   chapterRelations,
   completion,
