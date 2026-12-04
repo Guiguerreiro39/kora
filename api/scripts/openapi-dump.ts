@@ -36,6 +36,7 @@ const stubIntakeRepository: IntakeRepository = {
     throw new Error("Not implemented");
   },
   saveDraftPath: async () => null,
+  discard: async () => null,
   startPathTransaction: async () => {
     throw new Error("Not implemented");
   },

@@ -138,6 +138,7 @@ export const GetApiV1PathsQueryParams = S.Struct({
 export const GetApiV1Paths200Response = S.Struct({
   "paths": S.Array(S.extend(S.Struct({
   "id": S.String,
+  "intakeId": S.NullOr(S.String),
   "title": S.String,
   "description": S.String,
   "status": S.Literal('active', 'archived'),
@@ -197,6 +198,7 @@ export const GetApiV1PathsPathIdParams = S.Struct({
 export const GetApiV1PathsPathId200Response = S.Struct({
   "path": S.Struct({
   "id": S.String,
+  "intakeId": S.NullOr(S.String),
   "title": S.String,
   "description": S.String,
   "status": S.Literal('active', 'archived'),
@@ -314,6 +316,7 @@ export const PatchApiV1PathsPathIdBody = S.Struct({
 export const PatchApiV1PathsPathId200Response = S.Struct({
   "path": S.Struct({
   "id": S.String,
+  "intakeId": S.NullOr(S.String),
   "title": S.String,
   "description": S.String,
   "status": S.Literal('active', 'archived'),
@@ -483,6 +486,7 @@ export const GetApiV1PathsPathIdStepsStepIdParams = S.Struct({
 export const GetApiV1PathsPathIdStepsStepId200Response = S.Struct({
   "path": S.Struct({
   "id": S.String,
+  "intakeId": S.NullOr(S.String),
   "title": S.String,
   "description": S.String,
   "status": S.Literal('active', 'archived'),
@@ -658,6 +662,7 @@ export const PutApiV1CompletionsStepId200Response = S.Struct({
   "view": S.Struct({
   "path": S.Struct({
   "id": S.String,
+  "intakeId": S.NullOr(S.String),
   "title": S.String,
   "description": S.String,
   "status": S.Literal('active', 'archived'),
@@ -794,6 +799,7 @@ export const DeleteApiV1CompletionsStepId200Response = S.Struct({
   "view": S.Struct({
   "path": S.Struct({
   "id": S.String,
+  "intakeId": S.NullOr(S.String),
   "title": S.String,
   "description": S.String,
   "status": S.Literal('active', 'archived'),
@@ -923,6 +929,42 @@ export const GetApiV1AiQuotas200Response = S.Struct({
 })
 
 export const GetApiV1AiQuotas401Response = S.Struct({
+  "error": S.Struct({
+  "code": S.String,
+  "message": S.String,
+  "requestId": S.String,
+  "details": S.optional(S.Unknown)
+})
+})
+
+
+export const GetApiV1IntakesQueryParams = S.Struct({
+  "status": S.optional(S.Literal('in_progress', 'completed', 'discarded', 'all'))
+})
+
+export const GetApiV1Intakes200Response = S.Struct({
+  "intakes": S.Array(S.Struct({
+  "id": S.String,
+  "topic": S.String,
+  "status": S.Literal('in_progress', 'completed', 'discarded'),
+  "messageCount": S.Number,
+  "hasDraftPath": S.Boolean,
+  "draftPathTitle": S.NullOr(S.String),
+  "createdAt": S.String.pipe(S.pattern(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:?\d{2})?$/)),
+  "updatedAt": S.String.pipe(S.pattern(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:?\d{2})?$/))
+}))
+})
+
+export const GetApiV1Intakes401Response = S.Struct({
+  "error": S.Struct({
+  "code": S.String,
+  "message": S.String,
+  "requestId": S.String,
+  "details": S.optional(S.Unknown)
+})
+})
+
+export const GetApiV1Intakes422Response = S.Struct({
   "error": S.Struct({
   "code": S.String,
   "message": S.String,
@@ -1366,6 +1408,106 @@ export const PostApiV1IntakesIntakeIdGenerate429Response = S.Struct({
 })
 
 export const PostApiV1IntakesIntakeIdGenerate503Response = S.Struct({
+  "error": S.Struct({
+  "code": S.String,
+  "message": S.String,
+  "requestId": S.String,
+  "details": S.optional(S.Unknown)
+})
+})
+
+
+
+
+
+export const PostApiV1IntakesIntakeIdDiscardParams = S.Struct({
+  "intakeId": S.String.pipe(S.minLength(1))
+})
+
+export const postApiV1IntakesIntakeIdDiscard200ResponseDraftPathTitleMax = 160;
+
+export const postApiV1IntakesIntakeIdDiscard200ResponseDraftPathDescriptionMax = 1000;
+
+export const postApiV1IntakesIntakeIdDiscard200ResponseDraftPathChaptersMax = 12;
+
+export const postApiV1IntakesIntakeIdDiscard200ResponseDraftPathChaptersItemTitleMax = 160;
+
+export const postApiV1IntakesIntakeIdDiscard200ResponseDraftPathChaptersItemDescriptionDefault = '';
+export const postApiV1IntakesIntakeIdDiscard200ResponseDraftPathChaptersItemDescriptionMax = 600;
+
+export const postApiV1IntakesIntakeIdDiscard200ResponseDraftPathChaptersItemStepsMax = 20;
+
+export const postApiV1IntakesIntakeIdDiscard200ResponseDraftPathChaptersItemStepsItemTitleMax = 160;
+
+export const postApiV1IntakesIntakeIdDiscard200ResponseDraftPathChaptersItemStepsItemStudyBriefMarkdownMin = 10;
+export const postApiV1IntakesIntakeIdDiscard200ResponseDraftPathChaptersItemStepsItemStudyBriefMarkdownMax = 4000;
+
+export const postApiV1IntakesIntakeIdDiscard200ResponseDraftPathChaptersItemStepsItemXpMin = 10;
+export const postApiV1IntakesIntakeIdDiscard200ResponseDraftPathChaptersItemStepsItemXpMax = 500;
+
+export const postApiV1IntakesIntakeIdDiscard200ResponseDraftPathChaptersItemStepsItemResourcesDefault = [];
+export const postApiV1IntakesIntakeIdDiscard200ResponseDraftPathChaptersItemStepsItemResourcesMax = 8;
+
+export const postApiV1IntakesIntakeIdDiscard200ResponseDraftPathChaptersItemStepsItemResourcesItemTitleMax = 200;
+
+export const postApiV1IntakesIntakeIdDiscard200ResponseDraftPathChaptersItemStepsItemResourcesItemKindDefault = 'article';
+export const postApiV1IntakesIntakeIdDiscard200ResponseDraftPathChaptersItemStepsItemResourcesItemKindMax = 40;
+
+
+
+export const PostApiV1IntakesIntakeIdDiscard200Response = S.Struct({
+  "id": S.String,
+  "topic": S.String,
+  "status": S.Literal('in_progress', 'completed', 'discarded'),
+  "draftPath": S.NullOr(S.Struct({
+  "title": S.String.pipe(S.minLength(1), S.maxLength(postApiV1IntakesIntakeIdDiscard200ResponseDraftPathTitleMax)),
+  "description": S.String.pipe(S.minLength(1), S.maxLength(postApiV1IntakesIntakeIdDiscard200ResponseDraftPathDescriptionMax)),
+  "chapters": S.Array(S.Struct({
+  "title": S.String.pipe(S.minLength(1), S.maxLength(postApiV1IntakesIntakeIdDiscard200ResponseDraftPathChaptersItemTitleMax)),
+  "description": S.optionalWith(S.String.pipe(S.maxLength(postApiV1IntakesIntakeIdDiscard200ResponseDraftPathChaptersItemDescriptionMax)), { default: () => postApiV1IntakesIntakeIdDiscard200ResponseDraftPathChaptersItemDescriptionDefault }),
+  "steps": S.Array(S.Struct({
+  "title": S.String.pipe(S.minLength(1), S.maxLength(postApiV1IntakesIntakeIdDiscard200ResponseDraftPathChaptersItemStepsItemTitleMax)),
+  "studyBriefMarkdown": S.String.pipe(S.minLength(postApiV1IntakesIntakeIdDiscard200ResponseDraftPathChaptersItemStepsItemStudyBriefMarkdownMin), S.maxLength(postApiV1IntakesIntakeIdDiscard200ResponseDraftPathChaptersItemStepsItemStudyBriefMarkdownMax)),
+  "xp": S.Number.pipe(S.greaterThanOrEqualTo(postApiV1IntakesIntakeIdDiscard200ResponseDraftPathChaptersItemStepsItemXpMin), S.lessThanOrEqualTo(postApiV1IntakesIntakeIdDiscard200ResponseDraftPathChaptersItemStepsItemXpMax)),
+  "completionMode": S.Literal('quiz', 'manual'),
+  "resources": S.optionalWith(S.Array(S.Struct({
+  "title": S.String.pipe(S.minLength(1), S.maxLength(postApiV1IntakesIntakeIdDiscard200ResponseDraftPathChaptersItemStepsItemResourcesItemTitleMax)),
+  "url": S.String,
+  "kind": S.optionalWith(S.String.pipe(S.minLength(1), S.maxLength(postApiV1IntakesIntakeIdDiscard200ResponseDraftPathChaptersItemStepsItemResourcesItemKindMax)), { default: () => postApiV1IntakesIntakeIdDiscard200ResponseDraftPathChaptersItemStepsItemResourcesItemKindDefault })
+})).pipe(S.maxItems(postApiV1IntakesIntakeIdDiscard200ResponseDraftPathChaptersItemStepsItemResourcesMax)), { default: () => postApiV1IntakesIntakeIdDiscard200ResponseDraftPathChaptersItemStepsItemResourcesDefault })
+})).pipe(S.minItems(1), S.maxItems(postApiV1IntakesIntakeIdDiscard200ResponseDraftPathChaptersItemStepsMax))
+})).pipe(S.minItems(1), S.maxItems(postApiV1IntakesIntakeIdDiscard200ResponseDraftPathChaptersMax))
+})),
+  "messages": S.Array(S.Struct({
+  "id": S.String,
+  "role": S.Literal('user', 'assistant'),
+  "content": S.String,
+  "orderIndex": S.Number,
+  "createdAt": S.String.pipe(S.pattern(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:?\d{2})?$/))
+})),
+  "createdAt": S.String.pipe(S.pattern(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:?\d{2})?$/)),
+  "updatedAt": S.String.pipe(S.pattern(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:?\d{2})?$/))
+})
+
+export const PostApiV1IntakesIntakeIdDiscard401Response = S.Struct({
+  "error": S.Struct({
+  "code": S.String,
+  "message": S.String,
+  "requestId": S.String,
+  "details": S.optional(S.Unknown)
+})
+})
+
+export const PostApiV1IntakesIntakeIdDiscard404Response = S.Struct({
+  "error": S.Struct({
+  "code": S.String,
+  "message": S.String,
+  "requestId": S.String,
+  "details": S.optional(S.Unknown)
+})
+})
+
+export const PostApiV1IntakesIntakeIdDiscard409Response = S.Struct({
   "error": S.Struct({
   "code": S.String,
   "message": S.String,

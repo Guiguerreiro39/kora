@@ -54,6 +54,17 @@ export function PathTabs({ pathId }: PathTabsProps) {
             </span>
           ) : null}
         </Link>
+        {progress?.path.intakeId ? (
+          <Link
+            activeOptions={{ exact: true }}
+            activeProps={{ "aria-current": "page" }}
+            className="text-graphite hover:text-ink aria-[current=page]:border-accent aria-[current=page]:text-ink flex min-h-[var(--hit)] items-center gap-2 border-b-2 border-transparent pb-2.5 text-sm font-medium no-underline md:min-h-0"
+            params={{ pathId }}
+            to="/paths/$pathId/intake"
+          >
+            <span>Original Intake</span>
+          </Link>
+        ) : null}
       </nav>
     </header>
   );

@@ -49,9 +49,16 @@ export function DraftPathPreview({
   return (
     <section aria-label="Draft Path preview" className="min-w-0 space-y-6">
       <header className="border-ink border-t pt-4">
-        <h2 className="text-ink text-lg font-semibold tracking-[-0.02em] text-balance">
-          {draftPath.title}
-        </h2>
+        <div className="flex items-baseline justify-between gap-3">
+          <h2 className="text-ink text-lg font-semibold tracking-[-0.02em] text-balance">
+            {draftPath.title}
+          </h2>
+          {isGenerating ? (
+            <span aria-live="polite" className="text-accent shrink-0 text-xs font-medium">
+              Updating Draft Path…
+            </span>
+          ) : null}
+        </div>
         <p className="text-graphite mt-1.5 text-sm text-pretty">{draftPath.description}</p>
 
         <dl className="border-rule mt-4 grid grid-cols-3 gap-4 border-y py-3 text-sm">

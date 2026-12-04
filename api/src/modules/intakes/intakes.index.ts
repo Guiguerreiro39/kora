@@ -4,9 +4,11 @@ import { createRouter } from "@/core/http";
 import { createIntakesHandlers } from "./intakes.handlers";
 import {
   createIntakeRoute,
+  discardIntakeRoute,
   generateDraftPathRoute,
   getAiQuotasRoute,
   getIntakeRoute,
+  listIntakesRoute,
   postIntakeMessageRoute,
   startPathFromIntakeRoute,
 } from "./intakes.routes";
@@ -32,9 +34,11 @@ export function createIntakesModule(deps: IntakesModuleDeps) {
 
   return createRouter()
     .openapi(getAiQuotasRoute, handlers.getAiQuotas)
+    .openapi(listIntakesRoute, handlers.listIntakes)
     .openapi(createIntakeRoute, handlers.createIntake)
     .openapi(getIntakeRoute, handlers.getIntake)
     .openapi(postIntakeMessageRoute, handlers.postIntakeMessage)
     .openapi(generateDraftPathRoute, handlers.generateDraftPath)
+    .openapi(discardIntakeRoute, handlers.discardIntake)
     .openapi(startPathFromIntakeRoute, handlers.startPathFromIntake);
 }

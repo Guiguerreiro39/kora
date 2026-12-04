@@ -120,6 +120,7 @@ export const BadgeViewSchema = z.object({
 
 export const PathMetadataViewSchema = z.object({
   id: z.string(),
+  intakeId: z.string().nullable(),
   title: z.string(),
   description: z.string(),
   status: PathStatusSchema,

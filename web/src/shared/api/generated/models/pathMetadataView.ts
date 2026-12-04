@@ -8,6 +8,8 @@ import type { PathStatus } from './pathStatus.ts';
 
 export interface PathMetadataView {
   id: string;
+  /** @nullable */
+  intakeId: string | null;
   title: string;
   description: string;
   status: PathStatus;
