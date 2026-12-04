@@ -21,6 +21,7 @@ import type {
 
 import type {
   AiQuotaOverview,
+  ChapterSummaryView,
   CompletionResult,
   CreateIntakeBody,
   CreateResourceBody,
@@ -33,11 +34,14 @@ import type {
   DeleteApiV1StepsStepIdResourcesResourceId404,
   DeletePathResult,
   DeletedResource,
+  GenerateChapterSummaryBody,
   GenerateDraftPathBody,
   GenerateDraftPathResponse,
   Get200,
   GetApiAuthConfig200,
   GetApiV1AiQuotas401,
+  GetApiV1ChaptersChapterIdSummary401,
+  GetApiV1ChaptersChapterIdSummary404,
   GetApiV1Intakes401,
   GetApiV1Intakes422,
   GetApiV1IntakesIntakeId401,
@@ -74,6 +78,11 @@ import type {
   PathListView,
   PathNotesView,
   PathProgressView,
+  PostApiV1ChaptersChapterIdSummary401,
+  PostApiV1ChaptersChapterIdSummary404,
+  PostApiV1ChaptersChapterIdSummary422,
+  PostApiV1ChaptersChapterIdSummary429,
+  PostApiV1ChaptersChapterIdSummary503,
   PostApiV1Intakes401,
   PostApiV1Intakes422,
   PostApiV1IntakesIntakeIdDiscard401,
@@ -1935,6 +1944,215 @@ export function useGetApiV1PathsPathIdNotes<TData = Awaited<ReturnType<typeof ge
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
   const queryOptions = getGetApiV1PathsPathIdNotesQueryOptions(pathId,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getGetApiV1ChaptersChapterIdSummaryUrl = (chapterId: string,) => {
+
+
+
+
+  return `/api/v1/chapters/${chapterId}/summary`
+}
+
+export const getApiV1ChaptersChapterIdSummary = async (chapterId: string, options?: RequestInit): Promise<ChapterSummaryView> => {
+
+  return customFetch<ChapterSummaryView>(getGetApiV1ChaptersChapterIdSummaryUrl(chapterId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetApiV1ChaptersChapterIdSummaryQueryKey = (chapterId: string,) => {
+    return [
+    `/api/v1/chapters/${chapterId}/summary`
+    ] as const;
+    }
+
+
+export const getGetApiV1ChaptersChapterIdSummaryQueryOptions = <TData = Awaited<ReturnType<typeof getApiV1ChaptersChapterIdSummary>>, TError = GetApiV1ChaptersChapterIdSummary401 | GetApiV1ChaptersChapterIdSummary404>(chapterId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getApiV1ChaptersChapterIdSummary>>, TError, TData>>, }
+) => {
+
+const {query: queryOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetApiV1ChaptersChapterIdSummaryQueryKey(chapterId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getApiV1ChaptersChapterIdSummary>>> = ({ signal }) => getApiV1ChaptersChapterIdSummary(chapterId, { signal });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: chapterId !== null && chapterId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getApiV1ChaptersChapterIdSummary>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetApiV1ChaptersChapterIdSummaryQueryResult = NonNullable<Awaited<ReturnType<typeof getApiV1ChaptersChapterIdSummary>>>
+export type GetApiV1ChaptersChapterIdSummaryQueryError = GetApiV1ChaptersChapterIdSummary401 | GetApiV1ChaptersChapterIdSummary404
+
+
+export function useGetApiV1ChaptersChapterIdSummary<TData = Awaited<ReturnType<typeof getApiV1ChaptersChapterIdSummary>>, TError = GetApiV1ChaptersChapterIdSummary401 | GetApiV1ChaptersChapterIdSummary404>(
+ chapterId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getApiV1ChaptersChapterIdSummary>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getApiV1ChaptersChapterIdSummary>>,
+          TError,
+          Awaited<ReturnType<typeof getApiV1ChaptersChapterIdSummary>>
+        > , 'initialData'
+      >, }
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetApiV1ChaptersChapterIdSummary<TData = Awaited<ReturnType<typeof getApiV1ChaptersChapterIdSummary>>, TError = GetApiV1ChaptersChapterIdSummary401 | GetApiV1ChaptersChapterIdSummary404>(
+ chapterId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getApiV1ChaptersChapterIdSummary>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getApiV1ChaptersChapterIdSummary>>,
+          TError,
+          Awaited<ReturnType<typeof getApiV1ChaptersChapterIdSummary>>
+        > , 'initialData'
+      >, }
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetApiV1ChaptersChapterIdSummary<TData = Awaited<ReturnType<typeof getApiV1ChaptersChapterIdSummary>>, TError = GetApiV1ChaptersChapterIdSummary401 | GetApiV1ChaptersChapterIdSummary404>(
+ chapterId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getApiV1ChaptersChapterIdSummary>>, TError, TData>>, }
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetApiV1ChaptersChapterIdSummary<TData = Awaited<ReturnType<typeof getApiV1ChaptersChapterIdSummary>>, TError = GetApiV1ChaptersChapterIdSummary401 | GetApiV1ChaptersChapterIdSummary404>(
+ chapterId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getApiV1ChaptersChapterIdSummary>>, TError, TData>>, }
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetApiV1ChaptersChapterIdSummaryQueryOptions(chapterId,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getPostApiV1ChaptersChapterIdSummaryUrl = (chapterId: string,) => {
+
+
+
+
+  return `/api/v1/chapters/${chapterId}/summary`
+}
+
+export const postApiV1ChaptersChapterIdSummary = async (chapterId: string,
+    generateChapterSummaryBody?: GenerateChapterSummaryBody, options?: RequestInit): Promise<string> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<string>(getPostApiV1ChaptersChapterIdSummaryUrl(chapterId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(generateChapterSummaryBody)
+  }
+);}
+
+
+
+
+
+export const getPostApiV1ChaptersChapterIdSummaryQueryKey = (chapterId: string,
+    generateChapterSummaryBody?: GenerateChapterSummaryBody,) => {
+    return [
+    'POST', `/api/v1/chapters/${chapterId}/summary`, generateChapterSummaryBody
+    ] as const;
+    }
+
+
+export const getPostApiV1ChaptersChapterIdSummaryQueryOptions = <TData = Awaited<ReturnType<typeof postApiV1ChaptersChapterIdSummary>>, TError = PostApiV1ChaptersChapterIdSummary401 | PostApiV1ChaptersChapterIdSummary404 | PostApiV1ChaptersChapterIdSummary422 | PostApiV1ChaptersChapterIdSummary429 | PostApiV1ChaptersChapterIdSummary503>(chapterId: string,
+    generateChapterSummaryBody?: GenerateChapterSummaryBody, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof postApiV1ChaptersChapterIdSummary>>, TError, TData>>, }
+) => {
+
+const {query: queryOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getPostApiV1ChaptersChapterIdSummaryQueryKey(chapterId,generateChapterSummaryBody);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof postApiV1ChaptersChapterIdSummary>>> = ({ signal }) => postApiV1ChaptersChapterIdSummary(chapterId,generateChapterSummaryBody, { signal });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: chapterId !== null && chapterId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof postApiV1ChaptersChapterIdSummary>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type PostApiV1ChaptersChapterIdSummaryQueryResult = NonNullable<Awaited<ReturnType<typeof postApiV1ChaptersChapterIdSummary>>>
+export type PostApiV1ChaptersChapterIdSummaryQueryError = PostApiV1ChaptersChapterIdSummary401 | PostApiV1ChaptersChapterIdSummary404 | PostApiV1ChaptersChapterIdSummary422 | PostApiV1ChaptersChapterIdSummary429 | PostApiV1ChaptersChapterIdSummary503
+
+
+export function usePostApiV1ChaptersChapterIdSummary<TData = Awaited<ReturnType<typeof postApiV1ChaptersChapterIdSummary>>, TError = PostApiV1ChaptersChapterIdSummary401 | PostApiV1ChaptersChapterIdSummary404 | PostApiV1ChaptersChapterIdSummary422 | PostApiV1ChaptersChapterIdSummary429 | PostApiV1ChaptersChapterIdSummary503>(
+ chapterId: string,
+    generateChapterSummaryBody: undefined |  GenerateChapterSummaryBody, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof postApiV1ChaptersChapterIdSummary>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof postApiV1ChaptersChapterIdSummary>>,
+          TError,
+          Awaited<ReturnType<typeof postApiV1ChaptersChapterIdSummary>>
+        > , 'initialData'
+      >, }
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function usePostApiV1ChaptersChapterIdSummary<TData = Awaited<ReturnType<typeof postApiV1ChaptersChapterIdSummary>>, TError = PostApiV1ChaptersChapterIdSummary401 | PostApiV1ChaptersChapterIdSummary404 | PostApiV1ChaptersChapterIdSummary422 | PostApiV1ChaptersChapterIdSummary429 | PostApiV1ChaptersChapterIdSummary503>(
+ chapterId: string,
+    generateChapterSummaryBody?: GenerateChapterSummaryBody, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof postApiV1ChaptersChapterIdSummary>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof postApiV1ChaptersChapterIdSummary>>,
+          TError,
+          Awaited<ReturnType<typeof postApiV1ChaptersChapterIdSummary>>
+        > , 'initialData'
+      >, }
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function usePostApiV1ChaptersChapterIdSummary<TData = Awaited<ReturnType<typeof postApiV1ChaptersChapterIdSummary>>, TError = PostApiV1ChaptersChapterIdSummary401 | PostApiV1ChaptersChapterIdSummary404 | PostApiV1ChaptersChapterIdSummary422 | PostApiV1ChaptersChapterIdSummary429 | PostApiV1ChaptersChapterIdSummary503>(
+ chapterId: string,
+    generateChapterSummaryBody?: GenerateChapterSummaryBody, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof postApiV1ChaptersChapterIdSummary>>, TError, TData>>, }
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function usePostApiV1ChaptersChapterIdSummary<TData = Awaited<ReturnType<typeof postApiV1ChaptersChapterIdSummary>>, TError = PostApiV1ChaptersChapterIdSummary401 | PostApiV1ChaptersChapterIdSummary404 | PostApiV1ChaptersChapterIdSummary422 | PostApiV1ChaptersChapterIdSummary429 | PostApiV1ChaptersChapterIdSummary503>(
+ chapterId: string,
+    generateChapterSummaryBody?: GenerateChapterSummaryBody, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof postApiV1ChaptersChapterIdSummary>>, TError, TData>>, }
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getPostApiV1ChaptersChapterIdSummaryQueryOptions(chapterId,generateChapterSummaryBody,options)
 
   const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 

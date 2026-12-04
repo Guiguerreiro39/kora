@@ -1,4 +1,5 @@
 import * as React from "react";
+import { ChapterSummaryPanel } from "@/features/progress/ui/chapter-summary-panel";
 import { SegmentedProgress } from "@/features/progress/ui/segmented-progress";
 import { StepRow, type StepRowState } from "@/features/progress/ui/step-row";
 import type { ChapterView } from "@/shared/api/generated/models/chapterView";
@@ -84,6 +85,7 @@ export function PhaseSection({
           total={chapter.total}
         />
       </div>
+      <ChapterSummaryPanel chapter={chapter} pathId={pathId} timeZone={timeZone} />
       {!chapter.isCurrent && !forceOpen ? (
         <button
           aria-expanded={expanded}

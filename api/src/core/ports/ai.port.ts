@@ -129,5 +129,5 @@ export interface AiPort {
   streamIntakeReply: (input: StreamIntakeReplyInput) => AsyncIterable<string>;
   generateDraftPath: (input: GenerateDraftPathInput) => Promise<RawDraftPath>;
   generateQuiz?: (input: GenerateQuizInput) => Promise<GeneratedQuizQuestion[]>;
-  streamChapterSummary?: (input: StreamChapterSummaryInput) => AsyncIterable<string>;
+  streamChapterSummary: (input: StreamChapterSummaryInput) => AsyncIterable<string>;
 }

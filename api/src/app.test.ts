@@ -2,6 +2,7 @@ import type { AiQuotaRepository } from "@/core/ports/ai-quota.port";
 import type { IntakeRepository } from "@/modules/intakes/intakes.repository";
 import type { NoteRepository } from "@/modules/notes/notes.repository";
 import type { PathRepository } from "@/modules/paths/paths.repository";
+import type { ChapterSummaryRepository } from "@/modules/summaries/summaries.repository";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { Writable } from "node:stream";
@@ -39,6 +40,12 @@ const stubNoteRepository: NoteRepository = {
   upsertStepNoteForLearner: async () => ({ exists: false }),
   deleteStepNoteForLearner: async () => ({ exists: false }),
   findPathNotesForLearner: async () => null,
+};
+
+const stubChapterSummaryRepository: ChapterSummaryRepository = {
+  findSummaryForLearner: async () => null,
+  findChapterSourceForLearner: async () => null,
+  saveSummaryForLearner: async () => null,
 };
 
 const stubIntakeRepository: IntakeRepository = {
@@ -168,6 +175,7 @@ describe("createApp global middleware stack", () => {
       rateLimiter: new MemoryRateLimiterAdapter(),
       pathRepository: stubPathRepository,
       noteRepository: stubNoteRepository,
+      chapterSummaryRepository: stubChapterSummaryRepository,
       intakeRepository: stubIntakeRepository,
       aiQuotaRepository: stubAiQuotaRepository,
       ai: createFakeAiAdapter(),
@@ -251,6 +259,7 @@ describe("createApp global middleware stack", () => {
       rateLimiter: new MemoryRateLimiterAdapter(),
       pathRepository: stubPathRepository,
       noteRepository: stubNoteRepository,
+      chapterSummaryRepository: stubChapterSummaryRepository,
       intakeRepository: stubIntakeRepository,
       aiQuotaRepository: stubAiQuotaRepository,
       ai: createFakeAiAdapter(),

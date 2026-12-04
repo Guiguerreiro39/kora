@@ -13,6 +13,7 @@ import { createHttpUrlReachabilityAdapter } from "@/infra/ai/http-url-reachabili
 import { createAuthAdapter } from "@/infra/auth";
 import { createDb } from "@/infra/db/client";
 import { createDrizzleAiQuotaRepository } from "@/infra/db/repositories/drizzle-ai-quota.repository";
+import { createDrizzleChapterSummaryRepository } from "@/infra/db/repositories/drizzle-chapter-summary.repository";
 import { createDrizzleIntakeRepository } from "@/infra/db/repositories/drizzle-intake.repository";
 import { createDrizzleNoteRepository } from "@/infra/db/repositories/drizzle-note.repository";
 import { createDrizzlePathRepository } from "@/infra/db/repositories/drizzle-path.repository";
@@ -52,6 +53,7 @@ export function createContainer(env: Env): Container {
   const { auth: betterAuth, port: auth } = createAuthAdapter(env, db);
   const pathRepository = createDrizzlePathRepository(db);
   const noteRepository = createDrizzleNoteRepository(db);
+  const chapterSummaryRepository = createDrizzleChapterSummaryRepository(db);
   const intakeRepository = createDrizzleIntakeRepository(db);
   const aiQuotaRepository = createDrizzleAiQuotaRepository(db);
   const ai = env.AI_MODE === "fake"
@@ -83,6 +85,7 @@ export function createContainer(env: Env): Container {
     betterAuth,
     pathRepository,
     noteRepository,
+    chapterSummaryRepository,
     intakeRepository,
     aiQuotaRepository,
     ai,

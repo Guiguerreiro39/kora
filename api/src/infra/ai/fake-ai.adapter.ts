@@ -230,6 +230,42 @@ function buildDefaultDraftPath(input: GenerateDraftPathInput): RawDraftPath {
   };
 }
 
+function buildDefaultChapterSummary(input: StreamChapterSummaryInput): string {
+  const stepLines = input.steps.map((step, index) => {
+    const firstLine = step.studyBriefMarkdown.trim().split("\n")[0] ?? "";
+    const briefSnippet = firstLine.length > 160 ? `${firstLine.slice(0, 157).trim()}...` : firstLine;
+    return briefSnippet
+      ? `- **Step ${index + 1}: ${step.title}** — ${briefSnippet}`
+      : `- **Step ${index + 1}: ${step.title}**`;
+  });
+
+  const noteSteps = input.steps.filter(s => s.noteMarkdown && s.noteMarkdown.trim().length > 0);
+  const notesBlock = noteSteps.length > 0
+    ? [
+        "### From Your Notes",
+        ...noteSteps.map(s => `- **${s.title}**: ${s.noteMarkdown!.trim()}`),
+      ].join("\n")
+    : "";
+
+  const stepWord = input.steps.length === 1 ? "Step" : "Steps";
+  const sections = [
+    `## ${input.chapterTitle}`,
+    `Synthesized from ${input.steps.length} ${stepWord} in **${input.pathTitle}**.`,
+    ["### Key Takeaways", ...stepLines].join("\n"),
+    [
+      "### Mental Models",
+      `- Treat **${input.chapterTitle}** as a connected progression: verify each Step's core mechanics before layering complexity.`,
+    ].join("\n"),
+    ...(notesBlock ? [notesBlock] : []),
+    [
+      "### Common Pitfalls",
+      `- Treating Steps in **${input.chapterTitle}** as isolated facts instead of checking how assumptions hold across edge cases.`,
+    ].join("\n"),
+  ];
+
+  return sections.join("\n\n");
+}
+
 export function createFakeAiAdapter(options: FakeAiAdapterOptions = {}): AiPort {
   return {
     async* streamIntakeReply(input: StreamIntakeReplyInput): AsyncIterable<string> {
@@ -275,7 +311,7 @@ export function createFakeAiAdapter(options: FakeAiAdapterOptions = {}): AiPort 
         yield* options.streamChapterSummary(input);
         return;
       }
-      const markdown = `## ${input.chapterTitle}\n\n- Covered ${input.steps.length} Steps in ${input.pathTitle}.\n`;
+      const markdown = buildDefaultChapterSummary(input);
       for (const chunk of splitIntoChunks(markdown)) {
         yield chunk;
       }

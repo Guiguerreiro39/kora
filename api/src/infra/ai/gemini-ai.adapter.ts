@@ -60,6 +60,18 @@ Constraints:
 - Use "quiz" for conceptual/knowledge Steps and "manual" for hands-on deliverables or projects.
 - Every Resource URL must be a real, specific https:// URL discovered via Google Search.`;
 
+const CHAPTER_SUMMARY_SYSTEM_PROMPT = `You are Kora's calm, concise study editor. Synthesize the Chapter's ordered Steps, Study Briefs, and any non-empty Learner Notes into a crisp Markdown revision sheet.
+
+Structure the output with clear Markdown headings:
+- ### Key Takeaways (tight bullets distilling the Chapter's Steps and Study Briefs)
+- ### Mental Models (how the concepts connect and when to apply each)
+- ### Common Pitfalls (subtle failure modes and misconceptions to avoid)
+- If the Learner wrote Notes on any Step, weave their insights directly into the revision sheet and add a brief ### From Your Notes section highlighting their key points.
+
+Rules:
+- Use plain Markdown only (headings, bullet lists, inline code, bold). Never output raw HTML.
+- Keep it focused, scannable, and calm—no hype, no filler, no emoji.`;
+
 function extractJsonObject(raw: string): unknown {
   const trimmed = raw.trim();
   const fenceStart = trimmed.indexOf("```");
@@ -164,7 +176,7 @@ export function createGeminiAiAdapter(config: GeminiAiAdapterConfig): AiPort {
 
       const result = streamText({
         model: google(config.model),
-        system: "Synthesize the Chapter's Steps, Study Briefs, and Learner Notes into a crisp Markdown revision sheet covering Key Takeaways, Mental Models, and Common Pitfalls.",
+        system: CHAPTER_SUMMARY_SYSTEM_PROMPT,
         prompt: `Path: ${input.pathTitle}\nChapter: ${input.chapterTitle}\n${input.chapterDescription}\n\n${stepsText}`,
         abortSignal: input.signal,
       });

@@ -215,6 +215,7 @@ export const GetApiV1PathsPathId200Response = S.Struct({
   "done": S.Number,
   "total": S.Number,
   "isCurrent": S.Boolean,
+  "summaryGeneratedAt": S.NullOr(S.String.pipe(S.pattern(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:?\d{2})?$/))),
   "steps": S.Array(S.Struct({
   "id": S.String,
   "number": S.Number,
@@ -333,6 +334,7 @@ export const PatchApiV1PathsPathId200Response = S.Struct({
   "done": S.Number,
   "total": S.Number,
   "isCurrent": S.Boolean,
+  "summaryGeneratedAt": S.NullOr(S.String.pipe(S.pattern(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:?\d{2})?$/))),
   "steps": S.Array(S.Struct({
   "id": S.String,
   "number": S.Number,
@@ -679,6 +681,7 @@ export const PutApiV1CompletionsStepId200Response = S.Struct({
   "done": S.Number,
   "total": S.Number,
   "isCurrent": S.Boolean,
+  "summaryGeneratedAt": S.NullOr(S.String.pipe(S.pattern(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:?\d{2})?$/))),
   "steps": S.Array(S.Struct({
   "id": S.String,
   "number": S.Number,
@@ -816,6 +819,7 @@ export const DeleteApiV1CompletionsStepId200Response = S.Struct({
   "done": S.Number,
   "total": S.Number,
   "isCurrent": S.Boolean,
+  "summaryGeneratedAt": S.NullOr(S.String.pipe(S.pattern(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:?\d{2})?$/))),
   "steps": S.Array(S.Struct({
   "id": S.String,
   "number": S.Number,
@@ -1040,6 +1044,95 @@ export const GetApiV1PathsPathIdNotes401Response = S.Struct({
 })
 
 export const GetApiV1PathsPathIdNotes404Response = S.Struct({
+  "error": S.Struct({
+  "code": S.String,
+  "message": S.String,
+  "requestId": S.String,
+  "details": S.optional(S.Unknown)
+})
+})
+
+
+
+
+
+export const GetApiV1ChaptersChapterIdSummaryParams = S.Struct({
+  "chapterId": S.String.pipe(S.minLength(1))
+})
+
+export const GetApiV1ChaptersChapterIdSummary200Response = S.Struct({
+  "chapterId": S.String,
+  "summaryMarkdown": S.NullOr(S.String),
+  "summaryGeneratedAt": S.NullOr(S.String.pipe(S.pattern(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:?\d{2})?$/)))
+})
+
+export const GetApiV1ChaptersChapterIdSummary401Response = S.Struct({
+  "error": S.Struct({
+  "code": S.String,
+  "message": S.String,
+  "requestId": S.String,
+  "details": S.optional(S.Unknown)
+})
+})
+
+export const GetApiV1ChaptersChapterIdSummary404Response = S.Struct({
+  "error": S.Struct({
+  "code": S.String,
+  "message": S.String,
+  "requestId": S.String,
+  "details": S.optional(S.Unknown)
+})
+})
+
+
+
+
+
+export const PostApiV1ChaptersChapterIdSummaryParams = S.Struct({
+  "chapterId": S.String.pipe(S.minLength(1))
+})
+
+export const PostApiV1ChaptersChapterIdSummaryBody = S.Struct({
+  "regenerate": S.optional(S.Boolean)
+})
+
+export const PostApiV1ChaptersChapterIdSummary401Response = S.Struct({
+  "error": S.Struct({
+  "code": S.String,
+  "message": S.String,
+  "requestId": S.String,
+  "details": S.optional(S.Unknown)
+})
+})
+
+export const PostApiV1ChaptersChapterIdSummary404Response = S.Struct({
+  "error": S.Struct({
+  "code": S.String,
+  "message": S.String,
+  "requestId": S.String,
+  "details": S.optional(S.Unknown)
+})
+})
+
+export const PostApiV1ChaptersChapterIdSummary422Response = S.Struct({
+  "error": S.Struct({
+  "code": S.String,
+  "message": S.String,
+  "requestId": S.String,
+  "details": S.optional(S.Unknown)
+})
+})
+
+export const PostApiV1ChaptersChapterIdSummary429Response = S.Struct({
+  "error": S.Struct({
+  "code": S.String,
+  "message": S.String,
+  "requestId": S.String,
+  "details": S.optional(S.Unknown)
+})
+})
+
+export const PostApiV1ChaptersChapterIdSummary503Response = S.Struct({
   "error": S.Struct({
   "code": S.String,
   "message": S.String,

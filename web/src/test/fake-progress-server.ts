@@ -1,4 +1,5 @@
 import { HttpResponse, http } from "msw";
+import type { ChapterSummaryView } from "@/shared/api/generated/models/chapterSummaryView";
 import type { CompletionMethod } from "@/shared/api/generated/models/completionMethod";
 import type { CompletionResult } from "@/shared/api/generated/models/completionResult";
 import type { DeletePathResult } from "@/shared/api/generated/models/deletePathResult";
@@ -43,6 +44,12 @@ export interface FakeNoteCall {
   contentMarkdown: string;
 }
 
+export interface FakeChapterSummaryCall {
+  method: "GET" | "POST";
+  chapterId: string;
+  regenerate?: boolean;
+}
+
 interface StoredCompletion {
   completedAt: string;
   method: CompletionMethod;
@@ -80,11 +87,23 @@ export function installFakeProgressServer(
   const stepToPathId = new Map<string, string>();
   const notesByStep = new Map<string, StepNote>();
   const noteCalls: FakeNoteCall[] = [];
+  const summariesByChapter = new Map<string, ChapterSummaryView>();
+  const summaryCalls: FakeChapterSummaryCall[] = [];
+  let summaryQuotaLimit: number | null = null;
+  let summaryQuotaUsed = 0;
+  let summaryCounter = 1;
   let noteFailuresRemaining = 0;
   let resourceCounter = 1;
 
   for (const pathView of initialPaths) {
     for (const chapter of pathView.chapters) {
+      if (chapter.summaryGeneratedAt) {
+        summariesByChapter.set(chapter.id, {
+          chapterId: chapter.id,
+          summaryMarkdown: `## ${chapter.title}\n\nCached revision sheet for **${chapter.title}**.`,
+          summaryGeneratedAt: chapter.summaryGeneratedAt,
+        });
+      }
       for (const step of chapter.steps) {
         stepToPathId.set(step.id, pathView.path.id);
         resourcesByStep.set(
@@ -220,7 +239,13 @@ export function installFakeProgressServer(
           current = { chapterId: chapter.id, stepId: next.id };
         }
       }
-      return { ...chapter, steps, done: steps.filter((step) => step.completedAt !== null).length };
+      const summary = summariesByChapter.get(chapter.id);
+      return {
+        ...chapter,
+        steps,
+        done: steps.filter((step) => step.completedAt !== null).length,
+        summaryGeneratedAt: summary?.summaryGeneratedAt ?? chapter.summaryGeneratedAt ?? null,
+      };
     });
 
     const hydratedChapters = withSequentialLockState(
@@ -285,6 +310,63 @@ export function installFakeProgressServer(
       previousStep: toNav(flat[idx - 1]),
       nextStep: toNav(flat[idx + 1]),
     };
+  }
+
+  function findChapterContext(chapterId: string) {
+    for (const pathView of initialPaths) {
+      const chapter = pathView.chapters.find((c) => c.id === chapterId);
+      if (chapter) {
+        return { pathView, chapter };
+      }
+    }
+    return null;
+  }
+
+  function buildFakeChapterSummaryMarkdown(chapterId: string): string {
+    const context = findChapterContext(chapterId);
+    if (!context) return "";
+    const { pathView, chapter } = context;
+    const stepLines = chapter.steps.map(
+      (step, idx) =>
+        `- **Step ${idx + 1}: ${step.title}** — ${step.studyBriefMarkdown.split("\n")[0] ?? ""}`,
+    );
+    const noteLines = chapter.steps.flatMap((step) => {
+      const note = notesByStep.get(step.id);
+      const trimmed = note?.contentMarkdown.trim() ?? "";
+      return trimmed ? [`- **${step.title}**: ${trimmed}`] : [];
+    });
+
+    const sections = [
+      `## ${chapter.title}`,
+      `Synthesized from ${chapter.steps.length} ${chapter.steps.length === 1 ? "Step" : "Steps"} in **${pathView.path.title}**.`,
+      ["### Key Takeaways", ...stepLines].join("\n"),
+      ["### Mental Models", `- Connect every Step in **${chapter.title}** before moving on.`].join(
+        "\n",
+      ),
+      ...(noteLines.length > 0 ? [["### From Your Notes", ...noteLines].join("\n")] : []),
+      ["### Common Pitfalls", `- Skipping edge cases across **${chapter.title}**.`].join("\n"),
+    ];
+    return sections.join("\n\n");
+  }
+
+  function createSseStreamResponse(frames: Array<{ event: string; data: unknown }>) {
+    const encoder = new TextEncoder();
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        for (const frame of frames) {
+          controller.enqueue(
+            encoder.encode(`event: ${frame.event}\ndata: ${JSON.stringify(frame.data)}\n\n`),
+          );
+        }
+        controller.close();
+      },
+    });
+    return new Response(stream, {
+      status: 200,
+      headers: {
+        "content-type": "text/event-stream; charset=utf-8",
+      },
+    });
   }
 
   function pathNotesFor(pathId: string): PathNotesView | null {
@@ -615,6 +697,76 @@ export function installFakeProgressServer(
         }
         return HttpResponse.json(found);
       }),
+      http.get(`${base}/api/v1/chapters/:chapterId/summary`, ({ params }) => {
+        const chapterId = String(params.chapterId);
+        summaryCalls.push({ method: "GET", chapterId });
+        if (!findChapterContext(chapterId)) {
+          return honoErrorResponse(404, "NOT_FOUND", "Chapter not found");
+        }
+        const existing = summariesByChapter.get(chapterId);
+        return HttpResponse.json(
+          existing ?? {
+            chapterId,
+            summaryMarkdown: null,
+            summaryGeneratedAt: null,
+          },
+        );
+      }),
+      http.post(`${base}/api/v1/chapters/:chapterId/summary`, async ({ request, params }) => {
+        const chapterId = String(params.chapterId);
+        const text = await request.text();
+        const body = text ? (JSON.parse(text) as { regenerate?: boolean }) : {};
+        const regenerate = body.regenerate === true;
+        summaryCalls.push({ method: "POST", chapterId, regenerate });
+
+        if (!findChapterContext(chapterId)) {
+          return honoErrorResponse(404, "NOT_FOUND", "Chapter not found");
+        }
+
+        const existing = summariesByChapter.get(chapterId);
+        if (existing?.summaryMarkdown && !regenerate) {
+          return createSseStreamResponse([
+            { event: "chunk", data: { delta: existing.summaryMarkdown } },
+            { event: "done", data: { summary: existing, cached: true } },
+          ]);
+        }
+
+        if (summaryQuotaLimit !== null && summaryQuotaUsed >= summaryQuotaLimit) {
+          const resetAt = "2026-12-05T00:00:00.000Z";
+          return honoErrorResponse(
+            429,
+            "AI_QUOTA_EXCEEDED",
+            `AI quota reached for Chapter Summaries (${summaryQuotaUsed}/${summaryQuotaLimit} in the last 1440 minutes). Try again after ${resetAt}.`,
+            {
+              operation: "chapter_summary",
+              label: "Chapter Summaries",
+              used: summaryQuotaUsed,
+              limit: summaryQuotaLimit,
+              remaining: 0,
+              windowMinutes: 1440,
+              resetAt,
+              retryAfterSeconds: 3600,
+            },
+          );
+        }
+
+        summaryQuotaUsed += 1;
+        const markdown = buildFakeChapterSummaryMarkdown(chapterId);
+        const generatedAt = new Date(Date.UTC(2026, 11, 4, 12, 0, summaryCounter++)).toISOString();
+        const saved: ChapterSummaryView = {
+          chapterId,
+          summaryMarkdown: markdown,
+          summaryGeneratedAt: generatedAt,
+        };
+        summariesByChapter.set(chapterId, saved);
+
+        const midpoint = Math.max(1, Math.floor(markdown.length / 2));
+        return createSseStreamResponse([
+          { event: "chunk", data: { delta: markdown.slice(0, midpoint) } },
+          { event: "chunk", data: { delta: markdown.slice(midpoint) } },
+          { event: "done", data: { summary: saved, cached: false } },
+        ]);
+      }),
       http.put(`${base}/api/v1/completions/:stepId`, ({ request, params }) =>
         handleCompletion("PUT", request, String(params.stepId)),
       ),
@@ -628,6 +780,17 @@ export function installFakeProgressServer(
     calls,
     lifecycleCalls,
     noteCalls,
+    summaryCalls,
+    seedChapterSummary(
+      chapterId: string,
+      summaryMarkdown: string,
+      summaryGeneratedAt = "2026-11-20T12:00:00.000Z",
+    ) {
+      summariesByChapter.set(chapterId, { chapterId, summaryMarkdown, summaryGeneratedAt });
+    },
+    setSummaryQuotaLimit(limit: number | null) {
+      summaryQuotaLimit = limit;
+    },
     seedNote(stepId: string, contentMarkdown: string) {
       notesByStep.set(stepId, { contentMarkdown, updatedAt: new Date().toISOString() });
     },

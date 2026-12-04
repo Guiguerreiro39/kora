@@ -55,6 +55,7 @@ export const ChapterViewSchema = z.object({
   done: z.number().int(),
   total: z.number().int(),
   isCurrent: z.boolean(),
+  summaryGeneratedAt: z.iso.datetime().nullable(),
   steps: z.array(StepViewSchema),
 }).openapi("ChapterView");
 

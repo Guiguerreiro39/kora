@@ -219,6 +219,7 @@ function deriveChaptersAndCurrent(
       done: chapterDone,
       total: chapter.steps.length,
       isCurrent: current !== null && current.chapterId === chapter.id,
+      summaryGeneratedAt: chapter.summaryGeneratedAt ? chapter.summaryGeneratedAt.toISOString() : null,
       steps,
     });
   }

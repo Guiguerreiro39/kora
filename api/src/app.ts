@@ -19,6 +19,7 @@ import { createAuthModule, createPublicAuthModule } from "@/modules/auth/auth.in
 import { createIntakesModule } from "@/modules/intakes/intakes.index";
 import { createNotesModule } from "@/modules/notes/notes.index";
 import { createPathsModule } from "@/modules/paths/paths.index";
+import { createSummariesModule } from "@/modules/summaries/summaries.index";
 import { createSystemModule } from "@/modules/system/system.index";
 
 const DEFAULT_BODY_LIMIT_BYTES = 1024 * 1024;
@@ -27,6 +28,7 @@ const AI_GENERATE_TIMEOUT_MS = 120_000;
 
 const STREAMING_PATH_PATTERNS = [
   /^\/api\/v1\/intakes\/[^/]+\/messages$/,
+  /^\/api\/v1\/chapters\/[^/]+\/summary$/,
 ];
 const EXTENDED_TIMEOUT_PATH_PATTERNS = [
   /^\/api\/v1\/intakes\/[^/]+\/generate$/,
@@ -120,6 +122,7 @@ export function createApp(deps: PlatformDeps) {
     .route("/", createAuthModule(deps))
     .route("/", createPathsModule(deps))
     .route("/", createNotesModule(deps))
+    .route("/", createSummariesModule(deps))
     .route("/", createIntakesModule(deps));
 
   return withDocsAndAuth

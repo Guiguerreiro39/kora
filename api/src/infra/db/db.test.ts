@@ -59,6 +59,8 @@ describe("database kernel", () => {
       "order_index",
       "title",
       "description",
+      "summary_markdown",
+      "summary_generated_at",
     ]);
 
     const stepColumns = await client.execute("PRAGMA table_info('step')");
