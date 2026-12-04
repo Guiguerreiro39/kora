@@ -17,6 +17,7 @@ import { createOpenAPIDocumentConfig, registerOpenAPISecuritySchemes } from "@/c
 import { createApiRateLimiter, createAuthRateLimiter } from "@/core/rate-limit";
 import { createAuthModule, createPublicAuthModule } from "@/modules/auth/auth.index";
 import { createIntakesModule } from "@/modules/intakes/intakes.index";
+import { createNotesModule } from "@/modules/notes/notes.index";
 import { createPathsModule } from "@/modules/paths/paths.index";
 import { createSystemModule } from "@/modules/system/system.index";
 
@@ -118,6 +119,7 @@ export function createApp(deps: PlatformDeps) {
   )
     .route("/", createAuthModule(deps))
     .route("/", createPathsModule(deps))
+    .route("/", createNotesModule(deps))
     .route("/", createIntakesModule(deps));
 
   return withDocsAndAuth

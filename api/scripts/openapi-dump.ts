@@ -1,5 +1,6 @@
 import type { AiQuotaRepository } from "../src/core/ports/ai-quota.port";
 import type { IntakeRepository } from "../src/modules/intakes/intakes.repository";
+import type { NoteRepository } from "../src/modules/notes/notes.repository";
 import type { PathRepository } from "../src/modules/paths/paths.repository";
 
 import { createApp } from "../src/app";
@@ -23,6 +24,13 @@ const stubPathRepository: PathRepository = {
   removeCompletion: async () => {},
   addResourceForLearner: async () => null,
   deleteResourceForLearner: async () => false,
+};
+
+const stubNoteRepository: NoteRepository = {
+  findStepNoteForLearner: async () => ({ exists: false }),
+  upsertStepNoteForLearner: async () => ({ exists: false }),
+  deleteStepNoteForLearner: async () => ({ exists: false }),
+  findPathNotesForLearner: async () => null,
 };
 
 const stubIntakeRepository: IntakeRepository = {
@@ -66,6 +74,7 @@ const app = createApp({
   checkDb: async () => {},
   isShuttingDown: () => false,
   pathRepository: stubPathRepository,
+  noteRepository: stubNoteRepository,
   intakeRepository: stubIntakeRepository,
   aiQuotaRepository: stubAiQuotaRepository,
   ai: createFakeAiAdapter(),

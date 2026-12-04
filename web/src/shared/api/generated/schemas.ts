@@ -910,6 +910,139 @@ export const DeleteApiV1CompletionsStepId409Response = S.Struct({
 })
 
 
+
+
+
+export const GetApiV1StepsStepIdNoteParams = S.Struct({
+  "stepId": S.String.pipe(S.minLength(1))
+})
+
+export const GetApiV1StepsStepIdNote200Response = S.Struct({
+  "stepId": S.String,
+  "note": S.Union(S.Struct({
+  "contentMarkdown": S.String,
+  "updatedAt": S.String.pipe(S.pattern(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:?\d{2})?$/))
+}), S.Null)
+})
+
+export const GetApiV1StepsStepIdNote401Response = S.Struct({
+  "error": S.Struct({
+  "code": S.String,
+  "message": S.String,
+  "requestId": S.String,
+  "details": S.optional(S.Unknown)
+})
+})
+
+export const GetApiV1StepsStepIdNote404Response = S.Struct({
+  "error": S.Struct({
+  "code": S.String,
+  "message": S.String,
+  "requestId": S.String,
+  "details": S.optional(S.Unknown)
+})
+})
+
+
+
+
+
+export const PutApiV1StepsStepIdNoteParams = S.Struct({
+  "stepId": S.String.pipe(S.minLength(1))
+})
+
+export const putApiV1StepsStepIdNoteBodyContentMarkdownMax = 100000;
+
+
+
+export const PutApiV1StepsStepIdNoteBody = S.Struct({
+  "contentMarkdown": S.String.pipe(S.maxLength(putApiV1StepsStepIdNoteBodyContentMarkdownMax))
+})
+
+export const PutApiV1StepsStepIdNote200Response = S.Struct({
+  "stepId": S.String,
+  "note": S.Union(S.Struct({
+  "contentMarkdown": S.String,
+  "updatedAt": S.String.pipe(S.pattern(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:?\d{2})?$/))
+}), S.Null)
+})
+
+export const PutApiV1StepsStepIdNote401Response = S.Struct({
+  "error": S.Struct({
+  "code": S.String,
+  "message": S.String,
+  "requestId": S.String,
+  "details": S.optional(S.Unknown)
+})
+})
+
+export const PutApiV1StepsStepIdNote404Response = S.Struct({
+  "error": S.Struct({
+  "code": S.String,
+  "message": S.String,
+  "requestId": S.String,
+  "details": S.optional(S.Unknown)
+})
+})
+
+export const PutApiV1StepsStepIdNote422Response = S.Struct({
+  "error": S.Struct({
+  "code": S.String,
+  "message": S.String,
+  "requestId": S.String,
+  "details": S.optional(S.Unknown)
+})
+})
+
+
+
+
+
+export const GetApiV1PathsPathIdNotesParams = S.Struct({
+  "pathId": S.String.pipe(S.minLength(1))
+})
+
+export const GetApiV1PathsPathIdNotes200Response = S.Struct({
+  "path": S.Struct({
+  "id": S.String,
+  "title": S.String
+}),
+  "totalNotes": S.Number,
+  "chapters": S.Array(S.Struct({
+  "id": S.String,
+  "number": S.Number,
+  "orderIndex": S.Number,
+  "title": S.String,
+  "notes": S.Array(S.Struct({
+  "stepId": S.String,
+  "stepNumber": S.Number,
+  "stepOrderIndex": S.Number,
+  "stepTitle": S.String,
+  "contentMarkdown": S.String,
+  "updatedAt": S.String.pipe(S.pattern(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:?\d{2})?$/))
+}))
+}))
+})
+
+export const GetApiV1PathsPathIdNotes401Response = S.Struct({
+  "error": S.Struct({
+  "code": S.String,
+  "message": S.String,
+  "requestId": S.String,
+  "details": S.optional(S.Unknown)
+})
+})
+
+export const GetApiV1PathsPathIdNotes404Response = S.Struct({
+  "error": S.Struct({
+  "code": S.String,
+  "message": S.String,
+  "requestId": S.String,
+  "details": S.optional(S.Unknown)
+})
+})
+
+
 export const GetApiV1AiQuotas200Response = S.Struct({
   "windowMinutes": S.Number,
   "quotas": S.Array(S.Struct({

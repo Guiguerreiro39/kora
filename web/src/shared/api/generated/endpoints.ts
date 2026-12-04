@@ -48,8 +48,12 @@ import type {
   GetApiV1PathsParams,
   GetApiV1PathsPathId401,
   GetApiV1PathsPathId404,
+  GetApiV1PathsPathIdNotes401,
+  GetApiV1PathsPathIdNotes404,
   GetApiV1PathsPathIdStepsStepId401,
   GetApiV1PathsPathIdStepsStepId404,
+  GetApiV1StepsStepIdNote401,
+  GetApiV1StepsStepIdNote404,
   GetHealth200,
   GetReady200,
   GetReady503,
@@ -64,6 +68,7 @@ import type {
   PatchApiV1PathsPathId422,
   PatchApiV1PathsPathIdBody,
   PathListView,
+  PathNotesView,
   PathProgressView,
   PostApiV1Intakes401,
   PostApiV1Intakes422,
@@ -92,9 +97,14 @@ import type {
   PutApiV1CompletionsStepId409,
   PutApiV1CompletionsStepId422,
   PutApiV1CompletionsStepIdBody,
+  PutApiV1StepsStepIdNote401,
+  PutApiV1StepsStepIdNote404,
+  PutApiV1StepsStepIdNote422,
+  PutStepNoteBody,
   ResourceView,
   StartPathResponse,
-  StepDetailView
+  StepDetailView,
+  StepNoteResponse
 } from './models';
 
 import { customFetch } from '../client.ts';
@@ -1615,6 +1625,309 @@ export function useDeleteApiV1CompletionsStepId<TData = Awaited<ReturnType<typeo
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
   const queryOptions = getDeleteApiV1CompletionsStepIdQueryOptions(stepId,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getGetApiV1StepsStepIdNoteUrl = (stepId: string,) => {
+
+
+
+
+  return `/api/v1/steps/${stepId}/note`
+}
+
+export const getApiV1StepsStepIdNote = async (stepId: string, options?: RequestInit): Promise<StepNoteResponse> => {
+
+  return customFetch<StepNoteResponse>(getGetApiV1StepsStepIdNoteUrl(stepId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetApiV1StepsStepIdNoteQueryKey = (stepId: string,) => {
+    return [
+    `/api/v1/steps/${stepId}/note`
+    ] as const;
+    }
+
+
+export const getGetApiV1StepsStepIdNoteQueryOptions = <TData = Awaited<ReturnType<typeof getApiV1StepsStepIdNote>>, TError = GetApiV1StepsStepIdNote401 | GetApiV1StepsStepIdNote404>(stepId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getApiV1StepsStepIdNote>>, TError, TData>>, }
+) => {
+
+const {query: queryOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetApiV1StepsStepIdNoteQueryKey(stepId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getApiV1StepsStepIdNote>>> = ({ signal }) => getApiV1StepsStepIdNote(stepId, { signal });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: stepId !== null && stepId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getApiV1StepsStepIdNote>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetApiV1StepsStepIdNoteQueryResult = NonNullable<Awaited<ReturnType<typeof getApiV1StepsStepIdNote>>>
+export type GetApiV1StepsStepIdNoteQueryError = GetApiV1StepsStepIdNote401 | GetApiV1StepsStepIdNote404
+
+
+export function useGetApiV1StepsStepIdNote<TData = Awaited<ReturnType<typeof getApiV1StepsStepIdNote>>, TError = GetApiV1StepsStepIdNote401 | GetApiV1StepsStepIdNote404>(
+ stepId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getApiV1StepsStepIdNote>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getApiV1StepsStepIdNote>>,
+          TError,
+          Awaited<ReturnType<typeof getApiV1StepsStepIdNote>>
+        > , 'initialData'
+      >, }
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetApiV1StepsStepIdNote<TData = Awaited<ReturnType<typeof getApiV1StepsStepIdNote>>, TError = GetApiV1StepsStepIdNote401 | GetApiV1StepsStepIdNote404>(
+ stepId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getApiV1StepsStepIdNote>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getApiV1StepsStepIdNote>>,
+          TError,
+          Awaited<ReturnType<typeof getApiV1StepsStepIdNote>>
+        > , 'initialData'
+      >, }
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetApiV1StepsStepIdNote<TData = Awaited<ReturnType<typeof getApiV1StepsStepIdNote>>, TError = GetApiV1StepsStepIdNote401 | GetApiV1StepsStepIdNote404>(
+ stepId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getApiV1StepsStepIdNote>>, TError, TData>>, }
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetApiV1StepsStepIdNote<TData = Awaited<ReturnType<typeof getApiV1StepsStepIdNote>>, TError = GetApiV1StepsStepIdNote401 | GetApiV1StepsStepIdNote404>(
+ stepId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getApiV1StepsStepIdNote>>, TError, TData>>, }
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetApiV1StepsStepIdNoteQueryOptions(stepId,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getPutApiV1StepsStepIdNoteUrl = (stepId: string,) => {
+
+
+
+
+  return `/api/v1/steps/${stepId}/note`
+}
+
+export const putApiV1StepsStepIdNote = async (stepId: string,
+    putStepNoteBody: PutStepNoteBody, options?: RequestInit): Promise<StepNoteResponse> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<StepNoteResponse>(getPutApiV1StepsStepIdNoteUrl(stepId),
+  {
+    ...options,
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(putStepNoteBody)
+  }
+);}
+
+
+
+
+
+export const getPutApiV1StepsStepIdNoteQueryKey = (stepId: string,
+    putStepNoteBody?: PutStepNoteBody,) => {
+    return [
+    'PUT', `/api/v1/steps/${stepId}/note`, putStepNoteBody
+    ] as const;
+    }
+
+
+export const getPutApiV1StepsStepIdNoteQueryOptions = <TData = Awaited<ReturnType<typeof putApiV1StepsStepIdNote>>, TError = PutApiV1StepsStepIdNote401 | PutApiV1StepsStepIdNote404 | PutApiV1StepsStepIdNote422>(stepId: string,
+    putStepNoteBody: PutStepNoteBody, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof putApiV1StepsStepIdNote>>, TError, TData>>, }
+) => {
+
+const {query: queryOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getPutApiV1StepsStepIdNoteQueryKey(stepId,putStepNoteBody);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof putApiV1StepsStepIdNote>>> = ({ signal }) => putApiV1StepsStepIdNote(stepId,putStepNoteBody, { signal });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: stepId !== null && stepId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof putApiV1StepsStepIdNote>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type PutApiV1StepsStepIdNoteQueryResult = NonNullable<Awaited<ReturnType<typeof putApiV1StepsStepIdNote>>>
+export type PutApiV1StepsStepIdNoteQueryError = PutApiV1StepsStepIdNote401 | PutApiV1StepsStepIdNote404 | PutApiV1StepsStepIdNote422
+
+
+export function usePutApiV1StepsStepIdNote<TData = Awaited<ReturnType<typeof putApiV1StepsStepIdNote>>, TError = PutApiV1StepsStepIdNote401 | PutApiV1StepsStepIdNote404 | PutApiV1StepsStepIdNote422>(
+ stepId: string,
+    putStepNoteBody: PutStepNoteBody, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof putApiV1StepsStepIdNote>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof putApiV1StepsStepIdNote>>,
+          TError,
+          Awaited<ReturnType<typeof putApiV1StepsStepIdNote>>
+        > , 'initialData'
+      >, }
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function usePutApiV1StepsStepIdNote<TData = Awaited<ReturnType<typeof putApiV1StepsStepIdNote>>, TError = PutApiV1StepsStepIdNote401 | PutApiV1StepsStepIdNote404 | PutApiV1StepsStepIdNote422>(
+ stepId: string,
+    putStepNoteBody: PutStepNoteBody, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof putApiV1StepsStepIdNote>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof putApiV1StepsStepIdNote>>,
+          TError,
+          Awaited<ReturnType<typeof putApiV1StepsStepIdNote>>
+        > , 'initialData'
+      >, }
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function usePutApiV1StepsStepIdNote<TData = Awaited<ReturnType<typeof putApiV1StepsStepIdNote>>, TError = PutApiV1StepsStepIdNote401 | PutApiV1StepsStepIdNote404 | PutApiV1StepsStepIdNote422>(
+ stepId: string,
+    putStepNoteBody: PutStepNoteBody, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof putApiV1StepsStepIdNote>>, TError, TData>>, }
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function usePutApiV1StepsStepIdNote<TData = Awaited<ReturnType<typeof putApiV1StepsStepIdNote>>, TError = PutApiV1StepsStepIdNote401 | PutApiV1StepsStepIdNote404 | PutApiV1StepsStepIdNote422>(
+ stepId: string,
+    putStepNoteBody: PutStepNoteBody, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof putApiV1StepsStepIdNote>>, TError, TData>>, }
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getPutApiV1StepsStepIdNoteQueryOptions(stepId,putStepNoteBody,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getGetApiV1PathsPathIdNotesUrl = (pathId: string,) => {
+
+
+
+
+  return `/api/v1/paths/${pathId}/notes`
+}
+
+export const getApiV1PathsPathIdNotes = async (pathId: string, options?: RequestInit): Promise<PathNotesView> => {
+
+  return customFetch<PathNotesView>(getGetApiV1PathsPathIdNotesUrl(pathId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetApiV1PathsPathIdNotesQueryKey = (pathId: string,) => {
+    return [
+    `/api/v1/paths/${pathId}/notes`
+    ] as const;
+    }
+
+
+export const getGetApiV1PathsPathIdNotesQueryOptions = <TData = Awaited<ReturnType<typeof getApiV1PathsPathIdNotes>>, TError = GetApiV1PathsPathIdNotes401 | GetApiV1PathsPathIdNotes404>(pathId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getApiV1PathsPathIdNotes>>, TError, TData>>, }
+) => {
+
+const {query: queryOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetApiV1PathsPathIdNotesQueryKey(pathId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getApiV1PathsPathIdNotes>>> = ({ signal }) => getApiV1PathsPathIdNotes(pathId, { signal });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: pathId !== null && pathId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getApiV1PathsPathIdNotes>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetApiV1PathsPathIdNotesQueryResult = NonNullable<Awaited<ReturnType<typeof getApiV1PathsPathIdNotes>>>
+export type GetApiV1PathsPathIdNotesQueryError = GetApiV1PathsPathIdNotes401 | GetApiV1PathsPathIdNotes404
+
+
+export function useGetApiV1PathsPathIdNotes<TData = Awaited<ReturnType<typeof getApiV1PathsPathIdNotes>>, TError = GetApiV1PathsPathIdNotes401 | GetApiV1PathsPathIdNotes404>(
+ pathId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getApiV1PathsPathIdNotes>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getApiV1PathsPathIdNotes>>,
+          TError,
+          Awaited<ReturnType<typeof getApiV1PathsPathIdNotes>>
+        > , 'initialData'
+      >, }
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetApiV1PathsPathIdNotes<TData = Awaited<ReturnType<typeof getApiV1PathsPathIdNotes>>, TError = GetApiV1PathsPathIdNotes401 | GetApiV1PathsPathIdNotes404>(
+ pathId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getApiV1PathsPathIdNotes>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getApiV1PathsPathIdNotes>>,
+          TError,
+          Awaited<ReturnType<typeof getApiV1PathsPathIdNotes>>
+        > , 'initialData'
+      >, }
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetApiV1PathsPathIdNotes<TData = Awaited<ReturnType<typeof getApiV1PathsPathIdNotes>>, TError = GetApiV1PathsPathIdNotes401 | GetApiV1PathsPathIdNotes404>(
+ pathId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getApiV1PathsPathIdNotes>>, TError, TData>>, }
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetApiV1PathsPathIdNotes<TData = Awaited<ReturnType<typeof getApiV1PathsPathIdNotes>>, TError = GetApiV1PathsPathIdNotes401 | GetApiV1PathsPathIdNotes404>(
+ pathId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getApiV1PathsPathIdNotes>>, TError, TData>>, }
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetApiV1PathsPathIdNotesQueryOptions(pathId,options)
 
   const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 
