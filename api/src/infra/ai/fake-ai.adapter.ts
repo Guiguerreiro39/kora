@@ -30,7 +30,7 @@ function buildAdaptiveReply(input: StreamIntakeReplyInput): string {
   const userTurns = input.messages.filter(m => m.role === "user").length;
 
   if (input.existingDraft) {
-    return `Got it—I can adjust your ${input.existingDraft.title} Draft Path based on that feedback. Click Generate now whenever you want me to rebuild the plan, or Start Path when you are ready.`;
+    return `Understood—I am updating your ${input.existingDraft.title} Draft Path based on your request now. Review the revised plan and let me know if you want further adjustments, or click Start Path when ready.`;
   }
 
   if (userTurns <= 1) {
@@ -61,7 +61,93 @@ function slugify(value: string): string {
     .replace(/^-+|-+$/g, "") || "topic";
 }
 
+function reviseExistingDraftPath(input: GenerateDraftPathInput): RawDraftPath {
+  const existing = input.existingDraft!;
+  const instruction = (
+    input.instruction
+    ?? [...input.messages].reverse().find(m => m.role === "user")?.content
+    ?? ""
+  ).trim();
+  const lower = instruction.toLowerCase();
+  const slug = slugify(existing.title || input.topic || "study");
+
+  const chapters = existing.chapters.map(ch => ({
+    title: ch.title,
+    description: ch.description,
+    steps: ch.steps.map(step => ({
+      title: step.title,
+      studyBriefMarkdown: step.studyBriefMarkdown,
+      xp: step.xp,
+      completionMode: step.completionMode,
+      resources: step.resources.map(res => ({ ...res })),
+    })),
+  }));
+
+  let mutated = false;
+
+  // Pattern 1: drop/remove/skip Chapter N
+  const dropMatch = lower.match(/\b(?:drop|remove|skip|delete)\s+chapter\s+(\d+)\b/);
+  if (dropMatch && chapters.length > 1) {
+    const chapterIndex = Number.parseInt(dropMatch[1], 10) - 1;
+    if (chapterIndex >= 0 && chapterIndex < chapters.length) {
+      chapters.splice(chapterIndex, 1);
+      mutated = true;
+    }
+  }
+
+  // Pattern 2: add a hands-on project/lab/step (optionally targeting Chapter N)
+  if (/\b(?:add|include|make)\b/.test(lower) && /\b(?:hands-on|project|lab|deliverable|practical)\b/.test(lower)) {
+    const targetMatch = lower.match(/\bchapter\s+(\d+)\b/);
+    const requestedIdx = targetMatch ? Number.parseInt(targetMatch[1], 10) - 1 : chapters.length - 1;
+    const targetIdx = Math.max(0, Math.min(chapters.length - 1, requestedIdx));
+    const targetChapter = chapters[targetIdx];
+    targetChapter.steps.push({
+      title: `Hands-on project: ${targetChapter.title}`,
+      studyBriefMarkdown: `Apply ${targetChapter.title} concepts in a concrete, verifiable hands-on project based on your request: ${instruction}.`,
+      xp: 125,
+      completionMode: "manual",
+      resources: [
+        {
+          title: `${existing.title} hands-on lab guide`,
+          url: `https://github.com/topics/${slug}-project`,
+          kind: "lab",
+        },
+      ],
+    });
+    mutated = true;
+  }
+
+  // Fallback general refinement so any instruction produces a visible, deterministic revision
+  if (!mutated && instruction.length > 0) {
+    const lastChapter = chapters[chapters.length - 1];
+    const summaryLabel = instruction.length > 80 ? `${instruction.slice(0, 77).trim()}...` : instruction;
+    lastChapter.steps.push({
+      title: `Refined focus: ${summaryLabel}`,
+      studyBriefMarkdown: `Tailored Step added in response to your refinement request ("${summaryLabel}"). Review the core concepts and verify your understanding before moving on.`,
+      xp: 75,
+      completionMode: "quiz",
+      resources: [
+        {
+          title: `${existing.title} deep-dive reference`,
+          url: `https://developer.mozilla.org/en-US/docs/${slug}/refined`,
+          kind: "docs",
+        },
+      ],
+    });
+  }
+
+  return {
+    title: existing.title,
+    description: existing.description,
+    chapters,
+  };
+}
+
 function buildDefaultDraftPath(input: GenerateDraftPathInput): RawDraftPath {
+  if (input.existingDraft) {
+    return reviseExistingDraftPath(input);
+  }
+
   const topicTitle = normalizeTopicTitle(
     input.topic || input.messages.find(m => m.role === "user")?.content || "Focused Study",
   );

@@ -10,6 +10,7 @@ import type { RateLimiterPort } from "@/core/ports/rate-limit";
 import type { UrlReachabilityPort } from "@/core/ports/url-reachability.port";
 import type { Env } from "@/env";
 import type { IntakeRepository } from "@/modules/intakes/intakes.repository";
+import type { NoteRepository } from "@/modules/notes/notes.repository";
 import type { PathRepository } from "@/modules/paths/paths.repository";
 import type { QuizRepository } from "@/modules/quizzes/quizzes.repository";
 
@@ -19,6 +20,7 @@ export interface PlatformDeps {
   auth: AuthPort;
   rateLimiter: RateLimiterPort;
   pathRepository: PathRepository;
+  noteRepository: NoteRepository;
   intakeRepository: IntakeRepository;
   quizRepository: QuizRepository;
   aiQuotaRepository: AiQuotaRepository;

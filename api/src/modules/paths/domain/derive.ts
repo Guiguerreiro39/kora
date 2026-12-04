@@ -32,6 +32,7 @@ export function extractDomain(url: string): string {
 function toPathMetadata(path: PathRecord): PathMetadataView {
   return {
     id: path.id,
+    intakeId: path.intakeId ?? null,
     title: path.title,
     description: path.description,
     status: path.status,

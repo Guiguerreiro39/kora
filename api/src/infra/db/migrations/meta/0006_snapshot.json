@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "48304030-3250-4585-b939-0f8524536e1f",
+  "id": "620c32c5-5059-4187-b196-12dd722e9e19",
   "prevId": "1e5fcfc9-35ba-4786-a3b8-9ebd1c2bac3c",
   "tables": {
     "account": {
@@ -639,130 +639,6 @@
       "uniqueConstraints": {},
       "checkConstraints": {}
     },
-    "quiz_attempt": {
-      "name": "quiz_attempt",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "quiz_id": {
-          "name": "quiz_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "step_id": {
-          "name": "step_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "learner_id": {
-          "name": "learner_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "answers_json": {
-          "name": "answers_json",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "score_percent": {
-          "name": "score_percent",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "passed": {
-          "name": "passed",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": "(CAST(unixepoch('subsecond') * 1000 AS INTEGER))"
-        }
-      },
-      "indexes": {
-        "quiz_attempt_learner_step_created_idx": {
-          "name": "quiz_attempt_learner_step_created_idx",
-          "columns": [
-            "learner_id",
-            "step_id",
-            "created_at"
-          ],
-          "isUnique": false
-        },
-        "quiz_attempt_quiz_id_idx": {
-          "name": "quiz_attempt_quiz_id_idx",
-          "columns": [
-            "quiz_id"
-          ],
-          "isUnique": false
-        }
-      },
-      "foreignKeys": {
-        "quiz_attempt_quiz_id_step_quiz_id_fk": {
-          "name": "quiz_attempt_quiz_id_step_quiz_id_fk",
-          "tableFrom": "quiz_attempt",
-          "tableTo": "step_quiz",
-          "columnsFrom": [
-            "quiz_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "quiz_attempt_step_id_step_id_fk": {
-          "name": "quiz_attempt_step_id_step_id_fk",
-          "tableFrom": "quiz_attempt",
-          "tableTo": "step",
-          "columnsFrom": [
-            "step_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "quiz_attempt_learner_id_user_id_fk": {
-          "name": "quiz_attempt_learner_id_user_id_fk",
-          "tableFrom": "quiz_attempt",
-          "tableTo": "user",
-          "columnsFrom": [
-            "learner_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "checkConstraints": {}
-    },
     "resource": {
       "name": "resource",
       "columns": {
@@ -1020,13 +896,13 @@
       "uniqueConstraints": {},
       "checkConstraints": {}
     },
-    "step_quiz": {
-      "name": "step_quiz",
+    "step_note": {
+      "name": "step_note",
       "columns": {
-        "id": {
-          "name": "id",
+        "learner_id": {
+          "name": "learner_id",
           "type": "text",
-          "primaryKey": true,
+          "primaryKey": false,
           "notNull": true,
           "autoincrement": false
         },
@@ -1037,72 +913,41 @@
           "notNull": true,
           "autoincrement": false
         },
-        "learner_id": {
-          "name": "learner_id",
+        "content_markdown": {
+          "name": "content_markdown",
           "type": "text",
           "primaryKey": false,
           "notNull": true,
           "autoincrement": false
         },
-        "version": {
-          "name": "version",
+        "updated_at": {
+          "name": "updated_at",
           "type": "integer",
           "primaryKey": false,
           "notNull": true,
           "autoincrement": false
-        },
-        "questions_json": {
-          "name": "questions_json",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": "(CAST(unixepoch('subsecond') * 1000 AS INTEGER))"
         }
       },
       "indexes": {
-        "step_quiz_learner_step_version_uidx": {
-          "name": "step_quiz_learner_step_version_uidx",
+        "step_note_learner_id_idx": {
+          "name": "step_note_learner_id_idx",
           "columns": [
-            "learner_id",
-            "step_id",
-            "version"
+            "learner_id"
           ],
-          "isUnique": true
+          "isUnique": false
         },
-        "step_quiz_learner_step_idx": {
-          "name": "step_quiz_learner_step_idx",
+        "step_note_step_id_idx": {
+          "name": "step_note_step_id_idx",
           "columns": [
-            "learner_id",
             "step_id"
           ],
           "isUnique": false
         }
       },
       "foreignKeys": {
-        "step_quiz_step_id_step_id_fk": {
-          "name": "step_quiz_step_id_step_id_fk",
-          "tableFrom": "step_quiz",
-          "tableTo": "step",
-          "columnsFrom": [
-            "step_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "step_quiz_learner_id_user_id_fk": {
-          "name": "step_quiz_learner_id_user_id_fk",
-          "tableFrom": "step_quiz",
+        "step_note_learner_id_user_id_fk": {
+          "name": "step_note_learner_id_user_id_fk",
+          "tableFrom": "step_note",
           "tableTo": "user",
           "columnsFrom": [
             "learner_id"
@@ -1112,9 +957,30 @@
           ],
           "onDelete": "cascade",
           "onUpdate": "no action"
+        },
+        "step_note_step_id_step_id_fk": {
+          "name": "step_note_step_id_step_id_fk",
+          "tableFrom": "step_note",
+          "tableTo": "step",
+          "columnsFrom": [
+            "step_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
         }
       },
-      "compositePrimaryKeys": {},
+      "compositePrimaryKeys": {
+        "step_note_learner_id_step_id_pk": {
+          "columns": [
+            "learner_id",
+            "step_id"
+          ],
+          "name": "step_note_learner_id_step_id_pk"
+        }
+      },
       "uniqueConstraints": {},
       "checkConstraints": {}
     },

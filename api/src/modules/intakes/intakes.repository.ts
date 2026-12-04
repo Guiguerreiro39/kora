@@ -57,5 +57,6 @@ export interface IntakeRepository {
     intakeId: string,
     draftPath: DraftPath,
   ) => Promise<IntakeRecord | null>;
+  discard: (learnerId: string, intakeId: string) => Promise<IntakeRecord | null>;
   startPathTransaction: (input: StartPathTransactionInput) => Promise<StartPathTransactionResult>;
 }

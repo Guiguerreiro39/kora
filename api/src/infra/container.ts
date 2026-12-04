@@ -14,6 +14,7 @@ import { createAuthAdapter } from "@/infra/auth";
 import { createDb } from "@/infra/db/client";
 import { createDrizzleAiQuotaRepository } from "@/infra/db/repositories/drizzle-ai-quota.repository";
 import { createDrizzleIntakeRepository } from "@/infra/db/repositories/drizzle-intake.repository";
+import { createDrizzleNoteRepository } from "@/infra/db/repositories/drizzle-note.repository";
 import { createDrizzlePathRepository } from "@/infra/db/repositories/drizzle-path.repository";
 import { createDrizzleQuizRepository } from "@/infra/db/repositories/drizzle-quiz.repository";
 import { MemoryRateLimiterAdapter } from "@/infra/rate-limit/memory-rate-limiter";
@@ -51,6 +52,7 @@ export function createContainer(env: Env): Container {
   const { db, client, ping, close: closeDb } = createDb(env);
   const { auth: betterAuth, port: auth } = createAuthAdapter(env, db);
   const pathRepository = createDrizzlePathRepository(db);
+  const noteRepository = createDrizzleNoteRepository(db);
   const intakeRepository = createDrizzleIntakeRepository(db);
   const quizRepository = createDrizzleQuizRepository(db);
   const aiQuotaRepository = createDrizzleAiQuotaRepository(db);
@@ -82,6 +84,7 @@ export function createContainer(env: Env): Container {
     rateLimiter,
     betterAuth,
     pathRepository,
+    noteRepository,
     intakeRepository,
     quizRepository,
     aiQuotaRepository,

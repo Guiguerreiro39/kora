@@ -3,10 +3,12 @@ import type { CompletionMethod } from "@/shared/api/generated/models/completionM
 import type { CompletionResult } from "@/shared/api/generated/models/completionResult";
 import type { DeletePathResult } from "@/shared/api/generated/models/deletePathResult";
 import type { PathListView } from "@/shared/api/generated/models/pathListView";
+import type { PathNotesView } from "@/shared/api/generated/models/pathNotesView";
 import type { PathProgressView } from "@/shared/api/generated/models/pathProgressView";
 import type { PathStatus } from "@/shared/api/generated/models/pathStatus";
 import type { ResourceView } from "@/shared/api/generated/models/resourceView";
 import type { StepDetailView } from "@/shared/api/generated/models/stepDetailView";
+import type { StepNote } from "@/shared/api/generated/models/stepNote";
 import type { StreakView } from "@/shared/api/generated/models/streakView";
 import {
   badgesForChapters,
@@ -34,6 +36,11 @@ export interface FakePathLifecycleCall {
   method: "PATCH" | "DELETE";
   pathId: string;
   body: { status?: PathStatus } | null;
+}
+
+export interface FakeNoteCall {
+  stepId: string;
+  contentMarkdown: string;
 }
 
 interface StoredCompletion {
@@ -71,6 +78,9 @@ export function installFakeProgressServer(
   const completed = new Map<string, StoredCompletion>();
   const resourcesByStep = new Map<string, ResourceView[]>();
   const stepToPathId = new Map<string, string>();
+  const notesByStep = new Map<string, StepNote>();
+  const noteCalls: FakeNoteCall[] = [];
+  let noteFailuresRemaining = 0;
   let resourceCounter = 1;
 
   for (const pathView of initialPaths) {
@@ -277,6 +287,41 @@ export function installFakeProgressServer(
     };
   }
 
+  function pathNotesFor(pathId: string): PathNotesView | null {
+    const template = initialPaths.find((p) => p.path.id === pathId);
+    if (!template) return null;
+
+    const chapters = template.chapters
+      .map((chapter) => ({
+        id: chapter.id,
+        number: chapter.number,
+        orderIndex: chapter.orderIndex,
+        title: chapter.title,
+        notes: chapter.steps.flatMap((step) => {
+          const note = notesByStep.get(step.id);
+          return note
+            ? [
+                {
+                  stepId: step.id,
+                  stepNumber: step.number,
+                  stepOrderIndex: step.orderIndex,
+                  stepTitle: step.title,
+                  contentMarkdown: note.contentMarkdown,
+                  updatedAt: note.updatedAt,
+                },
+              ]
+            : [];
+        }),
+      }))
+      .filter((chapter) => chapter.notes.length > 0);
+
+    return {
+      path: { id: template.path.id, title: template.path.title },
+      totalNotes: chapters.reduce((sum, chapter) => sum + chapter.notes.length, 0),
+      chapters,
+    };
+  }
+
   function listView(statusFilter: string | null = "active"): PathListView {
     const effective = statusFilter ?? "active";
     const views = initialPaths
@@ -473,6 +518,9 @@ export function installFakeProgressServer(
 
   server.use(
     ...BASES.flatMap((base) => [
+      http.get(`${base}/api/v1/intakes`, () => {
+        return HttpResponse.json({ intakes: [] });
+      }),
       http.get(`${base}/api/v1/paths`, ({ request }) => {
         const url = new URL(request.url, "http://localhost:9999");
         return HttpResponse.json(listView(url.searchParams.get("status")));
@@ -549,6 +597,41 @@ export function installFakeProgressServer(
         list.splice(idx, 1);
         return HttpResponse.json({ id: resourceId, deleted: true });
       }),
+      http.get(`${base}/api/v1/steps/:stepId/note`, ({ params }) => {
+        const stepId = String(params.stepId);
+        if (!stepToPathId.has(stepId)) {
+          return honoErrorResponse(404, "NOT_FOUND", "Unknown step");
+        }
+        return HttpResponse.json({ stepId, note: notesByStep.get(stepId) ?? null });
+      }),
+      http.put(`${base}/api/v1/steps/:stepId/note`, async ({ request, params }) => {
+        const stepId = String(params.stepId);
+        const body = (await request.json()) as { contentMarkdown?: string };
+        const contentMarkdown = body.contentMarkdown ?? "";
+        noteCalls.push({ stepId, contentMarkdown });
+
+        if (noteFailuresRemaining > 0) {
+          noteFailuresRemaining -= 1;
+          return honoErrorResponse(500, "INTERNAL", "Could not save Note");
+        }
+        if (!stepToPathId.has(stepId)) {
+          return honoErrorResponse(404, "NOT_FOUND", "Unknown step");
+        }
+        if (contentMarkdown.trim().length === 0) {
+          notesByStep.delete(stepId);
+          return HttpResponse.json({ stepId, note: null });
+        }
+        const note: StepNote = { contentMarkdown, updatedAt: new Date().toISOString() };
+        notesByStep.set(stepId, note);
+        return HttpResponse.json({ stepId, note });
+      }),
+      http.get(`${base}/api/v1/paths/:pathId/notes`, ({ params }) => {
+        const found = pathNotesFor(String(params.pathId));
+        if (!found) {
+          return honoErrorResponse(404, "NOT_FOUND", "Unknown path");
+        }
+        return HttpResponse.json(found);
+      }),
       http.put(`${base}/api/v1/completions/:stepId`, ({ request, params }) =>
         handleCompletion("PUT", request, String(params.stepId)),
       ),
@@ -561,6 +644,16 @@ export function installFakeProgressServer(
   return {
     calls,
     lifecycleCalls,
+    noteCalls,
+    seedNote(stepId: string, contentMarkdown: string) {
+      notesByStep.set(stepId, { contentMarkdown, updatedAt: new Date().toISOString() });
+    },
+    noteFor(stepId: string) {
+      return notesByStep.get(stepId) ?? null;
+    },
+    failNextNoteSave(times = 1) {
+      noteFailuresRemaining += times;
+    },
     view(pathId: string = initialPaths[0]?.path.id ?? "path-appsec") {
       const found = viewFor(pathId);
       if (!found) {

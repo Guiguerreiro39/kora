@@ -120,7 +120,7 @@ export function createGeminiAiAdapter(config: GeminiAiAdapterConfig): AiPort {
     async* streamIntakeReply(input: StreamIntakeReplyInput): AsyncIterable<string> {
       const google = requireGoogleProvider();
       const draftContext = input.existingDraft
-        ? `\n\nCurrent Draft Path title: "${input.existingDraft.title}" (${input.existingDraft.chapters.length} Chapters).`
+        ? `\n\nA Draft Path already exists ("${input.existingDraft.title}", ${input.existingDraft.chapters.length} Chapters). The Learner is requesting a revision to this Draft Path, which is being updated right now. Acknowledge their requested change concisely in 1-2 sentences without asking more onboarding questions.`
         : "";
 
       const result = streamText({
@@ -147,7 +147,7 @@ export function createGeminiAiAdapter(config: GeminiAiAdapterConfig): AiPort {
         .join("\n");
 
       const revisionContext = input.existingDraft
-        ? `\n\nExisting Draft Path to revise:\n${JSON.stringify(input.existingDraft)}`
+        ? `\n\nExisting Draft Path to revise (preserve unchanged Chapters and Steps unless the Learner asked to alter or remove them):\n${JSON.stringify(input.existingDraft)}`
         : "";
       const instructionContext = input.instruction
         ? `\n\nAdditional Learner instruction: ${input.instruction}`

@@ -1,5 +1,6 @@
 import type { AiQuotaRepository } from "@/core/ports/ai-quota.port";
 import type { IntakeRepository } from "@/modules/intakes/intakes.repository";
+import type { NoteRepository } from "@/modules/notes/notes.repository";
 import type { PathRepository } from "@/modules/paths/paths.repository";
 import type { QuizRepository } from "@/modules/quizzes/quizzes.repository";
 import { readdirSync, readFileSync } from "node:fs";
@@ -47,6 +48,13 @@ const stubQuizRepository: QuizRepository = {
   },
 };
 
+const stubNoteRepository: NoteRepository = {
+  findStepNoteForLearner: async () => ({ exists: false }),
+  upsertStepNoteForLearner: async () => ({ exists: false }),
+  deleteStepNoteForLearner: async () => ({ exists: false }),
+  findPathNotesForLearner: async () => null,
+};
+
 const stubIntakeRepository: IntakeRepository = {
   create: async () => {
     throw new Error("Not implemented");
@@ -58,6 +66,7 @@ const stubIntakeRepository: IntakeRepository = {
     throw new Error("Not implemented");
   },
   saveDraftPath: async () => null,
+  discard: async () => null,
   startPathTransaction: async () => {
     throw new Error("Not implemented");
   },
@@ -172,6 +181,7 @@ describe("createApp global middleware stack", () => {
       },
       rateLimiter: new MemoryRateLimiterAdapter(),
       pathRepository: stubPathRepository,
+      noteRepository: stubNoteRepository,
       intakeRepository: stubIntakeRepository,
       quizRepository: stubQuizRepository,
       aiQuotaRepository: stubAiQuotaRepository,
@@ -255,6 +265,7 @@ describe("createApp global middleware stack", () => {
       },
       rateLimiter: new MemoryRateLimiterAdapter(),
       pathRepository: stubPathRepository,
+      noteRepository: stubNoteRepository,
       intakeRepository: stubIntakeRepository,
       quizRepository: stubQuizRepository,
       aiQuotaRepository: stubAiQuotaRepository,

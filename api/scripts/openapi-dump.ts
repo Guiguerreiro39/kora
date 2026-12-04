@@ -1,5 +1,6 @@
 import type { AiQuotaRepository } from "../src/core/ports/ai-quota.port";
 import type { IntakeRepository } from "../src/modules/intakes/intakes.repository";
+import type { NoteRepository } from "../src/modules/notes/notes.repository";
 import type { PathRepository } from "../src/modules/paths/paths.repository";
 import type { QuizRepository } from "../src/modules/quizzes/quizzes.repository";
 
@@ -26,6 +27,13 @@ const stubPathRepository: PathRepository = {
   deleteResourceForLearner: async () => false,
 };
 
+const stubNoteRepository: NoteRepository = {
+  findStepNoteForLearner: async () => ({ exists: false }),
+  upsertStepNoteForLearner: async () => ({ exists: false }),
+  deleteStepNoteForLearner: async () => ({ exists: false }),
+  findPathNotesForLearner: async () => null,
+};
+
 const stubIntakeRepository: IntakeRepository = {
   create: async () => {
     throw new Error("Not implemented");
@@ -37,6 +45,7 @@ const stubIntakeRepository: IntakeRepository = {
     throw new Error("Not implemented");
   },
   saveDraftPath: async () => null,
+  discard: async () => null,
   startPathTransaction: async () => {
     throw new Error("Not implemented");
   },
@@ -80,6 +89,7 @@ const app = createApp({
   checkDb: async () => {},
   isShuttingDown: () => false,
   pathRepository: stubPathRepository,
+  noteRepository: stubNoteRepository,
   intakeRepository: stubIntakeRepository,
   quizRepository: stubQuizRepository,
   aiQuotaRepository: stubAiQuotaRepository,

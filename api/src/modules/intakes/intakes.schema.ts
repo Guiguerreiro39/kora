@@ -21,6 +21,25 @@ export const IntakeMessageViewSchema = z.object({
   createdAt: z.iso.datetime(),
 }).openapi("IntakeMessageView");
 
+export const ListIntakesQuerySchema = z.object({
+  status: z.enum(["in_progress", "completed", "discarded", "all"]).optional(),
+});
+
+export const IntakeSummaryViewSchema = z.object({
+  id: z.string(),
+  topic: z.string(),
+  status: IntakeStatusSchema,
+  messageCount: z.number().int(),
+  hasDraftPath: z.boolean(),
+  draftPathTitle: z.string().nullable(),
+  createdAt: z.iso.datetime(),
+  updatedAt: z.iso.datetime(),
+}).openapi("IntakeSummaryView");
+
+export const IntakeListViewSchema = z.object({
+  intakes: z.array(IntakeSummaryViewSchema),
+}).openapi("IntakeListView");
+
 export const IntakeViewSchema = z.object({
   id: z.string(),
   topic: z.string(),
