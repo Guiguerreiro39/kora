@@ -43,6 +43,13 @@
       "when": 1796326741251,
       "tag": "0005_concerned_ironclad",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "6",
+      "when": 1796338249767,
+      "tag": "0006_friendly_ricochet",
+      "breakpoints": true
     }
   ]
 }
