@@ -1,5 +1,6 @@
 import * as React from "react";
 import type { DraftPathData, UrlVerificationSummaryData } from "@/features/intakes/api/intakes";
+import { IntakeSpinner } from "@/features/intakes/ui/intake-loaders";
 import { isSafeExternalUrl } from "@/shared/lib/url";
 import { cn } from "@/shared/lib/utils";
 import { DisclosurePanel } from "@/shared/ui/disclosure";
@@ -124,8 +125,13 @@ export function DraftPathPreview({
             {draftPath.title}
           </h2>
           {isGenerating ? (
-            <span aria-live="polite" className="text-accent shrink-0 text-xs font-medium">
-              Updating Draft Path…
+            <span
+              aria-live="polite"
+              className="text-accent inline-flex shrink-0 items-center gap-1.5 text-xs font-medium"
+              role="status"
+            >
+              <IntakeSpinner className="text-accent" size="sm" />
+              <span>Updating Draft Path…</span>
             </span>
           ) : null}
         </div>

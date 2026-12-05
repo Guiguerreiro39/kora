@@ -100,12 +100,30 @@ export function useIntake(
   );
 }
 
+export interface CreateIntakeInput {
+  topic: string;
+  experience?: string | null;
+  pace?: string | null;
+  focus?: string | null;
+}
+
 export function useCreateIntake() {
   const queryClient = useQueryClient();
 
   return useEffectMutation(
     {
-      mutationFn: (topic: string) => postApiV1Intakes({ topic }),
+      mutationFn: (input: string | CreateIntakeInput) => {
+        const payload =
+          typeof input === "string"
+            ? { topic: input }
+            : {
+                topic: input.topic,
+                ...(input.experience ? { experience: input.experience } : {}),
+                ...(input.pace ? { pace: input.pace } : {}),
+                ...(input.focus ? { focus: input.focus } : {}),
+              };
+        return postApiV1Intakes(payload as Parameters<typeof postApiV1Intakes>[0]);
+      },
       onSuccess: (created) => {
         queryClient.setQueryData(getGetApiV1IntakesIntakeIdQueryKey(created.id), created);
         void queryClient.invalidateQueries({

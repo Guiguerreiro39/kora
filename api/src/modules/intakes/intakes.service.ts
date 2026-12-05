@@ -100,12 +100,214 @@ export function serializeIntakeSummary(record: IntakeRecord): IntakeSummaryView 
   };
 }
 
-function buildInitialAssistantPrompt(topic: string): string {
-  const cleaned = topic.trim();
+export interface CreateIntakeOptions {
+  topic?: string;
+  experience?: string;
+  pace?: string;
+  focus?: string;
+}
+
+type TopicIntentKind = "empty" | "improve" | "learn" | "prepare" | "build" | "general" | "topic" | "sentence";
+
+interface ParsedTopicIntent {
+  kind: TopicIntentKind;
+  subject: string;
+}
+
+const PROPER_LANGUAGE_WORDS = new Set([
+  "arabic",
+  "chinese",
+  "dutch",
+  "english",
+  "french",
+  "german",
+  "greek",
+  "hebrew",
+  "hindi",
+  "italian",
+  "japanese",
+  "korean",
+  "latin",
+  "mandarin",
+  "polish",
+  "portuguese",
+  "russian",
+  "spanish",
+  "swedish",
+  "turkish",
+  "vietnamese",
+]);
+
+function formatExtractedSubject(raw: string): string {
+  const cleaned = raw.trim().replace(/^my\s+/i, "").replace(/[.!?]+$/g, "").trim();
   if (!cleaned) {
+    return "";
+  }
+  const words = cleaned.split(/\s+/);
+  if (words.length === 1 && cleaned === cleaned.toLowerCase()) {
+    return cleaned.charAt(0).toUpperCase() + cleaned.slice(1);
+  }
+  return words
+    .map((word) => {
+      const lower = word.toLowerCase();
+      if (PROPER_LANGUAGE_WORDS.has(lower) && word === lower) {
+        return word.charAt(0).toUpperCase() + word.slice(1);
+      }
+      return word;
+    })
+    .join(" ");
+}
+
+const IMPROVE_INTENT_RE = /^(?:(?:i(?:'d| would)? (?:want|like|love|need) to|i(?:'m| am) (?:trying|looking|hoping) to|help me|can you help me|how (?:do i|can i|to)) )?(?:improve|get better at|level up(?: (?:in|at|on))?|brush up on|sharpen|strengthen|practice|work on) (?:my )?(\S.*)$/i;
+const LEARN_INTENT_RE = /^(?:(?:i(?:'d| would)? (?:want|like|love|need) to|i(?:'m| am) (?:trying|looking|hoping) to|help me|teach me|can you (?:help me|teach me)|how (?:do i|can i|to)) )?(?:learn(?: about| how to)?|study|understand|master|pick up|dive into|explore|get into|start learning) (\S.*)$/i;
+const PREPARE_INTENT_RE = /^(?:(?:i(?:'d| would)? (?:want|like|love|need) to|i(?:'m| am) (?:trying|looking|hoping) to|help me|can you help me) )?(?:prepare|prep|study) for (\S.*)$/i;
+const BUILD_INTENT_RE = /^(?:(?:i(?:'d| would)? (?:want|like|love|need) to|i(?:'m| am) (?:trying|looking|hoping) to|help me|teach me|how (?:do i|can i|to)) )?(?:build|create|write) (\S.*)$/i;
+const GENERAL_LEAD_IN_RE = /^(?:i(?:'d| would)? (?:want|like|love|need) to|i(?:'m| am) (?:trying|looking|hoping) to|help me with|teach me(?: about)?) (\S.*)$/i;
+const CONVERSATIONAL_SENTENCE_RE = /\b(?:i|i'm|i'd|i've|my|me|we|our)\b|^(?:how|what|why|can|could|should)\b|\?$/i;
+
+export function parseTopicIntent(rawTopic: string): ParsedTopicIntent {
+  const cleaned = rawTopic.trim().replace(/\s+/g, " ").replace(/[.!]+$/g, "").trim();
+  if (!cleaned) {
+    return { kind: "empty", subject: "" };
+  }
+
+  const improveMatch = cleaned.match(IMPROVE_INTENT_RE);
+  if (improveMatch?.[1]) {
+    const subject = formatExtractedSubject(improveMatch[1]);
+    if (subject) {
+      return { kind: "improve", subject };
+    }
+  }
+
+  const prepareMatch = cleaned.match(PREPARE_INTENT_RE);
+  if (prepareMatch?.[1]) {
+    const subject = formatExtractedSubject(prepareMatch[1]);
+    if (subject) {
+      return { kind: "prepare", subject };
+    }
+  }
+
+  const buildMatch = cleaned.match(BUILD_INTENT_RE);
+  if (buildMatch?.[1]) {
+    const subject = formatExtractedSubject(buildMatch[1]);
+    if (subject) {
+      return { kind: "build", subject };
+    }
+  }
+
+  const learnMatch = cleaned.match(LEARN_INTENT_RE);
+  if (learnMatch?.[1]) {
+    const subject = formatExtractedSubject(learnMatch[1]);
+    if (subject) {
+      return { kind: "learn", subject };
+    }
+  }
+
+  const generalMatch = cleaned.match(GENERAL_LEAD_IN_RE);
+  if (generalMatch?.[1]) {
+    const subject = formatExtractedSubject(generalMatch[1]);
+    if (subject && subject.length <= 55 && !/\b(?:i|i'm|i'd|my|we|our)\b/i.test(subject)) {
+      return { kind: "general", subject };
+    }
+    return { kind: "sentence", subject: "" };
+  }
+
+  if (cleaned.length > 65 || CONVERSATIONAL_SENTENCE_RE.test(cleaned)) {
+    return { kind: "sentence", subject: "" };
+  }
+
+  return { kind: "topic", subject: formatExtractedSubject(cleaned) };
+}
+
+function joinNaturalList(parts: string[]): string {
+  if (parts.length === 0) {
+    return "";
+  }
+  if (parts.length === 1) {
+    return parts[0]!;
+  }
+  if (parts.length === 2) {
+    return `${parts[0]} and ${parts[1]}`;
+  }
+  return `${parts.slice(0, -1).join(", ")}, and ${parts[parts.length - 1]}`;
+}
+
+export function buildInitialAssistantPrompt(
+  topic: string,
+  context?: { experience?: string; pace?: string; focus?: string },
+): string {
+  const parsed = parseTopicIntent(topic);
+  const experience = context?.experience?.trim() || "";
+  const pace = context?.pace?.trim() || "";
+  const focus = context?.focus?.trim() || "";
+
+  const contextParts: string[] = [];
+  if (experience) {
+    contextParts.push(`${experience} experience`);
+  }
+  if (pace) {
+    contextParts.push(`${pace} per week`);
+  }
+  if (focus) {
+    contextParts.push(`a ${focus} focus`);
+  }
+  const contextClause = contextParts.length > 0
+    ? `, tailored for ${joinNaturalList(contextParts)}`
+    : "";
+
+  if (parsed.kind === "empty") {
+    if (contextParts.length > 0) {
+      return `Got it—we'll tailor this Path for ${joinNaturalList(contextParts)}. What topic or goal would you like to learn?`;
+    }
     return "What topic would you like to learn? Tell me the subject and your current background so I can tailor your Path.";
   }
-  return `Let's design your ${cleaned} Path. What is your current background or experience level with ${cleaned}, and what do you want to be able to do once you finish?`;
+
+  let opener: string;
+  switch (parsed.kind) {
+    case "improve":
+      opener = `Got it—let's build a Path to help you improve your ${parsed.subject}`;
+      break;
+    case "learn":
+      opener = `Got it—let's design a Path for ${parsed.subject}`;
+      break;
+    case "prepare":
+      opener = `Got it—let's build a Path to help you prepare for ${parsed.subject}`;
+      break;
+    case "build":
+      opener = `Got it—let's design a Path to help you build ${parsed.subject}`;
+      break;
+    case "general":
+      opener = `Got it—let's design a Path around ${parsed.subject}`;
+      break;
+    case "sentence":
+      opener = "Got it—that's a clear goal to work from";
+      break;
+    case "topic":
+    default:
+      opener = `Let's design your ${parsed.subject} Path`;
+      break;
+  }
+
+  let question: string;
+  if (experience) {
+    question = parsed.kind === "prepare"
+      ? "Which areas feel most challenging right now, and what target or timeline are you working toward?"
+      : "What concrete outcome or milestone do you want to reach by the end of this Path?";
+  }
+  else if (parsed.kind === "prepare") {
+    question = "What is your current background, and what target or timeline are you working toward?";
+  }
+  else if (parsed.kind === "build") {
+    question = "What is your current background, and what do you want the finished result to cover?";
+  }
+  else if (parsed.kind === "topic") {
+    question = "What is your current background with it, and what do you want to be able to do once you finish?";
+  }
+  else {
+    question = "Where are you starting from right now, and what concrete outcome do you want to reach?";
+  }
+
+  return `${opener}${contextClause}. ${question}`;
 }
 
 async function verifyAndValidateDraftPath(
@@ -240,12 +442,22 @@ export function createIntakeService(deps: IntakeServiceDeps) {
   }
 
   return {
-    async createIntake(learnerId: string, rawTopic?: string): Promise<IntakeView> {
-      const topic = (rawTopic ?? "").trim();
+    async createIntake(
+      learnerId: string,
+      topicOrOptions?: string | CreateIntakeOptions,
+    ): Promise<IntakeView> {
+      const options: CreateIntakeOptions = typeof topicOrOptions === "string"
+        ? { topic: topicOrOptions }
+        : (topicOrOptions ?? {});
+      const topic = (options.topic ?? "").trim();
       const record = await deps.intakeRepository.create({
         learnerId,
         topic,
-        initialAssistantMessage: buildInitialAssistantPrompt(topic),
+        initialAssistantMessage: buildInitialAssistantPrompt(topic, {
+          experience: options.experience,
+          pace: options.pace,
+          focus: options.focus,
+        }),
       });
       return serializeIntake(record);
     },

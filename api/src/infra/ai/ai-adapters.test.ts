@@ -205,4 +205,48 @@ describe("aI adapters", () => {
       globalThis.fetch = origFetch;
     }
   });
+
+  it("fakeAiAdapter handles natural goal sentences cleanly and avoids redundant questions when Step 1 preferences exist", async () => {
+    const ai = createFakeAiAdapter();
+
+    // Natural sentence prompt should extract "Japanese" rather than splicing "I want to improve my japanese"
+    const draft = await ai.generateDraftPath({
+      topic: "I want to improve my japanese",
+      messages: [
+        {
+          role: "assistant",
+          content: "Got it—let's build a Path to help you improve your Japanese, tailored for Intermediate experience, 5–8h per week, and a Hands-on focus. What concrete outcome or milestone do you want to reach by the end of this Path?",
+        },
+        {
+          role: "user",
+          content: "I want to pass JLPT N3 and hold everyday conversations.",
+        },
+      ],
+    });
+    expect(draft.title).toBe("Japanese");
+    expect(draft.description).not.toContain("I want to improve my japanese");
+
+    // When experience, pace, and focus were already provided, fake AI skips asking hours/week or focus
+    const chunks: string[] = [];
+    for await (const delta of ai.streamIntakeReply({
+      topic: "I want to improve my japanese",
+      messages: [
+        {
+          role: "assistant",
+          content: "Got it—let's build a Path to help you improve your Japanese, tailored for Intermediate experience, 5–8h per week, and a Hands-on focus. What concrete outcome or milestone do you want to reach by the end of this Path?",
+        },
+        {
+          role: "user",
+          content: "I want to pass JLPT N3 and hold everyday conversations.",
+        },
+      ],
+    })) {
+      chunks.push(delta);
+    }
+
+    const reply = chunks.join("");
+    expect(reply).not.toContain("I want to improve my japanese");
+    expect(reply).not.toMatch(/how many hours per week/i);
+    expect(reply).toMatch(/resource styles/i);
+  });
 });
