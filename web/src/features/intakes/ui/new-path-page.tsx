@@ -34,6 +34,7 @@ import {
   IntakeSpinner,
 } from "@/features/intakes/ui/intake-loaders";
 import { IntakeMessageList } from "@/features/intakes/ui/intake-message-list";
+import { IntakePreferencesList } from "@/features/intakes/ui/intake-preferences-list";
 import { IntakeStepper } from "@/features/intakes/ui/intake-stepper";
 import { decodeApiError } from "@/shared/api/contracts";
 import {
@@ -836,161 +837,125 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
     );
   }
 
-  // Stage 2: Focused, viewport-bounded Clarify chat (no empty Draft Path column)
+  // Stage 2: Today-style two-column Clarify workspace (640px main column + 48px gap + sticky 240px right rail)
   if (!draftPath) {
     return (
-      <main className="flex h-[calc(100dvh-52px-var(--tabbar)-3.75rem-env(safe-area-inset-bottom))] min-h-[440px] max-w-[var(--column)] min-w-0 flex-1 flex-col md:h-[calc(100dvh-5.5rem)]">
-        <IntakeStepper className="mb-3 shrink-0" stage={2} />
-        <header className="border-rule flex shrink-0 flex-col gap-3 border-b pb-3.5 sm:flex-row sm:items-end sm:justify-between">
-          <div className="min-w-0">
-            <div className="mb-1 flex items-center gap-3">
-              <Button
-                className="h-auto px-0 text-xs md:h-auto md:text-xs"
-                disabled={isBusy}
-                onClick={() => {
-                  void navigate({ to: "/new", search: {} });
-                }}
-                type="button"
-                variant="text"
-              >
-                All drafts
-              </Button>
-            </div>
+      <div
+        className="wide:flex-row wide:items-start wide:gap-12 flex flex-col gap-6"
+        data-slot="clarify-layout"
+      >
+        <main className="max-w-[var(--column)] min-w-0 flex-1">
+          <IntakeStepper className="mb-3" stage={2} />
+          <header className="border-rule border-b pb-3.5">
             <h1 className="text-ink text-xl font-semibold tracking-[-0.02em] text-balance md:text-2xl">
               {intake.topic ? `Intake: ${intake.topic}` : "New Path Intake"}
             </h1>
-            {showContextBadges ? (
-              <ul
-                aria-label="Selected preferences"
-                className="mt-2 flex flex-wrap items-center gap-1.5"
-              >
-                {parsedContext.experience ? (
-                  <li className="border-rule bg-paper-2 inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-xs">
-                    <span className="text-pencil">Experience</span>
-                    <span className="text-ink font-medium">{parsedContext.experience}</span>
-                  </li>
-                ) : null}
-                {parsedContext.pace ? (
-                  <li className="border-rule bg-paper-2 inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-xs">
-                    <span className="text-pencil">Pace</span>
-                    <span className="text-ink font-mono font-medium tabular-nums">
-                      {parsedContext.pace}
-                    </span>
-                  </li>
-                ) : null}
-                {parsedContext.focus ? (
-                  <li className="border-rule bg-paper-2 inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-xs">
-                    <span className="text-pencil">Focus</span>
-                    <span className="text-ink font-medium">{parsedContext.focus}</span>
-                  </li>
-                ) : null}
-              </ul>
-            ) : (
+            {!showContextBadges ? (
               <p className="text-graphite mt-1 text-sm text-pretty">
                 Answer Kora’s questions to tailor your Path, or generate a Draft Path anytime.
               </p>
-            )}
-          </div>
+            ) : null}
+          </header>
 
           {isReadOnly ? (
-            <div className="flex shrink-0 flex-wrap items-center gap-2">
-              <Button
-                onClick={() => {
-                  void navigate({ to: "/new", search: {}, replace: true });
-                }}
-                type="button"
-                variant="line"
-              >
-                Start a new Intake
-              </Button>
+            <div
+              className="border-rule bg-paper-2 text-graphite mt-3 rounded-md border px-3.5 py-2.5 text-sm"
+              role="status"
+            >
+              This Intake is <span className="text-ink font-medium">{intake.status}</span> and
+              read-only.
             </div>
-          ) : (
-            <div className="flex shrink-0 flex-wrap items-center gap-2">
-              <Button
-                busy={discardingId === intake.id}
-                className="hover:text-alarm"
-                disabled={isActionBusy}
-                onClick={() => {
-                  void handleDiscardDraft(intake.id, true);
-                }}
-                type="button"
-                variant="text"
-              >
-                Discard draft
-              </Button>
+          ) : null}
+
+          {intake.generationStatus === "failed" && !isReadOnly ? (
+            <DraftGenerationFailedBanner
+              className="mt-3"
+              disabled={isBusy}
+              isRetrying={generateDraft.isPending}
+              message={intake.generationError || "Could not generate a Draft Path. Please retry."}
+              onRetry={handleGenerateNow}
+              retryVariant="go"
+              title="Draft Path generation failed"
+            />
+          ) : null}
+
+          {errorMessage ? (
+            <div
+              className="border-alarm bg-alarm-wash text-alarm mt-3 rounded-md border px-3.5 py-2.5 text-sm"
+              role="alert"
+            >
+              {errorMessage}
             </div>
-          )}
-        </header>
+          ) : null}
 
-        {isReadOnly ? (
-          <div
-            className="border-rule bg-paper-2 text-graphite mt-3 shrink-0 rounded-md border px-3.5 py-2.5 text-sm"
-            role="status"
+          <section
+            aria-label="Intake conversation"
+            className="mt-4"
+            data-slot="clarify-chat-container"
           >
-            This Intake is <span className="text-ink font-medium">{intake.status}</span> and
-            read-only.
-          </div>
-        ) : null}
+            <IntakeMessageList
+              autoScroll={false}
+              className="pb-4"
+              contextMessageId={parsedContext.contextMessageId}
+              isStreaming={isStreaming}
+              messages={messages}
+              scrollMode="natural"
+              streamingReply={streamingReply}
+            />
 
-        {intake.generationStatus === "failed" && !isReadOnly ? (
-          <DraftGenerationFailedBanner
-            className="mt-3"
-            disabled={isBusy}
-            isRetrying={generateDraft.isPending}
-            message={intake.generationError || "Could not generate a Draft Path. Please retry."}
-            onRetry={handleGenerateNow}
-            retryVariant="go"
-            title="Draft Path generation failed"
-          />
-        ) : null}
+            {!isReadOnly ? (
+              <div className="border-rule border-t pt-4">
+                <IntakeChatComposer
+                  disabled={isBusy}
+                  id={replyInputId}
+                  isSending={isStreaming}
+                  onChange={setReplyInput}
+                  onSubmit={handleSendReply}
+                  placeholder="Share your background, goal, or weekly pace…"
+                  value={replyInput}
+                />
+              </div>
+            ) : null}
+          </section>
+        </main>
 
-        {errorMessage ? (
-          <div
-            className="border-alarm bg-alarm-wash text-alarm mt-3 shrink-0 rounded-md border px-3.5 py-2.5 text-sm"
-            role="alert"
-          >
-            {errorMessage}
-          </div>
-        ) : null}
-
-        <section
-          aria-label="Intake conversation"
-          className="flex min-h-0 flex-1 flex-col"
-          data-slot="clarify-chat-container"
+        {/* Sticky 240px right rail at wide:; collapses to inline compact footer/summary below 1120px */}
+        <aside
+          aria-label="Intake summary"
+          className="border-rule wide:sticky wide:top-10 wide:w-[var(--ledger)] wide:flex-none wide:self-start wide:border-t-0 wide:pt-0 w-full max-w-[var(--column)] border-t pt-5"
+          data-slot="clarify-rail"
         >
-          <IntakeMessageList
-            autoScroll={!isReadOnly}
-            className="py-4 pr-1"
-            contextMessageId={parsedContext.contextMessageId}
-            isStreaming={isStreaming}
-            messages={messages}
-            streamingReply={streamingReply}
-          />
+          <dl>
+            <div className="border-rule flex items-baseline justify-between gap-3 border-b pb-[9px] wide:py-[9px]">
+              <dt className="text-graphite text-sm">Messages</dt>
+              <dd className="text-ink text-right font-mono text-sm font-medium tracking-normal tabular-nums">
+                {messages.length}
+              </dd>
+            </div>
+          </dl>
 
-          {!isReadOnly ? (
-            <div className="border-rule shrink-0 space-y-3 border-t pt-3">
-              <IntakeChatComposer
-                disabled={isBusy}
-                id={replyInputId}
-                isSending={isStreaming}
-                onChange={setReplyInput}
-                onSubmit={handleSendReply}
-                placeholder="Share your background, goal, or weekly pace…"
-                value={replyInput}
+          {showContextBadges ? (
+            <div className="border-rule border-b py-3">
+              <p className="text-pencil text-xs">Selected preferences</p>
+              <IntakePreferencesList
+                ariaLabel="Selected preferences"
+                className="mt-2"
+                context={parsedContext}
               />
+            </div>
+          ) : null}
 
-              <section
-                aria-label="Intake actions"
-                className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between"
-              >
-                <p className="text-graphite text-xs">
+          <section aria-label="Intake actions" className="mt-4 space-y-3">
+            {!isReadOnly ? (
+              <>
+                <p className="text-graphite text-xs text-pretty">
                   {hasUserReply
                     ? "Ready to see your structured plan? Generate your Draft Path anytime."
                     : "Skip ahead or answer a couple of questions for a sharper Draft Path."}
                 </p>
                 <Button
                   busy={generateDraft.isPending}
-                  className="w-full shrink-0 sm:w-auto"
+                  className="w-full"
                   disabled={isBusy}
                   onClick={handleGenerateNow}
                   type="button"
@@ -998,11 +963,62 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
                 >
                   Generate Draft Path
                 </Button>
-              </section>
-            </div>
-          ) : null}
-        </section>
-      </main>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <Button
+                    className="px-0 text-xs md:px-0 md:text-xs"
+                    disabled={isBusy}
+                    onClick={() => {
+                      void navigate({ to: "/new", search: {} });
+                    }}
+                    type="button"
+                    variant="text"
+                  >
+                    All drafts
+                  </Button>
+                  <Button
+                    busy={discardingId === intake.id}
+                    className="hover:text-alarm px-0 text-xs md:px-0 md:text-xs"
+                    disabled={isActionBusy}
+                    onClick={() => {
+                      void handleDiscardDraft(intake.id, true);
+                    }}
+                    type="button"
+                    variant="text"
+                  >
+                    Discard draft
+                  </Button>
+                </div>
+              </>
+            ) : (
+              <div className="space-y-2">
+                <Button
+                  className="w-full"
+                  onClick={() => {
+                    void navigate({ to: "/new", search: {}, replace: true });
+                  }}
+                  type="button"
+                  variant="line"
+                >
+                  Start a new Intake
+                </Button>
+                <div>
+                  <Button
+                    className="px-0 text-xs md:px-0 md:text-xs"
+                    disabled={isBusy}
+                    onClick={() => {
+                      void navigate({ to: "/new", search: {} });
+                    }}
+                    type="button"
+                    variant="text"
+                  >
+                    All drafts
+                  </Button>
+                </div>
+              </div>
+            )}
+          </section>
+        </aside>
+      </div>
     );
   }
 
@@ -1033,31 +1049,11 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
             your Path when ready.
           </p>
           {showContextBadges ? (
-            <ul
-              aria-label="Selected preferences"
-              className="mt-2.5 flex flex-wrap items-center gap-1.5"
-            >
-              {parsedContext.experience ? (
-                <li className="border-rule bg-paper-2 inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-xs">
-                  <span className="text-pencil">Experience</span>
-                  <span className="text-ink font-medium">{parsedContext.experience}</span>
-                </li>
-              ) : null}
-              {parsedContext.pace ? (
-                <li className="border-rule bg-paper-2 inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-xs">
-                  <span className="text-pencil">Pace</span>
-                  <span className="text-ink font-mono font-medium tabular-nums">
-                    {parsedContext.pace}
-                  </span>
-                </li>
-              ) : null}
-              {parsedContext.focus ? (
-                <li className="border-rule bg-paper-2 inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-xs">
-                  <span className="text-pencil">Focus</span>
-                  <span className="text-ink font-medium">{parsedContext.focus}</span>
-                </li>
-              ) : null}
-            </ul>
+            <IntakePreferencesList
+              ariaLabel="Selected preferences"
+              className="mt-2.5"
+              context={parsedContext}
+            />
           ) : null}
         </div>
 
