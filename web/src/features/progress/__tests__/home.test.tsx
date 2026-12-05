@@ -288,4 +288,45 @@ describe("Path Today view", () => {
     ).toBeInTheDocument();
     expect(attempts).toBe(2);
   });
+
+  it("keeps Today Resources as compact hairline rows with no inline video players for YouTube or Vimeo links", async () => {
+    const withVideoResource: PathProgressView = {
+      ...progressFixture,
+      chapters: progressFixture.chapters.map((chapter) =>
+        chapter.id !== "ch-learn-attacks"
+          ? chapter
+          : {
+              ...chapter,
+              steps: chapter.steps.map((step) =>
+                step.id !== "apprentice-ssrf"
+                  ? step
+                  : {
+                      ...step,
+                      resources: [
+                        {
+                          id: "res-yt-today",
+                          orderIndex: 0,
+                          title: "SSRF Video Walkthrough",
+                          url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+                          kind: "video",
+                          domain: "www.youtube.com",
+                          ogImageUrl: "https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg",
+                        },
+                      ],
+                    },
+              ),
+            },
+      ),
+    };
+    installFakeProgressServer([withVideoResource]);
+    await renderToday();
+
+    const link = await screen.findByRole("link", {
+      name: /SSRF Video Walkthrough.*\(opens in a new tab\)/i,
+    });
+    expect(link).toHaveAttribute("href", "https://www.youtube.com/watch?v=dQw4w9WgXcQ");
+    expect(link).toHaveTextContent("Video");
+    expect(document.querySelector("iframe")).toBeNull();
+    expect(screen.queryByRole("button", { name: /Play video:/i })).toBeNull();
+  });
 });
