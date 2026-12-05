@@ -35,6 +35,36 @@ async function refreshActivePathIds(
   return activeList.paths.map((item) => item.id);
 }
 
+async function syncUpdatedPathCaches(
+  queryClient: ReturnType<typeof useQueryClient>,
+  pathId: string,
+  updated: Awaited<ReturnType<typeof patchApiV1PathsPathId>>,
+) {
+  queryClient.setQueryData(getGetApiV1PathsPathIdQueryKey(pathId), updated);
+  await Promise.all([
+    queryClient.invalidateQueries({ queryKey: getGetApiV1PathsQueryKey() }),
+    queryClient.invalidateQueries({
+      predicate: (query) =>
+        typeof query.queryKey[0] === "string" &&
+        query.queryKey[0].startsWith("/api/v1/paths/") &&
+        query.queryKey[0] !== `/api/v1/paths/${pathId}`,
+    }),
+  ]);
+}
+
+/**
+ * Restores an archived Path back to active status using QueryClient directly so HUD Undo
+ * continues to work cleanly even after PathLifecycleActions unmounts on navigation.
+ */
+export async function restoreArchivedPath(
+  queryClient: ReturnType<typeof useQueryClient>,
+  pathId: string,
+) {
+  const updated = await patchApiV1PathsPathId(pathId, { status: "active" });
+  await syncUpdatedPathCaches(queryClient, pathId, updated);
+  return updated;
+}
+
 export function useUpdatePathStatus() {
   const queryClient = useQueryClient();
 
@@ -43,16 +73,7 @@ export function useUpdatePathStatus() {
       mutationFn: ({ pathId, status }: { pathId: string; status: PathStatus }) =>
         patchApiV1PathsPathId(pathId, { status }),
       onSuccess: async (updated, { pathId }) => {
-        queryClient.setQueryData(getGetApiV1PathsPathIdQueryKey(pathId), updated);
-        await Promise.all([
-          queryClient.invalidateQueries({ queryKey: getGetApiV1PathsQueryKey() }),
-          queryClient.invalidateQueries({
-            predicate: (query) =>
-              typeof query.queryKey[0] === "string" &&
-              query.queryKey[0].startsWith("/api/v1/paths/") &&
-              query.queryKey[0] !== `/api/v1/paths/${pathId}`,
-          }),
-        ]);
+        await syncUpdatedPathCaches(queryClient, pathId, updated);
       },
     },
     patchPathStatusContract,

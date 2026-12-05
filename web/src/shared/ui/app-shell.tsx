@@ -1,8 +1,19 @@
 import { Link, useParams } from "@tanstack/react-router";
+import { Dialog as DialogPrimitive } from "radix-ui";
 import * as React from "react";
 import { useGetApiV1Paths } from "@/shared/api/generated/endpoints";
 import { formatWeekUnit } from "@/shared/lib/format";
+import { isEditableTarget, isQuickSwitcherShortcut } from "@/shared/lib/keyboard";
 import { cn } from "@/shared/lib/utils";
+import {
+  Dialog,
+  DialogClose,
+  DialogDescription,
+  DialogOverlay,
+  DialogPortal,
+  DialogTitle,
+} from "@/shared/ui/dialog";
+import { QuickSwitcher } from "@/shared/ui/quick-switcher";
 import { Wordmark } from "@/shared/ui/wordmark";
 
 export interface AppShellProps {
@@ -102,10 +113,48 @@ function SettingsIcon({ className }: IconProps) {
   );
 }
 
+function SearchIcon({ className }: IconProps) {
+  return (
+    <svg
+      aria-hidden="true"
+      className={className}
+      fill="none"
+      stroke="currentColor"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      strokeWidth={1.6}
+      viewBox="0 0 24 24"
+    >
+      <circle cx="11" cy="11" r="7" />
+      <path d="m20 20-3.5-3.5" />
+    </svg>
+  );
+}
+
 export function AppShell({ children, className }: AppShellProps) {
   const { data: pathList } = useGetApiV1Paths();
   const params = useParams({ strict: false }) as { pathId?: string };
   const [mobilePathsOpen, setMobilePathsOpen] = React.useState(false);
+  const [quickSwitcherOpen, setQuickSwitcherOpen] = React.useState(false);
+  const contentRef = React.useRef<HTMLDivElement>(null);
+
+  React.useEffect(() => {
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.defaultPrevented || !isQuickSwitcherShortcut(event)) {
+        return;
+      }
+      if (isEditableTarget(event.target) || isEditableTarget(document.activeElement)) {
+        return;
+      }
+      event.preventDefault();
+      setQuickSwitcherOpen((open) => !open);
+    }
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => {
+      window.removeEventListener("keydown", handleKeyDown);
+    };
+  }, []);
 
   const activePaths = pathList?.paths ?? [];
   const routePathId = params.pathId;
@@ -114,19 +163,50 @@ export function AppShell({ children, className }: AppShellProps) {
   const streakCurrent = pathList?.streak.current;
   const xpLabel = totalXp !== undefined ? `${totalXp} XP` : undefined;
 
+  const focusMainContent = React.useCallback(() => {
+    const mainTarget = contentRef.current?.querySelector<HTMLElement>("main") ?? contentRef.current;
+    if (!mainTarget) {
+      return;
+    }
+    if (!mainTarget.hasAttribute("tabindex")) {
+      mainTarget.setAttribute("tabindex", "-1");
+    }
+    mainTarget.focus();
+  }, []);
+
+  React.useEffect(() => {
+    function handleHashChange() {
+      if (window.location.hash === "#main-content") {
+        focusMainContent();
+      }
+    }
+    window.addEventListener("hashchange", handleHashChange);
+    return () => {
+      window.removeEventListener("hashchange", handleHashChange);
+    };
+  }, [focusMainContent]);
+
   return (
     <div
       className={cn("bg-paper text-ink flex min-h-screen flex-col md:flex-row", className)}
       data-slot="app-shell"
     >
-      <aside className="bg-paper border-rule md:bg-paper-2 sticky top-0 z-10 flex h-[52px] items-center justify-between border-b px-4 md:h-screen md:w-[var(--sidebar)] md:shrink-0 md:flex-col md:items-stretch md:justify-start md:gap-5 md:border-r md:border-b-0 md:px-3 md:py-5">
-        <div className="flex items-center gap-3 md:block">
+      <a
+        className="bg-paper text-ink border-rule-strong sr-only fixed top-3 left-3 z-50 rounded-md border px-4 py-2 text-sm font-medium no-underline focus:not-sr-only"
+        href="#main-content"
+      >
+        Skip to main content
+      </a>
+
+      <aside className="bg-paper border-rule md:bg-paper-2 sticky top-0 z-10 flex h-[52px] items-center justify-between gap-2 border-b px-4 md:h-screen md:w-[var(--sidebar)] md:shrink-0 md:flex-col md:items-stretch md:justify-start md:gap-5 md:border-r md:border-b-0 md:px-3 md:py-5">
+        <div className="flex min-w-0 items-center gap-2 md:block">
           <Wordmark />
           {activePaths.length > 0 ? (
             <button
               aria-expanded={mobilePathsOpen}
+              aria-haspopup="dialog"
               aria-label="Switch Path"
-              className="border-rule text-graphite hover:text-ink flex min-h-[36px] cursor-pointer items-center gap-1 rounded-md border bg-transparent px-2 text-xs font-medium md:hidden"
+              className="border-rule text-graphite hover:bg-paper-2 hover:text-ink flex min-h-[var(--hit)] min-w-0 cursor-pointer items-center gap-1 rounded-md border bg-transparent px-2.5 text-xs font-medium transition-colors duration-[var(--t-press)] ease-out motion-reduce:transition-none md:hidden"
               onClick={() => {
                 setMobilePathsOpen((open) => !open);
               }}
@@ -137,7 +217,10 @@ export function AppShell({ children, className }: AppShellProps) {
               </span>
               <svg
                 aria-hidden="true"
-                className={cn("size-3.5 shrink-0", mobilePathsOpen && "rotate-180")}
+                className={cn(
+                  "size-3.5 shrink-0 transition-transform duration-[var(--t-press)] ease-out motion-reduce:transition-none",
+                  mobilePathsOpen && "rotate-180",
+                )}
                 fill="none"
                 stroke="currentColor"
                 strokeLinecap="round"
@@ -151,14 +234,41 @@ export function AppShell({ children, className }: AppShellProps) {
           ) : null}
         </div>
 
-        {xpLabel ? (
-          <span className="font-mono text-sm font-medium tracking-normal tabular-nums md:hidden">
-            {xpLabel}
-          </span>
-        ) : null}
+        <div className="flex shrink-0 items-center gap-1 md:hidden">
+          <button
+            aria-label="Open Quick Switcher"
+            className="text-graphite hover:bg-paper-2 hover:text-ink grid size-[var(--hit)] cursor-pointer place-items-center rounded-md border-0 bg-transparent transition-colors duration-[var(--t-press)] ease-out motion-reduce:transition-none"
+            onClick={() => {
+              setQuickSwitcherOpen(true);
+            }}
+            type="button"
+          >
+            <SearchIcon className="size-4" />
+          </button>
+          {xpLabel ? (
+            <span className="font-mono text-sm font-medium tracking-normal tabular-nums">
+              {xpLabel}
+            </span>
+          ) : null}
+        </div>
 
         {/* Desktop sidebar navigation */}
         <div className="hidden md:flex md:min-h-0 md:flex-1 md:flex-col md:gap-4">
+          <button
+            aria-label="Open Quick Switcher"
+            className="bg-paper border-rule hover:border-rule-strong text-graphite hover:text-ink flex h-9 w-full cursor-pointer items-center justify-between gap-2 rounded-md border px-2.5 text-sm transition-colors duration-[var(--t-press)] ease-out motion-reduce:transition-none"
+            onClick={() => {
+              setQuickSwitcherOpen(true);
+            }}
+            type="button"
+          >
+            <span className="flex min-w-0 items-center gap-2">
+              <SearchIcon className="text-pencil size-3.5 shrink-0" />
+              <span className="truncate">Search…</span>
+            </span>
+            <kbd className="text-pencil shrink-0 font-mono text-xs font-medium">⌘&nbsp;K</kbd>
+          </button>
+
           <nav aria-label="Paths" className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto">
             {activePaths.length > 0 ? (
               activePaths.map((item) => {
@@ -342,44 +452,96 @@ export function AppShell({ children, className }: AppShellProps) {
         </nav>
       </aside>
 
-      {/* Mobile Paths switcher drawer */}
-      {mobilePathsOpen ? (
-        <div className="bg-paper-2 border-rule border-b px-4 py-3 md:hidden">
-          <div className="flex flex-col gap-1">
-            {activePaths.map((item) => (
+      {/* Mobile Paths switcher slide-down sheet */}
+      <Dialog onOpenChange={setMobilePathsOpen} open={mobilePathsOpen}>
+        <DialogPortal>
+          <DialogOverlay className="md:hidden" />
+          <DialogPrimitive.Content
+            className="top-sheet-surface bg-paper text-ink border-rule-strong fixed inset-x-0 top-0 z-50 max-h-[80dvh] overflow-y-auto overscroll-contain border-b px-4 pt-3 pb-5 md:hidden"
+            data-slot="mobile-path-sheet"
+          >
+            <div className="border-rule mb-3 flex items-center justify-between gap-2 border-b pb-2.5">
+              <div>
+                <DialogTitle className="text-ink text-base font-semibold">Switch Path</DialogTitle>
+                <DialogDescription className="sr-only">
+                  Choose an active Path or start a new Path.
+                </DialogDescription>
+              </div>
+              <DialogClose
+                aria-label="Close Path switcher"
+                className="text-graphite hover:bg-paper-2 hover:text-ink grid size-[var(--hit)] cursor-pointer place-items-center rounded-md border-0 bg-transparent transition-colors duration-[var(--t-press)] ease-out motion-reduce:transition-none"
+                type="button"
+              >
+                <svg
+                  aria-hidden="true"
+                  className="size-4"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  strokeWidth={1.6}
+                  viewBox="0 0 24 24"
+                >
+                  <path d="M18 6 6 18M6 6l12 12" />
+                </svg>
+              </DialogClose>
+            </div>
+            <nav aria-label="Switch Path" className="flex flex-col gap-1">
+              {activePaths.map((item) => {
+                const percent = item.total > 0 ? Math.round((item.done / item.total) * 100) : 0;
+                const isSelected = item.id === routePathId;
+                return (
+                  <Link
+                    key={item.id}
+                    aria-current={isSelected ? "page" : undefined}
+                    className={cn(
+                      "hover:bg-paper-2 flex min-h-[var(--hit)] flex-col justify-center gap-1.5 rounded-md px-2.5 py-2 text-sm no-underline transition-colors duration-[var(--t-press)] ease-out motion-reduce:transition-none",
+                      isSelected ? "bg-paper-2 text-ink font-medium" : "text-graphite",
+                    )}
+                    onClick={() => {
+                      setMobilePathsOpen(false);
+                    }}
+                    params={{ pathId: item.id }}
+                    to="/paths/$pathId"
+                  >
+                    <span className="flex items-center justify-between gap-2">
+                      <span className="truncate">{item.title}</span>
+                      <span className="text-pencil shrink-0 font-mono text-xs tabular-nums">
+                        {item.done}/{item.total}
+                      </span>
+                    </span>
+                    <span
+                      aria-hidden="true"
+                      className="bg-rule block h-[2px] w-full overflow-hidden rounded-[1px]"
+                    >
+                      <span className="bg-accent block h-full" style={{ width: `${percent}%` }} />
+                    </span>
+                  </Link>
+                );
+              })}
               <Link
-                key={item.id}
-                className={cn(
-                  "flex min-h-[var(--hit)] items-center justify-between rounded-md px-2 text-sm no-underline",
-                  item.id === routePathId ? "bg-rule text-ink font-medium" : "text-graphite",
-                )}
+                className="text-graphite hover:bg-paper-2 hover:text-ink border-rule mt-2 flex min-h-[var(--hit)] items-center gap-2 border-t px-2.5 pt-2 text-sm font-medium no-underline transition-colors duration-[var(--t-press)] ease-out motion-reduce:transition-none"
                 onClick={() => {
                   setMobilePathsOpen(false);
                 }}
-                params={{ pathId: item.id }}
-                to="/paths/$pathId"
+                to="/new"
               >
-                <span className="truncate">{item.title}</span>
-                <span className="text-pencil font-mono text-xs tabular-nums">
-                  {item.done}/{item.total}
-                </span>
+                <PlusIcon className="size-4 shrink-0" />
+                <span>New Path</span>
               </Link>
-            ))}
-            <Link
-              className="text-graphite flex min-h-[var(--hit)] items-center gap-2 px-2 text-sm font-medium no-underline"
-              onClick={() => {
-                setMobilePathsOpen(false);
-              }}
-              to="/new"
-            >
-              <PlusIcon className="size-4 shrink-0" />
-              <span>New Path</span>
-            </Link>
-          </div>
-        </div>
-      ) : null}
+            </nav>
+          </DialogPrimitive.Content>
+        </DialogPortal>
+      </Dialog>
 
-      <div className="min-w-0 flex-1 pb-[calc(var(--tabbar)+var(--s-10)+env(safe-area-inset-bottom))] md:pb-12">
+      <QuickSwitcher onOpenChange={setQuickSwitcherOpen} open={quickSwitcherOpen} />
+
+      <div
+        ref={contentRef}
+        className="min-w-0 flex-1 pb-[calc(var(--tabbar)+var(--s-10)+env(safe-area-inset-bottom))] md:pb-12"
+        id="main-content"
+        tabIndex={-1}
+      >
         <div className="mx-auto max-w-[calc(var(--column)+var(--ledger)+48px+64px)] px-4 pt-5 md:px-8 md:pt-10">
           {children}
         </div>

@@ -1,65 +1,113 @@
-import { useNavigate } from "@tanstack/react-router";
+import { useQueryClient } from "@tanstack/react-query";
+import { useRouter } from "@tanstack/react-router";
 import * as React from "react";
 import {
+  restoreArchivedPath,
   useDeletePath,
   useUpdatePathStatus,
 } from "@/features/progress/model/path-lifecycle-mutations";
+import { useSessionFeedback } from "@/features/progress/model/session-feedback";
 import { decodeApiError } from "@/shared/api/contracts";
 import type { PathMetadataView } from "@/shared/api/generated/models/pathMetadataView";
-import { Button } from "@/shared/ui/button";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/shared/ui/alert-dialog";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/shared/ui/dropdown-menu";
 
 export interface PathLifecycleActionsProps {
   path: PathMetadataView;
 }
 
-type PendingAction = "archive" | "delete" | null;
+function MoreHorizontalIcon({ className }: { className?: string }) {
+  return (
+    <svg
+      aria-hidden="true"
+      className={className}
+      fill="none"
+      stroke="currentColor"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      strokeWidth={1.6}
+      viewBox="0 0 24 24"
+    >
+      <circle cx="5" cy="12" fill="currentColor" r="1.2" stroke="none" />
+      <circle cx="12" cy="12" fill="currentColor" r="1.2" stroke="none" />
+      <circle cx="19" cy="12" fill="currentColor" r="1.2" stroke="none" />
+    </svg>
+  );
+}
 
 export function PathLifecycleActions({ path }: PathLifecycleActionsProps) {
-  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const router = useRouter();
+  const { notify } = useSessionFeedback();
   const updateStatus = useUpdatePathStatus();
   const deletePath = useDeletePath();
 
-  const [pendingAction, setPendingAction] = React.useState<PendingAction>(null);
+  const [deleteDialogOpen, setDeleteDialogOpen] = React.useState(false);
   const [errorMessage, setErrorMessage] = React.useState<string | null>(null);
+  const [deleteErrorMessage, setDeleteErrorMessage] = React.useState<string | null>(null);
 
   const isBusy = updateStatus.isPending || deletePath.isPending;
   const isArchived = path.status === "archived";
 
   React.useEffect(() => {
     void path.id;
-    setPendingAction(null);
+    setDeleteDialogOpen(false);
     setErrorMessage(null);
+    setDeleteErrorMessage(null);
   }, [path.id]);
-
-  React.useEffect(() => {
-    if (!pendingAction) return;
-    function onKeyDown(event: KeyboardEvent) {
-      if (event.key === "Escape" && !isBusy) {
-        setPendingAction(null);
-      }
-    }
-    window.addEventListener("keydown", onKeyDown);
-    return () => {
-      window.removeEventListener("keydown", onKeyDown);
-    };
-  }, [pendingAction, isBusy]);
 
   async function navigateAway(removedPathId: string, refreshIds: () => Promise<string[]>) {
     const activeIds = await refreshIds();
     const nextPathId = activeIds.find((id) => id !== removedPathId);
     if (nextPathId) {
-      await navigate({ params: { pathId: nextPathId }, replace: true, to: "/paths/$pathId" });
+      await router.navigate({
+        params: { pathId: nextPathId },
+        replace: true,
+        to: "/paths/$pathId",
+      });
       return;
     }
-    await navigate({ replace: true, to: "/" });
+    await router.navigate({ replace: true, to: "/" });
   }
 
-  async function handleConfirmArchive() {
+  async function handleArchive() {
     setErrorMessage(null);
+    const archivedPathId = path.id;
     try {
-      await updateStatus.mutateAsync({ pathId: path.id, status: "archived" });
-      setPendingAction(null);
-      await navigateAway(path.id, updateStatus.refreshActivePathIds);
+      await updateStatus.mutateAsync({ pathId: archivedPathId, status: "archived" });
+      notify({
+        message: "Path archived",
+        undoLabel: "Undo",
+        onUndo: () => {
+          void (async () => {
+            try {
+              await restoreArchivedPath(queryClient, archivedPathId);
+              await router.navigate({
+                params: { pathId: archivedPathId },
+                to: "/paths/$pathId",
+              });
+            } catch {
+              notify({ message: "Could not restore Path." });
+            }
+          })();
+        },
+      });
+      await navigateAway(archivedPathId, updateStatus.refreshActivePathIds);
     } catch (err) {
       const decoded = decodeApiError(err);
       setErrorMessage(decoded.message || "Could not archive Path.");
@@ -68,9 +116,9 @@ export function PathLifecycleActions({ path }: PathLifecycleActionsProps) {
 
   async function handleUnarchive() {
     setErrorMessage(null);
-    setPendingAction(null);
     try {
       await updateStatus.mutateAsync({ pathId: path.id, status: "active" });
+      notify({ message: "Path restored" });
     } catch (err) {
       const decoded = decodeApiError(err);
       setErrorMessage(decoded.message || "Could not unarchive Path.");
@@ -78,14 +126,14 @@ export function PathLifecycleActions({ path }: PathLifecycleActionsProps) {
   }
 
   async function handleConfirmDelete() {
-    setErrorMessage(null);
+    setDeleteErrorMessage(null);
     try {
       await deletePath.mutateAsync(path.id);
-      setPendingAction(null);
+      setDeleteDialogOpen(false);
       await navigateAway(path.id, deletePath.refreshActivePathIds);
     } catch (err) {
       const decoded = decodeApiError(err);
-      setErrorMessage(decoded.message || "Could not delete Path.");
+      setDeleteErrorMessage(decoded.message || "Could not delete Path.");
     }
   }
 
@@ -101,49 +149,50 @@ export function PathLifecycleActions({ path }: PathLifecycleActionsProps) {
           ) : null}
         </div>
 
-        <div className="flex items-center gap-1">
-          {isArchived ? (
-            <Button
-              busy={updateStatus.isPending}
-              className="h-8 text-xs md:h-8 md:text-xs"
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <button
+              aria-label="Path actions"
+              className="text-graphite hover:bg-paper-2 hover:text-ink grid size-[var(--hit)] shrink-0 cursor-pointer place-items-center rounded-md border border-transparent bg-transparent transition-colors duration-[var(--t-press)] ease-out disabled:cursor-not-allowed disabled:opacity-45 motion-reduce:transition-none md:size-9"
               disabled={isBusy}
-              onClick={() => {
-                void handleUnarchive();
-              }}
               type="button"
-              variant="text"
             >
-              Unarchive
-            </Button>
-          ) : (
-            <Button
-              aria-expanded={pendingAction === "archive"}
-              className="h-8 text-xs md:h-8 md:text-xs"
+              <MoreHorizontalIcon className="size-4" />
+            </button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            {isArchived ? (
+              <DropdownMenuItem
+                disabled={isBusy}
+                onSelect={() => {
+                  void handleUnarchive();
+                }}
+              >
+                Unarchive Path
+              </DropdownMenuItem>
+            ) : (
+              <DropdownMenuItem
+                disabled={isBusy}
+                onSelect={() => {
+                  void handleArchive();
+                }}
+              >
+                Archive Path
+              </DropdownMenuItem>
+            )}
+            <DropdownMenuSeparator />
+            <DropdownMenuItem
               disabled={isBusy}
-              onClick={() => {
-                setErrorMessage(null);
-                setPendingAction(pendingAction === "archive" ? null : "archive");
+              onSelect={() => {
+                setDeleteErrorMessage(null);
+                setDeleteDialogOpen(true);
               }}
-              type="button"
-              variant="text"
+              tone="alarm"
             >
-              Archive
-            </Button>
-          )}
-          <Button
-            aria-expanded={pendingAction === "delete"}
-            className="hover:text-alarm h-8 text-xs md:h-8 md:text-xs"
-            disabled={isBusy}
-            onClick={() => {
-              setErrorMessage(null);
-              setPendingAction(pendingAction === "delete" ? null : "delete");
-            }}
-            type="button"
-            variant="text"
-          >
-            Delete
-          </Button>
-        </div>
+              Delete Path
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
       </div>
 
       {errorMessage ? (
@@ -152,79 +201,48 @@ export function PathLifecycleActions({ path }: PathLifecycleActionsProps) {
         </p>
       ) : null}
 
-      {pendingAction === "archive" ? (
-        <section
-          aria-label={`Archive ${path.title}`}
-          className="border-rule bg-paper-2 mb-4 rounded-md border px-3 py-3"
-        >
-          <p className="text-ink text-sm font-medium">Archive “{path.title}”?</p>
-          <p className="text-graphite mt-1 text-sm text-pretty">
-            Archiving hides this Path from your active sidebar while keeping all of its Completions,
-            XP, Streak history, and Notes. You can unarchive it anytime from Settings.
-          </p>
-          <div className="mt-3 flex flex-wrap items-center gap-2">
-            <Button
-              busy={updateStatus.isPending}
-              disabled={isBusy}
-              onClick={() => {
-                void handleConfirmArchive();
-              }}
-              type="button"
-              variant="line"
-            >
-              Archive Path
-            </Button>
-            <Button
-              disabled={isBusy}
-              onClick={() => {
-                setPendingAction(null);
-              }}
-              type="button"
-              variant="text"
-            >
-              Cancel
-            </Button>
-          </div>
-        </section>
-      ) : null}
+      <AlertDialog
+        onOpenChange={(nextOpen) => {
+          if (!deletePath.isPending) {
+            setDeleteDialogOpen(nextOpen);
+            if (!nextOpen) {
+              setDeleteErrorMessage(null);
+            }
+          }
+        }}
+        open={deleteDialogOpen}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete “{path.title}” permanently?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Deleting permanently removes this Path, its Chapters, Steps, Resources, Completions,
+              and earned XP, and recalculates your global XP and Streak. Unlike archiving, this
+              cannot be undone.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
 
-      {pendingAction === "delete" ? (
-        <section
-          aria-label={`Confirm deletion of ${path.title}`}
-          className="bg-alarm-wash border-alarm/30 mb-4 rounded-md border px-3 py-3"
-        >
-          <p className="text-ink text-sm font-medium">Delete “{path.title}” permanently?</p>
-          <p className="text-graphite mt-1 text-sm text-pretty">
-            Deleting permanently removes this Path, its Chapters, Steps, Resources, Completions, and
-            earned XP, and recalculates your global XP and Streak. Unlike archiving, this cannot be
-            undone.
-          </p>
-          <div className="mt-3 flex flex-wrap items-center gap-2">
-            <Button
-              busy={deletePath.isPending}
-              className="border-alarm text-alarm hover:bg-paper"
-              disabled={isBusy}
-              onClick={() => {
+          {deleteErrorMessage ? (
+            <p className="text-alarm mt-3 text-sm" role="alert">
+              {deleteErrorMessage}
+            </p>
+          ) : null}
+
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={deletePath.isPending}>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              disabled={deletePath.isPending}
+              onClick={(event) => {
+                event.preventDefault();
                 void handleConfirmDelete();
               }}
-              type="button"
-              variant="line"
+              tone="alarm"
             >
-              Delete permanently
-            </Button>
-            <Button
-              disabled={isBusy}
-              onClick={() => {
-                setPendingAction(null);
-              }}
-              type="button"
-              variant="text"
-            >
-              Cancel
-            </Button>
-          </div>
-        </section>
-      ) : null}
+              {deletePath.isPending ? "Deleting…" : "Delete permanently"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }
