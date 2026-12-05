@@ -78,6 +78,13 @@
       "when": 1796500745241,
       "tag": "0010_true_emma_frost",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "6",
+      "when": 1796501822219,
+      "tag": "0011_nifty_chamber",
+      "breakpoints": true
     }
   ]
 }

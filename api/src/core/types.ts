@@ -3,6 +3,7 @@ import type { Schema } from "hono";
 import type { PinoLogger } from "hono-pino";
 import type { Logger } from "pino";
 
+import type { IntakeGenerationRegistry } from "@/core/intake-generation-registry";
 import type { AiQuotaRepository } from "@/core/ports/ai-quota.port";
 import type { AiPort } from "@/core/ports/ai.port";
 import type { AuthPort, AuthSession, AuthUser } from "@/core/ports/auth";
@@ -30,6 +31,12 @@ export interface PlatformDeps {
   urlReachability: UrlReachabilityPort;
   checkDb: () => Promise<void>;
   isShuttingDown?: () => boolean;
+  intakeGenerationRegistry?: IntakeGenerationRegistry;
+  intakeGenerationOptions?: {
+    perAttemptTimeoutMs?: number;
+    staleGenerationMs?: number;
+    now?: () => Date;
+  };
 }
 
 export interface AppBindings {

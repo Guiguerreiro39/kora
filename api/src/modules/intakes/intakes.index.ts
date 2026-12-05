@@ -16,7 +16,7 @@ import { createIntakeService } from "./intakes.service";
 
 export type IntakesModuleDeps = Pick<
   PlatformDeps,
-  "env" | "intakeRepository" | "aiQuotaRepository" | "ai" | "urlReachability"
+  "env" | "logger" | "intakeRepository" | "aiQuotaRepository" | "ai" | "urlReachability" | "intakeGenerationRegistry" | "intakeGenerationOptions"
 >;
 
 export function createIntakesModule(deps: IntakesModuleDeps) {
@@ -29,6 +29,9 @@ export function createIntakesModule(deps: IntakesModuleDeps) {
     ai: deps.ai,
     urlReachability: deps.urlReachability,
     aiQuota,
+    generationRegistry: deps.intakeGenerationRegistry,
+    logger: deps.logger,
+    ...deps.intakeGenerationOptions,
   });
   const handlers = createIntakesHandlers({ intakeService, aiQuota });
 

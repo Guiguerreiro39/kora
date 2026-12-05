@@ -104,9 +104,17 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
   const [intake, setIntake] = React.useState<IntakeData | null>(null);
   const intakeRef = React.useRef<IntakeData | null>(null);
   intakeRef.current = intake;
+  const [isStreaming, setIsStreaming] = React.useState(false);
   const isWaitingForIntake = Boolean(intakeId && intake?.id !== intakeId);
   const loadedIntakeQuery = useIntake(intakeId, {
-    enabled: isWaitingForIntake,
+    enabled: Boolean(intakeId) && !isStreaming,
+    refetchInterval: (query) => {
+      const current = query.state.data;
+      if (intakeId && current?.id === intakeId && current.generationStatus === "generating") {
+        return 3000;
+      }
+      return false;
+    },
   });
   const showResumedIntakeSkeleton = useDelayedPending(
     Boolean(isWaitingForIntake && !loadedIntakeQuery.isError),
@@ -117,7 +125,6 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
     React.useState<UrlVerificationSummaryData | null>(null);
   const [replyInput, setReplyInput] = React.useState("");
   const [streamingReply, setStreamingReply] = React.useState<string | null>(null);
-  const [isStreaming, setIsStreaming] = React.useState(false);
   const [discardingId, setDiscardingId] = React.useState<string | null>(null);
   const [errorMessage, setErrorMessage] = React.useState<string | null>(null);
   const [isRefineChatOpen, setIsRefineChatOpen] = React.useState(false);
@@ -178,8 +185,10 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
     setDraftPath(fetched.draftPath);
   }, [intakeId, loadedIntakeQuery.data]);
 
-  const isBusy =
+  const isServerGenerating = intake?.generationStatus === "generating";
+  const isActionBusy =
     isStreaming || generateDraft.isPending || discardIntake.isPending || startPath.isPending;
+  const isBusy = isActionBusy || Boolean(isServerGenerating);
 
   async function streamLearnerMessage(
     targetIntakeId: string,
@@ -309,7 +318,7 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
   }
 
   async function handleDiscardDraft(targetIntakeId: string, returnToList: boolean) {
-    if (isBusy) {
+    if (isActionBusy) {
       return;
     }
     setErrorMessage(null);
@@ -367,11 +376,12 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
     setErrorMessage(null);
 
     try {
-      const result = await generateDraft.mutateAsync({ intakeId: intake.id });
-      setIntake(result.intake);
-      setMessages(result.intake.messages);
-      setDraftPath(result.draftPath);
-      setVerificationSummary(result.verificationSummary);
+      const accepted = await generateDraft.mutateAsync({ intakeId: intake.id });
+      intakeRef.current = accepted;
+      setIntake(accepted);
+      setMessages(accepted.messages);
+      setDraftPath(accepted.draftPath);
+      setVerificationSummary(null);
     } catch (err) {
       setErrorMessage(
         formatErrorMessage(err, "Could not generate a Draft Path. Please try again."),
@@ -694,7 +704,15 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
                         <span className="font-mono font-medium tabular-nums">
                           {formatMessageCount(item.messageCount)}
                         </span>
-                        <span>{item.hasDraftPath ? "Draft Path ready" : "Clarifying goals"}</span>
+                        <span>
+                          {item.generationStatus === "generating"
+                            ? "Generating Draft Path…"
+                            : item.hasDraftPath
+                              ? "Draft Path ready"
+                              : item.generationStatus === "failed"
+                                ? "Generation failed"
+                                : "Clarifying goals"}
+                        </span>
                       </div>
                     </div>
 
@@ -739,8 +757,9 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
     ? draftPath.chapters.reduce((sum, ch) => sum + ch.steps.length, 0)
     : 0;
   const hasUserReply = messages.some((m) => m.role === "user");
-  const isGeneratingInitialDraft = !draftPath && generateDraft.isPending;
-  const isUpdatingDraft = generateDraft.isPending || (isStreaming && draftPath !== null);
+  const isGeneratingInitialDraft = !draftPath && (isServerGenerating || generateDraft.isPending);
+  const isUpdatingDraft =
+    isServerGenerating || generateDraft.isPending || (isStreaming && draftPath !== null);
 
   // Stage 2 -> 3 transition: Dedicated animated Draft Path generating screen
   if (isGeneratingInitialDraft) {
@@ -751,7 +770,10 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
           <div className="mb-1 flex items-center gap-3">
             <Button
               className="h-auto px-0 text-xs md:h-auto md:text-xs"
-              disabled
+              disabled={isActionBusy}
+              onClick={() => {
+                void navigate({ to: "/new", search: {} });
+              }}
               type="button"
               variant="text"
             >
@@ -763,7 +785,10 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
           </h1>
         </header>
 
-        <DraftPathGeneratingView />
+        <DraftPathGeneratingView
+          attempts={intake.generationAttempts}
+          startedAt={intake.generationStartedAt}
+        />
       </main>
     );
   }
@@ -841,7 +866,7 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
               <Button
                 busy={discardingId === intake.id}
                 className="hover:text-alarm"
-                disabled={isBusy}
+                disabled={isActionBusy}
                 onClick={() => {
                   void handleDiscardDraft(intake.id, true);
                 }}
@@ -861,6 +886,31 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
           >
             This Intake is <span className="text-ink font-medium">{intake.status}</span> and
             read-only.
+          </div>
+        ) : null}
+
+        {intake.generationStatus === "failed" && !isReadOnly ? (
+          <div
+            className="border-alarm bg-alarm-wash text-alarm mt-3 flex shrink-0 flex-col gap-3 rounded-md border px-3.5 py-3 text-sm sm:flex-row sm:items-center sm:justify-between"
+            data-slot="draft-generation-failed"
+            role="alert"
+          >
+            <div className="min-w-0 space-y-0.5">
+              <p className="font-medium">Draft Path generation failed</p>
+              <p className="text-pretty">
+                {intake.generationError || "Could not generate a Draft Path. Please retry."}
+              </p>
+            </div>
+            <Button
+              busy={generateDraft.isPending}
+              className="shrink-0"
+              disabled={isBusy}
+              onClick={handleGenerateNow}
+              type="button"
+              variant="go"
+            >
+              Retry
+            </Button>
           </div>
         ) : null}
 
@@ -1007,7 +1057,7 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
             <Button
               busy={discardingId === intake.id}
               className="hover:text-alarm"
-              disabled={isBusy}
+              disabled={isActionBusy}
               onClick={() => {
                 void handleDiscardDraft(intake.id, true);
               }}
@@ -1027,6 +1077,31 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
         >
           This Intake is <span className="text-ink font-medium">{intake.status}</span> and
           read-only.
+        </div>
+      ) : null}
+
+      {intake.generationStatus === "failed" && !isReadOnly && !isRefineChatOpen ? (
+        <div
+          className="border-alarm bg-alarm-wash text-alarm mt-4 flex flex-col gap-3 rounded-md border px-3.5 py-3 text-sm sm:flex-row sm:items-center sm:justify-between"
+          data-slot="draft-generation-failed"
+          role="alert"
+        >
+          <div className="min-w-0 space-y-0.5">
+            <p className="font-medium">Draft Path regeneration failed</p>
+            <p className="text-pretty">
+              {intake.generationError || "Could not regenerate your Draft Path. Please retry."}
+            </p>
+          </div>
+          <Button
+            busy={generateDraft.isPending}
+            className="shrink-0"
+            disabled={isBusy}
+            onClick={handleGenerateNow}
+            type="button"
+            variant="line"
+          >
+            Retry
+          </Button>
         </div>
       ) : null}
 

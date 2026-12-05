@@ -36,7 +36,6 @@ import type {
   DeletedResource,
   GenerateChapterSummaryBody,
   GenerateDraftPathBody,
-  GenerateDraftPathResponse,
   Get200,
   GetApiAuthConfig200,
   GetApiV1AiQuotas401,
@@ -2705,7 +2704,7 @@ export const getPostApiV1IntakesIntakeIdGenerateUrl = (intakeId: string,) => {
 }
 
 export const postApiV1IntakesIntakeIdGenerate = async (intakeId: string,
-    generateDraftPathBody?: GenerateDraftPathBody, options?: RequestInit): Promise<GenerateDraftPathResponse> => {
+    generateDraftPathBody?: GenerateDraftPathBody, options?: RequestInit): Promise<IntakeView> => {
 
     const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
     if (!h) return {};
@@ -2721,7 +2720,7 @@ export const postApiV1IntakesIntakeIdGenerate = async (intakeId: string,
     }
     return headers;
   };
-return customFetch<GenerateDraftPathResponse>(getPostApiV1IntakesIntakeIdGenerateUrl(intakeId),
+return customFetch<IntakeView>(getPostApiV1IntakesIntakeIdGenerateUrl(intakeId),
   {
     ...options,
     method: 'POST',
