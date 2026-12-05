@@ -526,20 +526,21 @@ describe("New Path Intake flow", () => {
     });
 
     // Both unfinished Intakes appear in the drafts list
-    expect(await screen.findByText("Rust async internals")).toBeInTheDocument();
-    expect(screen.getByText("GraphQL federation")).toBeInTheDocument();
+    const draftsSection = await screen.findByRole("region", { name: "Unfinished drafts" });
+    expect(within(draftsSection).getByText("Rust async internals")).toBeInTheDocument();
+    expect(within(draftsSection).getByText("GraphQL federation")).toBeInTheDocument();
 
     // Discard "GraphQL federation" from the list
-    const discardButtons = screen.getAllByRole("button", { name: /discard/i });
+    const discardButtons = within(draftsSection).getAllByRole("button", { name: /discard/i });
     await firstRender.user.click(discardButtons[1]);
 
     await waitFor(() => {
-      expect(screen.queryByText("GraphQL federation")).not.toBeInTheDocument();
+      expect(within(draftsSection).queryByText("GraphQL federation")).not.toBeInTheDocument();
     });
     expect(discardedIds.has(intakeB.id)).toBe(true);
 
     // Resume "Rust async internals" -> updates URL search param and loads conversation + Draft Path
-    await firstRender.user.click(screen.getByRole("button", { name: /resume/i }));
+    await firstRender.user.click(within(draftsSection).getByRole("button", { name: /resume/i }));
 
     await waitFor(() => {
       expect(firstRender.router.state.location.pathname).toBe("/new");

@@ -117,7 +117,15 @@ function defaultAiQuotasHandler() {
   });
 }
 
+function defaultIntakesHandler() {
+  return HttpResponse.json({ intakes: [] });
+}
+
 export const defaultHandlers = [
+  http.get(`${API_BASE}/api/v1/intakes`, defaultIntakesHandler),
+  http.get("http://localhost:3000/api/v1/intakes", defaultIntakesHandler),
+  http.get("http://localhost:3001/api/v1/intakes", defaultIntakesHandler),
+  http.get("/api/v1/intakes", defaultIntakesHandler),
   http.get(`${API_BASE}/api/auth/config`, defaultAuthConfigHandler),
   http.get("http://localhost:3000/api/auth/config", defaultAuthConfigHandler),
   http.get("http://localhost:3001/api/auth/config", defaultAuthConfigHandler),

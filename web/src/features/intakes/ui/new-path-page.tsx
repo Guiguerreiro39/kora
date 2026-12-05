@@ -180,11 +180,18 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
     if (fetched.id !== intakeId) {
       return;
     }
+    const wasGenerating =
+      intakeRef.current?.id === intakeId && intakeRef.current.generationStatus === "generating";
     intakeRef.current = fetched;
     setIntake(fetched);
     setMessages(fetched.messages);
     setDraftPath(fetched.draftPath);
-  }, [intakeId, loadedIntakeQuery.data]);
+    if (wasGenerating && fetched.generationStatus !== "generating") {
+      void queryClient.invalidateQueries({
+        queryKey: getGetApiV1IntakesQueryKey({ status: "in_progress" }),
+      });
+    }
+  }, [intakeId, loadedIntakeQuery.data, queryClient]);
 
   const isServerGenerating = intake?.generationStatus === "generating";
   const isActionBusy =
