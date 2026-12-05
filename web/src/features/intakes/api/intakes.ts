@@ -77,13 +77,35 @@ export const startPathContract = defineContract({
   dataSchema: PostApiV1IntakesIntakeIdStart201Response,
 });
 
-export function useActiveIntakes(options: { enabled?: boolean } = {}) {
+export function isStartedDraftPath(intake: IntakeSummaryData): boolean {
+  return (
+    intake.status === "in_progress" &&
+    (intake.hasDraftPath ||
+      intake.generationStatus === "generating" ||
+      intake.generationStatus === "failed")
+  );
+}
+
+export function useActiveIntakes(
+  options: {
+    enabled?: boolean;
+    refetchInterval?: UseQueryOptions<
+      Awaited<ReturnType<typeof getApiV1Intakes>>,
+      unknown,
+      Awaited<ReturnType<typeof getApiV1Intakes>>,
+      ReturnType<typeof getGetApiV1IntakesQueryKey>
+    >["refetchInterval"];
+  } = {},
+) {
   const params = { status: "in_progress" as const };
   return useEffectQuery(
     {
       queryKey: getGetApiV1IntakesQueryKey(params),
       queryFn: ({ signal }) => getApiV1Intakes(params, { signal }),
       enabled: options.enabled ?? true,
+      ...(options.refetchInterval !== undefined
+        ? { refetchInterval: options.refetchInterval }
+        : {}),
     },
     listIntakesContract,
   );

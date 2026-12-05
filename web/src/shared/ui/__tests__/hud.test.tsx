@@ -179,4 +179,42 @@ describe("hud", () => {
     rerender(<Hud item={null} onDismiss={vi.fn()} onUndo={vi.fn()} />);
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
   });
+
+  it("supports a non-undo action button (Review / View) and alarm tone", () => {
+    const onAction = vi.fn();
+    const { rerender } = render(
+      <Hud
+        item={{ id: 5, message: "Draft Path ready: Rust Async", actionLabel: "Review" }}
+        onAction={onAction}
+        onDismiss={vi.fn()}
+      />,
+    );
+
+    const status = screen.getByRole("status");
+    expect(status).toHaveTextContent("Draft Path ready: Rust Async");
+    const reviewButton = screen.getByRole("button", { name: "Review" });
+    expect(reviewButton).toHaveClass("h-[var(--hit)]");
+    fireEvent.click(reviewButton);
+    expect(onAction).toHaveBeenCalledTimes(1);
+
+    const onView = vi.fn();
+    rerender(
+      <Hud
+        item={{
+          id: 6,
+          message: "Draft Path failed: Rust Async",
+          actionLabel: "View",
+          tone: "alarm",
+        }}
+        onAction={onView}
+        onDismiss={vi.fn()}
+      />,
+    );
+
+    const failedStatus = screen.getByRole("status");
+    expect(failedStatus).toHaveTextContent("Draft Path failed: Rust Async");
+    expect(failedStatus.querySelector('[data-tone="alarm"]')).not.toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "View" }));
+    expect(onView).toHaveBeenCalledTimes(1);
+  });
 });
