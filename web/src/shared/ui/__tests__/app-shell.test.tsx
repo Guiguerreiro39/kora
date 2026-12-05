@@ -1,7 +1,9 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
+import { HttpResponse, http } from "msw";
 import { describe, expect, it } from "vitest";
 import { installFakeProgressServer } from "@/test/fake-progress-server";
 import { progressFixture, rustPathFixture } from "@/test/fixtures/progress.fixture";
+import { server } from "@/test/msw-server";
 import { renderAppRoutes } from "@/test/render";
 
 const learner = { id: "u-1", name: "Learner", email: "learner@example.com" };
@@ -170,5 +172,46 @@ describe("app shell multi-Path navigation and switcher", () => {
       expect(router.state.location.pathname).toBe("/paths/path-rust");
       expect(screen.queryByRole("dialog", { name: /switch path/i })).not.toBeInTheDocument();
     });
+  });
+
+  it("keeps sidebar and mobile 'New Path' links active when /new has ?topic= or ?intakeId= search params", async () => {
+    installFakeProgressServer([]);
+    server.use(
+      http.get("*/api/v1/intakes/intake-123", () =>
+        HttpResponse.json({
+          id: "intake-123",
+          topic: "Kubernetes security",
+          status: "in_progress",
+          messages: [],
+          draftPath: null,
+          startedPathId: null,
+          createdAt: "2026-12-01T10:00:00.000Z",
+          updatedAt: "2026-12-01T10:00:00.000Z",
+        }),
+      ),
+    );
+
+    const { router } = await renderAppRoutes({
+      initialEntries: ["/new?topic=Kubernetes%20security"],
+      user: learner,
+    });
+
+    await screen.findByRole("heading", { name: "New Path" });
+
+    const sidebarNav = screen.getByRole("navigation", { name: "Paths" });
+    const sidebarNewPath = within(sidebarNav).getByRole("link", { name: /^New Path$/i });
+    const mobileNav = screen.getByRole("navigation", { name: "Primary" });
+    const mobileNewPath = within(mobileNav).getByRole("link", { name: /^New Path$/i });
+
+    expect(sidebarNewPath).toHaveAttribute("aria-current", "page");
+    expect(mobileNewPath).toHaveAttribute("aria-current", "page");
+
+    await act(async () => {
+      await router.navigate({ to: "/new", search: { intakeId: "intake-123" } });
+    });
+    await screen.findByRole("heading", { name: "Intake: Kubernetes security" });
+
+    expect(sidebarNewPath).toHaveAttribute("aria-current", "page");
+    expect(mobileNewPath).toHaveAttribute("aria-current", "page");
   });
 });

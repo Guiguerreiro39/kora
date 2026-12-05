@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import { motion, useReducedMotion } from "motion/react";
+import { m, useReducedMotion } from "motion/react";
 import * as React from "react";
 import { PathLifecycleActions } from "@/features/progress/ui/path-lifecycle-actions";
 import { useGetApiV1PathsPathId } from "@/shared/api/generated/endpoints";
@@ -23,7 +23,7 @@ function ActiveTabIndicator({
   reducedMotion: boolean;
 }) {
   return (
-    <motion.span
+    <m.span
       aria-hidden="true"
       className="bg-accent pointer-events-none absolute inset-x-0 bottom-0 h-[2px]"
       data-slot="path-tab-indicator"
@@ -94,7 +94,7 @@ export function PathTabs({ pathId }: PathTabsProps) {
         className={cn("scroll-fade-x -mb-px flex min-w-0 items-center gap-6 overflow-x-auto")}
       >
         <Link
-          activeOptions={{ exact: true }}
+          activeOptions={{ exact: true, includeSearch: false }}
           activeProps={{ "aria-current": "page" }}
           className={TAB_LINK_CLASS}
           params={{ pathId }}
@@ -113,7 +113,7 @@ export function PathTabs({ pathId }: PathTabsProps) {
           )}
         </Link>
         <Link
-          activeOptions={{ exact: true }}
+          activeOptions={{ exact: true, includeSearch: false }}
           activeProps={{ "aria-current": "page" }}
           className={TAB_LINK_CLASS}
           params={{ pathId }}
@@ -137,7 +137,7 @@ export function PathTabs({ pathId }: PathTabsProps) {
           )}
         </Link>
         <Link
-          activeOptions={{ exact: true }}
+          activeOptions={{ exact: true, includeSearch: false }}
           activeProps={{ "aria-current": "page" }}
           className={TAB_LINK_CLASS}
           params={{ pathId }}
@@ -161,7 +161,7 @@ export function PathTabs({ pathId }: PathTabsProps) {
           )}
         </Link>
         <Link
-          activeOptions={{ exact: true }}
+          activeOptions={{ exact: true, includeSearch: false }}
           activeProps={{ "aria-current": "page" }}
           className={TAB_LINK_CLASS}
           params={{ pathId }}
@@ -181,7 +181,7 @@ export function PathTabs({ pathId }: PathTabsProps) {
         </Link>
         {hasIntake ? (
           <Link
-            activeOptions={{ exact: true }}
+            activeOptions={{ exact: true, includeSearch: false }}
             activeProps={{ "aria-current": "page" }}
             className={TAB_LINK_CLASS}
             params={{ pathId }}

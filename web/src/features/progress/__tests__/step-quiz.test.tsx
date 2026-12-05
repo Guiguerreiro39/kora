@@ -1,5 +1,5 @@
 import { QueryClient } from "@tanstack/react-query";
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import {
   getGetApiV1AiQuotasQueryKey,
@@ -604,5 +604,96 @@ describe("Step quiz section", () => {
     expect(
       await within(dialog).findByRole("heading", { name: "Practice Quiz" }),
     ).toBeInTheDocument();
+  });
+
+  it("blocks ⌘K Quick Switcher over an open Quiz sheet and guards Quiz shortcuts against editable targets and topmost dialogs", async () => {
+    const progress = installFakeProgressServer([progressFixture]);
+    installFakeQuizServer(progress);
+    const { user } = await renderStep(PATH_ID, QUIZ_STEP);
+
+    await user.click(await screen.findByRole("button", { name: "Take Quiz" }));
+    const quizDialog = await screen.findByRole("dialog", { name: "Step Quiz" });
+    await within(quizDialog).findByText("Question 1 of 4");
+
+    // Advance to Question 2 so ArrowLeft is armed too
+    await user.keyboard("1");
+    await user.keyboard("{Enter}");
+    await within(quizDialog).findByText("Question 2 of 4");
+
+    // Pressing Cmd+K while Quiz sheet is open does NOT stack Quick Switcher on top
+    fireEvent.keyDown(window, { key: "k", metaKey: true });
+    expect(screen.queryByRole("dialog", { name: /quick switcher/i })).not.toBeInTheDocument();
+
+    // Typing digits or ArrowLeft into an editable text input must NOT be hijacked by StepQuizSheet
+    const externalInput = document.createElement("input");
+    externalInput.type = "text";
+    document.body.append(externalInput);
+    try {
+      externalInput.focus();
+      fireEvent.keyDown(externalInput, { key: "1", bubbles: true });
+      fireEvent.keyDown(externalInput, { key: "ArrowLeft", bubbles: true });
+      expect(quizDialog.querySelectorAll('[data-selected="true"]')).toHaveLength(0);
+      expect(within(quizDialog).getByText("Question 2 of 4")).toBeInTheDocument();
+    } finally {
+      externalInput.remove();
+    }
+
+    // If another dialog mounts on top of StepQuizSheet, StepQuizSheet ignores keystrokes
+    const topDialog = document.createElement("div");
+    topDialog.setAttribute("role", "dialog");
+    topDialog.setAttribute("tabindex", "-1");
+    document.body.append(topDialog);
+    try {
+      topDialog.focus();
+      fireEvent.keyDown(topDialog, { key: "2", bubbles: true });
+      fireEvent.keyDown(topDialog, { key: "ArrowLeft", bubbles: true });
+      expect(quizDialog.querySelectorAll('[data-selected="true"]')).toHaveLength(0);
+      expect(within(quizDialog).getByText("Question 2 of 4")).toBeInTheDocument();
+    } finally {
+      topDialog.remove();
+    }
+  });
+
+  it("preserves the existing Quiz and graded Review when New question set fails with 429 or is cancelled", async () => {
+    const progress = installFakeProgressServer([progressFixture]);
+    const quiz = installFakeQuizServer(progress);
+    const { user, queryClient } = await renderStep(PATH_ID, QUIZ_STEP);
+
+    await user.click(await screen.findByRole("button", { name: "Take Quiz" }));
+    const dialog = await screen.findByRole("dialog", { name: "Step Quiz" });
+    await completeRunnerWithClicks(user, dialog, [[0], [0], [0], [0]]);
+    await settled(queryClient);
+
+    expect(await within(dialog).findByText("Not passed")).toBeInTheDocument();
+
+    // Fail New question set with 429 quota error -> quota alert shows alongside preserved review
+    quiz.failNextGenerationWithQuota();
+    await user.click(within(dialog).getByRole("button", { name: "New question set" }));
+
+    expect(await within(dialog).findByText(/Quiz generation limit reached/i)).toBeInTheDocument();
+    expect(within(dialog).getByText("Not passed")).toBeInTheDocument();
+
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Review last results" })).toBeInTheDocument();
+    expect(screen.getByText("Question set 1")).toBeInTheDocument();
+
+    // Reopen review, start New question set, and Cancel mid-load -> review still preserved
+    await user.click(screen.getByRole("button", { name: "Review last results" }));
+    const reopened = await screen.findByRole("dialog", { name: "Step Quiz" });
+    const releaseFresh = quiz.holdNextQuizLoad();
+    try {
+      await user.click(within(reopened).getByRole("button", { name: "New question set" }));
+      expect(
+        await within(reopened).findByText("Preparing your Quiz questions…"),
+      ).toBeInTheDocument();
+      await user.click(within(reopened).getByRole("button", { name: "Cancel" }));
+    } finally {
+      releaseFresh();
+    }
+
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Review last results" })).toBeInTheDocument();
+    expect(screen.getByText("Question set 1")).toBeInTheDocument();
   });
 });

@@ -635,4 +635,95 @@ describe("Step workspace", () => {
       vi.useRealTimers();
     }
   });
+
+  it("animates the Step sub-tab layoutId indicator via __root.tsx LazyMotion when switching tabs", async () => {
+    installFakeProgressServer([progressFixture]);
+
+    const origRect = HTMLElement.prototype.getBoundingClientRect;
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      const parentTab = this.closest('[role="tab"]');
+      if (parentTab?.textContent?.includes("Study")) return new DOMRect(0, 40, 50, 2);
+      if (parentTab?.textContent?.includes("Notes")) return new DOMRect(100, 40, 60, 2);
+      return origRect.call(this);
+    });
+
+    try {
+      const { user } = await renderAppRoutes({
+        initialEntries: [`/paths/${PATH_ID}/steps/apprentice-ssrf`],
+        user: learner,
+      });
+
+      const notesTab = await screen.findByRole("tab", { name: "Notes" });
+      await user.click(notesTab);
+      await new Promise((resolve) => setTimeout(resolve, 40));
+
+      const indicator = notesTab.querySelector("span.border-accent") as HTMLElement | null;
+      expect(indicator).not.toBeNull();
+      expect(indicator?.style.transform ?? "").not.toBe("");
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
+
+  it("keeps an optimistically removed Resource hidden across refetches and round-trip Step navigation during the 5s Undo window", async () => {
+    const fake = installFakeProgressServer([progressFixture]);
+    const chapter1 = progressFixture.chapters[0];
+    const step1 = chapter1?.steps[0];
+    const step2 = chapter1?.steps[1];
+    const firstResource = step1?.resources[0];
+    if (!step1 || !step2 || !firstResource) {
+      throw new Error("Expected progressFixture chapter 1 to have two steps with a resource");
+    }
+
+    const { user, router } = await renderAppRoutes({
+      initialEntries: [`/paths/${PATH_ID}/steps/${step1.id}`],
+      user: learner,
+    });
+
+    expect(await screen.findByRole("heading", { level: 1, name: step1.title })).toBeInTheDocument();
+
+    await user.click(
+      screen.getByRole("button", {
+        name: new RegExp(`Remove.*${firstResource.title}`, "i"),
+      }),
+    );
+
+    expect(screen.queryByRole("link", { name: new RegExp(firstResource.title, "i") })).toBeNull();
+    expect(await screen.findByText(/Resource removed/i)).toBeInTheDocument();
+
+    // Trigger a refetch of Step 1 while DELETE is still deferred during the 5s Undo window
+    await user.click(screen.getByRole("button", { name: /Add Resource/i }));
+    await user.type(screen.getByLabelText(/^Title$/i), "Extra Guide");
+    await user.type(screen.getByLabelText(/^URL$/i), "https://example.com/guide");
+    await user.click(screen.getByRole("button", { name: /Save Resource/i }));
+    expect(await screen.findByRole("link", { name: /Extra Guide/i })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: new RegExp(firstResource.title, "i") })).toBeNull();
+
+    // Navigate away to Step 2 and back to Step 1 while Undo HUD is still open
+    fireEvent.keyDown(window, { key: "]" });
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe(`/paths/${PATH_ID}/steps/${step2.id}`);
+    });
+    expect(await screen.findByRole("heading", { level: 1, name: step2.title })).toBeInTheDocument();
+
+    fireEvent.keyDown(window, { key: "[" });
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe(`/paths/${PATH_ID}/steps/${step1.id}`);
+    });
+    expect(await screen.findByRole("heading", { level: 1, name: step1.title })).toBeInTheDocument();
+
+    // Removed Resource must stay hidden across remount + refetch while Undo window is active
+    expect(screen.queryByRole("link", { name: new RegExp(firstResource.title, "i") })).toBeNull();
+    expect(screen.getByText(/Resource removed/i)).toBeInTheDocument();
+    expect(fake.calls.filter((call) => call.method === "DELETE")).toHaveLength(0);
+
+    // Clicking Undo restores the Resource immediately without ever firing DELETE
+    await user.click(screen.getByRole("button", { name: /^Undo$/i }));
+    expect(
+      await screen.findByRole("link", { name: new RegExp(firstResource.title, "i") }),
+    ).toBeInTheDocument();
+    expect(fake.calls.filter((call) => call.method === "DELETE")).toHaveLength(0);
+  });
 });

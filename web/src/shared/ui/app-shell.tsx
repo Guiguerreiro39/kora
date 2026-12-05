@@ -3,7 +3,11 @@ import { Dialog as DialogPrimitive } from "radix-ui";
 import * as React from "react";
 import { useGetApiV1Paths } from "@/shared/api/generated/endpoints";
 import { formatWeekUnit } from "@/shared/lib/format";
-import { isEditableTarget, isQuickSwitcherShortcut } from "@/shared/lib/keyboard";
+import {
+  hasOpenModalDialog,
+  isEditableTarget,
+  isQuickSwitcherShortcut,
+} from "@/shared/lib/keyboard";
 import { cn } from "@/shared/lib/utils";
 import {
   Dialog,
@@ -143,18 +147,26 @@ export function AppShell({ children, className }: AppShellProps) {
       if (event.defaultPrevented || !isQuickSwitcherShortcut(event)) {
         return;
       }
+      if (quickSwitcherOpen) {
+        event.preventDefault();
+        setQuickSwitcherOpen(false);
+        return;
+      }
       if (isEditableTarget(event.target) || isEditableTarget(document.activeElement)) {
         return;
       }
+      if (hasOpenModalDialog()) {
+        return;
+      }
       event.preventDefault();
-      setQuickSwitcherOpen((open) => !open);
+      setQuickSwitcherOpen(true);
     }
 
     window.addEventListener("keydown", handleKeyDown);
     return () => {
       window.removeEventListener("keydown", handleKeyDown);
     };
-  }, []);
+  }, [quickSwitcherOpen]);
 
   const activePaths = pathList?.paths ?? [];
   const routePathId = params.pathId;
@@ -305,7 +317,7 @@ export function AppShell({ children, className }: AppShellProps) {
             )}
 
             <Link
-              activeOptions={{ exact: true }}
+              activeOptions={{ exact: true, includeSearch: false }}
               activeProps={{ "aria-current": "page" }}
               className="text-graphite hover:bg-rule hover:text-ink aria-[current=page]:text-ink mt-1 flex h-[34px] items-center gap-2 rounded-md px-2 text-sm font-medium no-underline"
               to="/new"
@@ -339,7 +351,7 @@ export function AppShell({ children, className }: AppShellProps) {
           ) : null}
 
           <Link
-            activeOptions={{ exact: true }}
+            activeOptions={{ exact: true, includeSearch: false }}
             activeProps={{ "aria-current": "page" }}
             className="text-graphite hover:bg-rule hover:text-ink aria-[current=page]:text-ink mt-auto flex h-[34px] items-center gap-3 rounded-md px-2 text-sm font-medium no-underline"
             to="/settings"
@@ -364,7 +376,7 @@ export function AppShell({ children, className }: AppShellProps) {
           {resolvedPathId ? (
             <>
               <Link
-                activeOptions={{ exact: true }}
+                activeOptions={{ exact: true, includeSearch: false }}
                 activeProps={{ "aria-current": "page" }}
                 className="text-pencil aria-[current=page]:text-ink flex min-h-[var(--hit)] flex-col items-center justify-center gap-[3px] text-xs font-medium no-underline"
                 params={{ pathId: resolvedPathId }}
@@ -378,7 +390,7 @@ export function AppShell({ children, className }: AppShellProps) {
                 )}
               </Link>
               <Link
-                activeOptions={{ exact: true }}
+                activeOptions={{ exact: true, includeSearch: false }}
                 activeProps={{ "aria-current": "page" }}
                 className="text-pencil aria-[current=page]:text-ink flex min-h-[var(--hit)] flex-col items-center justify-center gap-[3px] text-xs font-medium no-underline"
                 params={{ pathId: resolvedPathId }}
@@ -392,7 +404,7 @@ export function AppShell({ children, className }: AppShellProps) {
                 )}
               </Link>
               <Link
-                activeOptions={{ exact: true }}
+                activeOptions={{ exact: true, includeSearch: false }}
                 activeProps={{ "aria-current": "page" }}
                 className="text-pencil aria-[current=page]:text-ink flex min-h-[var(--hit)] flex-col items-center justify-center gap-[3px] text-xs font-medium no-underline"
                 params={{ pathId: resolvedPathId }}
@@ -409,7 +421,7 @@ export function AppShell({ children, className }: AppShellProps) {
           ) : (
             <>
               <Link
-                activeOptions={{ exact: true }}
+                activeOptions={{ exact: true, includeSearch: false }}
                 activeProps={{ "aria-current": "page" }}
                 className="text-pencil aria-[current=page]:text-ink flex min-h-[var(--hit)] flex-col items-center justify-center gap-[3px] text-xs font-medium no-underline"
                 to="/"
@@ -422,7 +434,7 @@ export function AppShell({ children, className }: AppShellProps) {
                 )}
               </Link>
               <Link
-                activeOptions={{ exact: true }}
+                activeOptions={{ exact: true, includeSearch: false }}
                 activeProps={{ "aria-current": "page" }}
                 className="text-pencil aria-[current=page]:text-ink flex min-h-[var(--hit)] flex-col items-center justify-center gap-[3px] text-xs font-medium no-underline"
                 to="/new"
@@ -437,7 +449,7 @@ export function AppShell({ children, className }: AppShellProps) {
             </>
           )}
           <Link
-            activeOptions={{ exact: true }}
+            activeOptions={{ exact: true, includeSearch: false }}
             activeProps={{ "aria-current": "page" }}
             className="text-pencil aria-[current=page]:text-ink flex min-h-[var(--hit)] flex-col items-center justify-center gap-[3px] text-xs font-medium no-underline"
             to="/settings"

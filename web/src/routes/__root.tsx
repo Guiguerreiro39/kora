@@ -1,6 +1,6 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { createRootRouteWithContext, HeadContent, Outlet, Scripts } from "@tanstack/react-router";
-import { domAnimation, LazyMotion, MotionConfig } from "motion/react";
+import { domMax, LazyMotion, MotionConfig } from "motion/react";
 import type { AppRuntime } from "@/app/runtime";
 import {
   APPEARANCE_INIT_SCRIPT,
@@ -62,7 +62,7 @@ function RootDocument() {
       </head>
       <body className="bg-paper text-ink min-h-screen font-sans antialiased">
         <MotionConfig reducedMotion="user">
-          <LazyMotion features={domAnimation}>
+          <LazyMotion features={domMax} strict>
             <Outlet />
           </LazyMotion>
         </MotionConfig>

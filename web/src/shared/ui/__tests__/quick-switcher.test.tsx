@@ -180,4 +180,43 @@ describe("Quick Switcher (⌘K / Ctrl+K) and keyboard shortcut guards", () => {
       editable.remove();
     }
   });
+
+  it("toggles Quick Switcher closed on a second ⌘K / Ctrl+K from its search input and refuses to open over blocking dialogs", async () => {
+    installFakeProgressServer([progressFixture, rustPathFixture]);
+
+    const { user } = await renderAppRoutes({
+      initialEntries: ["/paths/path-appsec"],
+      user: learner,
+    });
+
+    expect(await screen.findByRole("heading", { name: "Learn the attacks" })).toBeInTheDocument();
+
+    // Open with Cmd+K -> search input gets focus -> pressing Cmd+K again closes Quick Switcher
+    fireEvent.keyDown(window, { key: "k", metaKey: true });
+    const searchInput = await screen.findByRole("combobox", { name: /jump to/i });
+    expect(document.activeElement).toBe(searchInput);
+
+    fireEvent.keyDown(searchInput, { key: "k", metaKey: true, bubbles: true });
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog", { name: /quick switcher/i })).not.toBeInTheDocument();
+    });
+
+    // Also works with Ctrl+K toggle
+    fireEvent.keyDown(window, { key: "k", ctrlKey: true });
+    const reopenedInput = await screen.findByRole("combobox", { name: /jump to/i });
+    fireEvent.keyDown(reopenedInput, { key: "k", ctrlKey: true, bubbles: true });
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog", { name: /quick switcher/i })).not.toBeInTheDocument();
+    });
+
+    // Opening Delete Path AlertDialog blocks Cmd+K / Ctrl+K from stacking Quick Switcher on top
+    await user.click(screen.getByRole("button", { name: "Path actions" }));
+    await user.click(await screen.findByRole("menuitem", { name: /Delete Path/i }));
+    expect(await screen.findByRole("alertdialog")).toBeInTheDocument();
+
+    fireEvent.keyDown(window, { key: "k", metaKey: true });
+    fireEvent.keyDown(window, { key: "k", ctrlKey: true });
+    expect(screen.queryByRole("dialog", { name: /quick switcher/i })).not.toBeInTheDocument();
+    expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+  });
 });

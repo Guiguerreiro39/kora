@@ -13,6 +13,7 @@ import type { QuizQuestionView } from "@/shared/api/generated/models/quizQuestio
 import type { QuizView } from "@/shared/api/generated/models/quizView";
 import type { StepNavigationLink } from "@/shared/api/generated/models/stepNavigationLink";
 import type { StepView } from "@/shared/api/generated/models/stepView";
+import { isEditableTarget, isTopmostModalDialog } from "@/shared/lib/keyboard";
 import { cn } from "@/shared/lib/utils";
 import { Button } from "@/shared/ui/button";
 import {
@@ -471,6 +472,16 @@ export interface StepQuizSheetProps {
   onContinueToNextStep: () => void;
 }
 
+function isQuizChoiceInput(target: EventTarget | null, container: Element | null): boolean {
+  if (!(target instanceof HTMLInputElement)) {
+    return false;
+  }
+  if (target.type !== "radio" && target.type !== "checkbox") {
+    return false;
+  }
+  return container?.contains(target) ?? false;
+}
+
 export function StepQuizSheet({
   step,
   isPractice,
@@ -479,6 +490,7 @@ export function StepQuizSheet({
   onContinueToNextStep,
 }: StepQuizSheetProps) {
   const shouldReduceMotion = useReducedMotion();
+  const contentRef = React.useRef<HTMLDivElement>(null);
   const {
     quiz,
     answers,
@@ -511,6 +523,19 @@ export function StepQuizSheet({
         event.ctrlKey ||
         event.altKey
       ) {
+        return;
+      }
+
+      if (!isTopmostModalDialog(contentRef.current)) {
+        return;
+      }
+
+      const targetIsEditable =
+        isEditableTarget(event.target) && !isQuizChoiceInput(event.target, contentRef.current);
+      const activeIsEditable =
+        isEditableTarget(document.activeElement) &&
+        !isQuizChoiceInput(document.activeElement, contentRef.current);
+      if (targetIsEditable || activeIsEditable) {
         return;
       }
 
@@ -573,7 +598,7 @@ export function StepQuizSheet({
       }}
       open={isOpen}
     >
-      <DialogContent closeLabel="Close Quiz" variant="sheet">
+      <DialogContent closeLabel="Close Quiz" ref={contentRef} variant="sheet">
         <DialogHeader>
           <DialogTitle>{showPracticeTitle ? "Practice Quiz" : "Step Quiz"}</DialogTitle>
           <DialogDescription>{step.title}</DialogDescription>
