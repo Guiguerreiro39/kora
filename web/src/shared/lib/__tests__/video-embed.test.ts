@@ -13,6 +13,7 @@ describe("parseVideoEmbed", () => {
       `https://youtu.be/${validId}`,
       `https://www.youtube.com/shorts/${validId}`,
       `https://www.youtube.com/embed/${validId}`,
+      `https://www.youtube.com/live/${validId}`,
       `https://www.youtube-nocookie.com/embed/${validId}`,
     ])("parses valid YouTube URL %s into a youtube-nocookie embed", (url) => {
       const result = parseVideoEmbed(url);
@@ -122,6 +123,7 @@ describe("parseVideoEmbed", () => {
       [`https://youtu.be/${validId}?t=1m30s`, 90],
       [`https://www.youtube.com/watch?v=${validId}&t=1h2m3s`, 3723],
       [`https://www.youtube.com/embed/${validId}?start=45`, 45],
+      [`https://www.youtube.com/live/${validId}?t=1m30s`, 90],
       [`https://www.youtube.com/watch?v=${validId}#t=2m10s`, 130],
     ])("parses YouTube timestamp %s -> start=%i", (url, expectedSeconds) => {
       const result = parseVideoEmbed(url);

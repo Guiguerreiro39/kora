@@ -623,15 +623,27 @@ export function createIntakeService(deps: IntakeServiceDeps) {
   const staleGenerationMs = deps.staleGenerationMs ?? DEFAULT_STALE_GENERATION_MS;
   const now = deps.now ?? (() => new Date());
 
-  async function recoverLearnerStaleIfNeeded(learnerId?: string): Promise<number> {
+  async function recoverLearnerStaleIfNeeded(learnerId?: string): Promise<string[]> {
     const current = now();
     const staleBefore = new Date(current.getTime() - staleGenerationMs);
-    return deps.intakeRepository.recoverStaleGenerations({
+    const recoveredIds = await deps.intakeRepository.recoverStaleGenerations({
       learnerId,
       staleBefore,
       errorMessage: STALE_GENERATION_ERROR_MESSAGE,
       now: current,
     });
+    const abortedEntries: ActiveIntakeGeneration[] = [];
+    for (const id of recoveredIds) {
+      const entry = registry.abort(id, "stale");
+      if (entry) {
+        await entry.releaseQuotaOnce();
+        abortedEntries.push(entry);
+      }
+    }
+    if (abortedEntries.length > 0) {
+      await Promise.allSettled(abortedEntries.map(entry => entry.promise));
+    }
+    return recoveredIds;
   }
 
   function isRecordStale(record: IntakeRecord): boolean {
@@ -665,8 +677,8 @@ export function createIntakeService(deps: IntakeServiceDeps) {
   async function requireActiveAndIdleIntake(learnerId: string, intakeId: string): Promise<IntakeRecord> {
     let existing = await requireActiveIntake(learnerId, intakeId);
     if (isRecordStale(existing)) {
-      const recovered = await recoverLearnerStaleIfNeeded(learnerId);
-      if (recovered > 0) {
+      const recoveredIds = await recoverLearnerStaleIfNeeded(learnerId);
+      if (recoveredIds.length > 0) {
         existing = await requireActiveIntake(learnerId, intakeId);
       }
     }
@@ -713,68 +725,74 @@ export function createIntakeService(deps: IntakeServiceDeps) {
       let bestCandidate: VerifiedDraftCandidate | null = null;
       let retryFeedback: string | undefined;
 
-      for (let attempt = 1; attempt <= MAX_GENERATION_ATTEMPTS; attempt += 1) {
-        if (controller.signal.aborted) {
-          break;
-        }
-
-        if (attempt > 1) {
-          await deps.intakeRepository.updateGenerationAttempt(intake.id, attempt);
-        }
-
-        const timeoutController = new AbortController();
-        const timeoutTimer = setTimeout(() => {
-          timeoutController.abort(new DOMException("Draft Path generation attempt timed out", "TimeoutError"));
-        }, perAttemptTimeoutMs);
-        const attemptSignal = AbortSignal.any([controller.signal, timeoutController.signal]);
-
-        try {
-          const verified = await raceWithAbort(
-            (async () => {
-              const rawDraft = await deps.ai.generateDraftPath({
-                topic: intake.topic,
-                messages: intake.messages.map(m => ({ role: m.role, content: m.content })),
-                existingDraft: intake.draftPath,
-                instruction,
-                retryFeedback,
-                signal: attemptSignal,
-              });
-              return verifyAndValidateDraftPath(rawDraft, deps.urlReachability, attemptSignal);
-            })(),
-            attemptSignal,
-          );
-
+      try {
+        for (let attempt = 1; attempt <= MAX_GENERATION_ATTEMPTS; attempt += 1) {
           if (controller.signal.aborted) {
-            await releaseQuotaOnce();
-            return;
-          }
-
-          if (isBetterDraftCandidate(verified, bestCandidate)) {
-            bestCandidate = verified;
-          }
-
-          if (attempt < MAX_GENERATION_ATTEMPTS && hasVerificationQualityFailure(verified)) {
-            retryFeedback = buildVerificationRetryFeedback(verified);
-            continue;
-          }
-
-          await saveDraftAndSettleQuota(bestCandidate?.draftPath ?? verified.draftPath);
-          return;
-        }
-        catch (err) {
-          lastErr = err;
-          if (!isRetryableGenerationError(err, controller.signal)) {
             break;
           }
+
+          if (attempt > 1) {
+            await deps.intakeRepository.updateGenerationAttempt(intake.id, attempt);
+          }
+
+          const timeoutController = new AbortController();
+          const timeoutTimer = setTimeout(() => {
+            timeoutController.abort(new DOMException("Draft Path generation attempt timed out", "TimeoutError"));
+          }, perAttemptTimeoutMs);
+          const attemptSignal = AbortSignal.any([controller.signal, timeoutController.signal]);
+
+          try {
+            const verified = await raceWithAbort(
+              (async () => {
+                const rawDraft = await deps.ai.generateDraftPath({
+                  topic: intake.topic,
+                  messages: intake.messages.map(m => ({ role: m.role, content: m.content })),
+                  existingDraft: intake.draftPath,
+                  instruction,
+                  retryFeedback,
+                  signal: attemptSignal,
+                });
+                return verifyAndValidateDraftPath(rawDraft, deps.urlReachability, attemptSignal);
+              })(),
+              attemptSignal,
+            );
+
+            if (controller.signal.aborted) {
+              await releaseQuotaOnce();
+              return;
+            }
+
+            if (isBetterDraftCandidate(verified, bestCandidate)) {
+              bestCandidate = verified;
+            }
+
+            if (attempt < MAX_GENERATION_ATTEMPTS && hasVerificationQualityFailure(verified)) {
+              retryFeedback = buildVerificationRetryFeedback(verified);
+              continue;
+            }
+
+            await saveDraftAndSettleQuota(bestCandidate?.draftPath ?? verified.draftPath);
+            return;
+          }
+          catch (err) {
+            lastErr = err;
+            if (!isRetryableGenerationError(err, controller.signal)) {
+              break;
+            }
+          }
+          finally {
+            clearTimeout(timeoutTimer);
+          }
         }
-        finally {
-          clearTimeout(timeoutTimer);
+
+        if (!controller.signal.aborted && bestCandidate) {
+          await saveDraftAndSettleQuota(bestCandidate.draftPath);
+          return;
         }
       }
-
-      if (!controller.signal.aborted && bestCandidate) {
-        await saveDraftAndSettleQuota(bestCandidate.draftPath);
-        return;
+      catch (err) {
+        lastErr = err;
+        deps.logger?.error({ err, intakeId: intake.id }, "Unexpected Draft Path generation persistence failure");
       }
 
       await releaseQuotaOnce();
@@ -806,9 +824,14 @@ export function createIntakeService(deps: IntakeServiceDeps) {
       promise: Promise.resolve(),
     };
 
-    const jobPromise = run().finally(() => {
-      registry.delete(intake.id, entry);
-    });
+    const jobPromise = run()
+      .catch(async (err) => {
+        deps.logger?.error({ err, intakeId: intake.id }, "Unhandled error in Draft Path background generation");
+        await releaseQuotaOnce();
+      })
+      .finally(() => {
+        registry.delete(intake.id, entry);
+      });
     entry.promise = jobPromise;
     registry.abort(intake.id, "superseded");
     registry.register(entry);
@@ -851,6 +874,16 @@ export function createIntakeService(deps: IntakeServiceDeps) {
         );
       }
 
+      if (started.status !== "in_progress" || started.generationStatus !== "generating") {
+        await requireActiveAndIdleIntake(learnerId, intakeId);
+        throw new ConflictError(
+          "Draft Path generation could not be started because the Intake state changed.",
+          {
+            code: started.status !== "in_progress" ? "INTAKE_NOT_ACTIVE" : "GENERATION_IN_PROGRESS",
+          },
+        );
+      }
+
       startBackgroundGeneration(started, reservation, options.instruction);
       return serializeIntake(started);
     }
@@ -865,10 +898,10 @@ export function createIntakeService(deps: IntakeServiceDeps) {
   return {
     shutdown: () => registry.shutdown(),
     drain: () => registry.shutdown(),
-    recoverOrphanedGenerations: () => deps.intakeRepository.recoverStaleGenerations({
+    recoverOrphanedGenerations: async () => (await deps.intakeRepository.recoverStaleGenerations({
       errorMessage: "Draft Path generation was interrupted by a server restart. Please retry.",
       now: now(),
-    }),
+    })).length,
 
     async createIntake(
       learnerId: string,
@@ -907,9 +940,8 @@ export function createIntakeService(deps: IntakeServiceDeps) {
     async getIntake(learnerId: string, intakeId: string): Promise<IntakeView> {
       let record = await requireOwnedIntake(learnerId, intakeId);
       if (isRecordStale(record)) {
-        const recovered = await recoverLearnerStaleIfNeeded(learnerId);
-        if (recovered > 0) {
-          registry.abort(record.id, "stale");
+        const recoveredIds = await recoverLearnerStaleIfNeeded(learnerId);
+        if (recoveredIds.length > 0) {
           record = await requireOwnedIntake(learnerId, intakeId);
         }
       }

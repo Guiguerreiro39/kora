@@ -1030,9 +1030,11 @@ describe("paths and completions API", () => {
     // 2. Video URLs auto-tag kind="video" when omitted
     for (const videoUrl of [
       "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+      "https://www.youtube.com/watch/?v=dQw4w9WgXcQ",
       "https://youtu.be/dQw4w9WgXcQ",
       "https://www.youtube.com/shorts/abc123XYZ",
       "https://www.youtube.com/embed/abc123XYZ",
+      "https://www.youtube.com/live/abc123XYZ",
       "https://vimeo.com/123456789",
     ]) {
       const videoRes = await ctx.app.request(`/api/v1/steps/${stepId}/resources`, {

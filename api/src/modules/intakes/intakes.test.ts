@@ -2321,4 +2321,236 @@ describe("intakes and AI Quotas API", () => {
       await t.cleanup();
     }
   });
+
+  it("rejects with 409 INTAKE_NOT_ACTIVE, releases quota, and does not run AI when discard races with startGeneration", async () => {
+    let aiCallsOnDiscarded = 0;
+    const fakeAi = createFakeAiAdapter();
+    const ai = {
+      ...fakeAi,
+      async generateDraftPath(input: Parameters<typeof fakeAi.generateDraftPath>[0]) {
+        aiCallsOnDiscarded += 1;
+        return fakeAi.generateDraftPath(input);
+      },
+    };
+
+    const t = await createTestApp({ AI_QUOTA_DRAFT_PATH_LIMIT: 1 }, { ai });
+    try {
+      const alice = await t.seedUser({ email: "race-discard-start@example.com" });
+
+      let triggerConcurrentDiscard!: () => Promise<void>;
+      const origStart = t.container.intakeRepository.startGeneration.bind(t.container.intakeRepository);
+
+      const raceApp = (await import("@/app")).createApp({
+        ...t.container,
+        ai,
+        intakeRepository: {
+          ...t.container.intakeRepository,
+          async startGeneration(input) {
+            const started = await origStart(input);
+            if (started) {
+              await triggerConcurrentDiscard();
+              return t.container.intakeRepository.findByIdForLearner(input.learnerId, input.intakeId);
+            }
+            return started;
+          },
+        },
+      });
+
+      const created = await (await raceApp.request("/api/v1/intakes", {
+        method: "POST",
+        headers: { ...alice.cookieHeaders, "content-type": "application/json" },
+        body: JSON.stringify({ topic: "Race Topic" }),
+      })).json() as { id: string };
+
+      triggerConcurrentDiscard = async () => {
+        const discRes = await raceApp.request(`/api/v1/intakes/${created.id}/discard`, {
+          method: "POST",
+          headers: alice.cookieHeaders,
+        });
+        expect(discRes.status).toBe(200);
+        expect((await discRes.json()).status).toBe("discarded");
+      };
+
+      const genRes = await raceApp.request(`/api/v1/intakes/${created.id}/generate`, {
+        method: "POST",
+        headers: alice.cookieHeaders,
+      });
+
+      await new Promise(resolve => setTimeout(resolve, 40));
+
+      expect(genRes.status).toBe(409);
+      const errBody = await genRes.json() as { error: { code: string } };
+      expect(errBody.error.code).toBe("INTAKE_NOT_ACTIVE");
+      expect(aiCallsOnDiscarded).toBe(0);
+
+      const quotas = await (await raceApp.request("/api/v1/ai/quotas", {
+        headers: alice.cookieHeaders,
+      })).json() as { quotas: Array<{ operation: string; used: number }> };
+      expect(quotas.quotas.find(q => q.operation === "draft_path")?.used).toBe(0);
+    }
+    finally {
+      await t.cleanup();
+    }
+  });
+
+  it("catches completeGeneration and updateGenerationAttempt persistence errors without unhandledRejection, releases quota, and marks failed", async () => {
+    const t = await createTestApp({ AI_QUOTA_DRAFT_PATH_LIMIT: 2 });
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown) => {
+      unhandled.push(reason);
+    };
+    process.on("unhandledRejection", onUnhandled);
+
+    try {
+      const alice = await t.seedUser({ email: "persistence-error@example.com" });
+
+      // Case 1: completeGeneration throws SQLITE_BUSY
+      const brokenCompleteApp = (await import("@/app")).createApp({
+        ...t.container,
+        intakeRepository: {
+          ...t.container.intakeRepository,
+          async completeGeneration() {
+            throw new Error("SQLITE_BUSY: database is locked");
+          },
+        },
+      });
+
+      const created1 = await (await brokenCompleteApp.request("/api/v1/intakes", {
+        method: "POST",
+        headers: { ...alice.cookieHeaders, "content-type": "application/json" },
+        body: JSON.stringify({ topic: "Complete Busy" }),
+      })).json() as { id: string };
+
+      const gen1 = await brokenCompleteApp.request(`/api/v1/intakes/${created1.id}/generate`, {
+        method: "POST",
+        headers: alice.cookieHeaders,
+      });
+      expect(gen1.status).toBe(202);
+
+      const settled1 = await waitForGeneration(brokenCompleteApp, alice.cookieHeaders, created1.id);
+      expect(settled1.generationStatus).toBe("failed");
+      expect(settled1.generationError).toBeTruthy();
+
+      // Case 2: updateGenerationAttempt throws on attempt 2
+      let firstAttempt = true;
+      const flakyAi = {
+        ...createFakeAiAdapter(),
+        async generateDraftPath(input: Parameters<ReturnType<typeof createFakeAiAdapter>["generateDraftPath"]>[0]) {
+          if (firstAttempt) {
+            firstAttempt = false;
+            throw new ServiceUnavailableError("Temporary AI outage");
+          }
+          return createFakeAiAdapter().generateDraftPath(input);
+        },
+      };
+
+      const brokenAttemptApp = (await import("@/app")).createApp({
+        ...t.container,
+        ai: flakyAi,
+        intakeRepository: {
+          ...t.container.intakeRepository,
+          async updateGenerationAttempt() {
+            throw new Error("SQLITE_BUSY: attempt update failed");
+          },
+        },
+      });
+
+      const created2 = await (await brokenAttemptApp.request("/api/v1/intakes", {
+        method: "POST",
+        headers: { ...alice.cookieHeaders, "content-type": "application/json" },
+        body: JSON.stringify({ topic: "Attempt Busy" }),
+      })).json() as { id: string };
+
+      const gen2 = await brokenAttemptApp.request(`/api/v1/intakes/${created2.id}/generate`, {
+        method: "POST",
+        headers: alice.cookieHeaders,
+      });
+      expect(gen2.status).toBe(202);
+
+      const settled2 = await waitForGeneration(brokenAttemptApp, alice.cookieHeaders, created2.id);
+      expect(settled2.generationStatus).toBe("failed");
+      expect(settled2.generationError).toBeTruthy();
+
+      await new Promise(resolve => setTimeout(resolve, 20));
+      expect(unhandled).toHaveLength(0);
+
+      const quotas = await (await t.app.request("/api/v1/ai/quotas", {
+        headers: alice.cookieHeaders,
+      })).json() as { quotas: Array<{ operation: string; used: number }> };
+      expect(quotas.quotas.find(q => q.operation === "draft_path")?.used).toBe(0);
+    }
+    finally {
+      process.off("unhandledRejection", onUnhandled);
+      await t.cleanup();
+    }
+  });
+
+  it("aborts orphaned in-process jobs and releases quota when GET /api/v1/intakes recovers stale generations", async () => {
+    let currentTimeMs = Date.UTC(2026, 11, 5, 12, 0, 0);
+    let aborted = false;
+    let releaseAi!: () => void;
+
+    const fakeAi = createFakeAiAdapter();
+    const slowAi = {
+      ...fakeAi,
+      async generateDraftPath(input: Parameters<typeof fakeAi.generateDraftPath>[0]) {
+        await new Promise<void>((resolve) => {
+          releaseAi = resolve;
+          input.signal?.addEventListener("abort", () => {
+            aborted = true;
+            resolve();
+          }, { once: true });
+        });
+        return fakeAi.generateDraftPath(input);
+      },
+    };
+
+    const t = await createTestApp(
+      { AI_QUOTA_DRAFT_PATH_LIMIT: 1 },
+      {
+        ai: slowAi,
+        intakeGenerationOptions: {
+          staleGenerationMs: 1000,
+          now: () => new Date(currentTimeMs),
+        },
+      },
+    );
+
+    try {
+      const alice = await t.seedUser({ email: "list-stale-abort@example.com" });
+      const created = await (await t.app.request("/api/v1/intakes", {
+        method: "POST",
+        headers: { ...alice.cookieHeaders, "content-type": "application/json" },
+        body: JSON.stringify({ topic: "List Stale Abort" }),
+      })).json() as { id: string };
+
+      expect((await t.app.request(`/api/v1/intakes/${created.id}/generate`, {
+        method: "POST",
+        headers: alice.cookieHeaders,
+      })).status).toBe(202);
+
+      expect(t.container.intakeGenerationRegistry.size()).toBe(1);
+
+      currentTimeMs += 2000;
+
+      const listRes = await t.app.request("/api/v1/intakes", {
+        headers: alice.cookieHeaders,
+      });
+      expect(listRes.status).toBe(200);
+      const listBody = await listRes.json() as { intakes: Array<{ id: string; generationStatus: string }> };
+      expect(listBody.intakes[0]?.generationStatus).toBe("failed");
+
+      expect(aborted).toBe(true);
+      expect(t.container.intakeGenerationRegistry.size()).toBe(0);
+
+      const quotas = await (await t.app.request("/api/v1/ai/quotas", {
+        headers: alice.cookieHeaders,
+      })).json() as { quotas: Array<{ operation: string; used: number }> };
+      expect(quotas.quotas.find(q => q.operation === "draft_path")?.used).toBe(0);
+    }
+    finally {
+      releaseAi?.();
+      await t.cleanup();
+    }
+  });
 });

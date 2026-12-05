@@ -1025,4 +1025,59 @@ describe("Step workspace", () => {
     expect(unsupportedLink).toHaveAttribute("href", "https://videos.example.com/talks/ssrf.mp4");
     expect(unsupportedLink).toHaveTextContent("Video");
   });
+
+  it("renders click-to-load YouTube player for youtube.com/live/<ID> URLs with start timestamp", async () => {
+    const withLiveVideo = {
+      ...progressFixture,
+      chapters: progressFixture.chapters.map((chapter) =>
+        chapter.id !== "ch-learn-attacks"
+          ? chapter
+          : {
+              ...chapter,
+              steps: chapter.steps.map((step) =>
+                step.id !== "apprentice-ssrf"
+                  ? step
+                  : {
+                      ...step,
+                      resources: [
+                        {
+                          id: "res-yt-live",
+                          orderIndex: 0,
+                          title: "SSRF Live Workshop",
+                          url: "https://www.youtube.com/live/dQw4w9WgXcQ?t=1m30s",
+                          kind: "video",
+                          domain: "www.youtube.com",
+                          ogImageUrl: "https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg",
+                        },
+                      ],
+                    },
+              ),
+            },
+      ),
+    };
+
+    installFakeProgressServer([withLiveVideo]);
+    mswServer.use(
+      http.get(
+        "https://www.youtube-nocookie.com/embed/*",
+        () => new HttpResponse("<html></html>", { headers: { "Content-Type": "text/html" } }),
+      ),
+    );
+    const { user } = await renderAppRoutes({
+      initialEntries: [`/paths/${PATH_ID}/steps/apprentice-ssrf`],
+      user: learner,
+    });
+
+    const playButton = await screen.findByRole("button", {
+      name: "Play video: SSRF Live Workshop",
+    });
+    await user.click(playButton);
+
+    const iframe = document.querySelector("iframe");
+    expect(iframe).not.toBeNull();
+    expect(iframe).toHaveAttribute(
+      "src",
+      "https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ?rel=0&autoplay=1&start=90",
+    );
+  });
 });

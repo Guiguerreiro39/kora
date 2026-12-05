@@ -2801,4 +2801,338 @@ describe("Async Draft Path polling and failure recovery on /new", () => {
     ).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: /start path/i })).toBeEnabled();
   });
+
+  it("clears Stage 1 errorMessage and transient UI state when navigating directly from /new to /new?intakeId=B", async () => {
+    const intakeB = {
+      id: "intake-b-stage1-leak",
+      topic: "Rust Async Internals",
+      status: "in_progress" as const,
+      draftPath: null,
+      generationStatus: "idle" as const,
+      generationAttempts: 0,
+      generationError: null,
+      generationStartedAt: null,
+      messages: [
+        {
+          id: "m-b-0",
+          role: "assistant" as const,
+          content: "What async runtime do you use in Rust?",
+          orderIndex: 0,
+          createdAt: "2026-12-05T10:05:00.000Z",
+        },
+      ],
+      createdAt: "2026-12-05T10:05:00.000Z",
+      updatedAt: "2026-12-05T10:05:00.000Z",
+    };
+
+    registerAllOrigins("get", "/api/v1/intakes", async () =>
+      HttpResponse.json({
+        intakes: [
+          {
+            id: intakeB.id,
+            topic: intakeB.topic,
+            status: "in_progress",
+            messageCount: 1,
+            hasDraftPath: false,
+            draftPathTitle: null,
+            generationStatus: "failed",
+            generationAttempts: 1,
+            generationError: "Draft B failed earlier",
+            generationStartedAt: null,
+            createdAt: intakeB.createdAt,
+            updatedAt: intakeB.updatedAt,
+          },
+        ],
+      }),
+    );
+    registerAllOrigins("get", `/api/v1/intakes/${intakeB.id}`, async () =>
+      HttpResponse.json(intakeB),
+    );
+    registerAllOrigins("post", "/api/v1/intakes", async () =>
+      honoErrorResponse(429, "AI_QUOTA_EXCEEDED", "Stage 1 AI quota reached"),
+    );
+
+    const { user, router } = await renderAppRoutes({
+      initialEntries: ["/new"],
+      user: learner,
+    });
+
+    await user.type(await screen.findByLabelText(/what do you want to learn/i), "Distributed SQL");
+    await user.click(screen.getByRole("button", { name: "Start Intake" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Stage 1 AI quota reached");
+
+    const sidebarDraftB = await screen.findByRole("link", { name: /Rust Async Internals/i });
+    await user.click(sidebarDraftB);
+
+    await waitFor(() => {
+      expect(router.state.location.search).toEqual({ intakeId: intakeB.id });
+    });
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Intake: Rust Async Internals" }),
+    ).toBeInTheDocument();
+
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("scopes in-flight POST /generate and POST /start mutations to their target intakeId across ?intakeId=A -> ?intakeId=B navigation", async () => {
+    let generateAResolved = false;
+    let resolveGenerateA!: () => void;
+    const generateGateA = new Promise<void>((resolve) => {
+      resolveGenerateA = resolve;
+    });
+
+    let resolveStartA!: () => void;
+    const startGateA = new Promise<void>((resolve) => {
+      resolveStartA = resolve;
+    });
+
+    const intakeA = {
+      id: "intake-race-a",
+      topic: "Kubernetes Security",
+      status: "in_progress" as const,
+      draftPath: null,
+      generationStatus: "idle" as const,
+      generationAttempts: 0,
+      generationError: null,
+      generationStartedAt: null,
+      messages: [
+        {
+          id: "m-ra-0",
+          role: "assistant" as const,
+          content: "Tell me about your Kubernetes clusters.",
+          orderIndex: 0,
+          createdAt: "2026-12-05T10:00:00.000Z",
+        },
+      ],
+      createdAt: "2026-12-05T10:00:00.000Z",
+      updatedAt: "2026-12-05T10:00:00.000Z",
+    };
+
+    const intakeB = {
+      id: "intake-race-b",
+      topic: "Rust Async Internals",
+      status: "in_progress" as const,
+      draftPath: null,
+      generationStatus: "idle" as const,
+      generationAttempts: 0,
+      generationError: null,
+      generationStartedAt: null,
+      messages: [
+        {
+          id: "m-rb-0",
+          role: "assistant" as const,
+          content: "What async runtime do you use in Rust?",
+          orderIndex: 0,
+          createdAt: "2026-12-05T10:05:00.000Z",
+        },
+      ],
+      createdAt: "2026-12-05T10:05:00.000Z",
+      updatedAt: "2026-12-05T10:05:00.000Z",
+    };
+
+    const intakeC = {
+      id: "intake-race-c",
+      topic: "Distributed Tracing",
+      status: "in_progress" as const,
+      draftPath: sampleDraftPath,
+      generationStatus: "idle" as const,
+      generationAttempts: 1,
+      generationError: null,
+      generationStartedAt: null,
+      messages: [
+        {
+          id: "m-rc-0",
+          role: "assistant" as const,
+          content: "Here is your Distributed Tracing Draft Path.",
+          orderIndex: 0,
+          createdAt: "2026-12-05T10:06:00.000Z",
+        },
+      ],
+      createdAt: "2026-12-05T10:06:00.000Z",
+      updatedAt: "2026-12-05T10:06:00.000Z",
+    };
+
+    const intakesList = {
+      intakes: [
+        {
+          id: intakeA.id,
+          topic: intakeA.topic,
+          status: "in_progress" as const,
+          messageCount: 1,
+          hasDraftPath: false,
+          draftPathTitle: null,
+          generationStatus: "idle" as const,
+          generationAttempts: 0,
+          generationError: null,
+          generationStartedAt: null,
+          createdAt: intakeA.createdAt,
+          updatedAt: intakeA.updatedAt,
+        },
+        {
+          id: intakeB.id,
+          topic: intakeB.topic,
+          status: "in_progress" as const,
+          messageCount: 1,
+          hasDraftPath: false,
+          draftPathTitle: null,
+          generationStatus: "failed" as const,
+          generationAttempts: 1,
+          generationError: "Previous failure on B",
+          generationStartedAt: null,
+          createdAt: intakeB.createdAt,
+          updatedAt: intakeB.updatedAt,
+        },
+        {
+          id: intakeC.id,
+          topic: intakeC.topic,
+          status: "in_progress" as const,
+          messageCount: 1,
+          hasDraftPath: true,
+          draftPathTitle: sampleDraftPath.title,
+          generationStatus: "idle" as const,
+          generationAttempts: 1,
+          generationError: null,
+          generationStartedAt: null,
+          createdAt: intakeC.createdAt,
+          updatedAt: intakeC.updatedAt,
+        },
+      ],
+    };
+
+    registerAllOrigins("get", "/api/v1/intakes", async () =>
+      HttpResponse.json({
+        intakes: intakesList.intakes.map((item) =>
+          item.id === intakeA.id && generateAResolved
+            ? {
+                ...item,
+                generationStatus: "generating" as const,
+                generationAttempts: 1,
+                generationStartedAt: "2026-12-05T10:10:00.000Z",
+              }
+            : item,
+        ),
+      }),
+    );
+    registerAllOrigins("get", `/api/v1/intakes/${intakeA.id}`, async () =>
+      HttpResponse.json(
+        generateAResolved
+          ? {
+              ...intakeA,
+              generationStatus: "generating",
+              generationAttempts: 1,
+              generationStartedAt: "2026-12-05T10:10:00.000Z",
+            }
+          : intakeA,
+      ),
+    );
+    registerAllOrigins("get", `/api/v1/intakes/${intakeB.id}`, async () =>
+      HttpResponse.json(intakeB),
+    );
+    registerAllOrigins("get", `/api/v1/intakes/${intakeC.id}`, async () =>
+      HttpResponse.json(intakeC),
+    );
+    registerAllOrigins("post", `/api/v1/intakes/${intakeA.id}/generate`, async () => {
+      await generateGateA;
+      generateAResolved = true;
+      return HttpResponse.json(
+        {
+          ...intakeA,
+          generationStatus: "generating",
+          generationAttempts: 1,
+          generationStartedAt: "2026-12-05T10:10:00.000Z",
+        },
+        { status: 202 },
+      );
+    });
+    registerAllOrigins("post", `/api/v1/intakes/${intakeC.id}/start`, async () => {
+      await startGateA;
+      return HttpResponse.json(
+        {
+          pathId: "path-race-c",
+          intakeId: intakeC.id,
+          title: sampleDraftPath.title,
+          description: sampleDraftPath.description,
+        },
+        { status: 201 },
+      );
+    });
+
+    const { user, router } = await renderAppRoutes({
+      initialEntries: [`/new?intakeId=${intakeA.id}`],
+      user: learner,
+    });
+
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Intake: Kubernetes Security" }),
+    ).toBeInTheDocument();
+
+    // 1. Start POST /intake-race-a/generate while on Intake A
+    await user.click(screen.getByRole("button", { name: "Generate Draft Path" }));
+
+    // Switch directly to Intake B via sidebar Draft Paths link while A's generate is in flight
+    const sidebarDraftB = await screen.findByRole("link", { name: /Rust Async Internals/i });
+    await user.click(sidebarDraftB);
+
+    await waitFor(() => {
+      expect(router.state.location.search).toEqual({ intakeId: intakeB.id });
+    });
+
+    // While A's generate is STILL pending, Intake B renders its Clarify chat (not A's generating view) and enabled actions
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Intake: Rust Async Internals" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Building your Draft Path/i)).not.toBeInTheDocument();
+    expect(screen.getByText("What async runtime do you use in Rust?")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Generate Draft Path" })).toBeEnabled();
+
+    // Resolve Intake A's in-flight POST /generate -> Intake B must stay intact
+    await act(async () => {
+      resolveGenerateA();
+    });
+
+    await waitFor(() => {
+      expect(screen.queryByText(/Building your Draft Path/i)).not.toBeInTheDocument();
+      expect(
+        screen.getByRole("heading", { level: 1, name: "Intake: Rust Async Internals" }),
+      ).toBeInTheDocument();
+      expect(screen.getByText("What async runtime do you use in Rust?")).toBeInTheDocument();
+    });
+
+    // 2. Now test in-flight POST /start on Intake C -> switch to Intake B -> resolve Start C -> B must stay mounted
+    const sidebarDraftC = await screen.findByRole("link", { name: /Distributed Tracing/i });
+    await user.click(sidebarDraftC);
+
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Intake: Distributed Tracing" }),
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Start Path" }));
+
+    await user.click(await screen.findByRole("link", { name: /Rust Async Internals/i }));
+    await waitFor(() => {
+      expect(router.state.location.search).toEqual({ intakeId: intakeB.id });
+    });
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Intake: Rust Async Internals" }),
+    ).toBeInTheDocument();
+
+    await act(async () => {
+      resolveStartA();
+      await new Promise((resolve) => setTimeout(resolve, 30));
+    });
+
+    expect(router.state.location.pathname).toBe("/new");
+    expect(router.state.location.search).toEqual({ intakeId: intakeB.id });
+    expect(
+      screen.getByRole("heading", { level: 1, name: "Intake: Rust Async Internals" }),
+    ).toBeInTheDocument();
+
+    // 3. Returning to Intake A still hydrates A's generating state cleanly from cache
+    await user.click(await screen.findByRole("link", { name: /Kubernetes Security/i }));
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Intake: Kubernetes Security" }),
+    ).toBeInTheDocument();
+    expect(await screen.findByText(/Building your Draft Path/i)).toBeInTheDocument();
+  });
 });

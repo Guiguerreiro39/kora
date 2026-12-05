@@ -152,6 +152,8 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
   const [topicInput, setTopicInput] = React.useState(initialTopic ?? "");
   const [contextSelection, setContextSelection] =
     React.useState<IntakeContextSelection>(EMPTY_CONTEXT_SELECTION);
+  const activeIntakeIdRef = React.useRef<string | undefined>(intakeId);
+  activeIntakeIdRef.current = intakeId;
   const [intake, setIntake] = React.useState<IntakeData | null>(null);
   const intakeRef = React.useRef<IntakeData | null>(null);
   intakeRef.current = intake;
@@ -195,9 +197,16 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
     };
   }, []);
 
+  const prevIntakeIdRef = React.useRef<string | undefined>(intakeId);
+
   // Reset local workspace state when returning to /new or switching directly to another ?intakeId=
   React.useEffect(() => {
-    if (!intakeId || (intakeRef.current && intakeRef.current.id !== intakeId)) {
+    const prevIntakeId = prevIntakeIdRef.current;
+    prevIntakeIdRef.current = intakeId;
+
+    const switchedTarget = intakeId !== prevIntakeId && intakeRef.current?.id !== intakeId;
+    const mismatchedIntake = Boolean(intakeRef.current && intakeRef.current.id !== intakeId);
+    if (!intakeId || switchedTarget || mismatchedIntake) {
       abortRef.current?.abort();
       abortRef.current = null;
       isStreamingRef.current = false;
@@ -243,9 +252,18 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
     }
   }, [intakeId, loadedIntakeQuery.data, queryClient]);
 
+  const currentIntakeId = intake?.id ?? intakeId;
+  const isGeneratingCurrentIntake =
+    generateDraft.isPending &&
+    Boolean(currentIntakeId) &&
+    generateDraft.variables?.intakeId === currentIntakeId;
+  const isStartingCurrentPath =
+    startPath.isPending && Boolean(currentIntakeId) && startPath.variables === currentIntakeId;
+  const isDiscardingCurrentTarget =
+    discardIntake.isPending && (!currentIntakeId || discardIntake.variables === currentIntakeId);
   const isServerGenerating = intake?.generationStatus === "generating";
   const isActionBusy =
-    isStreaming || generateDraft.isPending || discardIntake.isPending || startPath.isPending;
+    isStreaming || isGeneratingCurrentIntake || isDiscardingCurrentTarget || isStartingCurrentPath;
   const isBusy = isActionBusy || Boolean(isServerGenerating);
 
   async function streamLearnerMessage(
@@ -280,16 +298,16 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
         queryClient,
         signal: controller.signal,
         onChunk: (delta) => {
-          if (controller.signal.aborted) return;
+          if (controller.signal.aborted || activeIntakeIdRef.current !== targetIntakeId) return;
           setStreamingReply((prev) => (prev ?? "") + delta);
         },
         onDraft: (nextDraft, summary) => {
-          if (controller.signal.aborted) return;
+          if (controller.signal.aborted || activeIntakeIdRef.current !== targetIntakeId) return;
           setDraftPath(nextDraft);
           setVerificationSummary(summary ?? null);
         },
         onDone: ({ intake: updatedIntake, verificationSummary: summary }) => {
-          if (controller.signal.aborted) return;
+          if (controller.signal.aborted || activeIntakeIdRef.current !== targetIntakeId) return;
           completed = true;
           intakeRef.current = updatedIntake;
           setIntake(updatedIntake);
@@ -300,12 +318,17 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
           }
         },
         onStreamError: (streamErr) => {
-          if (controller.signal.aborted) return;
+          if (controller.signal.aborted || activeIntakeIdRef.current !== targetIntakeId) return;
           streamErrored = true;
           setErrorMessage(streamErr.message);
         },
       });
-      if (!controller.signal.aborted && streamErrored && !completed) {
+      if (
+        !controller.signal.aborted &&
+        activeIntakeIdRef.current === targetIntakeId &&
+        streamErrored &&
+        !completed
+      ) {
         setMessages((prev) => prev.filter((msg) => msg.id !== optimisticUserMessage.id));
         if (options.restoreReplyOnFailure) {
           setReplyInput(trimmed);
@@ -313,7 +336,10 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
       }
       void queryClient.invalidateQueries({ queryKey: getGetApiV1AiQuotasQueryKey() });
     } catch (err) {
-      if (!(err instanceof DOMException && err.name === "AbortError")) {
+      if (
+        !(err instanceof DOMException && err.name === "AbortError") &&
+        activeIntakeIdRef.current === targetIntakeId
+      ) {
         setErrorMessage(formatErrorMessage(err, "Could not send your reply. Please try again."));
         setMessages((prev) => prev.filter((msg) => msg.id !== optimisticUserMessage.id));
         if (options.restoreReplyOnFailure) {
@@ -332,6 +358,7 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
 
   async function handleStartIntake(e: React.FormEvent) {
     e.preventDefault();
+    const originIntakeId = activeIntakeIdRef.current;
     setErrorMessage(null);
 
     try {
@@ -341,6 +368,9 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
         pace: contextSelection.pace,
         focus: contextSelection.focus,
       });
+      if (activeIntakeIdRef.current !== originIntakeId) {
+        return;
+      }
       setTopicInput("");
       setContextSelection(EMPTY_CONTEXT_SELECTION);
       intakeRef.current = created;
@@ -355,6 +385,9 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
         replace: true,
       });
     } catch (err) {
+      if (activeIntakeIdRef.current !== originIntakeId) {
+        return;
+      }
       setErrorMessage(formatErrorMessage(err, "Could not start Intake. Please try again."));
     }
   }
@@ -373,11 +406,15 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
     if (isActionBusy) {
       return;
     }
+    const originIntakeId = activeIntakeIdRef.current;
     setErrorMessage(null);
     setDiscardingId(targetIntakeId);
 
     try {
       await discardIntake.mutateAsync(targetIntakeId);
+      if (activeIntakeIdRef.current !== originIntakeId) {
+        return;
+      }
       if (returnToList) {
         setIsRefineChatOpen(false);
         await navigate({
@@ -387,9 +424,12 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
         });
       }
     } catch (err) {
+      if (activeIntakeIdRef.current !== originIntakeId) {
+        return;
+      }
       setErrorMessage(formatErrorMessage(err, "Could not discard this draft. Please try again."));
     } finally {
-      setDiscardingId(null);
+      setDiscardingId((prev) => (prev === targetIntakeId ? null : prev));
     }
   }
 
@@ -425,16 +465,23 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
     if (intake?.status !== "in_progress" || isBusy) {
       return;
     }
+    const targetIntakeId = intake.id;
     setErrorMessage(null);
 
     try {
-      const accepted = await generateDraft.mutateAsync({ intakeId: intake.id });
+      const accepted = await generateDraft.mutateAsync({ intakeId: targetIntakeId });
+      if (activeIntakeIdRef.current !== targetIntakeId) {
+        return;
+      }
       intakeRef.current = accepted;
       setIntake(accepted);
       setMessages(accepted.messages);
       setDraftPath(accepted.draftPath);
       setVerificationSummary(null);
     } catch (err) {
+      if (activeIntakeIdRef.current !== targetIntakeId) {
+        return;
+      }
       setErrorMessage(
         formatErrorMessage(err, "Could not generate a Draft Path. Please try again."),
       );
@@ -445,16 +492,23 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
     if (intake?.status !== "in_progress" || !draftPath || isBusy) {
       return;
     }
+    const targetIntakeId = intake.id;
     setErrorMessage(null);
 
     try {
-      const started = await startPath.mutateAsync(intake.id);
+      const started = await startPath.mutateAsync(targetIntakeId);
+      if (activeIntakeIdRef.current !== targetIntakeId) {
+        return;
+      }
       setIsRefineChatOpen(false);
       await navigate({
         to: "/paths/$pathId",
         params: { pathId: started.pathId },
       });
     } catch (err) {
+      if (activeIntakeIdRef.current !== targetIntakeId) {
+        return;
+      }
       setErrorMessage(formatErrorMessage(err, "Could not start this Path. Please try again."));
     }
   }
@@ -809,9 +863,9 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
     ? draftPath.chapters.reduce((sum, ch) => sum + ch.steps.length, 0)
     : 0;
   const hasUserReply = messages.some((m) => m.role === "user");
-  const isGeneratingInitialDraft = !draftPath && (isServerGenerating || generateDraft.isPending);
+  const isGeneratingInitialDraft = !draftPath && (isServerGenerating || isGeneratingCurrentIntake);
   const isUpdatingDraft =
-    isServerGenerating || generateDraft.isPending || (isStreaming && draftPath !== null);
+    isServerGenerating || isGeneratingCurrentIntake || (isStreaming && draftPath !== null);
 
   // Stage 2 -> 3 transition: Dedicated animated Draft Path generating screen
   if (isGeneratingInitialDraft) {
@@ -879,7 +933,7 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
             <DraftGenerationFailedBanner
               className="mt-3"
               disabled={isBusy}
-              isRetrying={generateDraft.isPending}
+              isRetrying={isGeneratingCurrentIntake}
               message={intake.generationError || "Could not generate a Draft Path. Please retry."}
               onRetry={handleGenerateNow}
               retryVariant="go"
@@ -962,7 +1016,7 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
                     : "Skip ahead or answer a couple of questions for a sharper Draft Path."}
                 </p>
                 <Button
-                  busy={generateDraft.isPending}
+                  busy={isGeneratingCurrentIntake}
                   className="w-full"
                   disabled={isBusy}
                   onClick={handleGenerateNow}
@@ -1127,7 +1181,7 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
         <DraftGenerationFailedBanner
           className="mt-4"
           disabled={isBusy}
-          isRetrying={generateDraft.isPending}
+          isRetrying={isGeneratingCurrentIntake}
           message={intake.generationError || "Could not regenerate your Draft Path. Please retry."}
           onRetry={handleGenerateNow}
           retryVariant="line"
@@ -1180,14 +1234,14 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
                 Refine with chat
               </Button>
               <Button
-                busy={generateDraft.isPending}
+                busy={isGeneratingCurrentIntake}
                 className="flex-1 sm:flex-none"
                 disabled={isBusy}
                 onClick={handleGenerateNow}
                 type="button"
                 variant="line"
               >
-                {generateDraft.isPending ? (
+                {isGeneratingCurrentIntake ? (
                   <>
                     <IntakeSpinner className="text-current" size="sm" />
                     <span>Regenerating…</span>
@@ -1197,14 +1251,14 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
                 )}
               </Button>
               <Button
-                busy={startPath.isPending}
+                busy={isStartingCurrentPath}
                 className="flex-1 sm:flex-none"
                 disabled={isBusy}
                 onClick={handleStartPath}
                 type="button"
                 variant="go"
               >
-                {startPath.isPending ? (
+                {isStartingCurrentPath ? (
                   <>
                     <IntakeSpinner className="text-current" size="sm" />
                     <span>Starting Path…</span>
@@ -1239,7 +1293,7 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
               <DraftGenerationFailedBanner
                 className="mx-5 mt-3 md:mx-6"
                 disabled={isBusy}
-                isRetrying={generateDraft.isPending}
+                isRetrying={isGeneratingCurrentIntake}
                 message={
                   intake.generationError || "Could not regenerate your Draft Path. Please retry."
                 }

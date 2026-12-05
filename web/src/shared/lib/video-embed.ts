@@ -56,7 +56,7 @@ function extractYouTubeId(parsed: URL): string | null {
   } else if (YOUTUBE_HOSTS.has(host)) {
     if (parsed.pathname === "/watch" || parsed.pathname === "/watch/") {
       candidate = parsed.searchParams.get("v");
-    } else if (segments[0] === "shorts" || segments[0] === "embed") {
+    } else if (segments[0] === "shorts" || segments[0] === "embed" || segments[0] === "live") {
       candidate = segments[1] ?? null;
     }
   }
