@@ -79,10 +79,35 @@ function formatElapsedSeconds(seconds: number): string {
   return `${mins}m ${String(secs).padStart(2, "0")}s`;
 }
 
-export function DraftPathGeneratingView({ startedAt, attempts = 1 }: DraftPathGeneratingViewProps) {
+function useDraftElapsedSeconds(startedAt?: string | null): {
+  elapsedMs: number;
+  elapsedSeconds: number;
+} {
   const mountMsRef = React.useRef<number>(Date.now());
   const startMs = parseStartedAtMs(startedAt, mountMsRef.current);
   const [nowMs, setNowMs] = React.useState<number>(() => Date.now());
+
+  React.useEffect(() => {
+    const elapsedTimer = window.setInterval(() => {
+      setNowMs(Date.now());
+    }, 1000);
+
+    return () => {
+      window.clearInterval(elapsedTimer);
+    };
+  }, []);
+
+  const elapsedMs = Math.max(0, nowMs - startMs);
+  return {
+    elapsedMs,
+    elapsedSeconds: computeElapsedSeconds(startMs, nowMs),
+  };
+}
+
+export function DraftPathGeneratingView({ startedAt, attempts = 1 }: DraftPathGeneratingViewProps) {
+  const mountMsRef = React.useRef<number>(Date.now());
+  const startMs = parseStartedAtMs(startedAt, mountMsRef.current);
+  const { elapsedSeconds } = useDraftElapsedSeconds(startedAt);
   const [activeStepIndex, setActiveStepIndex] = React.useState<number>(() =>
     computeStepIndexForElapsedMs(Math.max(0, Date.now() - startMs)),
   );
@@ -91,7 +116,6 @@ export function DraftPathGeneratingView({ startedAt, attempts = 1 }: DraftPathGe
     const currentNow = Date.now();
     const resolvedStartMs = parseStartedAtMs(startedAt, mountMsRef.current);
     const initialElapsedMs = Math.max(0, currentNow - resolvedStartMs);
-    setNowMs(currentNow);
     setActiveStepIndex(computeStepIndexForElapsedMs(initialElapsedMs));
 
     const stepTimers = DRAFT_GENERATING_STEPS.slice(1)
@@ -106,19 +130,13 @@ export function DraftPathGeneratingView({ startedAt, attempts = 1 }: DraftPathGe
       })
       .filter((id): id is number => id !== null);
 
-    const elapsedTimer = window.setInterval(() => {
-      setNowMs(Date.now());
-    }, 1000);
-
     return () => {
       for (const id of stepTimers) {
         window.clearTimeout(id);
       }
-      window.clearInterval(elapsedTimer);
     };
   }, [startedAt]);
 
-  const elapsedSeconds = computeElapsedSeconds(startMs, nowMs);
   const currentStep = DRAFT_GENERATING_STEPS[activeStepIndex] ?? DRAFT_GENERATING_STEPS[0];
 
   return (
@@ -220,5 +238,56 @@ export function DraftPathGeneratingView({ startedAt, attempts = 1 }: DraftPathGe
         </div>
       </div>
     </section>
+  );
+}
+
+export interface DraftPathRefiningBannerProps {
+  startedAt?: string | null;
+  attempts?: number;
+  compact?: boolean;
+  className?: string;
+}
+
+export function DraftPathRefiningBanner({
+  startedAt,
+  attempts = 1,
+  compact = false,
+  className,
+}: DraftPathRefiningBannerProps) {
+  const { elapsedSeconds } = useDraftElapsedSeconds(startedAt);
+
+  return (
+    <div
+      aria-live="polite"
+      className={cn(
+        "border-rule bg-paper-2 flex flex-wrap items-center justify-between gap-2 rounded-md border px-3.5 py-2.5 text-sm",
+        compact && "px-3 py-2 text-xs",
+        className,
+      )}
+      data-slot="draft-path-refining-banner"
+      role="status"
+    >
+      <div className="flex min-w-0 items-center gap-2.5">
+        <IntakeSpinner className="text-accent shrink-0" size="sm" />
+        <div className="min-w-0">
+          <p className="text-ink font-medium">Updating Draft Path…</p>
+          {!compact ? (
+            <p className="text-graphite text-xs text-pretty">
+              Your existing Draft Path stays inspectable below until the update is ready.
+            </p>
+          ) : null}
+        </div>
+      </div>
+      <div className="flex shrink-0 items-center gap-3 font-mono text-xs font-medium tabular-nums">
+        {attempts > 1 ? (
+          <span className="text-graphite" data-slot="draft-path-attempt">
+            Attempt {attempts} of 3
+          </span>
+        ) : null}
+        <span aria-hidden="true" className="text-pencil" data-slot="draft-path-elapsed">
+          {formatElapsedSeconds(elapsedSeconds)}
+        </span>
+      </div>
+    </div>
   );
 }

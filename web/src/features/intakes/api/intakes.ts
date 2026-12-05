@@ -1,4 +1,4 @@
-import { type UseQueryOptions, useQueryClient } from "@tanstack/react-query";
+import { type QueryClient, type UseQueryOptions, useQueryClient } from "@tanstack/react-query";
 import type { Schema } from "effect";
 import { defineContract, useEffectMutation, useEffectQuery } from "@/shared/api/contracts";
 import {
@@ -230,6 +230,7 @@ export interface StreamIntakeMessageCallbacks {
     verificationSummary?: UrlVerificationSummaryData;
   }) => void;
   onStreamError?: (error: { code: string; message: string; details?: unknown }) => void;
+  queryClient?: QueryClient;
   signal?: AbortSignal;
 }
 
@@ -311,6 +312,21 @@ export async function streamIntakeMessage(
         verificationSummary?: UrlVerificationSummaryData;
       };
       if (payload.intake) {
+        if (callbacks.queryClient) {
+          callbacks.queryClient.setQueryData(
+            getGetApiV1IntakesIntakeIdQueryKey(payload.intake.id),
+            payload.intake,
+          );
+          void callbacks.queryClient.invalidateQueries({
+            queryKey: getGetApiV1IntakesQueryKey({ status: "in_progress" }),
+          });
+          if (payload.intake.generationStatus === "generating") {
+            void callbacks.queryClient.invalidateQueries({
+              queryKey: getGetApiV1IntakesIntakeIdQueryKey(payload.intake.id),
+              refetchType: "none",
+            });
+          }
+        }
         callbacks.onDone?.({
           message: payload.message ?? null,
           intake: payload.intake,

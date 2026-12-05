@@ -2112,4 +2112,512 @@ describe("Async Draft Path polling and failure recovery on /new", () => {
     });
     expect(pollACount).toBe(countBeforeSwitch);
   });
+
+  it("transitions from turn-4 SSE done (generationStatus: 'generating') into 3s polling and Stage 3 Review Draft Path", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const intakeId = "intake-turn4-async";
+    let getCount = 0;
+    const startedAt = new Date().toISOString();
+
+    const baseIntake = {
+      id: intakeId,
+      topic: "PostgreSQL Tuning",
+      status: "in_progress" as const,
+      draftPath: null,
+      generationStatus: "idle" as const,
+      generationAttempts: 0,
+      generationError: null,
+      generationStartedAt: null,
+      messages: [
+        {
+          id: "m-t4-0",
+          role: "assistant" as const,
+          content: "What queries are slow?",
+          orderIndex: 0,
+          createdAt: "2026-12-05T12:00:00.000Z",
+        },
+      ],
+      createdAt: "2026-12-05T12:00:00.000Z",
+      updatedAt: "2026-12-05T12:00:00.000Z",
+    };
+
+    const generatingIntake = {
+      ...baseIntake,
+      generationStatus: "generating" as const,
+      generationAttempts: 1,
+      generationStartedAt: startedAt,
+      messages: [
+        ...baseIntake.messages,
+        {
+          id: "m-t4-1",
+          role: "user" as const,
+          content: "Hands-on labs and official docs.",
+          orderIndex: 1,
+          createdAt: "2026-12-05T12:01:00.000Z",
+        },
+        {
+          id: "m-t4-2",
+          role: "assistant" as const,
+          content: "Got it—building your Draft Path now.",
+          orderIndex: 2,
+          createdAt: "2026-12-05T12:01:01.000Z",
+        },
+      ],
+    };
+
+    registerAllOrigins("get", "/api/v1/intakes", async () => HttpResponse.json({ intakes: [] }));
+    registerAllOrigins("get", `/api/v1/intakes/${intakeId}`, async () => {
+      getCount += 1;
+      if (getCount === 1) {
+        return HttpResponse.json(baseIntake);
+      }
+      if (getCount === 2) {
+        return HttpResponse.json({
+          ...generatingIntake,
+          generationAttempts: 2,
+        });
+      }
+      return HttpResponse.json({
+        ...generatingIntake,
+        draftPath: sampleDraftPath,
+        generationStatus: "idle",
+        generationAttempts: 2,
+        generationError: null,
+        generationStartedAt: null,
+      });
+    });
+
+    registerAllOrigins("post", `/api/v1/intakes/${intakeId}/messages`, async () => {
+      const encoder = new TextEncoder();
+      const stream = new ReadableStream({
+        start(controller) {
+          controller.enqueue(
+            encoder.encode(
+              'event: chunk\ndata: {"delta":"Got it—building your Draft Path now."}\n\n',
+            ),
+          );
+          controller.enqueue(
+            encoder.encode(
+              `event: done\ndata: ${JSON.stringify({
+                message: generatingIntake.messages[2],
+                intake: generatingIntake,
+              })}\n\n`,
+            ),
+          );
+          controller.close();
+        },
+      });
+      return new HttpResponse(stream, {
+        status: 200,
+        headers: { "content-type": "text/event-stream; charset=utf-8" },
+      });
+    });
+
+    const { user } = await renderAppRoutes({
+      initialEntries: [`/new?intakeId=${intakeId}`],
+      user: learner,
+    });
+
+    await screen.findByText("What queries are slow?");
+    expect(getCount).toBe(1);
+
+    await user.type(screen.getByLabelText(/your reply/i), "Hands-on labs and official docs.");
+    await user.click(screen.getByRole("button", { name: /^send$/i }));
+
+    expect(await screen.findByText(/building your draft path/i)).toBeInTheDocument();
+    expect(getCount).toBe(1);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3000);
+    });
+    expect(await screen.findByText(/attempt 2 of 3/i)).toBeInTheDocument();
+    expect(getCount).toBe(2);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3000);
+    });
+    expect(await screen.findByText("Rust Async Internals")).toBeInTheDocument();
+    expect(getCount).toBe(3);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(6000);
+    });
+    expect(getCount).toBe(3);
+  });
+
+  it("keeps Stage 3 DraftPathPreview visible with non-blocking banner (elapsed + attempt) and disables actions during Regenerate", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const now = new Date("2026-12-05T12:00:10.000Z");
+    vi.setSystemTime(now);
+    const started5sAgo = new Date(now.getTime() - 5000).toISOString();
+
+    const intakeId = "intake-stage3-regen";
+    let getCount = 0;
+
+    const revisedDraft = {
+      ...sampleDraftPath,
+      title: "Rust Async Internals (Regenerated)",
+    };
+
+    const baseStage3 = {
+      id: intakeId,
+      topic: "Rust async internals",
+      status: "in_progress" as const,
+      draftPath: sampleDraftPath,
+      generationStatus: "idle" as const,
+      generationAttempts: 1,
+      generationError: null,
+      generationStartedAt: null,
+      messages: [
+        {
+          id: "m-s3-0",
+          role: "assistant" as const,
+          content: "Here is your Draft Path.",
+          orderIndex: 0,
+          createdAt: "2026-12-05T11:55:00.000Z",
+        },
+      ],
+      createdAt: "2026-12-05T11:55:00.000Z",
+      updatedAt: "2026-12-05T11:55:00.000Z",
+    };
+
+    registerAllOrigins("get", "/api/v1/intakes", async () => HttpResponse.json({ intakes: [] }));
+    registerAllOrigins("get", `/api/v1/intakes/${intakeId}`, async () => {
+      getCount += 1;
+      if (getCount === 1) {
+        return HttpResponse.json(baseStage3);
+      }
+      if (getCount === 2) {
+        return HttpResponse.json({
+          ...baseStage3,
+          generationStatus: "generating",
+          generationAttempts: 2,
+          generationStartedAt: started5sAgo,
+        });
+      }
+      return HttpResponse.json({
+        ...baseStage3,
+        draftPath: revisedDraft,
+        generationStatus: "idle",
+        generationAttempts: 2,
+        generationError: null,
+        generationStartedAt: null,
+      });
+    });
+
+    registerAllOrigins("post", `/api/v1/intakes/${intakeId}/generate`, async () =>
+      HttpResponse.json(
+        {
+          ...baseStage3,
+          generationStatus: "generating",
+          generationAttempts: 1,
+          generationError: null,
+          generationStartedAt: started5sAgo,
+        },
+        { status: 202 },
+      ),
+    );
+
+    const { container, user } = await renderAppRoutes({
+      initialEntries: [`/new?intakeId=${intakeId}`],
+      user: learner,
+    });
+
+    expect(await screen.findByText("Rust Async Internals")).toBeInTheDocument();
+    expect(screen.getByText("The Future trait and Poll")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /^regenerate$/i }));
+
+    // Existing DraftPathPreview stays visible and inspectable (does NOT blank out to DraftPathGeneratingView)
+    expect(screen.queryByText(/building your draft path/i)).not.toBeInTheDocument();
+    expect(screen.getByText("Rust Async Internals")).toBeInTheDocument();
+    expect(screen.getByText("The Future trait and Poll")).toBeInTheDocument();
+
+    // Non-blocking generating status banner shows server-anchored elapsed time (5s)
+    const banner = container.querySelector(
+      '[data-slot="draft-path-refining-banner"]',
+    ) as HTMLElement;
+    expect(banner).toBeInTheDocument();
+    expect(banner).toHaveClass("border-rule", "rounded-md", "border");
+    expect(banner.querySelector('[data-slot="draft-path-elapsed"]')).toHaveTextContent("5s");
+    expect(screen.queryByText(/attempt \d+ of 3/i)).not.toBeInTheDocument();
+
+    // Start Path, Regenerate, and Refine with chat are all disabled while generating
+    expect(screen.getByRole("button", { name: /start path/i })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /regenerate/i })).toBeDisabled();
+    for (const refineBtn of screen.getAllByRole("button", { name: /refine with chat/i })) {
+      expect(refineBtn).toBeDisabled();
+    }
+
+    // Advance 3s -> poll #1 returns attempt 2 (elapsed = 8s)
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3000);
+    });
+    expect(await screen.findByText(/attempt 2 of 3/i)).toBeInTheDocument();
+    expect(banner.querySelector('[data-slot="draft-path-elapsed"]')).toHaveTextContent("8s");
+
+    // Advance 3s -> poll #2 settles to regenerated Draft Path and re-enables actions
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3000);
+    });
+    expect(await screen.findByText("Rust Async Internals (Regenerated)")).toBeInTheDocument();
+    expect(
+      container.querySelector('[data-slot="draft-path-refining-banner"]'),
+    ).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /start path/i })).toBeEnabled();
+    expect(screen.getByRole("button", { name: /^regenerate$/i })).toBeEnabled();
+    for (const refineBtn of screen.getAllByRole("button", { name: /refine with chat/i })) {
+      expect(refineBtn).toBeEnabled();
+    }
+  });
+
+  it("handles async Stage 3 Refine with chat SSE handoff, preserves preview, disables actions, and polls to updated draft", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const now = new Date("2026-12-05T12:10:00.000Z");
+    vi.setSystemTime(now);
+    const startedAt = now.toISOString();
+
+    const intakeId = "intake-stage3-refine-async";
+    let getCount = 0;
+
+    const refinedDraft = {
+      ...sampleDraftPath,
+      title: "Rust Async Internals (Refined)",
+    };
+
+    const baseStage3 = {
+      id: intakeId,
+      topic: "Rust async internals",
+      status: "in_progress" as const,
+      draftPath: sampleDraftPath,
+      generationStatus: "idle" as const,
+      generationAttempts: 1,
+      generationError: null,
+      generationStartedAt: null,
+      messages: [
+        {
+          id: "m-sr-0",
+          role: "assistant" as const,
+          content: "Here is your Draft Path.",
+          orderIndex: 0,
+          createdAt: "2026-12-05T12:00:00.000Z",
+        },
+      ],
+      createdAt: "2026-12-05T12:00:00.000Z",
+      updatedAt: "2026-12-05T12:00:00.000Z",
+    };
+
+    const generatingAfterChat = {
+      ...baseStage3,
+      generationStatus: "generating" as const,
+      generationAttempts: 1,
+      generationStartedAt: startedAt,
+      messages: [
+        ...baseStage3.messages,
+        {
+          id: "m-sr-1",
+          role: "user" as const,
+          content: "Add a hands-on benchmark step",
+          orderIndex: 1,
+          createdAt: "2026-12-05T12:10:00.000Z",
+        },
+        {
+          id: "m-sr-2",
+          role: "assistant" as const,
+          content: "I'll add a hands-on benchmark step and update your Draft Path.",
+          orderIndex: 2,
+          createdAt: "2026-12-05T12:10:01.000Z",
+        },
+      ],
+    };
+
+    registerAllOrigins("get", "/api/v1/intakes", async () => HttpResponse.json({ intakes: [] }));
+    registerAllOrigins("get", `/api/v1/intakes/${intakeId}`, async () => {
+      getCount += 1;
+      if (getCount === 1) {
+        return HttpResponse.json(baseStage3);
+      }
+      if (getCount === 2) {
+        return HttpResponse.json({
+          ...generatingAfterChat,
+          generationAttempts: 2,
+        });
+      }
+      return HttpResponse.json({
+        ...generatingAfterChat,
+        draftPath: refinedDraft,
+        generationStatus: "idle",
+        generationAttempts: 2,
+        generationError: null,
+        generationStartedAt: null,
+      });
+    });
+
+    registerAllOrigins("post", `/api/v1/intakes/${intakeId}/messages`, async () => {
+      const encoder = new TextEncoder();
+      const stream = new ReadableStream({
+        start(controller) {
+          controller.enqueue(
+            encoder.encode(
+              'event: chunk\ndata: {"delta":"I\'ll add a hands-on benchmark step and update your Draft Path."}\n\n',
+            ),
+          );
+          controller.enqueue(
+            encoder.encode(
+              `event: done\ndata: ${JSON.stringify({
+                message: generatingAfterChat.messages[2],
+                intake: generatingAfterChat,
+              })}\n\n`,
+            ),
+          );
+          controller.close();
+        },
+      });
+      return new HttpResponse(stream, {
+        status: 200,
+        headers: { "content-type": "text/event-stream; charset=utf-8" },
+      });
+    });
+
+    const { container, user } = await renderAppRoutes({
+      initialEntries: [`/new?intakeId=${intakeId}`],
+      user: learner,
+    });
+
+    expect(await screen.findByText("Rust Async Internals")).toBeInTheDocument();
+
+    const [openRefineBtn] = screen.getAllByRole("button", { name: /refine with chat/i });
+    await user.click(openRefineBtn as HTMLElement);
+
+    await user.type(await screen.findByLabelText(/your reply/i), "Add a hands-on benchmark step");
+    await user.click(screen.getByRole("button", { name: /^send$/i }));
+
+    expect(
+      await screen.findByText("I'll add a hands-on benchmark step and update your Draft Path."),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText(/your reply/i)).toBeDisabled();
+
+    // Close the sheet -> Stage 3 keeps preview visible with non-blocking generating banner & disabled actions
+    await user.click(screen.getByRole("button", { name: /close refinement chat/i }));
+
+    expect(screen.getByText("Rust Async Internals")).toBeInTheDocument();
+    expect(container.querySelector('[data-slot="draft-path-refining-banner"]')).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /start path/i })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /regenerate/i })).toBeDisabled();
+    for (const refineBtn of screen.getAllByRole("button", { name: /refine with chat/i })) {
+      expect(refineBtn).toBeDisabled();
+    }
+
+    // Poll #1 -> Attempt 2 of 3
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3000);
+    });
+    expect(await screen.findByText(/attempt 2 of 3/i)).toBeInTheDocument();
+
+    // Poll #2 -> Settled with refined Draft Path
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3000);
+    });
+    expect(await screen.findByText("Rust Async Internals (Refined)")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /start path/i })).toBeEnabled();
+  });
+
+  it("preserves previous Stage 3 DraftPathPreview on failure, renders inline alarm banner with Retry, and recovers via POST /generate", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const intakeId = "intake-stage3-failed";
+    let generateCalls = 0;
+
+    const recoveredDraft = {
+      ...sampleDraftPath,
+      title: "Rust Async Internals (Recovered)",
+    };
+
+    const failedStage3 = {
+      id: intakeId,
+      topic: "Rust async internals",
+      status: "in_progress" as const,
+      draftPath: sampleDraftPath,
+      generationStatus: "failed" as const,
+      generationAttempts: 3,
+      generationError: "Draft Path generation timed out. Please retry.",
+      generationStartedAt: null,
+      messages: [
+        {
+          id: "m-sf-0",
+          role: "assistant" as const,
+          content: "Here is your Draft Path.",
+          orderIndex: 0,
+          createdAt: "2026-12-05T12:00:00.000Z",
+        },
+      ],
+      createdAt: "2026-12-05T12:00:00.000Z",
+      updatedAt: "2026-12-05T12:00:00.000Z",
+    };
+
+    registerAllOrigins("get", "/api/v1/intakes", async () => HttpResponse.json({ intakes: [] }));
+    registerAllOrigins("get", `/api/v1/intakes/${intakeId}`, async () => {
+      if (generateCalls === 0) {
+        return HttpResponse.json(failedStage3);
+      }
+      return HttpResponse.json({
+        ...failedStage3,
+        draftPath: recoveredDraft,
+        generationStatus: "idle",
+        generationAttempts: 1,
+        generationError: null,
+        generationStartedAt: null,
+      });
+    });
+
+    registerAllOrigins("post", `/api/v1/intakes/${intakeId}/generate`, async () => {
+      generateCalls += 1;
+      return HttpResponse.json(
+        {
+          ...failedStage3,
+          generationStatus: "generating",
+          generationAttempts: 1,
+          generationError: null,
+          generationStartedAt: new Date().toISOString(),
+        },
+        { status: 202 },
+      );
+    });
+
+    const { container, user } = await renderAppRoutes({
+      initialEntries: [`/new?intakeId=${intakeId}`],
+      user: learner,
+    });
+
+    // Previous DraftPathPreview remains intact & inspectable alongside inline alarm banner
+    expect(await screen.findByText("Rust Async Internals")).toBeInTheDocument();
+    expect(screen.getByText("The Future trait and Poll")).toBeInTheDocument();
+    const failedBanner = container.querySelector(
+      '[data-slot="draft-generation-failed"]',
+    ) as HTMLElement;
+    expect(failedBanner).toBeInTheDocument();
+    expect(failedBanner).toHaveClass("border-alarm", "bg-alarm-wash", "text-alarm");
+    expect(failedBanner).toHaveTextContent("Draft Path generation timed out. Please retry.");
+
+    const retryBtn = screen.getByRole("button", { name: /^retry$/i });
+    expect(retryBtn).toBeEnabled();
+    expect(screen.getByRole("button", { name: /start path/i })).toBeEnabled();
+
+    await user.click(retryBtn);
+    expect(generateCalls).toBe(1);
+
+    // Non-blocking generating banner appears while previous draft remains visible
+    expect(container.querySelector('[data-slot="draft-path-refining-banner"]')).toBeInTheDocument();
+    expect(screen.getByText("Rust Async Internals")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /start path/i })).toBeDisabled();
+
+    // Poll settles to recovered Draft Path
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3000);
+    });
+    expect(await screen.findByText("Rust Async Internals (Recovered)")).toBeInTheDocument();
+    expect(
+      container.querySelector('[data-slot="draft-generation-failed"]'),
+    ).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /start path/i })).toBeEnabled();
+  });
 });

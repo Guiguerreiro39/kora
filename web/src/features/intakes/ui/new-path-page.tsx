@@ -28,14 +28,17 @@ import {
 } from "@/features/intakes/model/intake-presets";
 import { DraftPathPreview } from "@/features/intakes/ui/draft-path-preview";
 import { IntakeChatComposer } from "@/features/intakes/ui/intake-chat-composer";
-import { DraftPathGeneratingView, IntakeSpinner } from "@/features/intakes/ui/intake-loaders";
+import {
+  DraftPathGeneratingView,
+  DraftPathRefiningBanner,
+  IntakeSpinner,
+} from "@/features/intakes/ui/intake-loaders";
 import { IntakeMessageList } from "@/features/intakes/ui/intake-message-list";
 import { IntakeStepper } from "@/features/intakes/ui/intake-stepper";
 import { decodeApiError } from "@/shared/api/contracts";
 import {
   getGetApiV1AiQuotasQueryKey,
   getGetApiV1IntakesIntakeIdQueryKey,
-  getGetApiV1IntakesQueryKey,
 } from "@/shared/api/generated/endpoints";
 import { cn } from "@/shared/lib/utils";
 import { Button } from "@/shared/ui/button";
@@ -88,6 +91,52 @@ function ChatBubbleIcon({ className }: { className?: string }) {
   );
 }
 
+interface DraftGenerationFailedBannerProps {
+  title: string;
+  message: string;
+  retryVariant: "go" | "line";
+  isRetrying: boolean;
+  disabled: boolean;
+  onRetry: () => void;
+  className?: string;
+}
+
+function DraftGenerationFailedBanner({
+  title,
+  message,
+  retryVariant,
+  isRetrying,
+  disabled,
+  onRetry,
+  className,
+}: DraftGenerationFailedBannerProps) {
+  return (
+    <div
+      className={cn(
+        "border-alarm bg-alarm-wash text-alarm flex shrink-0 flex-col gap-3 rounded-md border px-3.5 py-3 text-sm sm:flex-row sm:items-center sm:justify-between",
+        className,
+      )}
+      data-slot="draft-generation-failed"
+      role="alert"
+    >
+      <div className="min-w-0 space-y-0.5">
+        <p className="font-medium">{title}</p>
+        <p className="text-pretty">{message}</p>
+      </div>
+      <Button
+        busy={isRetrying}
+        className="shrink-0"
+        disabled={disabled}
+        onClick={onRetry}
+        type="button"
+        variant={retryVariant}
+      >
+        Retry
+      </Button>
+    </div>
+  );
+}
+
 export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -107,7 +156,7 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
   const [isStreaming, setIsStreaming] = React.useState(false);
   const isWaitingForIntake = Boolean(intakeId && intake?.id !== intakeId);
   const loadedIntakeQuery = useIntake(intakeId, {
-    enabled: Boolean(intakeId) && !isStreaming,
+    enabled: Boolean(intakeId),
     refetchInterval: (query) => {
       const current = query.state.data;
       if (intakeId && current?.id === intakeId && current.generationStatus === "generating") {
@@ -219,6 +268,7 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
 
     try {
       await streamIntakeMessage(targetIntakeId, trimmed, {
+        queryClient,
         signal: controller.signal,
         onChunk: (delta) => {
           if (controller.signal.aborted) return;
@@ -239,13 +289,6 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
           if (summary) {
             setVerificationSummary(summary);
           }
-          queryClient.setQueryData(
-            getGetApiV1IntakesIntakeIdQueryKey(updatedIntake.id),
-            updatedIntake,
-          );
-          void queryClient.invalidateQueries({
-            queryKey: getGetApiV1IntakesQueryKey({ status: "in_progress" }),
-          });
         },
         onStreamError: (streamErr) => {
           if (controller.signal.aborted) return;
@@ -890,28 +933,15 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
         ) : null}
 
         {intake.generationStatus === "failed" && !isReadOnly ? (
-          <div
-            className="border-alarm bg-alarm-wash text-alarm mt-3 flex shrink-0 flex-col gap-3 rounded-md border px-3.5 py-3 text-sm sm:flex-row sm:items-center sm:justify-between"
-            data-slot="draft-generation-failed"
-            role="alert"
-          >
-            <div className="min-w-0 space-y-0.5">
-              <p className="font-medium">Draft Path generation failed</p>
-              <p className="text-pretty">
-                {intake.generationError || "Could not generate a Draft Path. Please retry."}
-              </p>
-            </div>
-            <Button
-              busy={generateDraft.isPending}
-              className="shrink-0"
-              disabled={isBusy}
-              onClick={handleGenerateNow}
-              type="button"
-              variant="go"
-            >
-              Retry
-            </Button>
-          </div>
+          <DraftGenerationFailedBanner
+            className="mt-3"
+            disabled={isBusy}
+            isRetrying={generateDraft.isPending}
+            message={intake.generationError || "Could not generate a Draft Path. Please retry."}
+            onRetry={handleGenerateNow}
+            retryVariant="go"
+            title="Draft Path generation failed"
+          />
         ) : null}
 
         {errorMessage ? (
@@ -1033,6 +1063,7 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
 
         <div className="flex shrink-0 flex-wrap items-center gap-2">
           <Button
+            disabled={!isReadOnly && isBusy}
             onClick={() => {
               setIsRefineChatOpen(true);
             }}
@@ -1080,29 +1111,24 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
         </div>
       ) : null}
 
+      {isUpdatingDraft && !isReadOnly && !isRefineChatOpen ? (
+        <DraftPathRefiningBanner
+          attempts={intake.generationAttempts}
+          className="mt-4"
+          startedAt={intake.generationStartedAt}
+        />
+      ) : null}
+
       {intake.generationStatus === "failed" && !isReadOnly && !isRefineChatOpen ? (
-        <div
-          className="border-alarm bg-alarm-wash text-alarm mt-4 flex flex-col gap-3 rounded-md border px-3.5 py-3 text-sm sm:flex-row sm:items-center sm:justify-between"
-          data-slot="draft-generation-failed"
-          role="alert"
-        >
-          <div className="min-w-0 space-y-0.5">
-            <p className="font-medium">Draft Path regeneration failed</p>
-            <p className="text-pretty">
-              {intake.generationError || "Could not regenerate your Draft Path. Please retry."}
-            </p>
-          </div>
-          <Button
-            busy={generateDraft.isPending}
-            className="shrink-0"
-            disabled={isBusy}
-            onClick={handleGenerateNow}
-            type="button"
-            variant="line"
-          >
-            Retry
-          </Button>
-        </div>
+        <DraftGenerationFailedBanner
+          className="mt-4"
+          disabled={isBusy}
+          isRetrying={generateDraft.isPending}
+          message={intake.generationError || "Could not regenerate your Draft Path. Please retry."}
+          onRetry={handleGenerateNow}
+          retryVariant="line"
+          title="Draft Path regeneration failed"
+        />
       ) : null}
 
       {errorMessage && !isRefineChatOpen ? (
@@ -1117,7 +1143,7 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
       <div className="mt-6">
         <DraftPathPreview
           draftPath={draftPath}
-          isGenerating={isUpdatingDraft}
+          isGenerating={false}
           verificationSummary={verificationSummary}
         />
       </div>
@@ -1205,6 +1231,20 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
               </DialogDescription>
             </DialogHeader>
 
+            {intake.generationStatus === "failed" && !isReadOnly ? (
+              <DraftGenerationFailedBanner
+                className="mx-5 mt-3 md:mx-6"
+                disabled={isBusy}
+                isRetrying={generateDraft.isPending}
+                message={
+                  intake.generationError || "Could not regenerate your Draft Path. Please retry."
+                }
+                onRetry={handleGenerateNow}
+                retryVariant="line"
+                title="Draft Path regeneration failed"
+              />
+            ) : null}
+
             {errorMessage ? (
               <div
                 className="border-alarm bg-alarm-wash text-alarm mx-5 mt-3 shrink-0 rounded-md border px-3.5 py-2.5 text-sm md:mx-6"
@@ -1215,14 +1255,12 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
             ) : null}
 
             {isUpdatingDraft ? (
-              <div
-                aria-live="polite"
-                className="border-rule bg-accent-wash text-ink mx-5 mt-3 flex shrink-0 items-center gap-2 rounded-md border px-3 py-2 text-xs font-medium md:mx-6"
-                role="status"
-              >
-                <IntakeSpinner className="text-accent" size="sm" />
-                <span>Updating Draft Path…</span>
-              </div>
+              <DraftPathRefiningBanner
+                attempts={intake.generationAttempts}
+                className="mx-5 mt-3 shrink-0 md:mx-6"
+                compact
+                startedAt={intake.generationStartedAt}
+              />
             ) : null}
 
             <section
