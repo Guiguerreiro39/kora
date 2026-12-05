@@ -1,3 +1,4 @@
+import { Link } from "@tanstack/react-router";
 import * as React from "react";
 import { useAuthSession } from "@/features/auth/api/session";
 import { UnlockBand } from "@/features/badges/ui/unlock-band";
@@ -23,6 +24,7 @@ import { StepRow } from "@/features/progress/ui/step-row";
 import { ThenList } from "@/features/progress/ui/then-list";
 import { StreakSection } from "@/features/streak/ui/streak-section";
 import { useGetApiV1PathsPathId } from "@/shared/api/generated/endpoints";
+import { Button } from "@/shared/ui/button";
 import { DEFAULT_SKELETON_DELAY_MS, useDelayedPending } from "@/shared/ui/skeleton";
 
 const MAIN_COLUMN_CLASS = "max-w-[var(--column)] min-w-0 flex-1";
@@ -65,6 +67,12 @@ export function HomePage({ pathId }: HomePageProps) {
   const unlockedBadges = progress.badges.filter((badge) => unlockedBadgeIds.includes(badge.id));
 
   if (isPathComplete(progress)) {
+    const earnedBadgeCount = progress.badges.filter((badge) => badge.earnedAt !== null).length;
+    const totalBadgeCount = progress.badges.length;
+    const chapterCount = progress.chapters.length;
+    const chapterWord = chapterCount === 1 ? "Chapter" : "Chapters";
+    const stepWord = progress.totals.total === 1 ? "Step" : "Steps";
+
     return (
       <div className="flex gap-12">
         <main className={MAIN_COLUMN_CLASS}>
@@ -72,6 +80,39 @@ export function HomePage({ pathId }: HomePageProps) {
           <h1 className="text-ink text-xl font-semibold tracking-[-0.02em] text-balance md:text-2xl">
             Path complete
           </h1>
+          <p className="text-graphite mt-1 max-w-[52ch] text-pretty">
+            You finished every Step in {progress.path.title} — {chapterCount} {chapterWord} and{" "}
+            {progress.totals.total} {stepWord} complete.
+          </p>
+          <section aria-label="Path completion recap" className="mt-6">
+            <dl className="border-ink grid grid-cols-[1fr_auto] border-t">
+              <dt className="border-rule text-graphite border-b py-2.5 text-sm">Steps completed</dt>
+              <dd className="border-rule text-ink border-b py-2.5 text-right font-mono text-sm font-medium tracking-normal tabular-nums">
+                {progress.totals.done}/{progress.totals.total}
+              </dd>
+              <dt className="border-rule text-graphite border-b py-2.5 text-sm">Path XP earned</dt>
+              <dd className="border-rule text-ink border-b py-2.5 text-right text-sm">
+                <span className="font-mono font-medium tracking-normal tabular-nums">
+                  {progress.totals.xp}
+                </span>{" "}
+                XP
+              </dd>
+              <dt className="border-rule text-graphite border-b py-2.5 text-sm">Badges earned</dt>
+              <dd className="border-rule text-ink border-b py-2.5 text-right font-mono text-sm font-medium tracking-normal tabular-nums">
+                {earnedBadgeCount}/{totalBadgeCount}
+              </dd>
+            </dl>
+            <div className="mt-5 flex flex-wrap items-center gap-3">
+              <Button asChild variant="go">
+                <Link to="/new">Start a new Path</Link>
+              </Button>
+              <Button asChild variant="line">
+                <Link params={{ pathId }} to="/paths/$pathId/plan">
+                  Review Chapter Summaries
+                </Link>
+              </Button>
+            </div>
+          </section>
           <RoadmapSummary totals={progress.totals} />
         </main>
         <Ledger
