@@ -5,6 +5,8 @@ import {
 } from "@/features/progress/ui/step-workspace-page";
 import { getGetApiV1PathsPathIdStepsStepIdQueryOptions } from "@/shared/api/generated/endpoints";
 
+export type { StepWorkspaceTab };
+
 export interface StepWorkspaceSearch {
   tab?: StepWorkspaceTab;
 }

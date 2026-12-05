@@ -29,6 +29,18 @@ describe("Path Notes tab", () => {
       "aria-current",
       "page",
     );
+
+    const writeNoteCta = await screen.findByRole("link", { name: /Write Note for Step 3/i });
+    expect(writeNoteCta).toHaveAttribute(
+      "href",
+      `/paths/${PATH_ID}/steps/apprentice-ssrf?tab=notes`,
+    );
+
+    await view.user.click(writeNoteCta);
+    await waitFor(() => {
+      expect(view.router.state.location.pathname).toBe(`/paths/${PATH_ID}/steps/apprentice-ssrf`);
+    });
+    expect(view.router.state.location.search).toMatchObject({ tab: "notes" });
   });
 
   it("rolls up non-empty Notes grouped by Chapter and Step with links back to each Step", async () => {
@@ -143,5 +155,44 @@ describe("Path Notes tab", () => {
 
     await view.user.click(await screen.findByRole("button", { name: "Reload" }));
     expect(await screen.findByText("Recovered note")).toBeInTheDocument();
+  });
+
+  it("shows a layout-matched static skeleton on Path Notes only after 300ms while loading", async () => {
+    installFakeProgressServer([progressFixture]);
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    mswServer.use(
+      http.get("*/api/v1/paths/:pathId/notes", async () => {
+        await gate;
+        return HttpResponse.json({
+          path: { id: PATH_ID, title: "Application Security" },
+          totalNotes: 0,
+          chapters: [],
+        });
+      }),
+    );
+
+    await renderAppRoutes({
+      initialEntries: [`/paths/${PATH_ID}/notes`],
+      user: learner,
+    });
+
+    expect(screen.queryByText("Loading Notes")).not.toBeInTheDocument();
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    expect(screen.queryByText("Loading Notes")).not.toBeInTheDocument();
+
+    await waitFor(
+      () => {
+        expect(screen.getByText("Loading Notes")).toBeInTheDocument();
+      },
+      { timeout: 200 },
+    );
+    expect(document.querySelector("[aria-busy='true']")).not.toBeNull();
+
+    release();
+    expect(await screen.findByRole("heading", { level: 1, name: "Notes" })).toBeInTheDocument();
+    expect(screen.queryByText("Loading Notes")).not.toBeInTheDocument();
   });
 });

@@ -146,12 +146,56 @@ describe("Path Today view", () => {
     expect(screen.getByRole("complementary", { name: "Totals" })).toBeInTheDocument();
   });
 
-  it("shows Path complete when current is null", async () => {
+  it("shows Path complete recap with XP, Badges earned, Start a new Path, and Review Chapter Summaries actions", async () => {
     installFakeProgressServer([completeProgressFixture]);
-    await renderToday();
+    const view = await renderToday();
 
-    expect(await screen.findByText("Path complete")).toBeInTheDocument();
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Path complete" }),
+    ).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Mark complete" })).not.toBeInTheDocument();
+
+    const recap = screen.getByRole("region", { name: "Path completion recap" });
+    expect(within(recap).getByText("Path XP earned")).toBeInTheDocument();
+    expect(within(recap).getByText(String(completeProgressFixture.totals.xp))).toBeInTheDocument();
+    expect(within(recap).getByText("Badges earned")).toBeInTheDocument();
+    expect(
+      within(recap).getByText(
+        `${completeProgressFixture.badges.length}/${completeProgressFixture.badges.length}`,
+      ),
+    ).toBeInTheDocument();
+
+    expect(screen.getByRole("link", { name: "Start a new Path" })).toHaveAttribute("href", "/new");
+
+    const reviewLink = screen.getByRole("link", { name: "Review Chapter Summaries" });
+    expect(reviewLink).toHaveAttribute("href", `/paths/${PATH_ID}/plan`);
+    await view.user.click(reviewLink);
+    await waitFor(() => {
+      expect(view.router.state.location.pathname).toBe(`/paths/${PATH_ID}/plan`);
+    });
+  });
+
+  it("renders Empty Paths with clickable starter topic chips deep-linking to /new?topic=...", async () => {
+    installFakeProgressServer([]);
+    const view = await renderAppRoutes({
+      initialEntries: ["/"],
+      user: learner,
+    });
+
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Start your first Path" }),
+    ).toBeInTheDocument();
+
+    const starterChip = screen.getByRole("link", { name: "Web Application Security" });
+    expect(starterChip.getAttribute("href")).toContain("/new?topic=");
+
+    await view.user.click(starterChip);
+    await waitFor(() => {
+      expect(view.router.state.location.pathname).toBe("/new");
+    });
+    expect(view.router.state.location.search).toMatchObject({
+      topic: "Web Application Security",
+    });
   });
 
   it("shows a load error and Reload refetches", async () => {

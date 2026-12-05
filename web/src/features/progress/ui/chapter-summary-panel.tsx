@@ -15,7 +15,9 @@ import type { ChapterView } from "@/shared/api/generated/models/chapterView";
 import { DEFAULT_TIME_ZONE, formatBadgeDate } from "@/shared/lib/format";
 import { cn } from "@/shared/lib/utils";
 import { Button } from "@/shared/ui/button";
+import { DisclosurePanel } from "@/shared/ui/disclosure";
 import { MarkdownContent } from "@/shared/ui/markdown-content";
+import { SkeletonBar, SkeletonRegion } from "@/shared/ui/skeleton";
 
 export interface ChapterSummaryPanelProps {
   pathId: string;
@@ -40,6 +42,7 @@ export function ChapterSummaryPanel({
   timeZone = DEFAULT_TIME_ZONE,
 }: ChapterSummaryPanelProps) {
   const queryClient = useQueryClient();
+  const panelId = React.useId();
   const [open, setOpen] = React.useState(false);
   const [queryEnabled, setQueryEnabled] = React.useState(false);
   const [isStreaming, setIsStreaming] = React.useState(false);
@@ -127,7 +130,7 @@ export function ChapterSummaryPanel({
   return (
     <div className="border-rule border-b">
       {isChapterComplete && !open ? (
-        <div className="bg-accent-wash border-accent my-3 flex flex-wrap items-center justify-between gap-3 rounded-md border-l-2 px-3 py-2.5">
+        <div className="bg-accent-wash border-rule my-3 flex flex-wrap items-center justify-between gap-3 rounded-md border px-3.5 py-3">
           <p className="text-ink text-sm text-pretty">
             {hasCachedSummary
               ? "Chapter complete. Your Chapter Summary is ready to review."
@@ -164,8 +167,9 @@ export function ChapterSummaryPanel({
 
       <div className="flex flex-wrap items-center justify-between gap-2">
         <button
+          aria-controls={panelId}
           aria-expanded={open}
-          className="text-graphite hover:text-ink flex min-h-[var(--hit)] cursor-pointer items-center gap-2 border-0 bg-transparent p-0 text-left text-sm"
+          className="text-graphite hover:text-ink flex min-h-[var(--hit)] cursor-pointer items-center gap-2 border-0 bg-transparent p-0 text-left text-sm transition-colors duration-[var(--t-press)] ease-out motion-reduce:transition-none"
           onClick={() => {
             setOpen((prev) => {
               const next = !prev;
@@ -201,7 +205,7 @@ export function ChapterSummaryPanel({
         </button>
       </div>
 
-      {open ? (
+      <DisclosurePanel id={panelId} open={open}>
         <div className="border-rule border-t py-4">
           {streamError ? (
             <div
@@ -228,9 +232,11 @@ export function ChapterSummaryPanel({
               </Button>
             </div>
           ) : summaryQuery.isPending && queryEnabled && !isStreaming ? (
-            <div aria-busy="true" className="bg-rule h-16 w-full rounded-[2px]">
-              <span className="sr-only">Loading Chapter Summary</span>
-            </div>
+            <SkeletonRegion className="space-y-2.5" label="Loading Chapter Summary">
+              <SkeletonBar className="h-3.5 w-[44%]" />
+              <SkeletonBar className="h-3 w-[90%]" />
+              <SkeletonBar className="h-3 w-[72%]" />
+            </SkeletonRegion>
           ) : displayMarkdown !== null || isStreaming ? (
             <div className="space-y-4">
               {isStreaming ? (
@@ -279,7 +285,7 @@ export function ChapterSummaryPanel({
             </div>
           )}
         </div>
-      ) : null}
+      </DisclosurePanel>
     </div>
   );
 }

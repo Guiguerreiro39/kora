@@ -1,6 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import { useIntake } from "@/features/intakes/api/intakes";
 import { decodeApiError } from "@/shared/api/contracts";
+import { SkeletonBar, SkeletonRegion, useDelayedPending } from "@/shared/ui/skeleton";
 
 export interface OriginalIntakePageProps {
   pathId: string;
@@ -9,6 +10,7 @@ export interface OriginalIntakePageProps {
 
 export function OriginalIntakePage({ pathId, intakeId }: OriginalIntakePageProps) {
   const intakeQuery = useIntake(intakeId);
+  const showSkeleton = useDelayedPending(intakeQuery.isPending);
 
   if (intakeQuery.isError) {
     return (
@@ -32,9 +34,34 @@ export function OriginalIntakePage({ pathId, intakeId }: OriginalIntakePageProps
 
   const intake = intakeQuery.data;
   if (!intake) {
+    if (!showSkeleton) {
+      return <main className="max-w-[var(--column)] min-w-0 flex-1" />;
+    }
+
     return (
-      <main aria-busy="true" className="max-w-[var(--column)] min-w-0 flex-1">
-        <p className="text-graphite text-sm">Loading Original Intake…</p>
+      <main className="max-w-[var(--column)] min-w-0 flex-1">
+        <SkeletonRegion label="Loading Original Intake">
+          <div className="border-rule space-y-2.5 border-b pb-5">
+            <SkeletonBar className="h-7 w-[42%]" />
+            <SkeletonBar className="h-3.5 w-[78%]" />
+          </div>
+          <div className="divide-y divide-[var(--rule)]">
+            <div className="space-y-2 py-4">
+              <SkeletonBar className="h-3 w-10" />
+              <SkeletonBar className="h-4 w-[86%]" />
+              <SkeletonBar className="h-4 w-[62%]" />
+            </div>
+            <div className="space-y-2 py-4">
+              <SkeletonBar className="h-3 w-8" />
+              <SkeletonBar className="h-4 w-[74%]" />
+            </div>
+            <div className="space-y-2 py-4">
+              <SkeletonBar className="h-3 w-10" />
+              <SkeletonBar className="h-4 w-[90%]" />
+              <SkeletonBar className="h-4 w-[54%]" />
+            </div>
+          </div>
+        </SkeletonRegion>
       </main>
     );
   }
