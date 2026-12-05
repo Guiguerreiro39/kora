@@ -6,7 +6,7 @@ import {
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router";
-import { type RenderOptions, render } from "@testing-library/react";
+import { cleanup, type RenderOptions, render } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type React from "react";
 import { type AppRuntime, createAppRuntime } from "@/app/runtime";
@@ -39,6 +39,8 @@ export interface RenderAppOptions extends Omit<RenderOptions, "wrapper"> {
   observability?: ObservabilityService;
 }
 
+let documentRootEventsBound = false;
+
 export async function renderAppRoutes(options: RenderAppOptions = {}) {
   const observability = options.observability ?? createSpyObservability();
   const {
@@ -64,12 +66,31 @@ export async function renderAppRoutes(options: RenderAppOptions = {}) {
 
   await router.load();
 
+  if (!renderOptions.container) {
+    cleanup();
+    // React 19's listenToAllSupportedEvents(div) marks ownerDocument[_reactListening*] = true
+    // after binding only `selectionchange`. Clear that marker once before the first document-root
+    // render so React attaches full delegated events to `document` (matching TanStack Start).
+    if (!documentRootEventsBound) {
+      for (const key of Object.keys(document)) {
+        if (key.startsWith("_reactListening")) {
+          delete (document as unknown as Record<string, unknown>)[key];
+        }
+      }
+      documentRootEventsBound = true;
+    }
+  }
+
   const userActor = userEvent.setup({ delay: null });
   const view = render(
     <QueryClientProvider client={queryClient}>
       <RouterProvider router={router} />
     </QueryClientProvider>,
-    renderOptions,
+    {
+      container: document as unknown as HTMLElement,
+      baseElement: document.documentElement,
+      ...renderOptions,
+    },
   );
 
   return {

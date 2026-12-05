@@ -445,7 +445,15 @@ export function StepWorkspacePage({
             data-tab-panel="quiz"
           >
             {isLocked ? null : (
-              <StepQuizSection key={`quiz-${step.id}`} pathId={pathId} step={step} />
+              <StepQuizSection
+                key={`quiz-${step.id}`}
+                nextStep={nextStep}
+                onBeforeNavigate={() => {
+                  flushNoteRef.current?.();
+                }}
+                pathId={pathId}
+                step={step}
+              />
             )}
 
             <section
