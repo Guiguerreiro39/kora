@@ -18,6 +18,10 @@ const completedIntake = {
   topic: "Rust systems",
   status: "completed" as const,
   draftPath: null,
+  generationStatus: "idle" as const,
+  generationAttempts: 0,
+  generationError: null,
+  generationStartedAt: null,
   messages: [
     {
       id: "msg-o-0",
@@ -140,6 +144,10 @@ describe("Original Intake on a started Path", () => {
       topic: "I want to improve my japanese",
       status: "completed" as const,
       draftPath: null,
+      generationStatus: "idle" as const,
+      generationAttempts: 0,
+      generationError: null,
+      generationStartedAt: null,
       messages: [
         {
           id: "msg-opt-0",

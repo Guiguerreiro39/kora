@@ -140,13 +140,12 @@ export function createIntakesHandlers({ intakeService, aiQuota }: IntakesHandler
     const { intakeId } = c.req.valid("param");
     const rawBody = await c.req.text();
     const parsedBody = rawBody.trim().length > 0 ? c.req.valid("json") : {};
-    const result = await intakeService.generateDraftPath(
+    const accepted = await intakeService.generateDraftPath(
       user.id,
       intakeId,
       parsedBody?.instruction,
-      c.req.raw.signal,
     );
-    return c.json(result, 200);
+    return c.json(accepted, 202);
   };
 
   const discardIntake: AppRouteHandler<typeof discardIntakeRoute> = async (c) => {

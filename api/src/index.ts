@@ -37,6 +37,17 @@ export interface ApiRuntime {
   close: () => Promise<void>;
 }
 
+function isMissingTableError(err: unknown): boolean {
+  let current: unknown = err;
+  for (let depth = 0; depth < 4 && current instanceof Error; depth += 1) {
+    if (current.message.includes("no such table")) {
+      return true;
+    }
+    current = current.cause;
+  }
+  return false;
+}
+
 export async function startApiRuntime(options: StartApiRuntimeOptions): Promise<ApiRuntime> {
   const { env } = options;
   let container: Container;
@@ -97,6 +108,21 @@ export async function startApiRuntime(options: StartApiRuntimeOptions): Promise<
   });
 
   try {
+    try {
+      const recovered = await container.intakeRepository.recoverStaleGenerations({
+        errorMessage: "Draft Path generation was interrupted by a server restart. Please retry.",
+      });
+      if (recovered > 0) {
+        container.logger.info({ recovered }, "Recovered orphaned Draft Path generations on startup");
+      }
+    }
+    catch (err) {
+      if (!isMissingTableError(err)) {
+        throw err;
+      }
+      container.logger.warn({ err }, "Skipped orphaned Intake generation recovery before database migration");
+    }
+
     const app = createApp(container);
 
     container.logger.info({ port: env.PORT, env: env.NODE_ENV }, "Server starting");
