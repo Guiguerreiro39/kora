@@ -127,7 +127,6 @@ jobs:
     uses: ./.github/workflows/deploy.yml
     secrets: inherit
     with:
-      app: ${{ needs.release.outputs.api_release_created == 'true' && needs.release.outputs.web_release_created == 'true' && 'both' || needs.release.outputs.api_release_created == 'true' && 'api' || 'web' }}
       api_tag: ${{ needs.release.outputs.api_version }}
       web_tag: ${{ needs.release.outputs.web_version }}
 

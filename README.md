@@ -6,22 +6,25 @@ Personal gamified tracker for the frontend to AppSec path
 
 - Node >=24
 - pnpm 10.19 via corepack (`corepack enable`; each project pins it in `packageManager`)
+- Docker and Docker Compose (for local PostgreSQL 17 and E2E)
 
 ## Layout
 
 - `api/`: Hono OpenAPI backend (independent pnpm project)
 - `web/`: TanStack Start frontend (independent pnpm project)
 - `e2e/`: Playwright check of the core loop (independent pnpm project)
-- `docs/`: PRD, architecture, and agent docs
+- `docs/`: PRD, architecture, ADRs, and agent docs
+- `docker-compose.coolify.yml`: production Coolify Compose stack (`migrate`, `api`, `web`)
+- `docker-compose.e2e.yml`: Playwright E2E stack backed by PostgreSQL 17
 - [docs/roadmap-editing.md](./docs/roadmap-editing.md): rules for editing `api/roadmap.json` and `api/roadmap.lock.json`
-- [docs/deploy.md](./docs/deploy.md): one-time Fly.io and Turso setup, and how a release reaches production
+- [docs/deploy.md](./docs/deploy.md): one-time Coolify and PostgreSQL 17 setup, and how a release reaches production
 
 ## Run locally
 
-Start the API first:
+Start PostgreSQL 17 and the API first:
 
 ```sh
-cd api && pnpm install && pnpm dev
+cd api && pnpm install && docker compose up -d postgres && pnpm db:migrate && pnpm db:seed && pnpm dev
 ```
 
 Serves `http://localhost:9999`, with `/health`, `/doc` (OpenAPI JSON), and `/reference`.
@@ -42,24 +45,25 @@ Serves `http://localhost:3001` and proxies `/api` to `:9999`.
 
 ## Deploy
 
-Production runs on Fly.io in region `mad`, as two apps (`security-path-api` and `security-path-web`) in front of a Turso libSQL database. You create the accounts, apps, database, and secrets, then run the first deploy. The one-time commands and the full procedure are in [docs/deploy.md](./docs/deploy.md).
+Production runs on a self-hosted `linux/amd64` VM with **Coolify v4+** and a standalone Coolify-managed **PostgreSQL 17** database using [docker-compose.coolify.yml](./docker-compose.coolify.yml). Coolify exposes `web` (`:3000`) over HTTPS and `web` proxies `/api/*` internally to `http://api:9999`. The one-time setup and full procedure are in [docs/deploy.md](./docs/deploy.md).
 
 Env and secret names used in production:
 
-| App | Name | Kind | Value |
+| Service(s) | Name | Kind | Value |
 |---|---|---|---|
-| api | `DATABASE_URL` | Fly secret | `libsql://<db>-<org>.turso.io` |
-| api | `DATABASE_AUTH_TOKEN` | Fly secret | Turso DB token |
-| api | `BETTER_AUTH_SECRET` | Fly secret | 32+ random bytes |
-| api | `BETTER_AUTH_URL` | fly.toml env | `https://<web host>` (public origin) |
-| api | `CORS_ORIGINS` | fly.toml env | `https://<web host>` |
-| api | `LEARNER_EMAIL`, `LEARNER_PASSWORD` | Fly secrets | Your login (seed only) |
-| api | `NODE_ENV`, `PORT` | fly.toml env | `production`, `9999` |
-| web | `API_INTERNAL_URL` | fly.toml env | `http://security-path-api.internal:9999` |
-| web | `NODE_ENV`, `PORT` | fly.toml env | `production`, `3000` |
-| repo | `FLY_API_TOKEN` | GitHub Actions secret | Org-scoped Fly token (you create it) |
+| `migrate`, `api` | `DATABASE_URL` | Coolify secret | Internal PostgreSQL 17 URI (`postgresql://...`) |
+| `migrate`, `api` | `BETTER_AUTH_SECRET` | Coolify secret | 32+ random bytes |
+| `migrate`, `api` | `BETTER_AUTH_URL` | Coolify env | `https://<domain>` (public origin) |
+| `migrate`, `api` | `CORS_ORIGINS` | Coolify env | `https://<domain>` |
+| `migrate`, `api` | `GOOGLE_GENERATIVE_AI_API_KEY` | Coolify secret | Google Gemini API key |
+| `migrate`, `api` | `INVITE_CODE` | Coolify secret | Optional sign-up invite code gate |
+| `migrate` only | `LEARNER_EMAIL`, `SEED_LEARNER_EMAIL`, `LEARNER_PASSWORD` | Coolify secrets (initial) | Founding **Learner** login (removable after first deploy) |
+| `web` | `API_INTERNAL_URL` | Compose env | `http://api:9999` |
+| `web` | `NODE_ENV`, `PORT`, `HOST` | Compose env | `production`, `3000`, `0.0.0.0` |
+| repo | `COOLIFY_WEBHOOK_URL` | GitHub Actions secret | Coolify resource deploy webhook URL |
+| repo | `COOLIFY_TOKEN` | GitHub Actions secret | Deploy-scoped Coolify API token |
 
-A merged `api/roadmap.json` change reaches production when release-please cuts an api release, the Release workflow pushes a new GHCR image, and Deploy ships that image to Fly. You can also run the Deploy workflow by hand.
+A merged change reaches production when release-please cuts a release, the Release workflow pushes new `linux/amd64` GHCR images (`:X.Y.Z` and `:latest`), and Deploy triggers Coolify via `POST` webhook. You can also run the Deploy workflow by hand.
 
 ## Git hooks
 
