@@ -5,7 +5,7 @@ description: Drive the real Kora monorepo (Hono api on :9999 + TanStack Start we
 
 # Verify Kora
 
-Run the real Hono API (`http://localhost:9999`) and TanStack Start web app (`http://localhost:3001`) against a fresh SQLite database, exercise Kora's end-to-end flows, capture evidence, and tear down cleanly.
+Run the real Hono API (`http://localhost:9999`) and TanStack Start web app (`http://localhost:3001`) against a fresh ephemeral PostgreSQL 17 database, exercise Kora's end-to-end flows, capture evidence, and tear down cleanly.
 
 All runtime commands live in `.agents/skills/verify-security-path/scripts/verify.sh`. Run commands from the repository root.
 
@@ -44,7 +44,7 @@ All runtime commands live in `.agents/skills/verify-security-path/scripts/verify
 ## Environment Variables
 
 Key API runtime variables (`api/src/env.ts`, `.env.example`):
-- Core & DB: `NODE_ENV` (`development | test | production`), `APP_NAME` (default `Kora`), `PORT` (`9999`), `DATABASE_URL`, `DATABASE_AUTH_TOKEN`, `CORS_ORIGINS`, `LOG_LEVEL`
+- Core & DB: `NODE_ENV` (`development | test | production`), `APP_NAME` (default `Kora`), `PORT` (`9999`), `DATABASE_URL` (`postgresql://...` or `:memory:` for unit tests), `CORS_ORIGINS`, `LOG_LEVEL`, `TRUST_PROXY`
 - Auth & Seed: `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`, `INVITE_CODE` (optional sign-up gate), `LEARNER_EMAIL` / `SEED_LEARNER_EMAIL`, `LEARNER_PASSWORD` (min 12 chars; used by `api/src/infra/db/seed.ts` to create the founding Learner and their private `Application Security` Path at 0 XP)
 - AI & URL verification:
   - `AI_MODE` (`live | fake`; defaults to `fake` in `test` and `live` otherwise; **forbidden** when `NODE_ENV=production`)
@@ -55,7 +55,7 @@ Key API runtime variables (`api/src/env.ts`, `.env.example`):
 
 ## Launch
 
-Start both `api/` and `web/` against an isolated verification database (`$STATE_DIR/verify.db`) with `AI_MODE=fake` by default (override via `VERIFY_AI_MODE=live` if testing Gemini live):
+Start both `api/` and `web/` against an isolated ephemeral PostgreSQL 17 container (`kora-verify-pg` on `127.0.0.1:55432`, or `VERIFY_DATABASE_URL` if set) with `AI_MODE=fake` by default (override via `VERIFY_AI_MODE=live` if testing Gemini live):
 
 ```bash
 .agents/skills/verify-security-path/scripts/verify.sh launch
@@ -64,7 +64,7 @@ Start both `api/` and `web/` against an isolated verification database (`$STATE_
 What `launch` does:
 - Refuses to start if port `9999` or `3001` already answers (never double-drive; inspect with `doctor` or stop with `cleanup` first).
 - Installs dependencies (`pnpm install --frozen-lockfile`) only when `api/node_modules` or `web/node_modules` is missing, honoring `COREPACK_HOME` if set.
-- Deletes any prior `$STATE_DIR/verify.db*`, runs `pnpm db:migrate` and `pnpm db:seed` in `api/` (creating the founding Learner + private `Application Security` Path at 0 XP), and launches `api/` (`:9999`, `NODE_ENV=development`, `AI_MODE=fake`) and `web/` (`:3001`), recording PIDs in `$STATE_DIR/api.pid` and `$STATE_DIR/web.pid` and logs in `$STATE_DIR/api.log` and `$STATE_DIR/web.log`.
+- Starts a fresh `postgres:17-alpine` container (`kora-verify-pg` mapped to `127.0.0.1:55432`, recorded in `$STATE_DIR/pg.container`) unless `VERIFY_DATABASE_URL` is set, waits for `pg_isready`, runs `pnpm db:migrate` and `pnpm db:seed` in `api/` (creating the founding Learner + private `Application Security` Path at 0 XP), and launches `api/` (`:9999`, `NODE_ENV=development`, `AI_MODE=fake`) and `web/` (`:3001`), recording PIDs in `$STATE_DIR/api.pid` and `$STATE_DIR/web.pid` and logs in `$STATE_DIR/api.log` and `$STATE_DIR/web.log`.
 - Polls up to 60s for `GET http://localhost:9999/ready` (`"status":"ok"`) and `GET http://localhost:3001/login` (`HTTP 200`), printing log tails and exiting non-zero on timeout.
 
 Founding seeded Learner created by `api/src/infra/db/seed.ts` (override via `VERIFY_LEARNER_EMAIL` and `VERIFY_LEARNER_PASSWORD`):
@@ -122,6 +122,9 @@ Defaults (override via environment variables):
 - `VERIFY_LEARNER_PASSWORD` (default: `verify-only-learner-password`)
 - `VERIFY_AI_MODE` (default: `fake`)
 - `VERIFY_INVITE_CODE` (default: unset)
+- `VERIFY_DATABASE_URL` (default: unset; launches ephemeral `postgres:17-alpine` container)
+- `VERIFY_PG_CONTAINER` (default: `kora-verify-pg`)
+- `VERIFY_PG_PORT` (default: `55432`)
 
 ## Core Loop Playwright E2E
 
@@ -150,4 +153,4 @@ Always stop the launched servers when finished, even after a failed drive:
 .agents/skills/verify-security-path/scripts/verify.sh cleanup
 ```
 
-`cleanup` sends `SIGTERM` to only the process groups recorded in `api.pid` and `web.pid`, waits up to 10s before escalating to `SIGKILL`, removes the PID files, cookie jars, and `$STATE_DIR/verify.db*`, never kills by process name, and leaves `$EVIDENCE_DIR` intact.
+`cleanup` sends `SIGTERM` to only the process groups recorded in `api.pid` and `web.pid`, waits up to 10s before escalating to `SIGKILL`, stops and removes the ephemeral PostgreSQL container recorded in `pg.container`, removes the PID files and cookie jars, never kills by process name, and leaves `$EVIDENCE_DIR` intact.

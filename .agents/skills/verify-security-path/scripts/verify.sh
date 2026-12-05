@@ -12,12 +12,16 @@ LEARNER_EMAIL="${VERIFY_LEARNER_EMAIL:-learner@example.com}"
 LEARNER_PASSWORD="${VERIFY_LEARNER_PASSWORD:-verify-only-learner-password}"
 AI_MODE="${VERIFY_AI_MODE:-fake}"
 INVITE_CODE="${VERIFY_INVITE_CODE:-}"
+VERIFY_DATABASE_URL="${VERIFY_DATABASE_URL:-}"
+VERIFY_PG_CONTAINER="${VERIFY_PG_CONTAINER:-kora-verify-pg}"
+VERIFY_PG_PORT="${VERIFY_PG_PORT:-55432}"
 
 API_URL="http://localhost:9999"
 WEB_URL="http://localhost:3001"
 
 API_PID_FILE="${STATE_DIR}/api.pid"
 WEB_PID_FILE="${STATE_DIR}/web.pid"
+PG_CONTAINER_FILE="${STATE_DIR}/pg.container"
 API_LOG_FILE="${STATE_DIR}/api.log"
 WEB_LOG_FILE="${STATE_DIR}/web.log"
 FRESH_COOKIE_JAR="${STATE_DIR}/cookies-fresh.txt"
@@ -83,14 +87,48 @@ cmd_launch() {
   ensure_deps "$API_DIR"
   ensure_deps "$WEB_DIR"
 
-  rm -f "${STATE_DIR}"/verify.db* "$FRESH_COOKIE_JAR" "$FOUNDER_COOKIE_JAR" "$FLOW_STATE_FILE"
+  rm -f "${STATE_DIR}"/verify.db* "$FRESH_COOKIE_JAR" "$FOUNDER_COOKIE_JAR" "$FLOW_STATE_FILE" "$PG_CONTAINER_FILE"
+
+  local db_url="$VERIFY_DATABASE_URL"
+  if [[ -z "$db_url" ]]; then
+    if ! command -v docker >/dev/null 2>&1; then
+      echo "ERROR: docker is required to launch ephemeral PostgreSQL 17 (or set VERIFY_DATABASE_URL)." >&2
+      exit 1
+    fi
+    docker rm -f "$VERIFY_PG_CONTAINER" >/dev/null 2>&1 || true
+    echo "Starting ephemeral PostgreSQL 17 container (${VERIFY_PG_CONTAINER} on 127.0.0.1:${VERIFY_PG_PORT})..."
+    docker run -d \
+      --name "$VERIFY_PG_CONTAINER" \
+      -e POSTGRES_USER=kora \
+      -e POSTGRES_PASSWORD=kora \
+      -e POSTGRES_DB=kora_verify \
+      -p "127.0.0.1:${VERIFY_PG_PORT}:5432" \
+      postgres:17-alpine >/dev/null
+    printf '%s\n' "$VERIFY_PG_CONTAINER" >"$PG_CONTAINER_FILE"
+
+    local pg_ready=0
+    local pg_deadline=$((SECONDS + 30))
+    while (( SECONDS < pg_deadline )); do
+      if docker exec "$VERIFY_PG_CONTAINER" pg_isready -U kora -d kora_verify >/dev/null 2>&1; then
+        pg_ready=1
+        break
+      fi
+      sleep 1
+    done
+    if (( pg_ready == 0 )); then
+      echo "ERROR: PostgreSQL container ${VERIFY_PG_CONTAINER} did not become ready within 30s." >&2
+      docker logs "$VERIFY_PG_CONTAINER" >&2 || true
+      exit 1
+    fi
+    db_url="postgresql://kora:kora@127.0.0.1:${VERIFY_PG_PORT}/kora_verify"
+  fi
 
   (
     cd "$API_DIR"
     export NODE_ENV=development
     export AI_MODE
     export PORT=9999
-    export DATABASE_URL="file:${STATE_DIR}/verify.db"
+    export DATABASE_URL="$db_url"
     export BETTER_AUTH_SECRET="verify-only-secret-0123456789abcdef"
     export BETTER_AUTH_URL="http://localhost:9999"
     export CORS_ORIGINS="http://localhost:3001"
@@ -707,6 +745,14 @@ stop_pid_file() {
 cmd_cleanup() {
   stop_pid_file "api" "$API_PID_FILE"
   stop_pid_file "web" "$WEB_PID_FILE"
+  if [[ -f "$PG_CONTAINER_FILE" ]]; then
+    local pg_container=""
+    pg_container="$(tr -d '[:space:]' < "$PG_CONTAINER_FILE")"
+    if [[ -n "$pg_container" ]] && command -v docker >/dev/null 2>&1; then
+      docker rm -f "$pg_container" >/dev/null 2>&1 || true
+    fi
+    rm -f "$PG_CONTAINER_FILE"
+  fi
   rm -f "${STATE_DIR}"/verify.db* "$FRESH_COOKIE_JAR" "$FOUNDER_COOKIE_JAR" "$FLOW_STATE_FILE" \
     "${STATE_DIR}/founder-sign-in.raw.json" "${STATE_DIR}/fresh-sign-up.raw.json"
   echo "Cleanup complete (evidence preserved at ${EVIDENCE_DIR})."
