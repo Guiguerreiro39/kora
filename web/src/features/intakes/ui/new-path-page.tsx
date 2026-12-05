@@ -40,6 +40,7 @@ import { decodeApiError } from "@/shared/api/contracts";
 import {
   getGetApiV1AiQuotasQueryKey,
   getGetApiV1IntakesIntakeIdQueryKey,
+  getGetApiV1IntakesQueryKey,
 } from "@/shared/api/generated/endpoints";
 import { cn } from "@/shared/lib/utils";
 import { Button } from "@/shared/ui/button";
