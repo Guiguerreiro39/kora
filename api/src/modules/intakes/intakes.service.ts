@@ -89,12 +89,6 @@ export interface UrlVerificationSummary {
   dropped: number;
 }
 
-export interface GenerateDraftPathResult {
-  intake: IntakeView;
-  draftPath: DraftPath;
-  verificationSummary: UrlVerificationSummary;
-}
-
 function serializeMessage(msg: IntakeMessageRecord): IntakeMessageView {
   return {
     id: msg.id,
@@ -820,58 +814,52 @@ export function createIntakeService(deps: IntakeServiceDeps) {
     registry.register(entry);
   }
 
-  async function generateDraftForActiveIntake(
-    intake: IntakeRecord,
-    instruction?: string,
-    signal?: AbortSignal,
-    existingReservation?: AiQuotaReservation,
-  ): Promise<GenerateDraftPathResult> {
-    const reservation = existingReservation ?? await deps.aiQuota.reserveSlot(intake.learnerId, "draft_path");
-
-    let draftPath: DraftPath;
-    let verificationSummary: UrlVerificationSummary;
+  async function enqueueBackgroundGeneration(
+    learnerId: string,
+    intakeId: string,
+    options: { existingReservation?: AiQuotaReservation; instruction?: string } = {},
+  ): Promise<IntakeView> {
+    let reservation = options.existingReservation;
     try {
-      const rawDraft = await deps.ai.generateDraftPath({
-        topic: intake.topic,
-        messages: intake.messages.map(m => ({ role: m.role, content: m.content })),
-        existingDraft: intake.draftPath,
-        instruction,
-        signal,
+      await recoverLearnerStaleIfNeeded(learnerId);
+      await requireActiveAndIdleIntake(learnerId, intakeId);
+
+      const activeCount = await deps.intakeRepository.countActiveGenerations(learnerId);
+      if (activeCount >= MAX_CONCURRENT_GENERATIONS_PER_LEARNER) {
+        throw new ConflictError(
+          "You already have 2 Draft Paths generating. Wait for one to finish before starting another.",
+          { code: "MAX_CONCURRENT_GENERATIONS" },
+        );
+      }
+
+      if (!reservation) {
+        reservation = await deps.aiQuota.reserveSlot(learnerId, "draft_path");
+      }
+
+      const started = await deps.intakeRepository.startGeneration({
+        learnerId,
+        intakeId,
+        startedAt: now(),
+        maxConcurrentForLearner: MAX_CONCURRENT_GENERATIONS_PER_LEARNER,
       });
 
-      const verified = await verifyAndValidateDraftPath(
-        rawDraft,
-        deps.urlReachability,
-        signal,
-      );
-      draftPath = verified.draftPath;
-      verificationSummary = verified.verificationSummary;
+      if (!started) {
+        await requireActiveAndIdleIntake(learnerId, intakeId);
+        throw new ConflictError(
+          "You already have 2 Draft Paths generating. Wait for one to finish before starting another.",
+          { code: "MAX_CONCURRENT_GENERATIONS" },
+        );
+      }
+
+      startBackgroundGeneration(started, reservation, options.instruction);
+      return serializeIntake(started);
     }
     catch (err) {
-      await deps.aiQuota.releaseSlot(reservation.eventId).catch(() => {});
+      if (reservation) {
+        await deps.aiQuota.releaseSlot(reservation.eventId).catch(() => {});
+      }
       throw err;
     }
-
-    const updated = await deps.intakeRepository.saveDraftPath(
-      intake.learnerId,
-      intake.id,
-      draftPath,
-    );
-    if (!updated) {
-      const current = await deps.intakeRepository.findByIdForLearner(intake.learnerId, intake.id);
-      if (!current) {
-        throw new NotFoundError("Intake not found");
-      }
-      throw new ConflictError(`Intake is already ${current.status} and cannot be modified`, {
-        code: "INTAKE_NOT_ACTIVE",
-      });
-    }
-
-    return {
-      intake: serializeIntake(updated),
-      draftPath,
-      verificationSummary,
-    };
   }
 
   return {
@@ -1023,24 +1011,12 @@ export function createIntakeService(deps: IntakeServiceDeps) {
           const refreshed = await requireOwnedIntake(learnerId, intakeId);
           return serializeIntake(refreshed);
         },
-        generateOrRefineDraft: async (signal?: AbortSignal): Promise<GenerateDraftPathResult> => {
+        enqueueDraftGeneration: async (): Promise<IntakeView> => {
           draftReservationConsumed = true;
-          let refreshed: IntakeRecord;
-          try {
-            refreshed = await requireActiveIntake(learnerId, intakeId);
-          }
-          catch (err) {
-            if (draftReservation) {
-              await deps.aiQuota.releaseSlot(draftReservation.eventId).catch(() => {});
-            }
-            throw err;
-          }
-          return generateDraftForActiveIntake(
-            refreshed,
-            shouldRefineDraft ? content : undefined,
-            signal,
-            draftReservation,
-          );
+          return enqueueBackgroundGeneration(learnerId, intakeId, {
+            existingReservation: draftReservation,
+            instruction: shouldRefineDraft ? content : undefined,
+          });
         },
       };
     },
@@ -1050,36 +1026,7 @@ export function createIntakeService(deps: IntakeServiceDeps) {
       intakeId: string,
       instruction?: string,
     ): Promise<IntakeView> {
-      await recoverLearnerStaleIfNeeded(learnerId);
-      await requireActiveAndIdleIntake(learnerId, intakeId);
-
-      const activeCount = await deps.intakeRepository.countActiveGenerations(learnerId);
-      if (activeCount >= MAX_CONCURRENT_GENERATIONS_PER_LEARNER) {
-        throw new ConflictError(
-          "You already have 2 Draft Paths generating. Wait for one to finish before starting another.",
-          { code: "MAX_CONCURRENT_GENERATIONS" },
-        );
-      }
-
-      const reservation = await deps.aiQuota.reserveSlot(learnerId, "draft_path");
-      const started = await deps.intakeRepository.startGeneration({
-        learnerId,
-        intakeId,
-        startedAt: now(),
-        maxConcurrentForLearner: MAX_CONCURRENT_GENERATIONS_PER_LEARNER,
-      });
-
-      if (!started) {
-        await deps.aiQuota.releaseSlot(reservation.eventId).catch(() => {});
-        await requireActiveAndIdleIntake(learnerId, intakeId);
-        throw new ConflictError(
-          "You already have 2 Draft Paths generating. Wait for one to finish before starting another.",
-          { code: "MAX_CONCURRENT_GENERATIONS" },
-        );
-      }
-
-      startBackgroundGeneration(started, reservation, instruction);
-      return serializeIntake(started);
+      return enqueueBackgroundGeneration(learnerId, intakeId, { instruction });
     },
 
     async startPath(learnerId: string, intakeId: string): Promise<StartPathTransactionResult> {
