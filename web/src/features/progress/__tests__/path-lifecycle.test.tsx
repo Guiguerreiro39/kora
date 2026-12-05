@@ -2,6 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { installFakeProgressServer } from "@/test/fake-progress-server";
 import { progressFixture, rustPathFixture } from "@/test/fixtures/progress.fixture";
+import { server } from "@/test/msw-server";
 import { renderAppRoutes } from "@/test/render";
 
 const learner = {
@@ -215,5 +216,73 @@ describe("Path lifecycle actions menu (Archive with Undo HUD and Delete AlertDia
 
     expect(await screen.findByRole("alert")).toHaveTextContent(/could not delete path/i);
     expect(router.state.location.pathname).toBe("/paths/path-appsec");
+  });
+
+  it("does not refetch the deleted Path with a 404 after DELETE and clears its cache after navigating away", async () => {
+    installFakeProgressServer([progressFixture]);
+
+    const postDeletePathRequests: Array<{ method: string; url: string }> = [];
+    const postDeletePathResponses: Array<{ method: string; url: string; status: number }> = [];
+    let sawDelete = false;
+    const onRequestStart = ({ request }: { request: Request }) => {
+      const { pathname } = new URL(request.url, "http://localhost:9999");
+      if (request.method === "DELETE" && pathname === "/api/v1/paths/path-appsec") {
+        sawDelete = true;
+        return;
+      }
+      if (sawDelete && pathname.startsWith("/api/v1/paths/path-appsec")) {
+        postDeletePathRequests.push({ method: request.method, url: pathname });
+      }
+    };
+    const onMockedResponse = ({ request, response }: { request: Request; response: Response }) => {
+      const { pathname } = new URL(request.url, "http://localhost:9999");
+      if (request.method === "DELETE" && pathname === "/api/v1/paths/path-appsec") {
+        return;
+      }
+      if (sawDelete && pathname.startsWith("/api/v1/paths/path-appsec")) {
+        postDeletePathResponses.push({
+          method: request.method,
+          url: pathname,
+          status: response.status,
+        });
+      }
+    };
+    server.events.on("request:start", onRequestStart);
+    server.events.on("response:mocked", onMockedResponse);
+
+    try {
+      const { queryClient, router, user } = await renderAppRoutes({
+        initialEntries: ["/paths/path-appsec"],
+        user: learner,
+      });
+
+      expect(await screen.findByRole("heading", { name: "Learn the attacks" })).toBeInTheDocument();
+
+      await user.click(screen.getByRole("button", { name: "Path actions" }));
+      await user.click(await screen.findByRole("menuitem", { name: /delete path/i }));
+      const confirmDialog = await screen.findByRole("alertdialog");
+      await user.click(within(confirmDialog).getByRole("button", { name: /delete permanently/i }));
+
+      await waitFor(() => {
+        expect(router.state.location.pathname).toBe("/");
+      });
+      expect(
+        await screen.findByRole("heading", { name: /start your first path/i }),
+      ).toBeInTheDocument();
+
+      expect(postDeletePathRequests).toEqual([]);
+      expect(postDeletePathResponses).toEqual([]);
+      expect(
+        queryClient.getQueryCache().findAll({
+          predicate: (query) =>
+            typeof query.queryKey[0] === "string" &&
+            (query.queryKey[0] === "/api/v1/paths/path-appsec" ||
+              query.queryKey[0].startsWith("/api/v1/paths/path-appsec/")),
+        }),
+      ).toHaveLength(0);
+    } finally {
+      server.events.removeListener("request:start", onRequestStart);
+      server.events.removeListener("response:mocked", onMockedResponse);
+    }
   });
 });
