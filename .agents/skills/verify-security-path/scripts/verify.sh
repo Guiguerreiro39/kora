@@ -264,6 +264,7 @@ drive_login_page() {
 
   curl -sS -D "${run_dir}/headers.txt" "${WEB_URL}/login" > "${run_dir}/login.html" || return 1
   grep -qi "sign in" "${run_dir}/login.html" || { echo "FAIL: login.html missing 'Sign in'" >&2; return 1; }
+  grep -q 'kora:appearance' "${run_dir}/login.html" || { echo "FAIL: login.html missing inline kora:appearance no-FOUC script" >&2; return 1; }
 
   curl -sS "${WEB_URL}/signup" > "${run_dir}/signup.html" || return 1
   grep -qi "create account" "${run_dir}/signup.html" || { echo "FAIL: signup.html missing 'Create account'" >&2; return 1; }
@@ -277,6 +278,7 @@ drive_login_page() {
       --virtual-time-budget=8000 --dump-dom "${WEB_URL}/login" > "${run_dir}/login.dom.html" 2>/dev/null || return 1
     grep -q 'name="email"' "${run_dir}/login.dom.html" || { echo 'FAIL: login.dom.html missing name="email"' >&2; return 1; }
     grep -q 'name="password"' "${run_dir}/login.dom.html" || { echo 'FAIL: login.dom.html missing name="password"' >&2; return 1; }
+    grep -q 'aria-label="Show password"' "${run_dir}/login.dom.html" || { echo 'FAIL: login.dom.html missing Show password toggle' >&2; return 1; }
   else
     echo "Note: Chrome/Chromium not found; skipped headless screenshot and DOM dump."
   fi
@@ -325,6 +327,8 @@ drive_auth_and_settings() {
   local settings_code=""
   settings_code="$(curl -sS -b "$FRESH_COOKIE_JAR" -o "${run_dir}/settings.html" -w '%{http_code}' "${WEB_URL}/settings")" || return 1
   [[ "$settings_code" == "200" ]] || { echo "FAIL: GET /settings returned ${settings_code}" >&2; return 1; }
+  grep -q 'Appearance' "${run_dir}/settings.html" || { echo "FAIL: settings.html missing Appearance section" >&2; return 1; }
+  grep -q 'role="combobox"' "${run_dir}/settings.html" || { echo "FAIL: settings.html missing searchable Timezone combobox" >&2; return 1; }
 
   local wrong_pw_code=""
   wrong_pw_code="$(curl -sS -H "Content-Type: application/json" -H "Origin: ${WEB_URL}" \
@@ -402,6 +406,10 @@ drive_intake_and_start() {
   path_code="$(curl -sS -b "$FRESH_COOKIE_JAR" -o "${run_dir}/path.json" -w '%{http_code}' "${API_URL}/api/v1/paths/${path_id}")" || return 1
   [[ "$path_code" == "200" ]] || { echo "FAIL: GET /api/v1/paths/:id returned ${path_code}" >&2; return 1; }
 
+  local new_topic_code=""
+  new_topic_code="$(curl -sS -b "$FRESH_COOKIE_JAR" -o /dev/null -w '%{http_code}' "${WEB_URL}/new?topic=Distributed%20Consensus")" || return 1
+  [[ "$new_topic_code" == "200" ]] || { echo "FAIL: GET /new?topic=... returned ${new_topic_code}" >&2; return 1; }
+
   for sub in "" "/plan" "/badges" "/notes" "/intake"; do
     local ssr_code=""
     ssr_code="$(curl -sS -b "$FRESH_COOKIE_JAR" -o /dev/null -w '%{http_code}' "${WEB_URL}/paths/${path_id}${sub}")" || return 1
@@ -425,6 +433,13 @@ Path(sys.argv[1]).write_text(json.dumps({
     "step2Id": step2["id"],
 }, indent=2))
 PY
+
+  read -r chapter1_id step1_id < <(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d["chapter1Id"], d["step1Id"])' "$FLOW_STATE_FILE")
+  for sub in "/plan?open=${chapter1_id}" "/steps/${step1_id}" "/steps/${step1_id}?tab=notes" "/steps/${step1_id}?tab=quiz"; do
+    local param_code=""
+    param_code="$(curl -sS -b "$FRESH_COOKIE_JAR" -o /dev/null -w '%{http_code}' "${WEB_URL}/paths/${path_id}${sub}")" || return 1
+    [[ "$param_code" == "200" ]] || { echo "FAIL: GET /paths/${path_id}${sub} returned ${param_code}" >&2; return 1; }
+  done
 }
 
 drive_study_loop() {

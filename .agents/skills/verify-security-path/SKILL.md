@@ -13,18 +13,22 @@ All runtime commands live in `.agents/skills/verify-security-path/scripts/verify
 
 ### Web routes (`web/src/routes/`)
 - Public auth:
-  - `/login` — Sign in (`SignInForm`, link to `/signup`)
-  - `/signup` — Multi-user sign-up (`SignUpForm`, auto-captures browser IANA `timezone`, renders Invite Code field when `GET /api/auth/config` reports `inviteCodeRequired: true`)
+  - `/login` — Sign in (`SignInForm` with `onBlur` validation, focus-first-invalid on submit, show/hide password toggle `aria-label="Show password"`, `spellCheck={false}` on email, link to `/signup`)
+  - `/signup` — Multi-user sign-up (`SignUpForm`, auto-captures browser IANA `timezone`, show/hide password toggle, renders Invite Code field with `spellCheck={false}` when `GET /api/auth/config` reports `inviteCodeRequired: true`)
+- Root document (`__root.tsx`):
+  - Synchronous inline `<head>` script (`APPEARANCE_INIT_SCRIPT`) reading `localStorage["kora:appearance"]` to set `data-theme`, `<meta name="color-scheme">`, and `<meta name="theme-color">` (`#ffffff` / `#0a0a0a`) before first paint (zero dark-mode FOUC)
+  - `<MotionConfig reducedMotion="user">` + `<LazyMotion features={domAnimation}>`
 - Authenticated app shell (`_app.tsx`, redirects unauthenticated requests to `/login?redirect=...`):
-  - `/` — Landing route (redirects to the first active Path `/paths/$pathId`, or renders `EmptyPaths` with `+ New Path`)
-  - `/new` — Conversational **Intake** chat + live **Draft Path** preview + resumable unfinished drafts + **Start Path**
-  - `/settings` — Learner `timezone` selector, AI quota usage readout, archived **Paths** management (unarchive / permanent delete), and Sign out
-  - `/paths/$pathId` — **Today** view (current unlocked Step, Chapter progress, global weekly Streak, per-Path + Total XP ledger)
-  - `/paths/$pathId/plan` — **Path** view (ordered Chapters & Steps, sequential lock/completion state, on-demand streaming **Chapter Summaries**)
-  - `/paths/$pathId/badges` — **Badges** view (auto-derived *First Step*, *Chapter Complete*, and *Path Complete* Badges)
-  - `/paths/$pathId/notes` — Rolled-up **Notes** view grouped by Chapter and Step
-  - `/paths/$pathId/intake` — Read-only record of the original **Intake** conversation for an AI-created Path
-  - `/paths/$pathId/steps/$stepId` — Dedicated **Step** workspace (**Study Brief**, **Resources** add/remove, auto-saved Markdown **Note**, lazy **Quiz** / pass-to-unlock / override / manual completion)
+  - Skip-to-main-content link (`#main-content`), global `⌘K` / `Ctrl+K` **Quick Switcher** Radix Dialog (`Open Quick Switcher` trigger in sidebar & mobile header; filters active Paths, current Path Chapters/Steps, destinations, and Appearance; ignores shortcuts while typing in inputs), and 44px mobile `Switch Path` slide-down sheet (`[data-slot="mobile-path-sheet"]`)
+  - `/` — Landing route (redirects to the first active Path `/paths/$pathId`, or renders `EmptyPaths` with `+ New Path` and starter topic chips linking to `/new?topic=...`)
+  - `/new` (`?intakeId=`, `?topic=`) — Guided 3-stage **Intake** (`Topic & goals` → `Clarify` → `Review Draft Path`), starter topic chips + optional Experience/Pace/Focus context chips (auto-sent as first SSE reply), sticky `Intake actions` bar, quick-revision chips, collapsible **Draft Path** preview (Chapter 1 open, expandable Step rows), resumable unfinished drafts, delayed static skeleton, and **Start Path**
+  - `/settings` — Persisted 3-way **Appearance** (`System` / `Light` / `Dark`), searchable keyboard-accessible **Timezone** `role="combobox"` + `Use browser timezone` shortcut + `"Timezone saved"` HUD confirmation, AI quota usage readout (delayed skeleton), archived **Paths** management (unarchive / permanent delete via Radix `AlertDialog`, delayed skeleton), and Sign out
+  - `/paths/$pathId` — **Today** view (`PathTabs` with sliding `layoutId` underline + `⋯` `Path actions` Radix DropdownMenu with immediate Archive + 5s `"Path archived"` Undo HUD and permanent Delete `AlertDialog`, current unlocked Step, Chapter progress, global weekly Streak, per-Path + Total XP ledger, Path Complete recap with `Start new Path` & `Review Chapter Summaries`)
+  - `/paths/$pathId/plan` (`?open=`) — **Path** view (ordered Chapters & Steps with smooth `grid-template-rows` disclosures, URL-synced expanded Chapters `?open=id1,id2`, sequential lock/completion state, hairline on-demand streaming **Chapter Summaries**, delayed skeleton)
+  - `/paths/$pathId/badges` — **Badges** view (auto-derived *First Step*, *Chapter Complete*, and *Path Complete* Badges, delayed skeleton, actionable empty CTA to Step 1)
+  - `/paths/$pathId/notes` — Rolled-up **Notes** view grouped by Chapter and Step (delayed skeleton, actionable empty CTA to current Step `?tab=notes`)
+  - `/paths/$pathId/intake` — Read-only record of the original **Intake** conversation for an AI-created Path (delayed skeleton)
+  - `/paths/$pathId/steps/$stepId` (`?tab=study|notes|quiz`) — Progressive **Step** workspace (suppresses `PathTabs` and `Path actions`; sticky Breadcrumb with `Back to Path: <Title>`, Chapter/Step counter, XP/status, Prev/Next + `[` / `]` shortcuts; desktop `1120px+` split 640px reading column + sticky Notes rail; `<1120px` URL-synced `?tab=study|notes|quiz` sub-tabs; **Study Brief**, **Resources** add + optimistic removal with 5s `"Resource removed"` Undo HUD, auto-saved Markdown **Note** with sliding Write/Preview indicator, focused **Step Quiz Runner** Radix Sheet with one-question-at-a-time navigation, `1–4` / `Enter` / `←` / `Esc` shortcuts, `"Resume Quiz (k/n)"` mid-attempt persistence, and graded review with `"Continue to Next Step"`)
 
 ### API surface (`api/src/modules/`)
 - System: `GET /`, `GET /health`, `GET /ready`, `GET /doc`, `GET /reference`
@@ -97,10 +101,10 @@ Exercise each Kora runtime flow (see [features/README.md](./features/README.md) 
 ```
 
 End-to-end verification checklist covered by these drives:
-- **`login-page`**: Public SSR `/login` and `/signup`, plus optional headless Chrome screenshot and DOM input checks (`name="email"`, `name="password"`).
+- **`login-page`**: Public SSR `/login` (with inline `kora:appearance` no-FOUC init script) and `/signup`, plus optional headless Chrome screenshot and DOM input checks (`name="email"`, `name="password"`, `Show password` toggle).
 - **`session-redirect`**: Unauthenticated `GET /` redirects to `/login` (or renders `Sign in` inline).
-- **`auth-and-settings`**: `GET /api/auth/config`, fresh Learner sign-up with browser IANA `timezone`, wrong-password `401`, seeded founding Learner sign-in seeing private `Application Security` Path, `PATCH /api/v1/me` timezone update, and authenticated SSR `/settings`.
-- **`intake-and-start`**: Fresh Learner creates an Intake (`POST /api/v1/intakes`), streams an SSE reply (`POST /api/v1/intakes/:id/messages`), generates a Draft Path with URL reachability verification (`POST /api/v1/intakes/:id/generate`), confirms **Start Path** (`POST /api/v1/intakes/:id/start`), and verifies SSR on `/paths/$pathId`, `/plan`, `/badges`, `/notes`, `/intake`.
+- **`auth-and-settings`**: `GET /api/auth/config`, fresh Learner sign-up with browser IANA `timezone`, wrong-password `401`, seeded founding Learner sign-in seeing private `Application Security` Path, `PATCH /api/v1/me` timezone update, and authenticated SSR `/settings` (Appearance & Timezone).
+- **`intake-and-start`**: Fresh Learner creates an Intake (`POST /api/v1/intakes`), streams an SSE reply (`POST /api/v1/intakes/:id/messages`), generates a Draft Path with URL reachability verification (`POST /api/v1/intakes/:id/generate`), confirms **Start Path** (`POST /api/v1/intakes/:id/start`), and verifies SSR on `/new?topic=...`, `/paths/$pathId`, `/plan` (including `?open=<chapterId>`), `/badges`, `/notes`, `/intake`, and `/steps/$stepId?tab=notes`.
 - **`study-loop`**: Reads Step 1 workspace, upserts a Markdown **Note** and verifies `/paths/$pathId/notes` roll-up, confirms locked Step 2 returns `409` on completion/quiz, lazily generates Step 1's **Quiz**, submits a passing **Quiz Attempt** (`100%`, `xpDelta: 50`, `newlyEarnedBadgeIds: ["first-step"]`, `streakChanged: true`), verifies sticky Quiz completion rejects `DELETE` with `409`, and confirms Step 2 is now unlocked.
 - **`chapter-summary`**: Streams Chapter 1 **Chapter Summary** (`POST /api/v1/chapters/:chapterId/summary`), confirms the saved Note text is reflected in the output, verifies cached read (`GET /api/v1/chapters/:chapterId/summary`), and confirms `GET /api/v1/ai/quotas` records AI usage.
 - **`path-lifecycle`**: Verifies cross-Learner isolation (`404` when the founding Learner requests the fresh Learner's Path, Step, Note, Quiz, Chapter Summary, or Intake), archives and unarchives the Path (`PATCH /api/v1/paths/:pathId`, preserving XP and Streak), and permanently deletes the temporary Path (`DELETE /api/v1/paths/:pathId`).
@@ -131,9 +135,12 @@ pnpm --dir e2e exec playwright test
 docker compose -f docker-compose.e2e.yml down -v
 ```
 
-It exercises: fresh Learner sign-up -> empty state -> **Intake** chat stream + **Generate now** + **Draft Path** preview -> **Start Path** -> Step 1 **Study Brief** & auto-saved **Note** -> Step 1 **Quiz** pass (`100%`, Step 2 unlock, 50 XP, active Streak, *First Step* Badge) -> browser reload persistence -> **Chapter Summary** generation reflecting the saved Note (plus reload cache check) -> founding Learner sign-in and cross-Learner isolation.
+It exercises:
+1. Fresh Learner sign-up (with password visibility toggle) -> empty state starter chips (`/new?topic=...`) -> guided 3-stage **Intake** (context chips auto-reply + streamed question + collapsible **Draft Path** preview + **Start Path**) -> progressive **Step Workspace** (suppressed PathTabs/actions, sticky breadcrumb, optimistic Resource removal + 5s Undo HUD, desktop sticky Notes rail vs. mobile URL-synced `?tab=notes|quiz` sub-tabs) -> focused **Step Quiz Runner** sheet (one question per screen, mid-attempt `"Resume Quiz (1/5)"`, keyboard shortcuts `1–4`/`Enter`/`←` on desktop and tap navigation on mobile, pass review -> `"Continue to Next Step"` unlocking Step 2, 50 XP, active Streak, *First Step* Badge) -> browser reload persistence -> **Path** view URL-synced expanded Chapters (`?open=`) & **Chapter Summary** generation reflecting the saved Note (plus reload cache check).
+2. Mobile 44px `Switch Path` slide-down sheet, global `⌘K` / `Ctrl+K` **Quick Switcher** (including input-focus shortcut suppression), Settings searchable **Timezone** combobox + `"Timezone saved"` HUD + reload persistence, persisted 3-way **Appearance** (`Dark` / `Light`) with zero dark-mode FOUC verified at `DOMContentLoaded`, `⋯` **Path actions** menu (immediate Archive + 5s `"Path archived"` Undo HUD + permanent Delete `AlertDialog`), and `prefers-reduced-motion: reduce` CSS transition collapse with zero console/page errors.
+3. Founding Learner sign-in and cross-Learner isolation.
 
-It uses host port `E2E_WEB_PORT` (default `3000`) and keeps the API internal to the Compose network, so it does not collide with `verify.sh`'s `:9999` / `:3001`.
+It uses host port `E2E_WEB_PORT` (default `3000`) and keeps the API internal to the Compose network, so it does not collide with `verify.sh`'s `:9999` / `:3001`. When Playwright's bundled Chromium is absent locally, set `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH` (e.g. `/Applications/Google Chrome.app/Contents/MacOS/Google Chrome` on macOS).
 
 ## Cleanup
 

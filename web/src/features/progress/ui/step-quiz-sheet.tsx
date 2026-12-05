@@ -496,6 +496,7 @@ export function StepQuizSheet({
   } = state;
 
   const activeQuestion = quiz && !result ? (quiz.questions[currentIndex] ?? null) : null;
+  const showPracticeTitle = result ? result.practice : isPractice;
 
   React.useEffect(() => {
     if (!isOpen || !activeQuestion || isLoading || isSubmitting) {
@@ -574,7 +575,7 @@ export function StepQuizSheet({
     >
       <DialogContent closeLabel="Close Quiz" variant="sheet">
         <DialogHeader>
-          <DialogTitle>{isPractice ? "Practice Quiz" : "Step Quiz"}</DialogTitle>
+          <DialogTitle>{showPracticeTitle ? "Practice Quiz" : "Step Quiz"}</DialogTitle>
           <DialogDescription>{step.title}</DialogDescription>
         </DialogHeader>
 

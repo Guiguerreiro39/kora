@@ -584,4 +584,25 @@ describe("Step quiz section", () => {
       queryClient.getQueryState(getGetApiV1PathsPathIdQueryKey("path-appsec"))?.isInvalidated,
     ).toBe(true);
   });
+
+  it("keeps the sheet title as 'Step Quiz' on the passing graded results screen, then switches to 'Practice Quiz' on retake", async () => {
+    const progress = installFakeProgressServer([progressFixture]);
+    installFakeQuizServer(progress);
+    const { user } = await renderStep(PATH_ID, QUIZ_STEP);
+
+    await user.click(await screen.findByRole("button", { name: "Take Quiz" }));
+    const dialog = await screen.findByRole("dialog", { name: "Step Quiz" });
+    await completeRunnerWithClicks(user, dialog, FAKE_CORRECT_ANSWERS);
+
+    expect(await within(dialog).findByText("Passed")).toBeInTheDocument();
+    expect(within(dialog).getByRole("heading", { name: "Step Quiz" })).toBeInTheDocument();
+    expect(
+      within(dialog).queryByRole("heading", { name: "Practice Quiz" }),
+    ).not.toBeInTheDocument();
+
+    await user.click(within(dialog).getByRole("button", { name: "Retake" }));
+    expect(
+      await within(dialog).findByRole("heading", { name: "Practice Quiz" }),
+    ).toBeInTheDocument();
+  });
 });
