@@ -1,4 +1,12 @@
 import { useAiQuotas } from "@/features/settings/api/ai-quotas";
+import { SkeletonBar, SkeletonRegion, useDelayedPending } from "@/shared/ui/skeleton";
+
+const SKELETON_ROWS = [
+  { id: "intake", labelWidth: "w-32", ratioWidth: "w-10" },
+  { id: "draft", labelWidth: "w-40", ratioWidth: "w-10" },
+  { id: "quiz", labelWidth: "w-28", ratioWidth: "w-10" },
+  { id: "summary", labelWidth: "w-36", ratioWidth: "w-10" },
+] as const;
 
 function formatWindowLabel(windowMinutes: number): string {
   if (windowMinutes % 60 === 0) {
@@ -23,6 +31,7 @@ function formatResetAt(iso: string): string {
 
 export function AiQuotasSection() {
   const quotasQuery = useAiQuotas();
+  const showSkeleton = useDelayedPending(quotasQuery.isPending);
   const data = quotasQuery.data;
 
   return (
@@ -35,7 +44,22 @@ export function AiQuotasSection() {
       </p>
 
       {quotasQuery.isPending ? (
-        <p className="text-pencil mt-4 text-sm">Loading AI usage…</p>
+        showSkeleton ? (
+          <SkeletonRegion
+            className="border-rule mt-4 divide-y divide-[var(--rule)] border-t"
+            label="Loading AI usage…"
+          >
+            {SKELETON_ROWS.map((row) => (
+              <div className="py-3" key={row.id}>
+                <div className="flex items-center justify-between gap-3">
+                  <SkeletonBar className={`h-4 ${row.labelWidth}`} />
+                  <SkeletonBar className={`h-3.5 ${row.ratioWidth}`} />
+                </div>
+                <SkeletonBar className="mt-2 h-[2px] w-full rounded-[1px]" />
+              </div>
+            ))}
+          </SkeletonRegion>
+        ) : null
       ) : quotasQuery.isError ? (
         <p className="text-alarm mt-4 text-sm" role="alert">
           Could not load AI usage quotas.

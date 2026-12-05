@@ -5,11 +5,22 @@ import * as React from "react";
 import { useAuthConfig } from "@/features/auth/api/auth-config";
 import { authClient } from "@/features/auth/api/client";
 import { invalidateAuthSession } from "@/features/auth/api/session";
-import { SignUpSchema, sanitizeRedirect } from "@/features/auth/model/schemas";
+import {
+  AuthEmailSchema,
+  AuthNameSchema,
+  SignUpPasswordSchema,
+  SignUpSchema,
+  sanitizeRedirect,
+} from "@/features/auth/model/schemas";
+import { PasswordInput } from "@/features/auth/ui/password-input";
 import { detectBrowserTimeZone } from "@/shared/lib/timezone";
 import { Button } from "@/shared/ui/button";
 import { useAppForm } from "@/shared/ui/form";
 import { Input } from "@/shared/ui/input";
+
+const NAME_VALIDATOR = Schema.standardSchemaV1(AuthNameSchema);
+const EMAIL_VALIDATOR = Schema.standardSchemaV1(AuthEmailSchema);
+const PASSWORD_VALIDATOR = Schema.standardSchemaV1(SignUpPasswordSchema);
 
 export interface SignUpFormProps {
   redirectTo?: string;
@@ -46,6 +57,11 @@ export function SignUpForm({ redirectTo }: SignUpFormProps) {
   const inviteId = React.useId();
   const inviteErrorId = `${inviteId}-error`;
 
+  const nameInputRef = React.useRef<HTMLInputElement>(null);
+  const emailInputRef = React.useRef<HTMLInputElement>(null);
+  const passwordInputRef = React.useRef<HTMLInputElement>(null);
+  const inviteInputRef = React.useRef<HTMLInputElement>(null);
+
   const form = useAppForm({
     defaultValues: {
       name: "",
@@ -56,6 +72,18 @@ export function SignUpForm({ redirectTo }: SignUpFormProps) {
     validators: {
       onSubmit: Schema.standardSchemaV1(SignUpSchema),
     },
+    onSubmitInvalid: ({ formApi }) => {
+      const meta = formApi.state.fieldMeta;
+      if ((meta.name?.errors?.length ?? 0) > 0) {
+        nameInputRef.current?.focus();
+      } else if ((meta.email?.errors?.length ?? 0) > 0) {
+        emailInputRef.current?.focus();
+      } else if ((meta.password?.errors?.length ?? 0) > 0) {
+        passwordInputRef.current?.focus();
+      } else if ((meta.inviteCode?.errors?.length ?? 0) > 0) {
+        inviteInputRef.current?.focus();
+      }
+    },
     onSubmit: async ({ value }) => {
       setServerError(null);
       setInviteError(null);
@@ -63,6 +91,7 @@ export function SignUpForm({ redirectTo }: SignUpFormProps) {
       const trimmedInvite = value.inviteCode.trim();
       if (inviteCodeRequired && trimmedInvite.length === 0) {
         setInviteError("Please enter your invite code.");
+        inviteInputRef.current?.focus();
         return;
       }
 
@@ -121,10 +150,19 @@ export function SignUpForm({ redirectTo }: SignUpFormProps) {
         onSubmit={(e) => {
           e.preventDefault();
           e.stopPropagation();
-          form.handleSubmit();
+          void (async () => {
+            await form.validateAllFields("submit");
+            await form.handleSubmit();
+          })();
         }}
       >
-        <form.Field name="name">
+        <form.Field
+          name="name"
+          validators={{
+            onBlur: NAME_VALIDATOR,
+            onSubmit: NAME_VALIDATOR,
+          }}
+        >
           {(field) => {
             const errorText = firstError(field.state.meta.errors);
             return (
@@ -141,8 +179,13 @@ export function SignUpForm({ redirectTo }: SignUpFormProps) {
                   onBlur={field.handleBlur}
                   onChange={(e) => {
                     if (serverError) setServerError(null);
+                    const hadError = field.state.meta.errors.length > 0;
                     field.handleChange(e.target.value);
+                    if (hadError) {
+                      void field.validate("blur");
+                    }
                   }}
+                  ref={nameInputRef}
                   type="text"
                   value={field.state.value}
                 />
@@ -156,7 +199,13 @@ export function SignUpForm({ redirectTo }: SignUpFormProps) {
           }}
         </form.Field>
 
-        <form.Field name="email">
+        <form.Field
+          name="email"
+          validators={{
+            onBlur: EMAIL_VALIDATOR,
+            onSubmit: EMAIL_VALIDATOR,
+          }}
+        >
           {(field) => {
             const errorText = firstError(field.state.meta.errors);
             return (
@@ -167,14 +216,22 @@ export function SignUpForm({ redirectTo }: SignUpFormProps) {
                 <Input
                   aria-describedby={errorText ? emailErrorId : undefined}
                   aria-invalid={Boolean(errorText)}
+                  autoCapitalize="none"
                   autoComplete="email"
+                  autoCorrect="off"
                   id={emailId}
                   name={field.name}
                   onBlur={field.handleBlur}
                   onChange={(e) => {
                     if (serverError) setServerError(null);
+                    const hadError = field.state.meta.errors.length > 0;
                     field.handleChange(e.target.value);
+                    if (hadError) {
+                      void field.validate("blur");
+                    }
                   }}
+                  ref={emailInputRef}
+                  spellCheck={false}
                   type="email"
                   value={field.state.value}
                 />
@@ -188,7 +245,13 @@ export function SignUpForm({ redirectTo }: SignUpFormProps) {
           }}
         </form.Field>
 
-        <form.Field name="password">
+        <form.Field
+          name="password"
+          validators={{
+            onBlur: PASSWORD_VALIDATOR,
+            onSubmit: PASSWORD_VALIDATOR,
+          }}
+        >
           {(field) => {
             const errorText = firstError(field.state.meta.errors);
             return (
@@ -196,7 +259,7 @@ export function SignUpForm({ redirectTo }: SignUpFormProps) {
                 <label className="text-ink text-sm font-medium" htmlFor={passwordId}>
                   Password
                 </label>
-                <Input
+                <PasswordInput
                   aria-describedby={errorText ? passwordErrorId : undefined}
                   aria-invalid={Boolean(errorText)}
                   autoComplete="new-password"
@@ -205,9 +268,13 @@ export function SignUpForm({ redirectTo }: SignUpFormProps) {
                   onBlur={field.handleBlur}
                   onChange={(e) => {
                     if (serverError) setServerError(null);
+                    const hadError = field.state.meta.errors.length > 0;
                     field.handleChange(e.target.value);
+                    if (hadError) {
+                      void field.validate("blur");
+                    }
                   }}
-                  type="password"
+                  ref={passwordInputRef}
                   value={field.state.value}
                 />
                 {errorText ? (
@@ -221,7 +288,23 @@ export function SignUpForm({ redirectTo }: SignUpFormProps) {
         </form.Field>
 
         {inviteCodeRequired ? (
-          <form.Field name="inviteCode">
+          <form.Field
+            name="inviteCode"
+            validators={{
+              onBlur: ({ value }) => {
+                if (inviteCodeRequired && value.trim().length === 0) {
+                  return "Please enter your invite code.";
+                }
+                return undefined;
+              },
+              onSubmit: ({ value }) => {
+                if (inviteCodeRequired && value.trim().length === 0) {
+                  return "Please enter your invite code.";
+                }
+                return undefined;
+              },
+            }}
+          >
             {(field) => {
               const errorText = inviteError ?? firstError(field.state.meta.errors);
               return (
@@ -232,15 +315,23 @@ export function SignUpForm({ redirectTo }: SignUpFormProps) {
                   <Input
                     aria-describedby={errorText ? inviteErrorId : undefined}
                     aria-invalid={Boolean(errorText)}
+                    autoCapitalize="none"
                     autoComplete="off"
+                    autoCorrect="off"
                     id={inviteId}
                     name={field.name}
                     onBlur={field.handleBlur}
                     onChange={(e) => {
                       if (inviteError) setInviteError(null);
                       if (serverError) setServerError(null);
+                      const hadError = field.state.meta.errors.length > 0;
                       field.handleChange(e.target.value);
+                      if (hadError) {
+                        void field.validate("blur");
+                      }
                     }}
+                    ref={inviteInputRef}
+                    spellCheck={false}
                     type="text"
                     value={field.state.value}
                   />

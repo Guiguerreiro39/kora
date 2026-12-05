@@ -1,7 +1,7 @@
 import { QueryClient } from "@tanstack/react-query";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { HttpResponse, http } from "msw";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { installFakeProgressServer } from "@/test/fake-progress-server";
 import {
   progressFixture,
@@ -17,6 +17,10 @@ const learner = {
   email: "alice@example.com",
   timezone: "Europe/Lisbon",
 };
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 describe("Settings route & Learner preferences", () => {
   it("navigates to /settings, displays Learner email & timezone, and saves timezone updates", async () => {
@@ -80,18 +84,41 @@ describe("Settings route & Learner preferences", () => {
     expect(await screen.findByRole("heading", { name: "Settings" })).toBeInTheDocument();
     expect(await screen.findByText("alice@example.com")).toBeInTheDocument();
 
-    const tzSelect = (await screen.findByLabelText(/timezone/i)) as HTMLSelectElement;
-    expect(tzSelect.value).toBe("Europe/Lisbon");
+    const tzCombobox = await screen.findByRole("combobox", { name: /^timezone$/i });
+    expect(tzCombobox).toHaveValue("Europe/Lisbon");
+    expect(tzCombobox.tagName).toBe("INPUT");
 
-    await user.selectOptions(tzSelect, "Asia/Tokyo");
+    // Typing filters the supported IANA timezones and Escape restores the selected value
+    await user.clear(tzCombobox);
+    await user.type(tzCombobox, "tokyo");
+    const listbox = await screen.findByRole("listbox", { name: /timezone/i });
+    expect(within(listbox).getByRole("option", { name: "Asia/Tokyo" })).toBeInTheDocument();
+    expect(within(listbox).queryByRole("option", { name: "Europe/Lisbon" })).toBeNull();
+
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("listbox", { name: /timezone/i })).toBeNull();
+    expect(tzCombobox).toHaveValue("Europe/Lisbon");
+
+    // Filter and pick with keyboard (ArrowDown + Enter)
+    await user.clear(tzCombobox);
+    await user.type(tzCombobox, "tokyo");
+    expect(await screen.findByRole("option", { name: "Asia/Tokyo" })).toBeInTheDocument();
+    await user.keyboard("{Enter}");
+
+    expect(screen.queryByRole("listbox", { name: /timezone/i })).toBeNull();
+    expect(tzCombobox).toHaveValue("Asia/Tokyo");
+
     await user.click(screen.getByRole("button", { name: /save timezone/i }));
 
     await waitFor(() => {
       expect(patchReceived).toEqual({ timezone: "Asia/Tokyo" });
     });
 
-    expect(await screen.findByText(/timezone saved/i)).toBeInTheDocument();
-    expect(tzSelect.value).toBe("Asia/Tokyo");
+    const hud = await screen.findByRole("status");
+    expect(hud).toHaveAttribute("data-slot", "hud");
+    expect(hud).toHaveTextContent(/timezone saved/i);
+    expect(within(hud).queryByRole("button", { name: /undo/i })).toBeNull();
+    expect(tzCombobox).toHaveValue("Asia/Tokyo");
   });
 
   it("shows an error alert when saving timezone fails", async () => {
@@ -111,11 +138,107 @@ describe("Settings route & Learner preferences", () => {
     );
 
     expect(await screen.findByText("alice@example.com")).toBeInTheDocument();
-    const tzSelect = (await screen.findByLabelText(/timezone/i)) as HTMLSelectElement;
-    await user.selectOptions(tzSelect, "America/New_York");
+    const tzCombobox = await screen.findByRole("combobox", { name: /^timezone$/i });
+    await user.clear(tzCombobox);
+    await user.type(tzCombobox, "new york");
+    await user.click(await screen.findByRole("option", { name: "America/New_York" }));
     await user.click(screen.getByRole("button", { name: /save timezone/i }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent(/valid iana timezone/i);
+  });
+
+  it("offers a one-click Use browser timezone shortcut when detected timezone differs and hides it once matched", async () => {
+    const originalResolvedOptions = Intl.DateTimeFormat.prototype.resolvedOptions;
+    vi.spyOn(Intl.DateTimeFormat.prototype, "resolvedOptions").mockImplementation(function (
+      this: Intl.DateTimeFormat,
+    ) {
+      return {
+        ...originalResolvedOptions.call(this),
+        timeZone: "America/New_York",
+      };
+    });
+
+    let currentTimezone = learner.timezone;
+    let patchReceived: unknown = null;
+
+    const getMeHandler = () =>
+      HttpResponse.json({
+        id: learner.id,
+        name: learner.name,
+        email: learner.email,
+        emailVerified: true,
+        image: null,
+        timezone: currentTimezone,
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      });
+
+    const patchMeHandler = async ({ request }: { request: Request }) => {
+      const body = (await request.json()) as { timezone?: string };
+      patchReceived = body;
+      if (body.timezone) {
+        currentTimezone = body.timezone;
+      }
+      mockAuthSession({ ...learner, timezone: currentTimezone });
+      return HttpResponse.json({
+        id: learner.id,
+        name: learner.name,
+        email: learner.email,
+        emailVerified: true,
+        image: null,
+        timezone: currentTimezone,
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      });
+    };
+
+    server.use(http.get("*/api/v1/me", getMeHandler), http.patch("*/api/v1/me", patchMeHandler));
+
+    const { user } = await renderAppRoutes({
+      initialEntries: ["/settings"],
+      user: learner,
+    });
+
+    const shortcutButton = await screen.findByRole("button", { name: /use browser timezone/i });
+    expect(shortcutButton).toBeInTheDocument();
+    expect(screen.getByText(/America\/New_York/)).toBeInTheDocument();
+
+    await user.click(shortcutButton);
+
+    await waitFor(() => {
+      expect(patchReceived).toEqual({ timezone: "America/New_York" });
+    });
+
+    const hud = await screen.findByRole("status");
+    expect(hud).toHaveAttribute("data-slot", "hud");
+    expect(hud).toHaveTextContent(/timezone saved/i);
+
+    const tzCombobox = screen.getByRole("combobox", { name: /^timezone$/i });
+    expect(tzCombobox).toHaveValue("America/New_York");
+
+    await waitFor(() => {
+      expect(screen.queryByRole("button", { name: /use browser timezone/i })).toBeNull();
+    });
+  });
+
+  it("hides the Use browser timezone shortcut when browser timezone already matches saved timezone", async () => {
+    const originalResolvedOptions = Intl.DateTimeFormat.prototype.resolvedOptions;
+    vi.spyOn(Intl.DateTimeFormat.prototype, "resolvedOptions").mockImplementation(function (
+      this: Intl.DateTimeFormat,
+    ) {
+      return {
+        ...originalResolvedOptions.call(this),
+        timeZone: learner.timezone,
+      };
+    });
+
+    await renderAppRoutes({
+      initialEntries: ["/settings"],
+      user: learner,
+    });
+
+    expect(await screen.findByText("alice@example.com")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /use browser timezone/i })).toBeNull();
   });
 
   it("signs out the Learner and redirects to /login", async () => {
@@ -160,6 +283,82 @@ describe("Settings route & Learner preferences", () => {
 
     expect(await screen.findByRole("heading", { name: "Archived Paths" })).toBeInTheDocument();
     expect(await screen.findByText(/no archived paths/i)).toBeInTheDocument();
+  });
+
+  it("renders a 300ms-delayed static skeleton while Archived Paths are loading", async () => {
+    installFakeProgressServer([progressFixture]);
+
+    let releaseArchived!: () => void;
+    const archivedGate = new Promise<void>((resolve) => {
+      releaseArchived = resolve;
+    });
+
+    server.use(
+      http.get("*/api/v1/paths", async ({ request }) => {
+        const url = new URL(request.url);
+        if (url.searchParams.get("status") === "archived") {
+          await archivedGate;
+          return HttpResponse.json({
+            paths: [],
+            totals: { xp: 100, activePathCount: 1, archivedPathCount: 0 },
+            streak: progressFixture.streak,
+          });
+        }
+        return HttpResponse.json({
+          paths: [
+            {
+              id: progressFixture.path.id,
+              title: progressFixture.path.title,
+              description: progressFixture.path.description,
+              status: "active",
+              intakeId: null,
+              done: 2,
+              total: 4,
+              xp: 100,
+              xpTotal: 250,
+              chapterCount: 2,
+              createdAt: progressFixture.path.createdAt,
+              updatedAt: progressFixture.path.updatedAt,
+            },
+          ],
+          totals: { xp: 100, activePathCount: 1, archivedPathCount: 0 },
+          streak: progressFixture.streak,
+        });
+      }),
+    );
+
+    await renderAppRoutes({
+      initialEntries: ["/settings"],
+      user: learner,
+    });
+
+    const section = (await screen.findByRole("heading", { name: "Archived Paths" })).closest(
+      "section",
+    );
+    if (!section) {
+      throw new Error("Expected Archived Paths section");
+    }
+
+    // Suppressed under 300ms
+    expect(within(section).queryByText(/loading archived paths/i)).toBeNull();
+    expect(section.querySelector('[data-slot="skeleton-region"]')).toBeNull();
+
+    // Appears as a static SkeletonRegion after 300ms
+    await waitFor(
+      () => {
+        const region = section.querySelector('[data-slot="skeleton-region"]');
+        expect(region).not.toBeNull();
+        expect(region).toHaveAttribute("aria-busy", "true");
+      },
+      { timeout: 1000 },
+    );
+    expect(section.querySelectorAll('[data-slot="skeleton-bar"]').length).toBeGreaterThanOrEqual(4);
+    expect(within(section).getByText("Loading archived Paths…")).toBeInTheDocument();
+
+    releaseArchived();
+
+    expect(await within(section).findByText(/no archived paths/i)).toBeInTheDocument();
+    expect(section.querySelector('[data-slot="skeleton-region"]')).toBeNull();
   });
 
   it("lists archived Paths in Settings and unarchives one in a single click while preserving global XP", async () => {
@@ -236,22 +435,40 @@ describe("Settings route & Learner preferences", () => {
     const totals = await screen.findByLabelText("Global totals");
     expect(within(totals).getByText("150 XP")).toBeInTheDocument();
 
-    // Click Delete -> opens confirmation warning without deleting yet
+    // Click Delete -> opens Radix AlertDialog warning without deleting yet
     await user.click(within(section).getByRole("button", { name: /^delete$/i }));
     expect(fake.lifecycleCalls).toEqual([]);
-    expect(within(section).getByText(/permanently removes.*completions.*xp/i)).toBeInTheDocument();
+    const dialog = await screen.findByRole("alertdialog");
+    expect(within(dialog).getByText(/delete “rust systems” permanently\?/i)).toBeInTheDocument();
+    expect(within(dialog).getByText(/permanently removes.*completions.*xp/i)).toBeInTheDocument();
 
-    // Cancel keeps Path intact
-    await user.click(within(section).getByRole("button", { name: /cancel/i }));
-    expect(within(section).queryByRole("button", { name: /delete permanently/i })).toBeNull();
+    // Cancel keeps Path intact and closes AlertDialog
+    await user.click(within(dialog).getByRole("button", { name: /cancel/i }));
+    await waitFor(() => {
+      expect(screen.queryByRole("alertdialog")).toBeNull();
+    });
     expect(fake.lifecycleCalls).toEqual([]);
 
-    // Delete again and confirm
+    // Escape also dismisses AlertDialog without deleting
     await user.click(within(section).getByRole("button", { name: /^delete$/i }));
-    await user.click(within(section).getByRole("button", { name: /delete permanently/i }));
+    await screen.findByRole("alertdialog");
+    await user.keyboard("{Escape}");
+    await waitFor(() => {
+      expect(screen.queryByRole("alertdialog")).toBeNull();
+    });
+    expect(fake.lifecycleCalls).toEqual([]);
+
+    // Delete again and confirm inside AlertDialog
+    await user.click(within(section).getByRole("button", { name: /^delete$/i }));
+    const confirmDialog = await screen.findByRole("alertdialog");
+    await user.click(within(confirmDialog).getByRole("button", { name: /delete permanently/i }));
 
     await waitFor(() => {
       expect(fake.lifecycleCalls).toEqual([{ method: "DELETE", pathId: "path-rust", body: null }]);
+    });
+
+    await waitFor(() => {
+      expect(screen.queryByRole("alertdialog")).toBeNull();
     });
 
     await waitFor(() => {
@@ -362,7 +579,7 @@ describe("Settings route & Learner preferences", () => {
     expect(queryClient.getQueryData(["/api/v1/me"])).toBeUndefined();
 
     fireEvent.change(screen.getByLabelText(/email/i), { target: { value: learnerB.email } });
-    fireEvent.change(screen.getByLabelText(/password/i), { target: { value: "Password123!" } });
+    fireEvent.change(screen.getByLabelText(/^password$/i), { target: { value: "Password123!" } });
     const form = screen.getByRole("button", { name: "Sign in" }).closest("form");
     if (form) {
       fireEvent.submit(form);
