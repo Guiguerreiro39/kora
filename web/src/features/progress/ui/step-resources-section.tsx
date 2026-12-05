@@ -1,6 +1,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Schema } from "effect";
 import * as React from "react";
+import type { NotifyInput } from "@/features/progress/model/session-feedback";
 import { FetchError } from "@/shared/api/fetch";
 import {
   deleteApiV1StepsStepIdResourcesResourceId,
@@ -9,6 +10,7 @@ import {
   postApiV1StepsStepIdResources,
 } from "@/shared/api/generated/endpoints";
 import type { ResourceView } from "@/shared/api/generated/models/resourceView";
+import type { StepDetailView } from "@/shared/api/generated/models/stepDetailView";
 import { isSafeExternalUrl } from "@/shared/lib/url";
 import { Button } from "@/shared/ui/button";
 import {
@@ -48,23 +50,84 @@ export interface StepResourcesSectionProps {
   pathId: string;
   stepId: string;
   resources: readonly ResourceView[];
+  /** Unified HUD feedback channel for optimistic removal with a 5-second Undo window. */
+  onNotify?: (input: NotifyInput) => void;
 }
 
-export function StepResourcesSection({ pathId, stepId, resources }: StepResourcesSectionProps) {
+export function StepResourcesSection({
+  pathId,
+  stepId,
+  resources,
+  onNotify,
+}: StepResourcesSectionProps) {
   const headingId = React.useId();
   const queryClient = useQueryClient();
   const [showAddForm, setShowAddForm] = React.useState(false);
   const [submitError, setSubmitError] = React.useState<string | null>(null);
   const [removingId, setRemovingId] = React.useState<string | null>(null);
+  const [pendingRemovedIds, setPendingRemovedIds] = React.useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
+  const mountedRef = React.useRef(true);
+
+  React.useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  const stepQueryKey = React.useMemo(
+    () => getGetApiV1PathsPathIdStepsStepIdQueryKey(pathId, stepId),
+    [pathId, stepId],
+  );
 
   const invalidate = React.useCallback(() => {
     void queryClient.invalidateQueries({
-      queryKey: getGetApiV1PathsPathIdStepsStepIdQueryKey(pathId, stepId),
+      queryKey: stepQueryKey,
     });
     void queryClient.invalidateQueries({
       queryKey: getGetApiV1PathsPathIdQueryKey(pathId),
     });
-  }, [pathId, queryClient, stepId]);
+  }, [pathId, queryClient, stepQueryKey]);
+
+  const removeResourceFromCache = React.useCallback(
+    (resourceId: string) => {
+      queryClient.setQueryData<StepDetailView>(stepQueryKey, (current) => {
+        if (!current) return current;
+        return {
+          ...current,
+          step: {
+            ...current.step,
+            resources: current.step.resources.filter((entry) => entry.id !== resourceId),
+          },
+        };
+      });
+    },
+    [queryClient, stepQueryKey],
+  );
+
+  const restoreResourceInCache = React.useCallback(
+    (resource: ResourceView) => {
+      queryClient.setQueryData<StepDetailView>(stepQueryKey, (current) => {
+        if (!current) return current;
+        if (current.step.resources.some((entry) => entry.id === resource.id)) {
+          return current;
+        }
+        const nextResources = [...current.step.resources, resource].sort(
+          (a, b) => a.orderIndex - b.orderIndex,
+        );
+        return {
+          ...current,
+          step: {
+            ...current.step,
+            resources: nextResources,
+          },
+        };
+      });
+    },
+    [queryClient, stepQueryKey],
+  );
 
   const addMutation = useMutation({
     mutationFn: (payload: { title: string; url: string }) =>
@@ -108,6 +171,74 @@ export function StepResourcesSection({ pathId, stepId, resources }: StepResource
     },
   });
 
+  const handleRemoveResource = React.useCallback(
+    (resource: ResourceView) => {
+      if (!onNotify) {
+        removeMutation.mutate(resource.id);
+        return;
+      }
+
+      setSubmitError(null);
+      void queryClient.cancelQueries({ queryKey: stepQueryKey });
+      setPendingRemovedIds((current) => {
+        const next = new Set(current);
+        next.add(resource.id);
+        return next;
+      });
+      removeResourceFromCache(resource.id);
+
+      onNotify({
+        message: "Resource removed",
+        onUndo: () => {
+          if (mountedRef.current) {
+            setPendingRemovedIds((current) => {
+              const next = new Set(current);
+              next.delete(resource.id);
+              return next;
+            });
+          }
+          restoreResourceInCache(resource);
+        },
+        onCommit: () => {
+          void deleteApiV1StepsStepIdResourcesResourceId(stepId, resource.id)
+            .then(() => {
+              invalidate();
+            })
+            .catch((err) => {
+              restoreResourceInCache(resource);
+              if (mountedRef.current) {
+                setPendingRemovedIds((current) => {
+                  const next = new Set(current);
+                  next.delete(resource.id);
+                  return next;
+                });
+                if (err instanceof FetchError) {
+                  setSubmitError(err.message);
+                } else {
+                  setSubmitError("Could not remove Resource. Try again.");
+                }
+              }
+            });
+        },
+      });
+    },
+    [
+      invalidate,
+      onNotify,
+      queryClient,
+      removeMutation,
+      removeResourceFromCache,
+      restoreResourceInCache,
+      stepId,
+      stepQueryKey,
+    ],
+  );
+
+  const visibleResources = React.useMemo(
+    () => resources.filter((resource) => !pendingRemovedIds.has(resource.id)),
+    [pendingRemovedIds, resources],
+  );
+
   const form = useAppForm({
     defaultValues: {
       title: "",
@@ -146,9 +277,9 @@ export function StepResourcesSection({ pathId, stepId, resources }: StepResource
         ) : null}
       </div>
 
-      {resources.length > 0 ? (
+      {visibleResources.length > 0 ? (
         <ul className="mt-3 list-none p-0">
-          {resources.map((resource) => {
+          {visibleResources.map((resource) => {
             const isRemoving = removingId === resource.id;
             const safeHref = isSafeExternalUrl(resource.url) ? resource.url.trim() : null;
             return (
@@ -158,7 +289,7 @@ export function StepResourcesSection({ pathId, stepId, resources }: StepResource
               >
                 {safeHref ? (
                   <a
-                    className="group grid min-h-[var(--hit)] min-w-0 flex-1 grid-cols-[1fr_auto] grid-rows-[auto_auto] items-center gap-x-3 py-2 no-underline"
+                    className="group hover:bg-paper-2 grid min-h-[var(--hit)] min-w-0 flex-1 grid-cols-[1fr_auto] grid-rows-[auto_auto] items-center gap-x-3 px-1 py-2 no-underline transition-colors duration-[var(--t-press)] ease-out motion-reduce:transition-none"
                     href={safeHref}
                     rel="noopener noreferrer"
                     target="_blank"
@@ -171,7 +302,7 @@ export function StepResourcesSection({ pathId, stepId, resources }: StepResource
                     </span>
                     <svg
                       aria-hidden="true"
-                      className="text-pencil col-start-2 row-span-2 row-start-1 size-[14px] shrink-0"
+                      className="text-pencil group-hover:text-ink col-start-2 row-span-2 row-start-1 size-[14px] shrink-0 transition-[color,transform] duration-[var(--t-press)] ease-out group-hover:translate-x-[1px] group-hover:-translate-y-[1px] group-active:translate-x-0 group-active:translate-y-0 motion-reduce:transition-none motion-reduce:group-hover:translate-x-0 motion-reduce:group-hover:translate-y-0"
                       fill="none"
                       stroke="currentColor"
                       strokeLinecap="round"
@@ -195,7 +326,7 @@ export function StepResourcesSection({ pathId, stepId, resources }: StepResource
                   className="text-pencil hover:text-alarm shrink-0"
                   disabled={isRemoving}
                   onClick={() => {
-                    removeMutation.mutate(resource.id);
+                    handleRemoveResource(resource);
                   }}
                   type="button"
                   variant="text"
@@ -252,7 +383,8 @@ export function StepResourcesSection({ pathId, stepId, resources }: StepResource
                       name={field.name}
                       onBlur={field.handleBlur}
                       onChange={(event) => field.handleChange(event.target.value)}
-                      placeholder="https://cheatsheetseries.owasp.org/..."
+                      placeholder="https://cheatsheetseries.owasp.org/…"
+                      spellCheck={false}
                       type="url"
                       value={field.state.value}
                     />

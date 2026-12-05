@@ -167,6 +167,66 @@ describe("Step Note section", () => {
     rejectFirst();
     await waitFor(() => expect(savedBodies).toContain("First + critical edit"));
   });
+
+  it("warns on beforeunload only while a Note save is in-flight or in an error state", async () => {
+    let releaseFirstPut!: () => void;
+    let putCount = 0;
+
+    mswServer.use(
+      http.get("*/api/v1/steps/step-unload/note", () => HttpResponse.json({ note: null })),
+      http.put("*/api/v1/steps/step-unload/note", async ({ request }) => {
+        putCount += 1;
+        const body = (await request.json()) as { contentMarkdown: string };
+        if (putCount === 1) {
+          await new Promise<void>((resolve) => {
+            releaseFirstPut = resolve;
+          });
+          return HttpResponse.json(
+            { error: { code: "INTERNAL", message: "boom" } },
+            { status: 500 },
+          );
+        }
+        return HttpResponse.json({
+          note: {
+            stepId: "step-unload",
+            contentMarkdown: body.contentMarkdown,
+            updatedAt: new Date().toISOString(),
+          },
+        });
+      }),
+    );
+
+    const view = await renderWithProviders(
+      <StepNoteSection debounceMs={20} pathId={PATH_ID} stepId="step-unload" />,
+      { user: learner },
+    );
+
+    const editor = await screen.findByRole("textbox", { name: "Note" });
+
+    const dispatchBeforeUnload = () => {
+      const event = new Event("beforeunload", { cancelable: true });
+      window.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+
+    // Idle state: no beforeunload warning
+    expect(dispatchBeforeUnload()).toBe(false);
+
+    // Type draft and wait for in-flight save -> beforeunload warns
+    await view.user.type(editor, "Critical observation");
+    expect(await screen.findByText("Saving…")).toBeInTheDocument();
+    expect(dispatchBeforeUnload()).toBe(true);
+
+    // Save fails -> error state still warns on beforeunload
+    releaseFirstPut();
+    expect(await screen.findByRole("alert")).toHaveTextContent(/not saved/i);
+    expect(dispatchBeforeUnload()).toBe(true);
+
+    // Retry succeeds -> saved state clears beforeunload warning
+    await view.user.click(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByText("Saved")).toBeInTheDocument();
+    expect(dispatchBeforeUnload()).toBe(false);
+  });
 });
 
 describe("Step workspace Note section", () => {
@@ -183,5 +243,30 @@ describe("Step workspace Note section", () => {
 
     expect(await screen.findByText("Saved", {}, { timeout: 4000 })).toBeInTheDocument();
     expect(server.noteFor(STEP_ID)?.contentMarkdown).toBe("Use an allowlist");
+  });
+
+  it("flushes a pending Note draft immediately when navigating to the next Step", async () => {
+    const server = installFakeProgressServer([progressFixture]);
+    const view = await renderAppRoutes({
+      initialEntries: [`/paths/${PATH_ID}/steps/${STEP_ID}`],
+      user: learner,
+    });
+
+    const editor = await screen.findByRole("textbox", { name: "Note" });
+    await view.user.type(editor, "Flush before leaving");
+    expect(server.noteCalls).toHaveLength(0);
+
+    // Immediately click Next Step well before the 800ms debounce
+    await view.user.click(screen.getByRole("link", { name: /Next Step/i }));
+
+    await waitFor(() =>
+      expect(view.router.state.location.pathname).toBe(`/paths/${PATH_ID}/steps/apprentice-xxe`),
+    );
+    await waitFor(() =>
+      expect(server.noteFor(STEP_ID)?.contentMarkdown).toBe("Flush before leaving"),
+    );
+    expect(server.noteCalls).toEqual([
+      { stepId: STEP_ID, contentMarkdown: "Flush before leaving" },
+    ]);
   });
 });
