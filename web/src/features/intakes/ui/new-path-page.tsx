@@ -437,18 +437,18 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
         <SkeletonRegion label="Loading Intake">
           <div className="mb-5 flex items-center gap-3">
             <IntakeSpinner className="text-accent" size="sm" />
-            <SkeletonBar className="h-3 w-20 motion-safe:animate-pulse" />
+            <SkeletonBar className="h-3 w-20" />
             <SkeletonBar className="h-px w-5" />
-            <SkeletonBar className="h-3 w-14 motion-safe:animate-pulse" />
+            <SkeletonBar className="h-3 w-14" />
             <SkeletonBar className="h-px w-5" />
-            <SkeletonBar className="h-3 w-28 motion-safe:animate-pulse" />
+            <SkeletonBar className="h-3 w-28" />
           </div>
-          <div className="border-rule space-y-2.5 border-b pb-5 motion-safe:animate-pulse">
+          <div className="border-rule space-y-2.5 border-b pb-5">
             <SkeletonBar className="h-3 w-16" />
             <SkeletonBar className="h-7 w-[52%]" />
             <SkeletonBar className="h-3.5 w-[72%]" />
           </div>
-          <div className="mt-6 space-y-5 motion-safe:animate-pulse">
+          <div className="mt-6 space-y-5">
             <div className="space-y-2">
               <SkeletonBar className="h-3 w-10" />
               <SkeletonBar className="h-4 w-[88%]" />

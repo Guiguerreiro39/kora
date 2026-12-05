@@ -7,9 +7,9 @@ Index of runtime feature flows driven by `.agents/skills/verify-security-path/sc
 | `login-page` | `verify.sh drive login-page` | Public SSR `/login` (with `kora:appearance` no-FOUC init script) and `/signup` render forms; optional headless Chrome screenshot and DOM check (`name="email"`, `name="password"`, `Show password` toggle) |
 | `session-redirect` | `verify.sh drive session-redirect` | Unauthenticated `GET /` redirects to `/login` (or renders `Sign in` inline) |
 | `auth-and-settings` | `verify.sh drive auth-and-settings` | `GET /api/auth/config`, multi-user sign-up with `timezone`, wrong-password `401`, seeded Learner sign-in with private `Application Security` Path, `PATCH /api/v1/me` timezone update, SSR `/settings` |
-| `intake-and-start` | `verify.sh drive intake-and-start` | Create Intake, stream SSE reply, generate Draft Path with URL verification, confirm **Start Path**, SSR `/new?topic=...`, `/paths/$pathId/*`, `/plan?open=...`, `/steps/$stepId?tab=notes` |
+| `intake-and-start` | `verify.sh drive intake-and-start` | Create Intake with Step 1 preferences, stream SSE reply, generate Draft Path with URL verification, confirm **Start Path**, SSR `/new?topic=...`, `/paths/$pathId/*`, `/plan?open=...`, `/steps/$stepId?tab=notes` |
 | `study-loop` | `verify.sh drive study-loop` | Step 1 Study Brief + Note upsert + Path Notes roll-up, locked Step 2 `409`, lazy Quiz generation + passing submission (`100%`, +50 XP, *First Step* Badge, active Streak), sticky Quiz `409` on delete, Step 2 unlocked |
-| `chapter-summary` | `verify.sh drive chapter-summary` | Stream Chapter 1 Summary reflecting the saved Note, cached `GET` summary read, and `/api/v1/ai/quotas` usage tracking |
+| `chapter-summary` | `verify.sh drive chapter-summary` | Unreached Chapter 2 `409` gate, stream reached Chapter 1 Summary reflecting the saved Note, cached `GET` summary read, and `/api/v1/ai/quotas` usage tracking |
 | `path-lifecycle` | `verify.sh drive path-lifecycle` | Cross-Learner isolation (`404` on foreign Path/Step/Note/Quiz/Summary/Intake), Path archive/unarchive preserving XP/Streak, and permanent Path delete |
 
 ## Seeded Founding Learner

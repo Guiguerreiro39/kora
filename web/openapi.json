@@ -1244,6 +1244,18 @@
           "topic": {
             "type": "string",
             "maxLength": 300
+          },
+          "experience": {
+            "type": "string",
+            "maxLength": 100
+          },
+          "pace": {
+            "type": "string",
+            "maxLength": 100
+          },
+          "focus": {
+            "type": "string",
+            "maxLength": 100
           }
         }
       },

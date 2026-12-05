@@ -217,7 +217,7 @@ describe("Step Note section", () => {
     expect(await screen.findByText("Saving…")).toBeInTheDocument();
     const spinner = document.querySelector('[data-slot="saving-spinner"]');
     expect(spinner).not.toBeNull();
-    expect(spinner).toHaveClass("motion-reduce:animate-none");
+    expect(spinner?.querySelector("svg.kora-spinner")).not.toBeNull();
     expect(dispatchBeforeUnload()).toBe(true);
 
     // Save fails -> error state still warns on beforeunload

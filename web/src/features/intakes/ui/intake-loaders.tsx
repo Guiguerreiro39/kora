@@ -1,33 +1,20 @@
 import * as React from "react";
 import { cn } from "@/shared/lib/utils";
+import { Spinner, ThinkingDots } from "@/shared/ui/loader";
+import { SkeletonBar } from "@/shared/ui/skeleton";
 
 export interface IntakeSpinnerProps {
   size?: "sm" | "md" | "lg";
   className?: string;
 }
 
-const SPINNER_SIZES: Record<NonNullable<IntakeSpinnerProps["size"]>, string> = {
-  sm: "size-3.5",
-  md: "size-5",
-  lg: "size-6",
-};
-
 export function IntakeSpinner({ size = "sm", className }: IntakeSpinnerProps) {
-  return (
-    <svg
-      aria-hidden="true"
-      className={cn(
-        "shrink-0 animate-spin motion-reduce:animate-none",
-        SPINNER_SIZES[size],
-        className,
-      )}
-      fill="none"
-      viewBox="0 0 24 24"
-    >
-      <circle className="opacity-25" cx="12" cy="12" r="9" stroke="currentColor" strokeWidth="2" />
-      <path d="M21 12a9 9 0 0 0-9-9" stroke="currentColor" strokeLinecap="round" strokeWidth="2" />
-    </svg>
-  );
+  const tone = className?.includes("text-current")
+    ? "current"
+    : className?.includes("text-graphite")
+      ? "graphite"
+      : "accent";
+  return <Spinner className={className} size={size} tone={tone} />;
 }
 
 export interface IntakeThinkingIndicatorProps {
@@ -40,22 +27,11 @@ export function IntakeThinkingIndicator({
   className,
 }: IntakeThinkingIndicatorProps) {
   return (
-    <div
-      aria-live="polite"
-      className={cn("inline-flex items-center gap-1.5 py-1.5", className)}
+    <ThinkingDots
+      aria-label={label}
+      className={cn("py-1.5", className)}
       data-slot="intake-thinking-indicator"
-      role="status"
-    >
-      <span className="sr-only">{label}</span>
-      {[0, 180, 360].map((delayMs) => (
-        <span
-          aria-hidden="true"
-          className="bg-accent size-1.5 animate-pulse rounded-full motion-reduce:animate-none"
-          key={delayMs}
-          style={{ animationDelay: `${delayMs}ms`, animationDuration: "1.1s" }}
-        />
-      ))}
-    </div>
+    />
   );
 }
 
@@ -151,35 +127,32 @@ export function DraftPathGeneratingView({ topic }: DraftPathGeneratingViewProps)
       </div>
 
       {/* Pulsing Draft Path layout preview skeleton */}
-      <div
-        aria-hidden="true"
-        className="border-rule space-y-5 border-t pt-5 motion-safe:animate-pulse"
-      >
+      <div aria-hidden="true" className="border-rule space-y-5 border-t pt-5">
         <div className="space-y-2">
-          <div className="bg-rule h-5 w-[44%] rounded-[2px]" />
-          <div className="bg-rule h-3.5 w-[78%] rounded-[2px]" />
+          <SkeletonBar className="h-5 w-[44%]" />
+          <SkeletonBar className="h-3.5 w-[78%]" />
         </div>
         <div className="border-rule grid grid-cols-3 gap-4 border-y py-3">
           <div className="space-y-1.5">
-            <div className="bg-rule h-3 w-14 rounded-[2px]" />
-            <div className="bg-rule h-5 w-8 rounded-[2px]" />
+            <SkeletonBar className="h-3 w-14" />
+            <SkeletonBar className="h-5 w-8" />
           </div>
           <div className="space-y-1.5">
-            <div className="bg-rule h-3 w-10 rounded-[2px]" />
-            <div className="bg-rule h-5 w-10 rounded-[2px]" />
+            <SkeletonBar className="h-3 w-10" />
+            <SkeletonBar className="h-5 w-10" />
           </div>
           <div className="space-y-1.5">
-            <div className="bg-rule h-3 w-14 rounded-[2px]" />
-            <div className="bg-rule h-5 w-16 rounded-[2px]" />
+            <SkeletonBar className="h-3 w-14" />
+            <SkeletonBar className="h-5 w-16" />
           </div>
         </div>
         <div className="space-y-3">
-          <div className="bg-rule h-9 w-full rounded-md" />
+          <SkeletonBar className="h-9 w-full rounded-md" />
           <div className="space-y-2 pl-4">
-            <div className="bg-rule h-10 w-full rounded-md" />
-            <div className="bg-rule h-10 w-[94%] rounded-md" />
+            <SkeletonBar className="h-10 w-full rounded-md" />
+            <SkeletonBar className="h-10 w-[94%] rounded-md" />
           </div>
-          <div className="bg-rule h-9 w-full rounded-md" />
+          <SkeletonBar className="h-9 w-full rounded-md" />
         </div>
       </div>
     </section>

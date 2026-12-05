@@ -14,6 +14,7 @@ import { StepResourcesSection } from "@/features/progress/ui/step-resources-sect
 import { useGetApiV1PathsPathIdStepsStepId } from "@/shared/api/generated/endpoints";
 import { DEFAULT_TIME_ZONE, formatDoneDate } from "@/shared/lib/format";
 import { cn } from "@/shared/lib/utils";
+import { Spinner } from "@/shared/ui/loader";
 import { MarkdownContent } from "@/shared/ui/markdown-content";
 import {
   DEFAULT_SKELETON_DELAY_MS,
@@ -487,63 +488,42 @@ function StepWorkspaceSkeleton() {
     <SkeletonRegion className="min-w-0" label="Loading Step…">
       <div className="border-rule -mx-4 -mt-5 mb-5 flex items-center justify-between gap-4 border-b px-4 py-3 md:-mx-8 md:-mt-10 md:mb-6 md:px-8">
         <div className="flex items-center gap-2.5">
-          <svg
-            aria-hidden="true"
-            className="text-pencil size-3.5 shrink-0 animate-spin motion-reduce:animate-none"
-            data-slot="loading-spinner"
-            fill="none"
-            viewBox="0 0 24 24"
-          >
-            <circle
-              className="opacity-20"
-              cx="12"
-              cy="12"
-              r="9"
-              stroke="currentColor"
-              strokeWidth="2"
-            />
-            <path
-              d="M21 12a9 9 0 0 0-9-9"
-              stroke="currentColor"
-              strokeLinecap="round"
-              strokeWidth="2"
-            />
-          </svg>
-          <SkeletonBar className="h-4 w-48 animate-pulse motion-reduce:animate-none" />
+          <Spinner data-slot="loading-spinner" size="sm" tone="graphite" />
+          <SkeletonBar className="h-4 w-48" />
         </div>
         <div className="flex items-center gap-3">
-          <SkeletonBar className="h-4 w-12 animate-pulse motion-reduce:animate-none" />
-          <SkeletonBar className="h-6 w-14 animate-pulse motion-reduce:animate-none" />
+          <SkeletonBar className="h-4 w-12" />
+          <SkeletonBar className="h-6 w-14" />
         </div>
       </div>
 
       <div className="max-w-[var(--column)] space-y-2.5">
-        <SkeletonBar className="h-7 w-3/4 animate-pulse motion-reduce:animate-none" />
-        <SkeletonBar className="h-4 w-44 animate-pulse motion-reduce:animate-none" />
+        <SkeletonBar className="h-7 w-3/4" />
+        <SkeletonBar className="h-4 w-44" />
       </div>
 
       <div className="wide:grid-cols-[minmax(0,var(--column))_minmax(300px,360px)] wide:items-start mt-6 grid grid-cols-1 gap-8 xl:gap-12">
         <div className="border-rule space-y-4 border-t pt-5">
-          <SkeletonBar className="h-5 w-28 animate-pulse motion-reduce:animate-none" />
+          <SkeletonBar className="h-5 w-28" />
           <div className="space-y-2.5">
-            <SkeletonBar className="h-4 w-full animate-pulse motion-reduce:animate-none" />
-            <SkeletonBar className="h-4 w-11/12 animate-pulse motion-reduce:animate-none" />
-            <SkeletonBar className="h-4 w-4/5 animate-pulse motion-reduce:animate-none" />
+            <SkeletonBar className="h-4 w-full" />
+            <SkeletonBar className="h-4 w-11/12" />
+            <SkeletonBar className="h-4 w-4/5" />
           </div>
           <div className="border-rule mt-8 space-y-3 border-t pt-5">
-            <SkeletonBar className="h-5 w-24 animate-pulse motion-reduce:animate-none" />
-            <SkeletonBar className="h-11 w-full animate-pulse motion-reduce:animate-none" />
-            <SkeletonBar className="h-11 w-full animate-pulse motion-reduce:animate-none" />
+            <SkeletonBar className="h-5 w-24" />
+            <SkeletonBar className="h-11 w-full" />
+            <SkeletonBar className="h-11 w-full" />
           </div>
         </div>
 
         <div className="border-rule wide:block hidden space-y-3 border-l pl-6">
-          <SkeletonBar className="h-5 w-16 animate-pulse motion-reduce:animate-none" />
+          <SkeletonBar className="h-5 w-16" />
           <div className="flex gap-4">
-            <SkeletonBar className="h-4 w-12 animate-pulse motion-reduce:animate-none" />
-            <SkeletonBar className="h-4 w-14 animate-pulse motion-reduce:animate-none" />
+            <SkeletonBar className="h-4 w-12" />
+            <SkeletonBar className="h-4 w-14" />
           </div>
-          <SkeletonBar className="h-56 w-full animate-pulse motion-reduce:animate-none" />
+          <SkeletonBar className="h-56 w-full" />
         </div>
       </div>
     </SkeletonRegion>

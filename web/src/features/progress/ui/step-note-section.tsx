@@ -8,6 +8,7 @@ import {
 import { useGetApiV1StepsStepIdNote } from "@/shared/api/generated/endpoints";
 import { cn } from "@/shared/lib/utils";
 import { Button } from "@/shared/ui/button";
+import { Spinner } from "@/shared/ui/loader";
 import { MarkdownContent } from "@/shared/ui/markdown-content";
 import {
   DEFAULT_SKELETON_DELAY_MS,
@@ -69,15 +70,10 @@ export function StepNoteSection({
         showSkeleton ? (
           <SkeletonRegion className="mt-3 space-y-3" label="Loading Note…">
             <div className="flex items-center gap-4">
-              <SkeletonBar className="h-4 w-12 animate-pulse motion-reduce:animate-none" />
-              <SkeletonBar className="h-4 w-14 animate-pulse motion-reduce:animate-none" />
+              <SkeletonBar className="h-4 w-12" />
+              <SkeletonBar className="h-4 w-14" />
             </div>
-            <SkeletonBar
-              className={cn(
-                "w-full animate-pulse motion-reduce:animate-none",
-                variant === "rail" ? "h-48" : "h-32",
-              )}
-            />
+            <SkeletonBar className={cn("w-full", variant === "rail" ? "h-48" : "h-32")} />
           </SkeletonRegion>
         ) : null
       ) : (
@@ -244,28 +240,7 @@ function NoteSaveIndicator({ status, onRetry }: NoteSaveIndicatorProps) {
     <p aria-live="polite" className="text-pencil inline-flex items-center gap-1.5 text-sm">
       {status === "saving" ? (
         <>
-          <svg
-            aria-hidden="true"
-            className="text-accent size-3 shrink-0 animate-spin motion-reduce:animate-none"
-            data-slot="saving-spinner"
-            fill="none"
-            viewBox="0 0 24 24"
-          >
-            <circle
-              className="opacity-20"
-              cx="12"
-              cy="12"
-              r="9"
-              stroke="currentColor"
-              strokeWidth="2.4"
-            />
-            <path
-              d="M21 12a9 9 0 0 0-9-9"
-              stroke="currentColor"
-              strokeLinecap="round"
-              strokeWidth="2.4"
-            />
-          </svg>
+          <Spinner data-slot="saving-spinner" size="sm" tone="accent" />
           <span>Saving…</span>
         </>
       ) : status === "saved" ? (

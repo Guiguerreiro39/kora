@@ -72,14 +72,14 @@ export function OriginalIntakePage({ pathId, intakeId }: OriginalIntakePageProps
     return (
       <main className="max-w-[var(--column)] min-w-0 flex-1">
         <SkeletonRegion label="Loading Original Intake">
-          <div className="border-rule space-y-2.5 border-b pb-5 motion-safe:animate-pulse">
+          <div className="border-rule space-y-2.5 border-b pb-5">
             <div className="flex items-center gap-2.5">
               <IntakeSpinner className="text-accent" size="sm" />
               <SkeletonBar className="h-7 w-[42%]" />
             </div>
             <SkeletonBar className="h-3.5 w-[78%]" />
           </div>
-          <div className="border-rule grid grid-cols-3 gap-4 border-b py-4 motion-safe:animate-pulse">
+          <div className="border-rule grid grid-cols-3 gap-4 border-b py-4">
             <div className="space-y-1.5">
               <SkeletonBar className="h-3 w-12" />
               <SkeletonBar className="h-4 w-24" />
@@ -93,7 +93,7 @@ export function OriginalIntakePage({ pathId, intakeId }: OriginalIntakePageProps
               <SkeletonBar className="h-4 w-20" />
             </div>
           </div>
-          <div className="border-rule mt-6 space-y-4 rounded-md border p-4 motion-safe:animate-pulse">
+          <div className="border-rule mt-6 space-y-4 rounded-md border p-4">
             <div className="space-y-2">
               <SkeletonBar className="h-3 w-10" />
               <SkeletonBar className="h-4 w-[86%]" />

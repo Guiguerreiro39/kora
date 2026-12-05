@@ -260,7 +260,7 @@ describe("Chapter Summaries on Path view", () => {
     expect(await screen.findByText(/Generating Chapter Summary/i)).toBeInTheDocument();
     const streamingIndicator = document.querySelector('[data-slot="summary-streaming-indicator"]');
     expect(streamingIndicator).not.toBeNull();
-    expect(streamingIndicator?.querySelector(".motion-safe\\:animate-spin")).not.toBeNull();
+    expect(streamingIndicator?.querySelector("svg.kora-spinner")).not.toBeNull();
 
     // Collapse panel while stream is active, then click callout button again
     await user.click(screen.getByRole("button", { name: /Chapter Summary/i }));

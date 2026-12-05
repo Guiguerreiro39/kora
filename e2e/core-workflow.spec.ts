@@ -94,7 +94,7 @@ test("the Learner completes guided 3-stage Intake, Step Workspace with Undo HUD,
   await expect(topicInput).toHaveValue("SQL & Database Internals");
   await topicInput.fill(topic);
 
-  // Select Stage 1 optional context chips (auto-sent as first Learner reply)
+  // Select Stage 1 optional context chips (sent on Intake creation so Kora tailors its first message)
   const intermediateChip = page.getByRole("button", {
     name: "Intermediate",
     exact: true,
@@ -120,19 +120,27 @@ test("the Learner completes guided 3-stage Intake, Step Workspace with Undo HUD,
     stepper.locator('li[aria-current="step"]'),
   ).toContainText("Clarify");
 
-  // Auto-submitted context reply + streamed adaptive question
+  // Stage 1 preferences shown as hairline badges + Kora's tailored opening question
+  const preferencesList = page.getByRole("list", {
+    name: "Selected preferences",
+  });
+  await expect(preferencesList).toContainText("Intermediate");
+  await expect(preferencesList).toContainText("5–8h");
+  await expect(preferencesList).toContainText("Balanced");
   await expect(
     page.getByText(
-      "Experience: Intermediate. Weekly pace: 5–8h. Learning focus: Balanced.",
+      /tailored for Intermediate experience, 5–8h per week, and a Balanced focus/i,
     ),
   ).toBeVisible();
   await expect(
-    page.getByText(/What concrete goal or outcome do you want to reach/i),
+    page.getByText(/What concrete outcome or milestone do you want to reach/i),
   ).toBeVisible();
 
-  // Generate Draft Path from sticky Intake actions bar
+  // Generate Draft Path from Clarify Intake actions bar
   const intakeActions = page.getByRole("region", { name: "Intake actions" });
-  await intakeActions.getByRole("button", { name: "Generate now" }).click();
+  await intakeActions
+    .getByRole("button", { name: "Generate Draft Path" })
+    .click();
 
   await expect(
     stepper.locator('li[aria-current="step"]'),
@@ -178,12 +186,12 @@ test("the Learner completes guided 3-stage Intake, Step Workspace with Undo HUD,
   const step2Title = "Core patterns & trade-offs";
 
   await expect(
-    page.getByRole("heading", {
-      level: 1,
-      name: `Start with Step 1: ${step1Title}`,
-    }),
+    page.getByRole("heading", { level: 1, name: "Core Mental Models" }),
   ).toBeVisible();
-  await page.getByRole("link", { name: "Open Step 1" }).click();
+  await expect(
+    page.getByRole("heading", { level: 2, name: step1Title }),
+  ).toBeVisible();
+  await page.getByRole("link", { name: "Start Step 1" }).click();
 
   await expect(
     page.getByRole("heading", { level: 1, name: step1Title }),
@@ -199,9 +207,7 @@ test("the Learner completes guided 3-stage Intake, Step Workspace with Undo HUD,
   await expect(
     breadcrumb.getByRole("link", { name: `Back to Path: ${topic}` }),
   ).toBeVisible();
-  await expect(
-    breadcrumb.getByText("Chapter 1 of 2, Step 1 of 2"),
-  ).toBeVisible();
+  await expect(breadcrumb.getByText("Chapter 1, Step 1")).toBeVisible();
 
   await expect(
     page.getByRole("heading", { level: 2, name: "Study Brief" }),
@@ -430,10 +436,12 @@ test("the Learner completes guided 3-stage Intake, Step Workspace with Undo HUD,
     page.getByRole("heading", { level: 1, name: topic }),
   ).toBeVisible();
 
-  const firstSummaryToggle = page
-    .getByRole("button", { name: /^Chapter Summary/ })
-    .first();
-  await firstSummaryToggle.click();
+  // Only reached Chapter 1 exposes Chapter Summary (unreached Chapter 2 stays gated)
+  const summaryToggles = page.getByRole("button", {
+    name: /^Chapter Summary/,
+  });
+  await expect(summaryToggles).toHaveCount(1);
+  await summaryToggles.first().click();
   await page.getByRole("button", { name: "Generate Chapter Summary" }).click();
 
   await expect(page.getByText("From Your Notes")).toBeVisible();
@@ -498,17 +506,19 @@ test("Quick Switcher, Settings Timezone combobox, Appearance zero-FOUC dark relo
   ).toBeVisible();
 
   const intakeActions = page.getByRole("region", { name: "Intake actions" });
-  await intakeActions.getByRole("button", { name: "Generate now" }).click();
+  await intakeActions
+    .getByRole("button", { name: "Generate Draft Path" })
+    .click();
   const startPathButton = intakeActions.getByRole("button", {
     name: "Start Path",
   });
   await expect(startPathButton).toBeEnabled();
   await startPathButton.click();
   await expect(
-    page.getByRole("heading", {
-      level: 1,
-      name: `Start with Step 1: Foundations of ${pathTopic}`,
-    }),
+    page.getByRole("heading", { level: 1, name: "Core Mental Models" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("heading", { level: 2, name: `Foundations of ${pathTopic}` }),
   ).toBeVisible();
 
   // 2. Mobile Switch Path sheet (44px target) on mobile viewport
@@ -653,10 +663,10 @@ test("Quick Switcher, Settings Timezone combobox, Appearance zero-FOUC dark relo
     .first()
     .click();
   await expect(
-    page.getByRole("heading", {
-      level: 1,
-      name: `Start with Step 1: Foundations of ${pathTopic}`,
-    }),
+    page.getByRole("heading", { level: 1, name: "Core Mental Models" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("heading", { level: 2, name: `Foundations of ${pathTopic}` }),
   ).toBeVisible();
 
   // 6. "..." Path actions menu: Archive executes immediately + 5s Undo HUD restores Path
@@ -670,10 +680,10 @@ test("Quick Switcher, Settings Timezone combobox, Appearance zero-FOUC dark relo
   await hud.getByRole("button", { name: "Undo" }).click();
 
   await expect(
-    page.getByRole("heading", {
-      level: 1,
-      name: `Start with Step 1: Foundations of ${pathTopic}`,
-    }),
+    page.getByRole("heading", { level: 1, name: "Core Mental Models" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("heading", { level: 2, name: `Foundations of ${pathTopic}` }),
   ).toBeVisible();
 
   // Delete Path opens Radix AlertDialog (Cancel first, then permanent delete)
@@ -732,9 +742,12 @@ test("the seeded founding Learner signs in and sees only their seeded AppSec Pat
   await page.getByRole("button", { name: "Sign in" }).click();
 
   await expect(
+    page.getByRole("heading", { level: 1, name: "Learn the attacks" }),
+  ).toBeVisible();
+  await expect(
     page.getByRole("heading", {
-      level: 1,
-      name: "Start with Step 1: Apprentice labs: SQL injection",
+      level: 2,
+      name: "Apprentice labs: SQL injection",
     }),
   ).toBeVisible();
 

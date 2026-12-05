@@ -288,7 +288,7 @@ describe("Path Notes tab", () => {
     expect(busyRegion).not.toBeNull();
     const spinner = busyRegion?.querySelector('[data-slot="loading-spinner"]');
     expect(spinner).not.toBeNull();
-    expect(spinner).toHaveClass("motion-reduce:animate-none");
+    expect(spinner?.querySelector("svg.kora-spinner")).not.toBeNull();
 
     release();
     expect(await screen.findByRole("heading", { level: 1, name: "Notes" })).toBeInTheDocument();

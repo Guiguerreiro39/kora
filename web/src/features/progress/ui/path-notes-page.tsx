@@ -13,6 +13,7 @@ import { formatBadgeDate } from "@/shared/lib/format";
 import { cn } from "@/shared/lib/utils";
 import { Button } from "@/shared/ui/button";
 import { DisclosurePanel } from "@/shared/ui/disclosure";
+import { Spinner } from "@/shared/ui/loader";
 import { MarkdownContent } from "@/shared/ui/markdown-content";
 import {
   DEFAULT_SKELETON_DELAY_MS,
@@ -49,37 +50,14 @@ function PathNotesSkeleton() {
     <SkeletonRegion label="Loading Notes">
       <div className="space-y-2">
         <div className="flex items-center gap-2.5">
-          <SkeletonBar className="h-7 w-24 animate-pulse motion-reduce:animate-none" />
-          <svg
-            aria-hidden="true"
-            className="text-pencil size-4 shrink-0 animate-spin motion-reduce:animate-none"
-            data-slot="loading-spinner"
-            fill="none"
-            viewBox="0 0 24 24"
-          >
-            <circle
-              className="opacity-20"
-              cx="12"
-              cy="12"
-              r="9"
-              stroke="currentColor"
-              strokeWidth="2"
-            />
-            <path
-              d="M21 12a9 9 0 0 0-9-9"
-              stroke="currentColor"
-              strokeLinecap="round"
-              strokeWidth="2"
-            />
-          </svg>
+          <SkeletonBar className="h-7 w-24" />
+          <Spinner data-slot="loading-spinner" size="sm" tone="graphite" />
         </div>
-        <SkeletonBar className="h-4 w-[48%] animate-pulse motion-reduce:animate-none" />
+        <SkeletonBar className="h-4 w-[48%]" />
       </div>
       {SKELETON_NOTE_GROUPS.map((group) => (
         <div key={group.id} className="border-rule mt-8 border-t pt-3">
-          <SkeletonBar
-            className={`h-4 animate-pulse motion-reduce:animate-none ${group.headingWidth}`}
-          />
+          <SkeletonBar className={`h-4 ${group.headingWidth}`} />
           <ul className="mt-2 list-none p-0">
             {group.rows.map((titleWidth) => (
               <li
@@ -87,14 +65,12 @@ function PathNotesSkeleton() {
                 className="border-rule border-b py-4 last:border-b-0"
               >
                 <div className="flex items-baseline justify-between gap-4">
-                  <SkeletonBar
-                    className={`h-4 animate-pulse motion-reduce:animate-none ${titleWidth}`}
-                  />
-                  <SkeletonBar className="h-3 w-20 animate-pulse motion-reduce:animate-none" />
+                  <SkeletonBar className={`h-4 ${titleWidth}`} />
+                  <SkeletonBar className="h-3 w-20" />
                 </div>
                 <div className="mt-3 space-y-2">
-                  <SkeletonBar className="h-3.5 w-[88%] animate-pulse motion-reduce:animate-none" />
-                  <SkeletonBar className="h-3.5 w-[64%] animate-pulse motion-reduce:animate-none" />
+                  <SkeletonBar className="h-3.5 w-[88%]" />
+                  <SkeletonBar className="h-3.5 w-[64%]" />
                 </div>
               </li>
             ))}

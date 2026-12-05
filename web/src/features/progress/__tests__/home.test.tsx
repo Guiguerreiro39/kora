@@ -249,7 +249,7 @@ describe("Path Today view", () => {
     );
     expect(document.querySelector("[aria-busy='true']")).not.toBeNull();
     expect(
-      document.querySelector('[data-slot="home-skeleton"] .motion-safe\\:animate-pulse'),
+      document.querySelector('[data-slot="home-skeleton"] .kora-skeleton-pulse'),
     ).not.toBeNull();
 
     release();

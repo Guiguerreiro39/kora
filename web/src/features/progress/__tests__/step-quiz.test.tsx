@@ -116,7 +116,7 @@ describe("Step quiz section", () => {
       expect(skeleton?.querySelectorAll('[data-slot="skeleton-bar"]').length).toBeGreaterThan(2);
       const spinner = skeleton?.querySelector('[data-slot="loading-spinner"]');
       expect(spinner).not.toBeNull();
-      expect(spinner).toHaveClass("motion-reduce:animate-none");
+      expect(spinner?.querySelector("svg.kora-spinner")).not.toBeNull();
 
       // Cancel closes the sheet immediately and leaves the Step button ready to retry
       await user.click(within(dialog).getByRole("button", { name: "Cancel" }));

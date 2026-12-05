@@ -640,7 +640,7 @@ describe("Step workspace", () => {
       expect(skeleton?.querySelectorAll('[data-slot="skeleton-bar"]').length).toBeGreaterThan(3);
       const spinner = skeleton?.querySelector('[data-slot="loading-spinner"]');
       expect(spinner).not.toBeNull();
-      expect(spinner).toHaveClass("motion-reduce:animate-none");
+      expect(spinner?.querySelector("svg.kora-spinner")).not.toBeNull();
 
       // Resolving the request clears the skeleton and renders the Step
       releaseDetail();

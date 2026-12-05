@@ -363,7 +363,7 @@ drive_intake_and_start() {
   local create_code=""
   create_code="$(curl -sS -b "$FRESH_COOKIE_JAR" -X POST \
     -H "Content-Type: application/json" \
-    -d '{"topic":"Distributed Consensus"}' \
+    -d '{"topic":"Distributed Consensus","experience":"Intermediate","pace":"5–8h","focus":"Balanced"}' \
     -o "${run_dir}/intake-create.json" \
     -w '%{http_code}' \
     "${API_URL}/api/v1/intakes")" || return 1
@@ -421,6 +421,7 @@ import json, sys
 from pathlib import Path
 data = json.loads(Path(sys.argv[3]).read_text())
 ch1 = data["chapters"][0]
+ch2 = data["chapters"][1]
 step1 = ch1["steps"][0]
 step2 = ch1["steps"][1]
 assert data["path"]["title"] == "Distributed Consensus", data["path"]
@@ -429,6 +430,7 @@ Path(sys.argv[1]).write_text(json.dumps({
     "intakeId": sys.argv[2],
     "pathId": data["path"]["id"],
     "chapter1Id": ch1["id"],
+    "chapter2Id": ch2["id"],
     "step1Id": step1["id"],
     "step2Id": step2["id"],
 }, indent=2))
@@ -525,8 +527,18 @@ drive_chapter_summary() {
   ensure_fresh_session
   [[ -f "$FLOW_STATE_FILE" ]] || drive_study_loop "$run_dir"
 
-  local chapter1_id=""
-  chapter1_id="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["chapter1Id"])' "$FLOW_STATE_FILE")"
+  local chapter1_id="" chapter2_id=""
+  read -r chapter1_id chapter2_id < <(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d["chapter1Id"], d["chapter2Id"])' "$FLOW_STATE_FILE")
+
+  local unreached_code=""
+  unreached_code="$(curl -sS -b "$FRESH_COOKIE_JAR" -X POST \
+    -H "Content-Type: application/json" \
+    -H "Accept: text/event-stream" \
+    -d '{"regenerate":false}' \
+    -o "${run_dir}/summary-unreached.json" \
+    -w '%{http_code}' \
+    "${API_URL}/api/v1/chapters/${chapter2_id}/summary")" || return 1
+  [[ "$unreached_code" == "409" ]] || { echo "FAIL: unreached Chapter 2 summary returned ${unreached_code} (expected 409)" >&2; return 1; }
 
   local sum_code=""
   sum_code="$(curl -sS -b "$FRESH_COOKIE_JAR" -X POST \

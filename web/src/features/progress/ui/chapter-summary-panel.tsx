@@ -17,6 +17,7 @@ import { DEFAULT_TIME_ZONE, formatBadgeDate } from "@/shared/lib/format";
 import { cn } from "@/shared/lib/utils";
 import { Button } from "@/shared/ui/button";
 import { DisclosurePanel } from "@/shared/ui/disclosure";
+import { Spinner, ThinkingDots } from "@/shared/ui/loader";
 import { MarkdownContent } from "@/shared/ui/markdown-content";
 import { SkeletonBar, SkeletonRegion } from "@/shared/ui/skeleton";
 
@@ -45,42 +46,9 @@ function StreamingIndicator() {
       data-slot="summary-streaming-indicator"
       role="status"
     >
-      <svg
-        aria-hidden="true"
-        className="text-accent size-3.5 shrink-0 motion-safe:animate-spin"
-        fill="none"
-        viewBox="0 0 24 24"
-      >
-        <circle
-          className="opacity-25"
-          cx="12"
-          cy="12"
-          r="9"
-          stroke="currentColor"
-          strokeWidth="2.2"
-        />
-        <path
-          d="M21 12a9 9 0 0 0-9-9"
-          stroke="currentColor"
-          strokeLinecap="round"
-          strokeWidth="2.2"
-        />
-      </svg>
+      <Spinner size="sm" tone="accent" />
       <span>Generating Chapter Summary…</span>
-      <span aria-hidden="true" className="inline-flex items-center gap-1">
-        <span
-          className="bg-accent size-1 rounded-full motion-safe:animate-pulse"
-          style={{ animationDelay: "0ms" }}
-        />
-        <span
-          className="bg-accent size-1 rounded-full motion-safe:animate-pulse"
-          style={{ animationDelay: "180ms" }}
-        />
-        <span
-          className="bg-accent size-1 rounded-full motion-safe:animate-pulse"
-          style={{ animationDelay: "360ms" }}
-        />
-      </span>
+      <ThinkingDots aria-hidden="true" size="sm" tone="accent" />
     </div>
   );
 }
@@ -287,9 +255,9 @@ export function ChapterSummaryPanel({
             </div>
           ) : summaryQuery.isPending && queryEnabled && !isStreaming ? (
             <SkeletonRegion className="space-y-2.5" label="Loading Chapter Summary">
-              <SkeletonBar className="h-3.5 w-[44%] motion-safe:animate-pulse" />
-              <SkeletonBar className="h-3 w-[90%] motion-safe:animate-pulse" />
-              <SkeletonBar className="h-3 w-[72%] motion-safe:animate-pulse" />
+              <SkeletonBar className="h-3.5 w-[44%]" />
+              <SkeletonBar className="h-3 w-[90%]" />
+              <SkeletonBar className="h-3 w-[72%]" />
             </SkeletonRegion>
           ) : displayMarkdown !== null || isStreaming ? (
             <div className="space-y-4">
@@ -299,9 +267,9 @@ export function ChapterSummaryPanel({
                 <MarkdownContent content={displayMarkdown} />
               ) : isStreaming ? (
                 <div aria-hidden="true" className="space-y-2.5">
-                  <SkeletonBar className="h-3.5 w-[42%] motion-safe:animate-pulse" />
-                  <SkeletonBar className="h-3 w-[88%] motion-safe:animate-pulse" />
-                  <SkeletonBar className="h-3 w-[68%] motion-safe:animate-pulse" />
+                  <SkeletonBar className="h-3.5 w-[42%]" />
+                  <SkeletonBar className="h-3 w-[88%]" />
+                  <SkeletonBar className="h-3 w-[68%]" />
                 </div>
               ) : null}
 
