@@ -25,10 +25,12 @@
     "openapi:dump": "tsx scripts/openapi-dump.ts"
   },
   "dependencies": {
+    "@ai-sdk/google": "^4.0.130",
     "@hono/node-server": "^2.0.12",
     "@hono/zod-openapi": "^1.5.1",
     "@libsql/client": "^0.17.4",
     "@scalar/hono-api-reference": "^0.11.11",
+    "ai": "^7.0.188",
     "better-auth": "^1.6.25",
     "dotenv": "^17.4.2",
     "dotenv-expand": "^13.0.0",

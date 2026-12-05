@@ -1,25 +1,143 @@
 import { HttpResponse, http } from "msw";
 import { setupServer } from "msw/node";
-import { progressFixture } from "@/test/fixtures/progress.fixture";
+import { defaultPathListFixture, progressFixture } from "@/test/fixtures/progress.fixture";
 
 export interface TestAuthUser {
   id: string;
   name: string;
   email: string;
   image?: string | null;
+  timezone?: string;
 }
 
 const API_BASE = "http://localhost:9999";
 
-function progressHandler() {
-  return HttpResponse.json(progressFixture);
+function pathsListHandler({ request }: { request: Request }) {
+  const url = new URL(request.url, "http://localhost:9999");
+  const status = url.searchParams.get("status") ?? "active";
+  if (status === "archived") {
+    return HttpResponse.json({
+      ...defaultPathListFixture,
+      paths: [],
+    });
+  }
+  return HttpResponse.json(defaultPathListFixture);
+}
+
+function pathDetailHandler({ params }: { params: { pathId?: string | readonly string[] } }) {
+  if (String(params.pathId) === progressFixture.path.id) {
+    return HttpResponse.json(progressFixture);
+  }
+  return honoErrorResponse(404, "NOT_FOUND", "Unknown path");
+}
+
+function stepDetailHandler({
+  params,
+}: {
+  params: { pathId?: string | readonly string[]; stepId?: string | readonly string[] };
+}) {
+  if (String(params.pathId) !== progressFixture.path.id) {
+    return honoErrorResponse(404, "NOT_FOUND", "Unknown path");
+  }
+  const flat = progressFixture.chapters.flatMap((chapter) =>
+    chapter.steps.map((step) => ({ chapter, step })),
+  );
+  const idx = flat.findIndex((entry) => entry.step.id === String(params.stepId));
+  const target = idx >= 0 ? flat[idx] : undefined;
+  if (!target) {
+    return honoErrorResponse(404, "NOT_FOUND", "Unknown step");
+  }
+  const toNav = (item: (typeof flat)[number] | undefined) =>
+    item
+      ? {
+          id: item.step.id,
+          number: item.step.number,
+          chapterNumber: item.chapter.number,
+          title: item.step.title,
+        }
+      : null;
+  return HttpResponse.json({
+    path: progressFixture.path,
+    chapter: {
+      id: target.chapter.id,
+      number: target.chapter.number,
+      totalChapters: progressFixture.chapters.length,
+      title: target.chapter.title,
+      description: target.chapter.description,
+      done: target.chapter.done,
+      total: target.chapter.total,
+    },
+    step: target.step,
+    previousStep: toNav(flat[idx - 1]),
+    nextStep: toNav(flat[idx + 1]),
+  });
+}
+
+function defaultAuthConfigHandler() {
+  return HttpResponse.json({ inviteCodeRequired: false });
+}
+
+function defaultAiQuotasHandler() {
+  return HttpResponse.json({
+    windowMinutes: 1440,
+    quotas: [
+      {
+        operation: "intake_chat",
+        label: "Intake chat turns",
+        used: 0,
+        limit: 40,
+        remaining: 40,
+        resetAt: null,
+      },
+      {
+        operation: "draft_path",
+        label: "Draft Path generations",
+        used: 0,
+        limit: 10,
+        remaining: 10,
+        resetAt: null,
+      },
+      {
+        operation: "quiz_generate",
+        label: "Quiz generations",
+        used: 0,
+        limit: 30,
+        remaining: 30,
+        resetAt: null,
+      },
+      {
+        operation: "chapter_summary",
+        label: "Chapter Summaries",
+        used: 0,
+        limit: 20,
+        remaining: 20,
+        resetAt: null,
+      },
+    ],
+  });
 }
 
 export const defaultHandlers = [
-  http.get(`${API_BASE}/api/v1/progress`, progressHandler),
-  http.get("http://localhost:3000/api/v1/progress", progressHandler),
-  http.get("http://localhost:3001/api/v1/progress", progressHandler),
-  http.get("/api/v1/progress", progressHandler),
+  http.get(`${API_BASE}/api/auth/config`, defaultAuthConfigHandler),
+  http.get("http://localhost:3000/api/auth/config", defaultAuthConfigHandler),
+  http.get("http://localhost:3001/api/auth/config", defaultAuthConfigHandler),
+  http.get("/api/auth/config", defaultAuthConfigHandler),
+  http.get(`${API_BASE}/api/v1/ai/quotas`, defaultAiQuotasHandler),
+  http.get("http://localhost:3000/api/v1/ai/quotas", defaultAiQuotasHandler),
+  http.get("http://localhost:3001/api/v1/ai/quotas", defaultAiQuotasHandler),
+  http.get("/api/v1/ai/quotas", defaultAiQuotasHandler),
+  http.get(`${API_BASE}/api/v1/paths`, pathsListHandler),
+  http.get("http://localhost:3000/api/v1/paths", pathsListHandler),
+  http.get("http://localhost:3001/api/v1/paths", pathsListHandler),
+  http.get("/api/v1/paths", pathsListHandler),
+  http.get(`${API_BASE}/api/v1/paths/:pathId`, pathDetailHandler),
+  http.get("http://localhost:3000/api/v1/paths/:pathId", pathDetailHandler),
+  http.get("http://localhost:3001/api/v1/paths/:pathId", pathDetailHandler),
+  http.get("/api/v1/paths/:pathId", pathDetailHandler),
+  http.get(`${API_BASE}/api/v1/paths/:pathId/steps/:stepId`, stepDetailHandler),
+  http.get("http://localhost:3000/api/v1/paths/:pathId/steps/:stepId", stepDetailHandler),
+  http.get("http://localhost:3001/api/v1/paths/:pathId/steps/:stepId", stepDetailHandler),
+  http.get("/api/v1/paths/:pathId/steps/:stepId", stepDetailHandler),
   http.get("http://localhost:3000/*.css", () => {
     return new HttpResponse("", { headers: { "content-type": "text/css" } });
   }),
@@ -66,16 +184,18 @@ export function mockAuthSession(user: TestAuthUser | null) {
       return HttpResponse.json(null);
     }
     const now = new Date().toISOString();
+    const userPayload = {
+      id: user.id,
+      name: user.name,
+      email: user.email,
+      emailVerified: true,
+      image: user.image ?? null,
+      timezone: user.timezone ?? "UTC",
+      createdAt: now,
+      updatedAt: now,
+    };
     return HttpResponse.json({
-      user: {
-        id: user.id,
-        name: user.name,
-        email: user.email,
-        emailVerified: true,
-        image: user.image ?? null,
-        createdAt: now,
-        updatedAt: now,
-      },
+      user: userPayload,
       session: {
         id: `session-${user.id}`,
         userId: user.id,
@@ -87,11 +207,42 @@ export function mockAuthSession(user: TestAuthUser | null) {
     });
   };
 
+  const meHandler = () => {
+    if (!user) {
+      return honoErrorResponse(401, "UNAUTHORIZED", "Unauthorized");
+    }
+    const now = new Date().toISOString();
+    return HttpResponse.json({
+      id: user.id,
+      name: user.name,
+      email: user.email,
+      emailVerified: true,
+      image: user.image ?? null,
+      timezone: user.timezone ?? "UTC",
+      createdAt: now,
+      updatedAt: now,
+    });
+  };
+
   server.use(
     http.get(`${API_BASE}/api/auth/get-session`, handler),
     http.get("http://localhost:3000/api/auth/get-session", handler),
     http.get("http://localhost:3001/api/auth/get-session", handler),
     http.get("/api/auth/get-session", handler),
+    http.get(`${API_BASE}/api/v1/me`, meHandler),
+    http.get("http://localhost:3000/api/v1/me", meHandler),
+    http.get("http://localhost:3001/api/v1/me", meHandler),
+    http.get("/api/v1/me", meHandler),
+  );
+}
+
+export function mockAuthConfig(inviteCodeRequired: boolean) {
+  const handler = () => HttpResponse.json({ inviteCodeRequired });
+  server.use(
+    http.get(`${API_BASE}/api/auth/config`, handler),
+    http.get("http://localhost:3000/api/auth/config", handler),
+    http.get("http://localhost:3001/api/auth/config", handler),
+    http.get("/api/auth/config", handler),
   );
 }
 

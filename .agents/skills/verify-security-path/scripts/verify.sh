@@ -10,6 +10,8 @@ STATE_DIR="${VERIFY_STATE_DIR:-${TMPDIR:-/tmp}/verify-security-path/state}"
 EVIDENCE_DIR="${VERIFY_EVIDENCE_DIR:-${TMPDIR:-/tmp}/verify-security-path/evidence}"
 LEARNER_EMAIL="${VERIFY_LEARNER_EMAIL:-learner@example.com}"
 LEARNER_PASSWORD="${VERIFY_LEARNER_PASSWORD:-verify-only-learner-password}"
+AI_MODE="${VERIFY_AI_MODE:-fake}"
+INVITE_CODE="${VERIFY_INVITE_CODE:-}"
 
 API_URL="http://localhost:9999"
 WEB_URL="http://localhost:3001"
@@ -18,6 +20,9 @@ API_PID_FILE="${STATE_DIR}/api.pid"
 WEB_PID_FILE="${STATE_DIR}/web.pid"
 API_LOG_FILE="${STATE_DIR}/api.log"
 WEB_LOG_FILE="${STATE_DIR}/web.log"
+FRESH_COOKIE_JAR="${STATE_DIR}/cookies-fresh.txt"
+FOUNDER_COOKIE_JAR="${STATE_DIR}/cookies-founder.txt"
+FLOW_STATE_FILE="${STATE_DIR}/flow-state.json"
 
 if [[ -n "${COREPACK_HOME:-}" ]]; then
   export COREPACK_HOME
@@ -28,9 +33,11 @@ usage() {
 Usage: verify.sh <command> [args]
 
 Commands:
-  launch            Migrate, seed, and start api (:9999) and web (:3001)
-  doctor            Read-only check of api/web pids, ports, and endpoints
-  drive <feature>   Run feature check: login-page | session-redirect | sign-in | home | roadmap | completions | tick-undo | streak | badges | unlock-band
+  launch            Migrate, seed, and start api (:9999) and web (:3001) with AI_MODE=fake
+  doctor            Read-only check of api/web pids and endpoints
+  drive <feature>   Run feature check:
+                      login-page | session-redirect | auth-and-settings |
+                      intake-and-start | study-loop | chapter-summary | path-lifecycle
   cleanup           Stop recorded api/web process groups and remove state DB/pids
 EOF
   exit 2
@@ -42,6 +49,20 @@ ensure_deps() {
     echo "Installing dependencies in ${dir}..."
     (cd "$dir" && pnpm install --frozen-lockfile)
   fi
+}
+
+spawn_detached() {
+  local log_file="$1"
+  local pid_file="$2"
+  shift 2
+  if command -v setsid >/dev/null 2>&1; then
+    setsid nohup "$@" >"$log_file" 2>&1 </dev/null &
+  elif command -v perl >/dev/null 2>&1; then
+    nohup perl -MPOSIX -e 'POSIX::setsid() or die $!; exec @ARGV or die $!' -- "$@" >"$log_file" 2>&1 </dev/null &
+  else
+    nohup "$@" >"$log_file" 2>&1 </dev/null &
+  fi
+  echo $! >"$pid_file"
 }
 
 cmd_launch() {
@@ -62,11 +83,12 @@ cmd_launch() {
   ensure_deps "$API_DIR"
   ensure_deps "$WEB_DIR"
 
-  rm -f "${STATE_DIR}"/verify.db*
+  rm -f "${STATE_DIR}"/verify.db* "$FRESH_COOKIE_JAR" "$FOUNDER_COOKIE_JAR" "$FLOW_STATE_FILE"
 
   (
     cd "$API_DIR"
     export NODE_ENV=development
+    export AI_MODE
     export PORT=9999
     export DATABASE_URL="file:${STATE_DIR}/verify.db"
     export BETTER_AUTH_SECRET="verify-only-secret-0123456789abcdef"
@@ -75,17 +97,18 @@ cmd_launch() {
     export LOG_LEVEL=info
     export LEARNER_EMAIL
     export LEARNER_PASSWORD
+    if [[ -n "$INVITE_CODE" ]]; then
+      export INVITE_CODE
+    fi
     pnpm db:migrate
     pnpm db:seed
-    setsid nohup pnpm dev >"$API_LOG_FILE" 2>&1 </dev/null &
-    echo $! >"$API_PID_FILE"
+    spawn_detached "$API_LOG_FILE" "$API_PID_FILE" pnpm dev
   )
 
   (
     cd "$WEB_DIR"
     export API_INTERNAL_URL="http://localhost:9999"
-    setsid nohup pnpm dev >"$WEB_LOG_FILE" 2>&1 </dev/null &
-    echo $! >"$WEB_PID_FILE"
+    spawn_detached "$WEB_LOG_FILE" "$WEB_PID_FILE" pnpm dev
   )
 
   local api_ready=0
@@ -110,7 +133,7 @@ cmd_launch() {
     fi
 
     if (( api_ready == 1 && web_ready == 1 )); then
-      echo "Launched api (pid=$(cat "$API_PID_FILE")) on ${API_URL} and web (pid=$(cat "$WEB_PID_FILE")) on ${WEB_URL}"
+      echo "Launched api (pid=$(cat "$API_PID_FILE"), AI_MODE=${AI_MODE}) on ${API_URL} and web (pid=$(cat "$WEB_PID_FILE")) on ${WEB_URL}"
       return 0
     fi
 
@@ -128,84 +151,27 @@ cmd_launch() {
 cmd_doctor() {
   local failed=0
   local api_pid=""
-  local api_pgid=""
   local web_pid=""
 
   if [[ -f "$API_PID_FILE" ]]; then
     api_pid="$(tr -d '[:space:]' < "$API_PID_FILE")"
   fi
   if [[ -n "$api_pid" && "$api_pid" =~ ^[0-9]+$ ]] && kill -0 "$api_pid" 2>/dev/null; then
-    api_pgid="$(ps -o pgid= -p "$api_pid" 2>/dev/null | tr -d '[:space:]' || true)"
-    echo "api pid: ${api_pid} (alive, pgid=${api_pgid:-unknown})"
+    echo "api pid: ${api_pid} (alive)"
   else
     echo "api pid: ${api_pid:-missing} (not alive)"
     failed=1
   fi
 
-  if command -v ss >/dev/null 2>&1; then
-    local ss_lines=""
-    ss_lines="$(ss -ltnp '( sport = :9999 )' 2>/dev/null | tail -n +2 || true)"
-    if [[ -z "$ss_lines" ]]; then
-      echo "api port 9999 listener: none found"
-      failed=1
-    else
-      local listener_pids=""
-      listener_pids="$(printf '%s\n' "$ss_lines" | grep -oE 'pid=[0-9]+' | cut -d= -f2 | sort -u || true)"
-      if [[ -z "$listener_pids" ]]; then
-        echo "api port 9999 listener: listening (ss did not expose pid metadata; pgid match skipped)"
-      elif [[ -z "$api_pgid" ]]; then
-        echo "api port 9999 listener: pids=${listener_pids//$'\n'/,} (cannot match; api pgid unknown)"
-        failed=1
-      else
-        local matched=0
-        local lpid=""
-        local lpgid=""
-        for lpid in $listener_pids; do
-          lpgid="$(ps -o pgid= -p "$lpid" 2>/dev/null | tr -d '[:space:]' || true)"
-          if [[ "$lpgid" == "$api_pgid" ]]; then
-            matched=1
-            echo "api port 9999 listener: pid=${lpid} pgid=${lpgid} (matches api pgid=${api_pgid})"
-          fi
-        done
-        if (( matched == 0 )); then
-          echo "api port 9999 listener: pids=${listener_pids//$'\n'/,} do NOT match api pgid=${api_pgid}"
-          failed=1
-        fi
-      fi
-    fi
-  else
-    echo "api port 9999 listener check: skipped (ss not available)"
-  fi
-
-  local health_resp=""
   local health_code=""
-  local health_body=""
-  if health_resp="$(curl -sS --max-time 5 -w '\n%{http_code}' "${API_URL}/health" 2>/dev/null)"; then
-    health_code="${health_resp##*$'\n'}"
-    health_body="${health_resp%$'\n'*}"
-  else
-    health_code="000"
-    health_body="(request failed)"
-  fi
-  echo "api GET /health (${health_code}): ${health_body}"
-  if [[ "$health_code" != "200" ]]; then
-    failed=1
-  fi
+  health_code="$(curl -sS -o /dev/null -w '%{http_code}' --max-time 5 "${API_URL}/health" 2>/dev/null || true)"
+  echo "api GET /health status: ${health_code:-000}"
+  [[ "$health_code" == "200" ]] || failed=1
 
-  local ready_resp=""
-  local ready_code=""
   local ready_body=""
-  if ready_resp="$(curl -sS --max-time 5 -w '\n%{http_code}' "${API_URL}/ready" 2>/dev/null)"; then
-    ready_code="${ready_resp##*$'\n'}"
-    ready_body="${ready_resp%$'\n'*}"
-  else
-    ready_code="000"
-    ready_body="(request failed)"
-  fi
-  echo "api GET /ready (${ready_code}): ${ready_body}"
-  if [[ "$ready_code" != "200" ]] || ! printf '%s' "$ready_body" | grep -Eq '"status"[[:space:]]*:[[:space:]]*"ok"'; then
-    failed=1
-  fi
+  ready_body="$(curl -sS --max-time 5 "${API_URL}/ready" 2>/dev/null || true)"
+  echo "api GET /ready: ${ready_body}"
+  printf '%s' "$ready_body" | grep -Eq '"status"[[:space:]]*:[[:space:]]*"ok"' || failed=1
 
   if [[ -f "$WEB_PID_FILE" ]]; then
     web_pid="$(tr -d '[:space:]' < "$WEB_PID_FILE")"
@@ -217,13 +183,15 @@ cmd_doctor() {
     failed=1
   fi
 
-  local web_code=""
-  web_code="$(curl -sS -o /dev/null -w '%{http_code}' --max-time 5 "${WEB_URL}/login" 2>/dev/null || true)"
-  web_code="${web_code:-000}"
-  echo "web GET /login status: ${web_code}"
-  if [[ "$web_code" != "200" ]]; then
-    failed=1
-  fi
+  local login_code=""
+  login_code="$(curl -sS -o /dev/null -w '%{http_code}' --max-time 5 "${WEB_URL}/login" 2>/dev/null || true)"
+  echo "web GET /login status: ${login_code:-000}"
+  [[ "$login_code" == "200" ]] || failed=1
+
+  local signup_code=""
+  signup_code="$(curl -sS -o /dev/null -w '%{http_code}' --max-time 5 "${WEB_URL}/signup" 2>/dev/null || true)"
+  echo "web GET /signup status: ${signup_code:-000}"
+  [[ "$signup_code" == "200" ]] || failed=1
 
   exit "$failed"
 }
@@ -235,8 +203,59 @@ find_browser() {
     echo "chromium"
   elif command -v chromium-browser >/dev/null 2>&1; then
     echo "chromium-browser"
+  elif [[ -x "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" ]]; then
+    echo "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
   else
     echo ""
+  fi
+}
+
+ensure_founder_session() {
+  if [[ -f "$FOUNDER_COOKIE_JAR" ]]; then
+    return 0
+  fi
+  local raw="${STATE_DIR}/founder-sign-in.raw.json"
+  local code=""
+  code="$(curl -sS \
+    -c "$FOUNDER_COOKIE_JAR" \
+    -H "Content-Type: application/json" \
+    -H "Origin: ${WEB_URL}" \
+    -d "$(printf '{"email":"%s","password":"%s"}' "$LEARNER_EMAIL" "$LEARNER_PASSWORD")" \
+    -o "$raw" \
+    -w '%{http_code}' \
+    "${WEB_URL}/api/auth/sign-in/email")" || { rm -f "$raw"; return 1; }
+  rm -f "$raw"
+  if [[ "$code" != "200" ]]; then
+    echo "FAIL: founding Learner sign-in returned HTTP ${code}" >&2
+    return 1
+  fi
+}
+
+ensure_fresh_session() {
+  if [[ -f "$FRESH_COOKIE_JAR" ]]; then
+    return 0
+  fi
+  local email="verify-fresh-$(date +%s)@example.com"
+  local raw="${STATE_DIR}/fresh-sign-up.raw.json"
+  local payload=""
+  if [[ -n "$INVITE_CODE" ]]; then
+    payload="$(printf '{"name":"Verify Learner","email":"%s","password":"%s","timezone":"America/New_York","inviteCode":"%s"}' "$email" "$LEARNER_PASSWORD" "$INVITE_CODE")"
+  else
+    payload="$(printf '{"name":"Verify Learner","email":"%s","password":"%s","timezone":"America/New_York"}' "$email" "$LEARNER_PASSWORD")"
+  fi
+  local code=""
+  code="$(curl -sS \
+    -c "$FRESH_COOKIE_JAR" \
+    -H "Content-Type: application/json" \
+    -H "Origin: ${WEB_URL}" \
+    -d "$payload" \
+    -o "$raw" \
+    -w '%{http_code}' \
+    "${WEB_URL}/api/auth/sign-up/email")" || { rm -f "$raw"; return 1; }
+  rm -f "$raw"
+  if [[ "$code" != "200" ]]; then
+    echo "FAIL: fresh Learner sign-up returned HTTP ${code}" >&2
+    return 1
   fi
 }
 
@@ -244,1072 +263,384 @@ drive_login_page() {
   local run_dir="$1"
 
   curl -sS -D "${run_dir}/headers.txt" "${WEB_URL}/login" > "${run_dir}/login.html" || return 1
-  if ! grep -qi "sign in" "${run_dir}/login.html"; then
-    echo "FAIL: login.html does not contain 'Sign in'" >&2
-    return 1
-  fi
+  grep -qi "sign in" "${run_dir}/login.html" || { echo "FAIL: login.html missing 'Sign in'" >&2; return 1; }
+  grep -q 'kora:appearance' "${run_dir}/login.html" || { echo "FAIL: login.html missing inline kora:appearance no-FOUC script" >&2; return 1; }
+
+  curl -sS "${WEB_URL}/signup" > "${run_dir}/signup.html" || return 1
+  grep -qi "create account" "${run_dir}/signup.html" || { echo "FAIL: signup.html missing 'Create account'" >&2; return 1; }
 
   local browser=""
   browser="$(find_browser)"
   if [[ -n "$browser" ]]; then
-    "$browser" \
-      --headless=new \
-      --disable-gpu \
-      --no-sandbox \
-      --window-size=1280,900 \
-      --virtual-time-budget=8000 \
-      "--screenshot=${run_dir}/login.png" \
-      "${WEB_URL}/login" >/dev/null 2>&1 || return 1
-
-    "$browser" \
-      --headless=new \
-      --disable-gpu \
-      --no-sandbox \
-      --window-size=1280,900 \
-      --virtual-time-budget=8000 \
-      --dump-dom \
-      "${WEB_URL}/login" > "${run_dir}/login.dom.html" 2>/dev/null || return 1
-
-    if ! grep -q 'name="email"' "${run_dir}/login.dom.html"; then
-      echo 'FAIL: login.dom.html does not contain name="email"' >&2
-      return 1
-    fi
-    if ! grep -q 'name="password"' "${run_dir}/login.dom.html"; then
-      echo 'FAIL: login.dom.html does not contain name="password"' >&2
-      return 1
-    fi
+    "$browser" --headless=new --disable-gpu --no-sandbox --window-size=1280,900 \
+      --virtual-time-budget=8000 "--screenshot=${run_dir}/login.png" "${WEB_URL}/login" >/dev/null 2>&1 || return 1
+    "$browser" --headless=new --disable-gpu --no-sandbox --window-size=1280,900 \
+      --virtual-time-budget=8000 --dump-dom "${WEB_URL}/login" > "${run_dir}/login.dom.html" 2>/dev/null || return 1
+    grep -q 'name="email"' "${run_dir}/login.dom.html" || { echo 'FAIL: login.dom.html missing name="email"' >&2; return 1; }
+    grep -q 'name="password"' "${run_dir}/login.dom.html" || { echo 'FAIL: login.dom.html missing name="password"' >&2; return 1; }
+    grep -q 'aria-label="Show password"' "${run_dir}/login.dom.html" || { echo 'FAIL: login.dom.html missing Show password toggle' >&2; return 1; }
   else
-    echo "Note: google-chrome/chromium not found on PATH; skipped headless screenshot and DOM dump."
+    echo "Note: Chrome/Chromium not found; skipped headless screenshot and DOM dump."
   fi
 }
 
 drive_session_redirect() {
   local run_dir="$1"
-
   curl -sS -o "${run_dir}/root.html" -w '%{http_code} %{redirect_url}\n' "${WEB_URL}/" > "${run_dir}/result.txt" || return 1
-
-  local http_code=""
-  local redirect_url=""
+  local http_code="" redirect_url=""
   read -r http_code redirect_url < "${run_dir}/result.txt" || true
-
-  local contains_sign_in="false"
-  if grep -qi "sign in" "${run_dir}/root.html"; then
-    contains_sign_in="true"
-  fi
-
-  {
-    echo "http_code=${http_code}"
-    echo "redirect_url=${redirect_url}"
-    echo "contains_sign_in=${contains_sign_in}"
-  } > "${run_dir}/analysis.txt"
 
   if [[ "$http_code" =~ ^3[0-9]{2}$ && "$redirect_url" == *"/login"* ]]; then
     return 0
   fi
-
-  if [[ "$http_code" == "200" && "$contains_sign_in" == "true" ]]; then
+  if [[ "$http_code" == "200" ]] && grep -qi "sign in" "${run_dir}/root.html"; then
     return 0
   fi
-
-  echo "FAIL: GET ${WEB_URL}/ returned http_code=${http_code}, redirect_url=${redirect_url}, contains_sign_in=${contains_sign_in}" >&2
+  echo "FAIL: unauthenticated GET / returned http_code=${http_code} redirect_url=${redirect_url}" >&2
   return 1
 }
 
-drive_sign_in() {
+drive_auth_and_settings() {
   local run_dir="$1"
   mkdir -p "$STATE_DIR"
-  local cookie_jar="${STATE_DIR}/cookies.txt"
-  local raw_sign_in="${STATE_DIR}/sign-in.raw.json"
-  rm -f "$cookie_jar" "$raw_sign_in"
+  rm -f "$FRESH_COOKIE_JAR" "$FOUNDER_COOKIE_JAR"
 
-  local sign_in_body=""
-  sign_in_body="$(printf '{"email":"%s","password":"%s"}' "$LEARNER_EMAIL" "$LEARNER_PASSWORD")"
+  local cfg_code=""
+  cfg_code="$(curl -sS -o "${run_dir}/auth-config.json" -w '%{http_code}' "${API_URL}/api/auth/config")" || return 1
+  [[ "$cfg_code" == "200" ]] || { echo "FAIL: GET /api/auth/config returned ${cfg_code}" >&2; return 1; }
 
-  local sign_in_code=""
-  sign_in_code="$(curl -sS \
-    -c "$cookie_jar" \
-    -H "Content-Type: application/json" \
-    -H "Origin: ${WEB_URL}" \
-    -d "$sign_in_body" \
-    -o "$raw_sign_in" \
-    -w '%{http_code}' \
-    "${WEB_URL}/api/auth/sign-in/email")" || { rm -f "$raw_sign_in"; return 1; }
-
-  sed -E 's/"token"[[:space:]]*:[[:space:]]*"[^"]*"/"token":"<redacted>"/g' "$raw_sign_in" > "${run_dir}/sign-in.json"
-  rm -f "$raw_sign_in"
-
-  if [[ "$sign_in_code" != "200" ]]; then
-    echo "FAIL: POST ${WEB_URL}/api/auth/sign-in/email returned HTTP ${sign_in_code}" >&2
-    return 1
-  fi
-
-  local dash_code=""
-  dash_code="$(curl -sS \
-    -b "$cookie_jar" \
-    -o "${run_dir}/dashboard.html" \
-    -w '%{http_code}' \
-    "${WEB_URL}/")" || return 1
-
-  if [[ "$dash_code" != "200" ]]; then
-    echo "FAIL: GET ${WEB_URL}/ with session cookie returned HTTP ${dash_code}" >&2
-    return 1
-  fi
-
-  if ! grep -Fqi -- "$LEARNER_EMAIL" "${run_dir}/dashboard.html" \
-    && ! grep -Fq "Learner" "${run_dir}/dashboard.html"; then
-    echo "FAIL: dashboard.html does not contain '${LEARNER_EMAIL}' or 'Learner'" >&2
-    return 1
-  fi
+  ensure_fresh_session
 
   local me_code=""
-  me_code="$(curl -sS \
-    -b "$cookie_jar" \
-    -o "${run_dir}/me.json" \
+  me_code="$(curl -sS -b "$FRESH_COOKIE_JAR" -o "${run_dir}/fresh-me.json" -w '%{http_code}' "${API_URL}/api/v1/me")" || return 1
+  [[ "$me_code" == "200" ]] || { echo "FAIL: GET /api/v1/me returned ${me_code}" >&2; return 1; }
+
+  local patch_code=""
+  patch_code="$(curl -sS -b "$FRESH_COOKIE_JAR" -X PATCH \
+    -H "Content-Type: application/json" \
+    -d '{"timezone":"Europe/Lisbon"}' \
+    -o "${run_dir}/fresh-me-updated.json" \
     -w '%{http_code}' \
     "${API_URL}/api/v1/me")" || return 1
+  [[ "$patch_code" == "200" ]] || { echo "FAIL: PATCH /api/v1/me returned ${patch_code}" >&2; return 1; }
 
-  if [[ "$me_code" != "200" ]]; then
-    echo "FAIL: GET ${API_URL}/api/v1/me returned HTTP ${me_code}" >&2
-    return 1
-  fi
-
-  if ! grep -Fqi -- "$LEARNER_EMAIL" "${run_dir}/me.json"; then
-    echo "FAIL: me.json does not contain '${LEARNER_EMAIL}'" >&2
-    return 1
-  fi
-
-  local wrong_pw_body=""
-  wrong_pw_body="$(printf '{"email":"%s","password":"wrong-password-for-verify"}' "$LEARNER_EMAIL")"
+  local settings_code=""
+  settings_code="$(curl -sS -b "$FRESH_COOKIE_JAR" -o "${run_dir}/settings.html" -w '%{http_code}' "${WEB_URL}/settings")" || return 1
+  [[ "$settings_code" == "200" ]] || { echo "FAIL: GET /settings returned ${settings_code}" >&2; return 1; }
+  grep -q 'Appearance' "${run_dir}/settings.html" || { echo "FAIL: settings.html missing Appearance section" >&2; return 1; }
+  grep -q 'role="combobox"' "${run_dir}/settings.html" || { echo "FAIL: settings.html missing searchable Timezone combobox" >&2; return 1; }
 
   local wrong_pw_code=""
-  wrong_pw_code="$(curl -sS \
-    -H "Content-Type: application/json" \
-    -H "Origin: ${WEB_URL}" \
-    -d "$wrong_pw_body" \
-    -o "${run_dir}/sign-in-wrong-password.json" \
-    -w '%{http_code}' \
+  wrong_pw_code="$(curl -sS -H "Content-Type: application/json" -H "Origin: ${WEB_URL}" \
+    -d "$(printf '{"email":"%s","password":"wrong-password-for-verify"}' "$LEARNER_EMAIL")" \
+    -o "${run_dir}/wrong-password.json" -w '%{http_code}' \
     "${WEB_URL}/api/auth/sign-in/email")" || return 1
+  [[ "$wrong_pw_code" == "401" ]] || { echo "FAIL: wrong password returned ${wrong_pw_code} (expected 401)" >&2; return 1; }
 
-  if [[ "$wrong_pw_code" != "401" ]]; then
-    echo "FAIL: POST ${WEB_URL}/api/auth/sign-in/email with wrong password returned HTTP ${wrong_pw_code} (expected 401)" >&2
-    return 1
-  fi
-
-  local sign_up_code=""
-  sign_up_code="$(curl -sS \
-    -H "Content-Type: application/json" \
-    -H "Origin: ${WEB_URL}" \
-    -d '{"email":"new-user@example.com","password":"new-user-password-123","name":"New User"}' \
-    -o "${run_dir}/sign-up.json" \
-    -w '%{http_code}' \
-    "${WEB_URL}/api/auth/sign-up/email")" || return 1
-
-  if [[ ! "$sign_up_code" =~ ^4[0-9]{2}$ ]]; then
-    echo "FAIL: POST ${WEB_URL}/api/auth/sign-up/email returned HTTP ${sign_up_code} (expected 4xx)" >&2
-    return 1
-  fi
-}
-
-drive_home() {
-  local run_dir="$1"
-  mkdir -p "$STATE_DIR"
-  local cookie_jar="${STATE_DIR}/cookies.txt"
-  local raw_sign_in="${STATE_DIR}/sign-in.raw.json"
-  rm -f "$cookie_jar" "$raw_sign_in"
-
-  local sign_in_body=""
-  sign_in_body="$(printf '{"email":"%s","password":"%s"}' "$LEARNER_EMAIL" "$LEARNER_PASSWORD")"
-
-  local sign_in_code=""
-  sign_in_code="$(curl -sS \
-    -c "$cookie_jar" \
-    -H "Content-Type: application/json" \
-    -H "Origin: ${WEB_URL}" \
-    -d "$sign_in_body" \
-    -o "$raw_sign_in" \
-    -w '%{http_code}' \
-    "${WEB_URL}/api/auth/sign-in/email")" || { rm -f "$raw_sign_in"; return 1; }
-  rm -f "$raw_sign_in"
-
-  if [[ "$sign_in_code" != "200" ]]; then
-    echo "FAIL: POST ${WEB_URL}/api/auth/sign-in/email returned HTTP ${sign_in_code}" >&2
-    return 1
-  fi
-
-  local progress_code=""
-  progress_code="$(curl -sS \
-    -b "$cookie_jar" \
-    -o "${run_dir}/progress.json" \
-    -w '%{http_code}' \
-    "${API_URL}/api/v1/progress")" || return 1
-
-  if [[ "$progress_code" != "200" ]]; then
-    echo "FAIL: GET ${API_URL}/api/v1/progress returned HTTP ${progress_code}" >&2
-    return 1
-  fi
-
-  python3 - "$run_dir/progress.json" <<'PY'
-import json, sys
-from pathlib import Path
-data = json.loads(Path(sys.argv[1]).read_text())
-totals = data.get("totals") or {}
-current = data.get("current") or {}
-first = ((data.get("phases") or [{}])[0].get("steps") or [{}])[0]
-errors = []
-if totals.get("done") != 0:
-    errors.append(f"totals.done={totals.get('done')} (expected 0)")
-if totals.get("xp") != 0:
-    errors.append(f"totals.xp={totals.get('xp')} (expected 0)")
-if current.get("stepId") != "apprentice-sql-injection":
-    errors.append(f"current.stepId={current.get('stepId')} (expected apprentice-sql-injection)")
-if first.get("title") != "Apprentice labs: SQL injection":
-    errors.append(f"first step title={first.get('title')!r}")
-if errors:
-    print("FAIL: empty Home progress fixture mismatch: " + "; ".join(errors), file=sys.stderr)
-    sys.exit(1)
-PY
-}
-
-
-drive_roadmap() {
-  local run_dir="$1"
-  mkdir -p "$STATE_DIR"
-  local cookie_jar="${STATE_DIR}/cookies.txt"
-  local raw_sign_in="${STATE_DIR}/sign-in.raw.json"
-  rm -f "$cookie_jar" "$raw_sign_in"
-
-  local sign_in_body=""
-  sign_in_body="$(printf '{"email":"%s","password":"%s"}' "$LEARNER_EMAIL" "$LEARNER_PASSWORD")"
-
-  local sign_in_code=""
-  sign_in_code="$(curl -sS \
-    -c "$cookie_jar" \
-    -H "Content-Type: application/json" \
-    -H "Origin: ${WEB_URL}" \
-    -d "$sign_in_body" \
-    -o "$raw_sign_in" \
-    -w '%{http_code}' \
-    "${WEB_URL}/api/auth/sign-in/email")" || { rm -f "$raw_sign_in"; return 1; }
-  rm -f "$raw_sign_in"
-
-  if [[ "$sign_in_code" != "200" ]]; then
-    echo "FAIL: POST ${WEB_URL}/api/auth/sign-in/email returned HTTP ${sign_in_code}" >&2
-    return 1
-  fi
-
-  local page_code=""
-  page_code="$(curl -sS \
-    -b "$cookie_jar" \
-    -o "${run_dir}/roadmap.html" \
-    -w '%{http_code}' \
-    "${WEB_URL}/roadmap")" || return 1
-
-  if [[ "$page_code" != "200" ]]; then
-    echo "FAIL: GET ${WEB_URL}/roadmap returned HTTP ${page_code}" >&2
-    return 1
-  fi
-
-  if ! grep -Fqi "Security Path" "${run_dir}/roadmap.html"; then
-    echo "FAIL: roadmap.html does not contain the app shell wordmark" >&2
-    return 1
-  fi
-
-  # Must stay on /roadmap (not bounce to /login).
-  if grep -Fqi 'href="/login"' "${run_dir}/roadmap.html" && ! grep -Fqi 'Roadmap' "${run_dir}/roadmap.html"; then
-    echo "FAIL: GET ${WEB_URL}/roadmap looks like an unauthenticated login bounce" >&2
-    return 1
-  fi
-
-  local progress_code=""
-  progress_code="$(curl -sS \
-    -b "$cookie_jar" \
-    -o "${run_dir}/progress.json" \
-    -w '%{http_code}' \
-    "${API_URL}/api/v1/progress")" || return 1
-
-  if [[ "$progress_code" != "200" ]]; then
-    echo "FAIL: GET ${API_URL}/api/v1/progress returned HTTP ${progress_code}" >&2
-    return 1
-  fi
-
-  python3 - "$run_dir/progress.json" <<'PY'
-import json, sys
-from pathlib import Path
-data = json.loads(Path(sys.argv[1]).read_text())
-phases = data.get("phases") or []
-if len(phases) != 4:
-    print(f"FAIL: expected 4 Phases, got {len(phases)}", file=sys.stderr)
-    sys.exit(1)
-totals = data.get("totals") or {}
-if totals.get("total") != 48:
-    print(f"FAIL: totals.total={totals.get('total')} (expected 48)", file=sys.stderr)
-    sys.exit(1)
-counts = [(p.get("number"), p.get("done"), p.get("total")) for p in phases]
-# Fresh seed: all zero done; mid-roadmap screenshots may have already inserted completions.
-if not all(isinstance(item[2], int) and item[2] > 0 for item in counts):
-    print(f"FAIL: Phase totals missing: {counts}", file=sys.stderr)
-    sys.exit(1)
-expected_totals = [28, 9, 8, 3]
-actual_totals = [p.get("total") for p in phases]
-if actual_totals != expected_totals:
-    print(f"FAIL: Phase totals {actual_totals} (expected {expected_totals})", file=sys.stderr)
-    sys.exit(1)
-PY
-}
-
-
-drive_completions() {
-  local run_dir="$1"
-  mkdir -p "$STATE_DIR"
-  local cookie_jar="${STATE_DIR}/cookies.txt"
-  local raw_sign_in="${STATE_DIR}/sign-in.raw.json"
-  rm -f "$cookie_jar" "$raw_sign_in"
-
-  local sign_in_body=""
-  sign_in_body="$(printf '{"email":"%s","password":"%s"}' "$LEARNER_EMAIL" "$LEARNER_PASSWORD")"
-
-  local sign_in_code=""
-  sign_in_code="$(curl -sS \
-    -c "$cookie_jar" \
-    -H "Content-Type: application/json" \
-    -H "Origin: ${WEB_URL}" \
-    -d "$sign_in_body" \
-    -o "$raw_sign_in" \
-    -w '%{http_code}' \
-    "${WEB_URL}/api/auth/sign-in/email")" || { rm -f "$raw_sign_in"; return 1; }
-  rm -f "$raw_sign_in"
-
-  if [[ "$sign_in_code" != "200" ]]; then
-    echo "FAIL: POST ${WEB_URL}/api/auth/sign-in/email returned HTTP ${sign_in_code}" >&2
-    return 1
-  fi
-
-  local unauth_code=""
-  unauth_code="$(curl -sS \
-    -o "${run_dir}/unauth.json" \
-    -w '%{http_code}' \
-    -X PUT \
-    "${API_URL}/api/v1/completions/apprentice-sql-injection")" || return 1
-  if [[ "$unauth_code" != "401" ]]; then
-    echo "FAIL: unauthenticated PUT returned HTTP ${unauth_code} (expected 401)" >&2
-    return 1
-  fi
-
-  local unknown_code=""
-  unknown_code="$(curl -sS \
-    -b "$cookie_jar" \
-    -o "${run_dir}/unknown.json" \
-    -w '%{http_code}' \
-    -X PUT \
-    "${API_URL}/api/v1/completions/not-a-real-step")" || return 1
-  if [[ "$unknown_code" != "404" ]]; then
-    echo "FAIL: unknown stepId PUT returned HTTP ${unknown_code} (expected 404)" >&2
-    return 1
-  fi
-
-  local first_code=""
-  first_code="$(curl -sS \
-    -b "$cookie_jar" \
-    -o "${run_dir}/put-1.json" \
-    -w '%{http_code}' \
-    -X PUT \
-    "${API_URL}/api/v1/completions/apprentice-sql-injection")" || return 1
-  if [[ "$first_code" != "200" ]]; then
-    echo "FAIL: first PUT returned HTTP ${first_code}" >&2
-    return 1
-  fi
-
-  local second_code=""
-  second_code="$(curl -sS \
-    -b "$cookie_jar" \
-    -o "${run_dir}/put-2.json" \
-    -w '%{http_code}' \
-    -X PUT \
-    "${API_URL}/api/v1/completions/apprentice-sql-injection")" || return 1
-  if [[ "$second_code" != "200" ]]; then
-    echo "FAIL: second PUT returned HTTP ${second_code}" >&2
-    return 1
-  fi
-
-  local future=""
-  future="$(python3 -c 'from datetime import datetime, timedelta, timezone; print((datetime.now(timezone.utc)+timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M:%S.000Z"))')"
-  local future_code=""
-  future_code="$(curl -sS \
-    -b "$cookie_jar" \
-    -H "Content-Type: application/json" \
-    -d "{\"completedAt\":\"${future}\"}" \
-    -o "${run_dir}/future.json" \
-    -w '%{http_code}' \
-    -X PUT \
-    "${API_URL}/api/v1/completions/apprentice-sql-injection")" || return 1
-  if [[ "$future_code" != "422" ]]; then
-    echo "FAIL: future completedAt PUT returned HTTP ${future_code} (expected 422)" >&2
-    return 1
-  fi
-
-  local old_code=""
-  old_code="$(curl -sS \
-    -b "$cookie_jar" \
-    -H "Content-Type: application/json" \
-    -d '{"completedAt":"0001-01-01T00:00:00.000Z"}' \
-    -o "${run_dir}/too-old.json" \
-    -w '%{http_code}' \
-    -X PUT \
-    "${API_URL}/api/v1/completions/apprentice-sql-injection")" || return 1
-  if [[ "$old_code" != "422" ]]; then
-    echo "FAIL: completedAt before 2020 PUT returned HTTP ${old_code} (expected 422)" >&2
-    return 1
-  fi
-
-  local del1_code=""
-  del1_code="$(curl -sS \
-    -b "$cookie_jar" \
-    -o "${run_dir}/delete-1.json" \
-    -w '%{http_code}' \
-    -X DELETE \
-    "${API_URL}/api/v1/completions/apprentice-sql-injection")" || return 1
-  if [[ "$del1_code" != "200" ]]; then
-    echo "FAIL: first DELETE returned HTTP ${del1_code}" >&2
-    return 1
-  fi
-
-  local del2_code=""
-  del2_code="$(curl -sS \
-    -b "$cookie_jar" \
-    -o "${run_dir}/delete-2.json" \
-    -w '%{http_code}' \
-    -X DELETE \
-    "${API_URL}/api/v1/completions/apprentice-sql-injection")" || return 1
-  if [[ "$del2_code" != "200" ]]; then
-    echo "FAIL: second DELETE returned HTTP ${del2_code}" >&2
-    return 1
-  fi
+  ensure_founder_session
+  local paths_code=""
+  paths_code="$(curl -sS -b "$FOUNDER_COOKIE_JAR" -o "${run_dir}/founder-paths.json" -w '%{http_code}' "${API_URL}/api/v1/paths")" || return 1
+  [[ "$paths_code" == "200" ]] || { echo "FAIL: founder GET /api/v1/paths returned ${paths_code}" >&2; return 1; }
 
   python3 - "$run_dir" <<'PY'
 import json, sys
 from pathlib import Path
 run = Path(sys.argv[1])
-
-def load(name):
-    return json.loads((run / name).read_text())
-
-unauth = load("unauth.json")
-if unauth.get("error", {}).get("code") != "UNAUTHORIZED":
-    print(f"FAIL: unauth body {unauth}", file=sys.stderr)
-    sys.exit(1)
-
-unknown = load("unknown.json")
-if unknown.get("error", {}).get("code") != "NOT_FOUND":
-    print(f"FAIL: unknown body {unknown}", file=sys.stderr)
-    sys.exit(1)
-
-first = load("put-1.json")
-if first.get("xpDelta") != 50 or first.get("view", {}).get("totals") != {"xp": 50, "done": 1, "total": 48}:
-    print(f"FAIL: first PUT {first.get('xpDelta')} {first.get('view', {}).get('totals')}", file=sys.stderr)
-    sys.exit(1)
-if first.get("newlyEarnedBadgeIds") != ["first-step"] or first.get("streakChanged") is not True:
-    print(f"FAIL: first PUT badges/streakChanged {first.get('newlyEarnedBadgeIds')} {first.get('streakChanged')}", file=sys.stderr)
-    sys.exit(1)
-streak = first["view"]["streak"]
-if (streak["current"], streak["longest"], streak["thisWeekCounted"]) != (1, 1, True):
-    print(f"FAIL: first PUT streak {streak}", file=sys.stderr)
-    sys.exit(1)
-if len(streak["weeks"]) != 12 or not streak["weeks"][-1]["counted"] or any(w["counted"] for w in streak["weeks"][:-1]):
-    print(f"FAIL: first PUT streak weeks {streak['weeks']}", file=sys.stderr)
-    sys.exit(1)
-if not streak["weekClosesAt"].endswith(("T00:00:00.000Z", "T23:00:00.000Z")):
-    print(f"FAIL: first PUT weekClosesAt {streak['weekClosesAt']}", file=sys.stderr)
-    sys.exit(1)
-stored = None
-for step in first["view"]["phases"][0]["steps"]:
-    if step["id"] == "apprentice-sql-injection":
-        stored = step["completedAt"]
-        break
-if not stored:
-    print("FAIL: first PUT did not store completedAt", file=sys.stderr)
-    sys.exit(1)
-
-second = load("put-2.json")
-if second.get("xpDelta") != 0 or second.get("view", {}).get("totals") != {"xp": 50, "done": 1, "total": 48}:
-    print(f"FAIL: second PUT {second.get('xpDelta')} {second.get('view', {}).get('totals')}", file=sys.stderr)
-    sys.exit(1)
-if second.get("streakChanged") is not False:
-    print(f"FAIL: second PUT streakChanged {second.get('streakChanged')}", file=sys.stderr)
-    sys.exit(1)
-second_date = None
-for step in second["view"]["phases"][0]["steps"]:
-    if step["id"] == "apprentice-sql-injection":
-        second_date = step["completedAt"]
-        break
-if second_date != stored:
-    print(f"FAIL: second PUT changed completedAt from {stored} to {second_date}", file=sys.stderr)
-    sys.exit(1)
-if second.get("newlyEarnedBadgeIds") != []:
-    print(f"FAIL: second PUT newlyEarnedBadgeIds {second.get('newlyEarnedBadgeIds')}", file=sys.stderr)
-    sys.exit(1)
-first_step = next(b for b in first["view"]["badges"] if b["id"] == "first-step")
-if first_step["earnedAt"] != stored:
-    print(f"FAIL: first-step earnedAt {first_step['earnedAt']} != {stored}", file=sys.stderr)
-    sys.exit(1)
-
-future = load("future.json")
-if future.get("error", {}).get("code") != "VALIDATION_ERROR":
-    print(f"FAIL: future body {future}", file=sys.stderr)
-    sys.exit(1)
-
-delete1 = load("delete-1.json")
-if delete1.get("xpDelta") != -50 or delete1.get("view", {}).get("totals") != {"xp": 0, "done": 0, "total": 48}:
-    print(f"FAIL: first DELETE {delete1.get('xpDelta')} {delete1.get('view', {}).get('totals')}", file=sys.stderr)
-    sys.exit(1)
-
-if delete1.get("streakChanged") is not True or delete1["view"]["streak"]["current"] != 0 or delete1["view"]["streak"]["thisWeekCounted"]:
-    print(f"FAIL: first DELETE streak {delete1.get('streakChanged')} {delete1['view']['streak']}", file=sys.stderr)
-    sys.exit(1)
-
-too_old = load("too-old.json")
-if too_old.get("error", {}).get("code") != "VALIDATION_ERROR":
-    print(f"FAIL: too-old body {too_old}", file=sys.stderr)
-    sys.exit(1)
-
-delete2 = load("delete-2.json")
-if delete2.get("xpDelta") != 0 or delete2.get("view", {}).get("totals") != {"xp": 0, "done": 0, "total": 48} or delete2.get("streakChanged") is not False:
-    print(f"FAIL: second DELETE {delete2.get('xpDelta')} {delete2.get('view', {}).get('totals')} {delete2.get('streakChanged')}", file=sys.stderr)
-    sys.exit(1)
+fresh_me = json.loads((run / "fresh-me.json").read_text())
+updated_me = json.loads((run / "fresh-me-updated.json").read_text())
+founder_paths = json.loads((run / "founder-paths.json").read_text())
+assert fresh_me["timezone"] == "America/New_York", fresh_me
+assert updated_me["timezone"] == "Europe/Lisbon", updated_me
+titles = [p["title"] for p in founder_paths.get("paths", [])]
+assert "Application Security" in titles, founder_paths
 PY
 }
 
-
-drive_tick_undo() {
+drive_intake_and_start() {
   local run_dir="$1"
-  mkdir -p "$STATE_DIR"
-  local cookie_jar="${STATE_DIR}/cookies.txt"
-  local raw_sign_in="${STATE_DIR}/sign-in.raw.json"
-  rm -f "$cookie_jar" "$raw_sign_in"
+  ensure_fresh_session
 
-  local sign_in_body=""
-  sign_in_body="$(printf '{"email":"%s","password":"%s"}' "$LEARNER_EMAIL" "$LEARNER_PASSWORD")"
-  local sign_in_code=""
-  sign_in_code="$(curl -sS \
-    -c "$cookie_jar" \
+  local create_code=""
+  create_code="$(curl -sS -b "$FRESH_COOKIE_JAR" -X POST \
     -H "Content-Type: application/json" \
-    -H "Origin: ${WEB_URL}" \
-    -d "$sign_in_body" \
-    -o "$raw_sign_in" \
+    -d '{"topic":"Distributed Consensus","experience":"Intermediate","pace":"5–8h","focus":"Balanced"}' \
+    -o "${run_dir}/intake-create.json" \
     -w '%{http_code}' \
-    "${WEB_URL}/api/auth/sign-in/email")" || { rm -f "$raw_sign_in"; return 1; }
-  rm -f "$raw_sign_in"
-  if [[ "$sign_in_code" != "200" ]]; then
-    echo "FAIL: POST ${WEB_URL}/api/auth/sign-in/email returned HTTP ${sign_in_code}" >&2
-    return 1
-  fi
+    "${API_URL}/api/v1/intakes")" || return 1
+  [[ "$create_code" == "201" ]] || { echo "FAIL: POST /api/v1/intakes returned ${create_code}" >&2; return 1; }
 
-  # Same origin and headers the browser sends: JSON content type through the web proxy.
-  local step_url="${WEB_URL}/api/v1/completions/apprentice-sql-injection"
-  local original="2026-11-19T08:30:00.000Z"
-  local code=""
+  local intake_id=""
+  intake_id="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["id"])' "${run_dir}/intake-create.json")"
 
-  completion_call() {
-    local name="$1" method="$2" body="${3-}"
-    local args=(-sS -b "$cookie_jar" -H "Content-Type: application/json" -H "Origin: ${WEB_URL}" -o "${run_dir}/${name}.json" -w '%{http_code}' -X "$method")
-    if [[ -n "$body" ]]; then args+=(-d "$body"); fi
-    curl "${args[@]}" "$step_url"
-  }
+  local msg_code=""
+  msg_code="$(curl -sS -b "$FRESH_COOKIE_JAR" -X POST \
+    -H "Content-Type: application/json" \
+    -H "Accept: text/event-stream" \
+    -d '{"content":"Focus on Raft quorum and leader election."}' \
+    -o "${run_dir}/intake-message.sse" \
+    -w '%{http_code}' \
+    "${API_URL}/api/v1/intakes/${intake_id}/messages")" || return 1
+  [[ "$msg_code" == "200" ]] || { echo "FAIL: POST /api/v1/intakes/:id/messages returned ${msg_code}" >&2; return 1; }
+  grep -q 'event: done' "${run_dir}/intake-message.sse" || { echo "FAIL: intake SSE missing done event" >&2; return 1; }
 
-  code="$(completion_call clean DELETE)" || return 1
-  [[ "$code" == "200" ]] || { echo "FAIL: clean DELETE returned HTTP ${code}" >&2; return 1; }
+  local gen_code=""
+  gen_code="$(curl -sS -b "$FRESH_COOKIE_JAR" -X POST \
+    -H "Content-Type: application/json" \
+    -d '{}' \
+    -o "${run_dir}/intake-generate.json" \
+    -w '%{http_code}' \
+    "${API_URL}/api/v1/intakes/${intake_id}/generate")" || return 1
+  [[ "$gen_code" == "200" ]] || { echo "FAIL: POST /api/v1/intakes/:id/generate returned ${gen_code}" >&2; return 1; }
 
-  code="$(completion_call tick PUT '{}')" || return 1
-  [[ "$code" == "200" ]] || { echo "FAIL: tick (PUT with {}) returned HTTP ${code}" >&2; return 1; }
+  local start_code=""
+  start_code="$(curl -sS -b "$FRESH_COOKIE_JAR" -X POST \
+    -o "${run_dir}/intake-start.json" \
+    -w '%{http_code}' \
+    "${API_URL}/api/v1/intakes/${intake_id}/start")" || return 1
+  [[ "$start_code" == "201" ]] || { echo "FAIL: POST /api/v1/intakes/:id/start returned ${start_code}" >&2; return 1; }
 
-  code="$(completion_call empty-body PUT)" || return 1
-  [[ "$code" == "400" ]] || { echo "FAIL: PUT with a JSON content type and no body returned HTTP ${code} (expected 400, which is why the UI always sends a body)" >&2; return 1; }
+  local path_id=""
+  path_id="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["pathId"])' "${run_dir}/intake-start.json")"
 
-  code="$(completion_call undo-tick DELETE)" || return 1
-  [[ "$code" == "200" ]] || { echo "FAIL: undo-after-tick DELETE returned HTTP ${code}" >&2; return 1; }
+  local path_code=""
+  path_code="$(curl -sS -b "$FRESH_COOKIE_JAR" -o "${run_dir}/path.json" -w '%{http_code}' "${API_URL}/api/v1/paths/${path_id}")" || return 1
+  [[ "$path_code" == "200" ]] || { echo "FAIL: GET /api/v1/paths/:id returned ${path_code}" >&2; return 1; }
 
-  code="$(completion_call dated-tick PUT "{\"completedAt\":\"${original}\"}")" || return 1
-  [[ "$code" == "200" ]] || { echo "FAIL: dated tick returned HTTP ${code}" >&2; return 1; }
+  local new_topic_code=""
+  new_topic_code="$(curl -sS -b "$FRESH_COOKIE_JAR" -o /dev/null -w '%{http_code}' "${WEB_URL}/new?topic=Distributed%20Consensus")" || return 1
+  [[ "$new_topic_code" == "200" ]] || { echo "FAIL: GET /new?topic=... returned ${new_topic_code}" >&2; return 1; }
 
-  code="$(completion_call untick DELETE)" || return 1
-  [[ "$code" == "200" ]] || { echo "FAIL: untick DELETE returned HTTP ${code}" >&2; return 1; }
+  for sub in "" "/plan" "/badges" "/notes" "/intake"; do
+    local ssr_code=""
+    ssr_code="$(curl -sS -b "$FRESH_COOKIE_JAR" -o /dev/null -w '%{http_code}' "${WEB_URL}/paths/${path_id}${sub}")" || return 1
+    [[ "$ssr_code" == "200" ]] || { echo "FAIL: GET /paths/${path_id}${sub} returned ${ssr_code}" >&2; return 1; }
+  done
 
-  code="$(completion_call undo-untick PUT "{\"completedAt\":\"${original}\"}")" || return 1
-  [[ "$code" == "200" ]] || { echo "FAIL: undo-after-untick PUT returned HTTP ${code}" >&2; return 1; }
+  python3 - "$FLOW_STATE_FILE" "$intake_id" "${run_dir}/path.json" <<'PY'
+import json, sys
+from pathlib import Path
+data = json.loads(Path(sys.argv[3]).read_text())
+ch1 = data["chapters"][0]
+ch2 = data["chapters"][1]
+step1 = ch1["steps"][0]
+step2 = ch1["steps"][1]
+assert data["path"]["title"] == "Distributed Consensus", data["path"]
+assert step1["lockState"] == "unlocked" and step2["lockState"] == "locked"
+Path(sys.argv[1]).write_text(json.dumps({
+    "intakeId": sys.argv[2],
+    "pathId": data["path"]["id"],
+    "chapter1Id": ch1["id"],
+    "chapter2Id": ch2["id"],
+    "step1Id": step1["id"],
+    "step2Id": step2["id"],
+}, indent=2))
+PY
 
-  local rc=0
-  python3 - "$run_dir" "$original" <<'PY' || rc=$?
+  read -r chapter1_id step1_id < <(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d["chapter1Id"], d["step1Id"])' "$FLOW_STATE_FILE")
+  for sub in "/plan?open=${chapter1_id}" "/steps/${step1_id}" "/steps/${step1_id}?tab=notes" "/steps/${step1_id}?tab=quiz"; do
+    local param_code=""
+    param_code="$(curl -sS -b "$FRESH_COOKIE_JAR" -o /dev/null -w '%{http_code}' "${WEB_URL}/paths/${path_id}${sub}")" || return 1
+    [[ "$param_code" == "200" ]] || { echo "FAIL: GET /paths/${path_id}${sub} returned ${param_code}" >&2; return 1; }
+  done
+}
+
+drive_study_loop() {
+  local run_dir="$1"
+  ensure_fresh_session
+  [[ -f "$FLOW_STATE_FILE" ]] || drive_intake_and_start "$run_dir"
+
+  read -r path_id step1_id step2_id < <(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d["pathId"], d["step1Id"], d["step2Id"])' "$FLOW_STATE_FILE")
+
+  local step_code=""
+  step_code="$(curl -sS -b "$FRESH_COOKIE_JAR" -o "${run_dir}/step1.json" -w '%{http_code}' "${API_URL}/api/v1/paths/${path_id}/steps/${step1_id}")" || return 1
+  [[ "$step_code" == "200" ]] || { echo "FAIL: GET step1 returned ${step_code}" >&2; return 1; }
+
+  local note_marker="Verify note marker: majority quorum prevents split-brain."
+  local note_code=""
+  note_code="$(curl -sS -b "$FRESH_COOKIE_JAR" -X PUT \
+    -H "Content-Type: application/json" \
+    -d "{\"contentMarkdown\":\"${note_marker}\"}" \
+    -o "${run_dir}/note-put.json" \
+    -w '%{http_code}' \
+    "${API_URL}/api/v1/steps/${step1_id}/note")" || return 1
+  [[ "$note_code" == "200" ]] || { echo "FAIL: PUT note returned ${note_code}" >&2; return 1; }
+
+  local notes_code=""
+  notes_code="$(curl -sS -b "$FRESH_COOKIE_JAR" -o "${run_dir}/path-notes.json" -w '%{http_code}' "${API_URL}/api/v1/paths/${path_id}/notes")" || return 1
+  [[ "$notes_code" == "200" ]] || { echo "FAIL: GET path notes returned ${notes_code}" >&2; return 1; }
+
+  local locked_code=""
+  locked_code="$(curl -sS -b "$FRESH_COOKIE_JAR" -X PUT \
+    -H "Content-Type: application/json" \
+    -d '{"override":true}' \
+    -o "${run_dir}/step2-locked.json" \
+    -w '%{http_code}' \
+    "${API_URL}/api/v1/completions/${step2_id}")" || return 1
+  [[ "$locked_code" == "409" ]] || { echo "FAIL: locked step2 PUT returned ${locked_code} (expected 409)" >&2; return 1; }
+
+  local quiz_code=""
+  quiz_code="$(curl -sS -b "$FRESH_COOKIE_JAR" -X POST \
+    -H "Content-Type: application/json" \
+    -d '{}' \
+    -o "${run_dir}/quiz.json" \
+    -w '%{http_code}' \
+    "${API_URL}/api/v1/paths/${path_id}/steps/${step1_id}/quiz")" || return 1
+  [[ "$quiz_code" == "200" ]] || { echo "FAIL: POST quiz returned ${quiz_code}" >&2; return 1; }
+
+  local quiz_id=""
+  quiz_id="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["id"])' "${run_dir}/quiz.json")"
+
+  local attempt_code=""
+  attempt_code="$(curl -sS -b "$FRESH_COOKIE_JAR" -X POST \
+    -H "Content-Type: application/json" \
+    -d "{\"quizId\":\"${quiz_id}\",\"answers\":[[0],[0,2],[1],[1,3],[0]]}" \
+    -o "${run_dir}/quiz-attempt.json" \
+    -w '%{http_code}' \
+    "${API_URL}/api/v1/paths/${path_id}/steps/${step1_id}/quiz/attempts")" || return 1
+  [[ "$attempt_code" == "200" ]] || { echo "FAIL: POST quiz attempt returned ${attempt_code}" >&2; return 1; }
+
+  local sticky_code=""
+  sticky_code="$(curl -sS -b "$FRESH_COOKIE_JAR" -X DELETE \
+    -o "${run_dir}/sticky-delete.json" \
+    -w '%{http_code}' \
+    "${API_URL}/api/v1/completions/${step1_id}")" || return 1
+  [[ "$sticky_code" == "409" ]] || { echo "FAIL: DELETE sticky quiz completion returned ${sticky_code} (expected 409)" >&2; return 1; }
+
+  python3 - "$run_dir" "$note_marker" <<'PY'
 import json, sys
 from pathlib import Path
 run = Path(sys.argv[1])
-original = sys.argv[2]
-
-def load(name):
-    return json.loads((run / name).read_text())
-
-def step(view):
-    return next(s for p in view["phases"] for s in p["steps"] if s["id"] == "apprentice-sql-injection")
-
-tick = load("tick.json")
-if tick["xpDelta"] != 50 or not step(tick["view"])["completedAt"]:
-    print(f"FAIL: tick {tick['xpDelta']} {step(tick['view'])}", file=sys.stderr)
-    sys.exit(1)
-if load("empty-body.json").get("error", {}).get("code") != "BAD_REQUEST":
-    print("FAIL: empty-body error code is not BAD_REQUEST", file=sys.stderr)
-    sys.exit(1)
-undo = load("undo-tick.json")
-if undo["xpDelta"] != -50 or step(undo["view"])["completedAt"] is not None:
-    print(f"FAIL: undo-after-tick {undo['xpDelta']} {step(undo['view'])}", file=sys.stderr)
-    sys.exit(1)
-if step(load("dated-tick.json")["view"])["completedAt"] != original:
-    print("FAIL: dated tick did not store the given completedAt", file=sys.stderr)
-    sys.exit(1)
-if step(load("untick.json")["view"])["completedAt"] is not None:
-    print("FAIL: untick left a completedAt", file=sys.stderr)
-    sys.exit(1)
-restored = load("undo-untick.json")
-if step(restored["view"])["completedAt"] != original or restored["xpDelta"] != 50:
-    print(f"FAIL: undo-after-untick {restored['xpDelta']} {step(restored['view'])}", file=sys.stderr)
-    sys.exit(1)
+marker = sys.argv[2]
+notes = json.loads((run / "path-notes.json").read_text())
+assert notes["totalNotes"] == 1 and marker in notes["chapters"][0]["notes"][0]["contentMarkdown"], notes
+attempt = json.loads((run / "quiz-attempt.json").read_text())
+assert attempt["passed"] is True and attempt["scorePercent"] == 100, attempt
+comp = attempt["completion"]
+assert comp["xpDelta"] == 50 and "first-step" in comp["newlyEarnedBadgeIds"] and comp["streakChanged"] is True, comp
+step2 = comp["view"]["chapters"][0]["steps"][1]
+assert step2["lockState"] == "unlocked", step2
 PY
-  completion_call cleanup DELETE >/dev/null || true
-  return "$rc"
 }
 
-drive_streak() {
+drive_chapter_summary() {
   local run_dir="$1"
-  mkdir -p "$STATE_DIR"
-  local cookie_jar="${STATE_DIR}/cookies.txt"
-  local raw_sign_in="${STATE_DIR}/sign-in.raw.json"
-  rm -f "$cookie_jar" "$raw_sign_in"
+  ensure_fresh_session
+  [[ -f "$FLOW_STATE_FILE" ]] || drive_study_loop "$run_dir"
 
-  local sign_in_body=""
-  sign_in_body="$(printf '{"email":"%s","password":"%s"}' "$LEARNER_EMAIL" "$LEARNER_PASSWORD")"
-  local sign_in_code=""
-  sign_in_code="$(curl -sS \
-    -c "$cookie_jar" \
+  local chapter1_id="" chapter2_id=""
+  read -r chapter1_id chapter2_id < <(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d["chapter1Id"], d["chapter2Id"])' "$FLOW_STATE_FILE")
+
+  local unreached_code=""
+  unreached_code="$(curl -sS -b "$FRESH_COOKIE_JAR" -X POST \
     -H "Content-Type: application/json" \
-    -H "Origin: ${WEB_URL}" \
-    -d "$sign_in_body" \
-    -o "$raw_sign_in" \
+    -H "Accept: text/event-stream" \
+    -d '{"regenerate":false}' \
+    -o "${run_dir}/summary-unreached.json" \
     -w '%{http_code}' \
-    "${WEB_URL}/api/auth/sign-in/email")" || { rm -f "$raw_sign_in"; return 1; }
-  rm -f "$raw_sign_in"
-  if [[ "$sign_in_code" != "200" ]]; then
-    echo "FAIL: POST ${WEB_URL}/api/auth/sign-in/email returned HTTP ${sign_in_code}" >&2
-    return 1
-  fi
+    "${API_URL}/api/v1/chapters/${chapter2_id}/summary")" || return 1
+  [[ "$unreached_code" == "409" ]] || { echo "FAIL: unreached Chapter 2 summary returned ${unreached_code} (expected 409)" >&2; return 1; }
 
-  local step_url="${WEB_URL}/api/v1/completions/apprentice-sql-injection"
-  curl -sS -b "$cookie_jar" -H "Content-Type: application/json" -H "Origin: ${WEB_URL}" \
-    -o /dev/null -X DELETE "$step_url" || true
-
-  local progress_code=""
-  progress_code="$(curl -sS \
-    -b "$cookie_jar" \
-    -o "${run_dir}/progress-before.json" \
-    -w '%{http_code}' \
-    "${API_URL}/api/v1/progress")" || return 1
-  if [[ "$progress_code" != "200" ]]; then
-    echo "FAIL: GET progress before tick returned HTTP ${progress_code}" >&2
-    return 1
-  fi
-
-  local tick_code=""
-  tick_code="$(curl -sS \
-    -b "$cookie_jar" \
+  local sum_code=""
+  sum_code="$(curl -sS -b "$FRESH_COOKIE_JAR" -X POST \
     -H "Content-Type: application/json" \
-    -H "Origin: ${WEB_URL}" \
-    -d '{}' \
-    -o "${run_dir}/first-tick.json" \
+    -H "Accept: text/event-stream" \
+    -d '{"regenerate":false}' \
+    -o "${run_dir}/summary.sse" \
     -w '%{http_code}' \
-    -X PUT \
-    "$step_url")" || return 1
-  if [[ "$tick_code" != "200" ]]; then
-    echo "FAIL: first tick returned HTTP ${tick_code}" >&2
-    return 1
-  fi
+    "${API_URL}/api/v1/chapters/${chapter1_id}/summary")" || return 1
+  [[ "$sum_code" == "200" ]] || { echo "FAIL: POST chapter summary returned ${sum_code}" >&2; return 1; }
+  grep -q 'majority quorum prevents split-brain' "${run_dir}/summary.sse" || { echo "FAIL: streamed summary did not include saved Note" >&2; return 1; }
 
-  local again_code=""
-  again_code="$(curl -sS \
-    -b "$cookie_jar" \
-    -H "Content-Type: application/json" \
-    -H "Origin: ${WEB_URL}" \
-    -d '{}' \
-    -o "${run_dir}/second-tick.json" \
-    -w '%{http_code}' \
-    -X PUT \
-    "$step_url")" || return 1
-  if [[ "$again_code" != "200" ]]; then
-    echo "FAIL: second tick returned HTTP ${again_code}" >&2
-    return 1
-  fi
+  local cached_code=""
+  cached_code="$(curl -sS -b "$FRESH_COOKIE_JAR" -o "${run_dir}/summary-cached.json" -w '%{http_code}' "${API_URL}/api/v1/chapters/${chapter1_id}/summary")" || return 1
+  [[ "$cached_code" == "200" ]] || { echo "FAIL: GET cached summary returned ${cached_code}" >&2; return 1; }
 
-  python3 - "$run_dir" <<'PY' || return 1
-import json, sys
-from datetime import datetime
-from pathlib import Path
-from zoneinfo import ZoneInfo
+  local quota_code=""
+  quota_code="$(curl -sS -b "$FRESH_COOKIE_JAR" -o "${run_dir}/quotas.json" -w '%{http_code}' "${API_URL}/api/v1/ai/quotas")" || return 1
+  [[ "$quota_code" == "200" ]] || { echo "FAIL: GET /api/v1/ai/quotas returned ${quota_code}" >&2; return 1; }
 
-run = Path(sys.argv[1])
-
-def load(name):
-    return json.loads((run / name).read_text())
-
-before = load("progress-before.json")
-streak = before.get("streak") or {}
-weeks = streak.get("weeks") or []
-if len(weeks) != 12:
-    print(f"FAIL: expected 12 weeks, got {len(weeks)}", file=sys.stderr)
-    sys.exit(1)
-if streak.get("thisWeekCounted") is not False:
-    print(f"FAIL: fresh seed thisWeekCounted={streak.get('thisWeekCounted')}", file=sys.stderr)
-    sys.exit(1)
-closes = datetime.fromisoformat(streak["weekClosesAt"].replace("Z", "+00:00")).astimezone(
-    ZoneInfo("Europe/Lisbon")
-)
-if closes.weekday() != 0 or closes.hour != 0 or closes.minute != 0 or closes.second != 0:
-    print(f"FAIL: weekClosesAt is not Monday 00:00 Lisbon: {closes.isoformat()}", file=sys.stderr)
-    sys.exit(1)
-
-first = load("first-tick.json")
-if first.get("streakChanged") is not True:
-    print(f"FAIL: first tick streakChanged={first.get('streakChanged')}", file=sys.stderr)
-    sys.exit(1)
-after = first.get("view", {}).get("streak") or {}
-if after.get("thisWeekCounted") is not True or after.get("current") < 1:
-    print(f"FAIL: first tick streak {after}", file=sys.stderr)
-    sys.exit(1)
-if len(after.get("weeks") or []) != 12 or not after["weeks"][-1]["counted"]:
-    print(f"FAIL: this week was not marked counted: {after.get('weeks')}", file=sys.stderr)
-    sys.exit(1)
-
-second = load("second-tick.json")
-if second.get("streakChanged") is not False:
-    print(f"FAIL: second tick streakChanged={second.get('streakChanged')}", file=sys.stderr)
-    sys.exit(1)
-if second.get("view", {}).get("streak") != after:
-    print("FAIL: second tick changed the Streak view", file=sys.stderr)
-    sys.exit(1)
-PY
-
-  curl -sS -b "$cookie_jar" -H "Content-Type: application/json" -H "Origin: ${WEB_URL}" \
-    -o "${run_dir}/cleanup.json" -X DELETE "$step_url" >/dev/null || true
-}
-
-drive_badges() {
-  local run_dir="$1"
-  mkdir -p "$STATE_DIR"
-  local cookie_jar="${STATE_DIR}/cookies.txt"
-  local raw_sign_in="${STATE_DIR}/sign-in.raw.json"
-  rm -f "$cookie_jar" "$raw_sign_in"
-
-  local sign_in_body=""
-  sign_in_body="$(printf '{"email":"%s","password":"%s"}' "$LEARNER_EMAIL" "$LEARNER_PASSWORD")"
-  local sign_in_code=""
-  sign_in_code="$(curl -sS \
-    -c "$cookie_jar" \
-    -H "Content-Type: application/json" \
-    -H "Origin: ${WEB_URL}" \
-    -d "$sign_in_body" \
-    -o "$raw_sign_in" \
-    -w '%{http_code}' \
-    "${WEB_URL}/api/auth/sign-in/email")" || { rm -f "$raw_sign_in"; return 1; }
-  rm -f "$raw_sign_in"
-  if [[ "$sign_in_code" != "200" ]]; then
-    echo "FAIL: POST ${WEB_URL}/api/auth/sign-in/email returned HTTP ${sign_in_code}" >&2
-    return 1
-  fi
-
-  local step_url="${WEB_URL}/api/v1/completions/apprentice-sql-injection"
-  curl -sS -b "$cookie_jar" -H "Content-Type: application/json" -H "Origin: ${WEB_URL}" \
-    -o /dev/null -X DELETE "$step_url" || true
-
-  local badges_page_code=""
-  badges_page_code="$(curl -sS \
-    -b "$cookie_jar" \
-    -o "${run_dir}/badges-page.html" \
-    -w '%{http_code}' \
-    "${WEB_URL}/badges")" || return 1
-  if [[ "$badges_page_code" != "200" ]]; then
-    echo "FAIL: GET ${WEB_URL}/badges returned HTTP ${badges_page_code}" >&2
-    return 1
-  fi
-
-  local progress_code=""
-  progress_code="$(curl -sS \
-    -b "$cookie_jar" \
-    -o "${run_dir}/progress-before.json" \
-    -w '%{http_code}' \
-    "${API_URL}/api/v1/progress")" || return 1
-  if [[ "$progress_code" != "200" ]]; then
-    echo "FAIL: GET progress before tick returned HTTP ${progress_code}" >&2
-    return 1
-  fi
-
-  local tick_code=""
-  tick_code="$(curl -sS \
-    -b "$cookie_jar" \
-    -H "Content-Type: application/json" \
-    -H "Origin: ${WEB_URL}" \
-    -d '{}' \
-    -o "${run_dir}/first-tick.json" \
-    -w '%{http_code}' \
-    -X PUT \
-    "$step_url")" || return 1
-  if [[ "$tick_code" != "200" ]]; then
-    echo "FAIL: first tick returned HTTP ${tick_code}" >&2
-    return 1
-  fi
-
-  local again_code=""
-  again_code="$(curl -sS \
-    -b "$cookie_jar" \
-    -H "Content-Type: application/json" \
-    -H "Origin: ${WEB_URL}" \
-    -d '{}' \
-    -o "${run_dir}/second-tick.json" \
-    -w '%{http_code}' \
-    -X PUT \
-    "$step_url")" || return 1
-  if [[ "$again_code" != "200" ]]; then
-    echo "FAIL: second tick returned HTTP ${again_code}" >&2
-    return 1
-  fi
-
-  local undo_code=""
-  undo_code="$(curl -sS \
-    -b "$cookie_jar" \
-    -H "Content-Type: application/json" \
-    -H "Origin: ${WEB_URL}" \
-    -o "${run_dir}/undo.json" \
-    -w '%{http_code}' \
-    -X DELETE \
-    "$step_url")" || return 1
-  if [[ "$undo_code" != "200" ]]; then
-    echo "FAIL: untick returned HTTP ${undo_code}" >&2
-    return 1
-  fi
-
-  python3 - "$run_dir" <<'PY' || return 1
+  python3 - "$run_dir" <<'PY'
 import json, sys
 from pathlib import Path
-
 run = Path(sys.argv[1])
-
-def load(name):
-    return json.loads((run / name).read_text())
-
-ORDER = [
-    "first-step",
-    "learned-the-attacks",
-    "proved-it",
-    "bscp-passed",
-    "first-report",
-    "first-write-up",
-    "got-the-title",
-    "kept-going",
-]
-
-def earned(view):
-    return [b["id"] for b in view["badges"] if b["earnedAt"] is not None]
-
-before = load("progress-before.json")
-badges = before.get("badges") or []
-if [b["id"] for b in badges] != ORDER:
-    print(f"FAIL: badge order {[b['id'] for b in badges]}", file=sys.stderr)
-    sys.exit(1)
-if earned(before):
-    print(f"FAIL: fresh seed already has earned badges {earned(before)}", file=sys.stderr)
-    sys.exit(1)
-by_id = {b["id"]: b for b in badges}
-if by_id["learned-the-attacks"]["progress"] != {"done": 0, "total": 28}:
-    print(f"FAIL: phase 1 badge progress {by_id['learned-the-attacks']['progress']}", file=sys.stderr)
-    sys.exit(1)
-if any(by_id[i]["progress"] is not None for i in ("first-step", "bscp-passed", "first-report", "first-write-up")):
-    print("FAIL: a milestone badge carries progress", file=sys.stderr)
-    sys.exit(1)
-if any(not b["ruleLabel"].startswith("Unlocks when you complete") for b in badges):
-    print("FAIL: a ruleLabel does not start with 'Unlocks when you complete'", file=sys.stderr)
-    sys.exit(1)
-
-first = load("first-tick.json")
-if first.get("newlyEarnedBadgeIds") != ["first-step"]:
-    print(f"FAIL: first tick newlyEarnedBadgeIds {first.get('newlyEarnedBadgeIds')}", file=sys.stderr)
-    sys.exit(1)
-after = first["view"]
-if earned(after) != ["first-step"]:
-    print(f"FAIL: first tick earned {earned(after)}", file=sys.stderr)
-    sys.exit(1)
-by_id = {b["id"]: b for b in after["badges"]}
-if by_id["learned-the-attacks"]["progress"] != {"done": 1, "total": 28}:
-    print(f"FAIL: phase 1 progress after tick {by_id['learned-the-attacks']['progress']}", file=sys.stderr)
-    sys.exit(1)
-first_earned_at = by_id["first-step"]["earnedAt"]
-
-second = load("second-tick.json")
-if second.get("newlyEarnedBadgeIds") != []:
-    print(f"FAIL: second tick newlyEarnedBadgeIds {second.get('newlyEarnedBadgeIds')}", file=sys.stderr)
-    sys.exit(1)
-second_by_id = {b["id"]: b for b in second["view"]["badges"]}
-if second_by_id["first-step"]["earnedAt"] != first_earned_at:
-    print("FAIL: second tick moved the First Step date", file=sys.stderr)
-    sys.exit(1)
-
-undo = load("undo.json")
-if earned(undo["view"]):
-    print(f"FAIL: untick left earned badges {earned(undo['view'])}", file=sys.stderr)
-    sys.exit(1)
+cached = json.loads((run / "summary-cached.json").read_text())
+assert cached["summaryMarkdown"] and "majority quorum prevents split-brain" in cached["summaryMarkdown"], cached
+quotas = json.loads((run / "quotas.json").read_text())
+by_op = {q["operation"]: q["used"] for q in quotas["quotas"]}
+assert by_op.get("chapter_summary", 0) >= 1, quotas
 PY
 }
 
-drive_unlock_band() {
+drive_path_lifecycle() {
   local run_dir="$1"
-  mkdir -p "$STATE_DIR"
-  local cookie_jar="${STATE_DIR}/cookies.txt"
-  local raw_sign_in="${STATE_DIR}/sign-in.raw.json"
-  rm -f "$cookie_jar" "$raw_sign_in"
+  ensure_fresh_session
+  ensure_founder_session
+  [[ -f "$FLOW_STATE_FILE" ]] || drive_study_loop "$run_dir"
 
-  local sign_in_body=""
-  sign_in_body="$(printf '{"email":"%s","password":"%s"}' "$LEARNER_EMAIL" "$LEARNER_PASSWORD")"
-  local sign_in_code=""
-  sign_in_code="$(curl -sS \
-    -c "$cookie_jar" \
+  read -r intake_id path_id chapter1_id step1_id < <(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d["intakeId"], d["pathId"], d["chapter1Id"], d["step1Id"])' "$FLOW_STATE_FILE")
+
+  # Cross-Learner isolation: founding Learner must receive 404 on fresh Learner's resources
+  for url in \
+    "${API_URL}/api/v1/paths/${path_id}" \
+    "${API_URL}/api/v1/paths/${path_id}/steps/${step1_id}" \
+    "${API_URL}/api/v1/steps/${step1_id}/note" \
+    "${API_URL}/api/v1/chapters/${chapter1_id}/summary" \
+    "${API_URL}/api/v1/intakes/${intake_id}"; do
+    local iso_code=""
+    iso_code="$(curl -sS -b "$FOUNDER_COOKIE_JAR" -o /dev/null -w '%{http_code}' "$url")" || return 1
+    [[ "$iso_code" == "404" ]] || { echo "FAIL: cross-Learner GET ${url} returned ${iso_code} (expected 404)" >&2; return 1; }
+  done
+
+  # Archive & unarchive Path (preserves completions and global XP)
+  local arch_code=""
+  arch_code="$(curl -sS -b "$FRESH_COOKIE_JAR" -X PATCH \
     -H "Content-Type: application/json" \
-    -H "Origin: ${WEB_URL}" \
-    -d "$sign_in_body" \
-    -o "$raw_sign_in" \
+    -d '{"status":"archived"}' \
+    -o "${run_dir}/archive.json" \
     -w '%{http_code}' \
-    "${WEB_URL}/api/auth/sign-in/email")" || { rm -f "$raw_sign_in"; return 1; }
-  rm -f "$raw_sign_in"
-  if [[ "$sign_in_code" != "200" ]]; then
-    echo "FAIL: POST ${WEB_URL}/api/auth/sign-in/email returned HTTP ${sign_in_code}" >&2
-    return 1
-  fi
+    "${API_URL}/api/v1/paths/${path_id}")" || return 1
+  [[ "$arch_code" == "200" ]] || { echo "FAIL: archive PATCH returned ${arch_code}" >&2; return 1; }
 
-  local home_code=""
-  home_code="$(curl -sS -b "$cookie_jar" -o "${run_dir}/home.html" -w '%{http_code}' "${WEB_URL}/")" || return 1
-  if [[ "$home_code" != "200" ]]; then
-    echo "FAIL: GET ${WEB_URL}/ returned HTTP ${home_code}" >&2
-    return 1
-  fi
+  local unarch_code=""
+  unarch_code="$(curl -sS -b "$FRESH_COOKIE_JAR" -X PATCH \
+    -H "Content-Type: application/json" \
+    -d '{"status":"active"}' \
+    -o "${run_dir}/unarchive.json" \
+    -w '%{http_code}' \
+    "${API_URL}/api/v1/paths/${path_id}")" || return 1
+  [[ "$unarch_code" == "200" ]] || { echo "FAIL: unarchive PATCH returned ${unarch_code}" >&2; return 1; }
 
-  python3 - "$run_dir" "$cookie_jar" "$WEB_URL" <<'PY' || return 1
-import json, sys, urllib.error, urllib.request
+  # Permanent delete cascades
+  local del_code=""
+  del_code="$(curl -sS -b "$FRESH_COOKIE_JAR" -X DELETE \
+    -o "${run_dir}/delete.json" \
+    -w '%{http_code}' \
+    "${API_URL}/api/v1/paths/${path_id}")" || return 1
+  [[ "$del_code" == "200" ]] || { echo "FAIL: DELETE path returned ${del_code}" >&2; return 1; }
+
+  rm -f "$FLOW_STATE_FILE"
+
+  python3 - "$run_dir" <<'PY'
+import json, sys
 from pathlib import Path
-
-run, jar, web = Path(sys.argv[1]), sys.argv[2], sys.argv[3]
-cookie = "; ".join(
-    f"{f[5]}={f[6]}"
-    for f in (line.rstrip("\n").replace("#HttpOnly_", "").split("\t") for line in open(jar))
-    if len(f) == 7
-)
-
-def call(method, path):
-    request = urllib.request.Request(
-        f"{web}{path}",
-        method=method,
-        data=(b"{}" if method == "PUT" else None),
-        headers={"Cookie": cookie, "Origin": web, "Content-Type": "application/json"},
-    )
-    try:
-        with urllib.request.urlopen(request) as response:
-            return json.loads(response.read())
-    except urllib.error.HTTPError as error:
-        hint = " (rate limited: about 85 requests per run against 100 per minute; wait a minute)" if error.code == 429 else ""
-        fail(f"{method} {path} returned HTTP {error.code}{hint}")
-
-def fail(message):
-    print(f"FAIL: {message}", file=sys.stderr)
-    sys.exit(1)
-
-def tick(step_id):
-    return call("PUT", f"/api/v1/completions/{step_id}")
-
-def untick(step_id):
-    return call("DELETE", f"/api/v1/completions/{step_id}")
-
-def earned(view):
-    return [b["id"] for b in view["badges"] if b["earnedAt"] is not None]
-
-progress = call("GET", "/api/v1/progress")
-phases = progress["phases"]
-(run / "progress-before.json").write_text(json.dumps(progress))
-if progress["totals"]["done"] != 0:
-    fail("needs a fresh seed (0 Completions); run launch again")
-
-p1 = [s["id"] for s in phases[0]["steps"]]
-p2 = [s["id"] for s in phases[1]["steps"]]
-if len(p1) != 28 or len(p2) != 9 or p2[3] != "pass-bscp-exam":
-    fail(f"unexpected roadmap shape {len(p1)}/{len(p2)}")
-
-done = []
-try:
-    for step_id in p1[:-1]:
-        tick(step_id)
-        done.append(step_id)
-
-    last = tick(p1[-1])
-    done.append(p1[-1])
-    (run / "last-p1-tick.json").write_text(json.dumps(last))
-    if last["newlyEarnedBadgeIds"] != ["learned-the-attacks"]:
-        fail(f"last Phase 1 tick newlyEarnedBadgeIds {last['newlyEarnedBadgeIds']}")
-    view = last["view"]
-    if view["current"]["phaseId"] != phases[1]["id"] or phases[1]["title"] != "Prove it":
-        fail(f"Home should move to Phase 2 'Prove it', current {view['current']}")
-    if view["phases"][0]["done"] != 28:
-        fail("Phase 1 is not 28/28 after the last tick")
-
-    undo = untick(p1[-1])
-    done.remove(p1[-1])
-    (run / "undo-p1.json").write_text(json.dumps(undo))
-    if "learned-the-attacks" in earned(undo["view"]):
-        fail("Undo left 'Learned the attacks' earned")
-    if undo["newlyEarnedBadgeIds"] != []:
-        fail(f"Undo newlyEarnedBadgeIds {undo['newlyEarnedBadgeIds']}")
-
-    tick(p1[-1])
-    done.append(p1[-1])
-    for step_id in p2:
-        if step_id == "pass-bscp-exam":
-            continue
-        tick(step_id)
-        done.append(step_id)
-
-    both = tick("pass-bscp-exam")
-    done.append("pass-bscp-exam")
-    (run / "two-badges-tick.json").write_text(json.dumps(both))
-    if both["newlyEarnedBadgeIds"] != ["proved-it", "bscp-passed"]:
-        fail(f"BSCP tick newlyEarnedBadgeIds {both['newlyEarnedBadgeIds']}")
-    order = [b["id"] for b in both["view"]["badges"] if b["id"] in both["newlyEarnedBadgeIds"]]
-    if order != both["newlyEarnedBadgeIds"]:
-        fail(f"newly earned Badges are not in file order {order}")
-
-    undo = untick("pass-bscp-exam")
-    done.remove("pass-bscp-exam")
-    if {"proved-it", "bscp-passed"} & set(earned(undo["view"])):
-        fail(f"Undo of the two-Badge tick left {earned(undo['view'])}")
-finally:
-    for step_id in done:
-        untick(step_id)
-    left = call("GET", "/api/v1/progress")
-    (run / "progress-after.json").write_text(json.dumps(left))
-    if left["totals"]["done"] != 0 or earned(left):
-        print("FAIL: cleanup left Completions or Badges behind", file=sys.stderr)
-        sys.exit(1)
+run = Path(sys.argv[1])
+arch = json.loads((run / "archive.json").read_text())
+unarch = json.loads((run / "unarchive.json").read_text())
+deleted = json.loads((run / "delete.json").read_text())
+assert arch["path"]["status"] == "archived" and arch["learnerTotals"]["xp"] == 50, arch
+assert unarch["path"]["status"] == "active" and unarch["learnerTotals"]["xp"] == 50, unarch
+assert deleted["deletedPathId"] == arch["path"]["id"] and deleted["totals"]["xp"] == 0, deleted
 PY
 }
 
 cmd_drive() {
   local feature="${1:-}"
-  if [[ -z "$feature" ]]; then
-    usage
-  fi
-
   case "$feature" in
-    login-page|session-redirect|sign-in|home|roadmap|completions|tick-undo|streak|badges|unlock-band) ;;
+    login-page|session-redirect|auth-and-settings|intake-and-start|study-loop|chapter-summary|path-lifecycle)
+      ;;
     *)
-      echo "ERROR: Unknown feature '${feature}'. Expected: login-page, session-redirect, sign-in, home, roadmap, completions, tick-undo, streak, badges, or unlock-band." >&2
-      exit 2
+      echo "ERROR: Unknown feature '${feature}'." >&2
+      usage
       ;;
   esac
 
@@ -1321,43 +652,17 @@ cmd_drive() {
 
   local rc=0
   case "$feature" in
-    login-page)
-      drive_login_page "$run_dir" || rc=$?
-      ;;
-    session-redirect)
-      drive_session_redirect "$run_dir" || rc=$?
-      ;;
-    sign-in)
-      drive_sign_in "$run_dir" || rc=$?
-      ;;
-    home)
-      drive_home "$run_dir" || rc=$?
-      ;;
-    roadmap)
-      drive_roadmap "$run_dir" || rc=$?
-      ;;
-    completions)
-      drive_completions "$run_dir" || rc=$?
-      ;;
-    tick-undo)
-      drive_tick_undo "$run_dir" || rc=$?
-      ;;
-    streak)
-      drive_streak "$run_dir" || rc=$?
-      ;;
-    badges)
-      drive_badges "$run_dir" || rc=$?
-      ;;
-    unlock-band)
-      drive_unlock_band "$run_dir" || rc=$?
-      ;;
+    login-page) drive_login_page "$run_dir" || rc=$? ;;
+    session-redirect) drive_session_redirect "$run_dir" || rc=$? ;;
+    auth-and-settings) drive_auth_and_settings "$run_dir" || rc=$? ;;
+    intake-and-start) drive_intake_and_start "$run_dir" || rc=$? ;;
+    study-loop) drive_study_loop "$run_dir" || rc=$? ;;
+    chapter-summary) drive_chapter_summary "$run_dir" || rc=$? ;;
+    path-lifecycle) drive_path_lifecycle "$run_dir" || rc=$? ;;
   esac
 
   local status="PASS"
-  if (( rc != 0 )); then
-    status="FAIL"
-  fi
-
+  (( rc == 0 )) || status="FAIL"
   printf '%s\t%s\t%s\t%s\n' "$ts" "$feature" "$status" "$run_dir" >> "${EVIDENCE_DIR}/summary.txt"
   echo "Evidence (${status}): ${run_dir}"
   exit "$rc"
@@ -1375,36 +680,25 @@ stop_pid_file() {
   local pid=""
   pid="$(tr -d '[:space:]' < "$pid_file")"
   if [[ -z "$pid" || ! "$pid" =~ ^[0-9]+$ ]]; then
-    echo "${label}: invalid pid file; removing ${pid_file}" >&2
     rm -f "$pid_file"
     return 0
   fi
 
   local pgid=""
   pgid="$(ps -o pgid= -p "$pid" 2>/dev/null | tr -d '[:space:]' || true)"
-  if [[ -z "$pgid" ]]; then
-    pgid="$pid"
-  fi
+  [[ -n "$pgid" ]] || pgid="$pid"
 
   if kill -0 -- "-${pgid}" 2>/dev/null; then
-    echo "${label}: sending SIGTERM to process group -${pgid}"
     kill -TERM -- "-${pgid}" 2>/dev/null || true
-
     local waited=0
     while (( waited < 10 )); do
-      if ! kill -0 -- "-${pgid}" 2>/dev/null; then
-        break
-      fi
+      kill -0 -- "-${pgid}" 2>/dev/null || break
       sleep 1
       waited=$((waited + 1))
     done
-
-    if kill -0 -- "-${pgid}" 2>/dev/null; then
-      echo "${label}: escalating to SIGKILL for process group -${pgid}"
-      kill -KILL -- "-${pgid}" 2>/dev/null || true
-    fi
-  else
-    echo "${label}: process group -${pgid} already stopped"
+    kill -0 -- "-${pgid}" 2>/dev/null && kill -KILL -- "-${pgid}" 2>/dev/null || true
+  elif kill -0 "$pid" 2>/dev/null; then
+    kill -TERM "$pid" 2>/dev/null || true
   fi
 
   rm -f "$pid_file"
@@ -1413,30 +707,20 @@ stop_pid_file() {
 cmd_cleanup() {
   stop_pid_file "api" "$API_PID_FILE"
   stop_pid_file "web" "$WEB_PID_FILE"
-  rm -f "${STATE_DIR}"/verify.db* "${STATE_DIR}/cookies.txt" "${STATE_DIR}/sign-in.raw.json"
+  rm -f "${STATE_DIR}"/verify.db* "$FRESH_COOKIE_JAR" "$FOUNDER_COOKIE_JAR" "$FLOW_STATE_FILE" \
+    "${STATE_DIR}/founder-sign-in.raw.json" "${STATE_DIR}/fresh-sign-up.raw.json"
   echo "Cleanup complete (evidence preserved at ${EVIDENCE_DIR})."
 }
 
 main() {
   local cmd="${1:-}"
   shift || true
-
   case "$cmd" in
-    launch)
-      cmd_launch "$@"
-      ;;
-    doctor)
-      cmd_doctor "$@"
-      ;;
-    drive)
-      cmd_drive "$@"
-      ;;
-    cleanup)
-      cmd_cleanup "$@"
-      ;;
-    *)
-      usage
-      ;;
+    launch) cmd_launch "$@" ;;
+    doctor) cmd_doctor "$@" ;;
+    drive) cmd_drive "$@" ;;
+    cleanup) cmd_cleanup "$@" ;;
+    *) usage ;;
   esac
 }
 

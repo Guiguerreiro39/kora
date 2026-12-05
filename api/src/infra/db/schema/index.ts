@@ -8,4 +8,44 @@ export {
   verification,
 } from "./auth";
 
-export { completion } from "./completions";
+export {
+  AI_USAGE_OPERATIONS,
+  aiUsageEvent,
+  aiUsageEventRelations,
+  intake,
+  INTAKE_MESSAGE_ROLES,
+  INTAKE_STATUSES,
+  intakeMessage,
+  intakeMessageRelations,
+  intakeRelations,
+} from "./intakes";
+export type { AiUsageOperation, IntakeMessageRole, IntakeStatus } from "./intakes";
+
+export {
+  stepNote,
+  stepNoteRelations,
+} from "./notes";
+
+export {
+  chapter,
+  chapterRelations,
+  completion,
+  COMPLETION_METHODS,
+  completionRelations,
+  path,
+  PATH_STATUSES,
+  pathRelations,
+  resource,
+  resourceRelations,
+  step,
+  STEP_COMPLETION_MODES,
+  stepRelations,
+} from "./paths";
+export type { CompletionMethod, PathStatus, StepCompletionMode } from "./paths";
+
+export {
+  quizAttempt,
+  quizAttemptRelations,
+  stepQuiz,
+  stepQuizRelations,
+} from "./quizzes";

@@ -1,75 +1,119 @@
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import { HttpResponse, http } from "msw";
 import { describe, expect, it } from "vitest";
-import type { ProgressView } from "@/shared/api/generated/models/progressView";
-import { emptyProgressFixture } from "@/test/fixtures/progress.fixture";
+import { installFakeProgressServer } from "@/test/fake-progress-server";
+import { emptyProgressFixture, progressFixture } from "@/test/fixtures/progress.fixture";
 import { server } from "@/test/msw-server";
 import { renderAppRoutes } from "@/test/render";
 
 const learner = { id: "u-1", name: "Learner", email: "learner@example.com" };
 
-const PROGRESS_URLS = [
-  "http://localhost:9999/api/v1/progress",
-  "http://localhost:3000/api/v1/progress",
-  "http://localhost:3001/api/v1/progress",
-  "/api/v1/progress",
+const PATH_DETAIL_URLS = [
+  `http://localhost:9999/api/v1/paths/${progressFixture.path.id}`,
+  `http://localhost:3000/api/v1/paths/${progressFixture.path.id}`,
+  `http://localhost:3001/api/v1/paths/${progressFixture.path.id}`,
+  `/api/v1/paths/${progressFixture.path.id}`,
 ] as const;
 
-function stubProgress(resolver: () => Response | Promise<Response>) {
-  server.use(...PROGRESS_URLS.map((url) => http.get(url, resolver)));
-}
-
 function renderBadges() {
-  return renderAppRoutes({ initialEntries: ["/badges"], user: learner });
+  return renderAppRoutes({
+    initialEntries: [`/paths/${progressFixture.path.id}/badges`],
+    user: learner,
+  });
 }
 
 describe("Badges page", () => {
-  it("matches mockup 05: lede, Earned first, then Locked in file order, with live counts", async () => {
+  it("lists Earned first, then Locked deterministic per-Path Badges with live counts", async () => {
     await renderBadges();
 
     expect(await screen.findByRole("heading", { level: 1, name: "Badges" })).toBeInTheDocument();
-    expect(screen.getByText("1 of 8 earned.")).toBeInTheDocument();
+    expect(screen.getByText("1 of 4 earned in Application Security.")).toBeInTheDocument();
 
     const sections = screen.getAllByRole("heading", { level: 2 });
-    expect(sections.map((heading) => heading.textContent)).toEqual(["Earned 1", "Locked 7"]);
+    expect(sections.map((heading) => heading.textContent)).toEqual(["Earned 1", "Locked 3"]);
 
     const earned = screen.getByRole("region", { name: "Earned 1" });
     expect(within(earned).getAllByRole("listitem")).toHaveLength(1);
     expect(within(earned).getByText("2 Nov 2026")).toBeInTheDocument();
-    const locked = screen.getByRole("region", { name: "Locked 7" });
-    expect(within(locked).getAllByRole("listitem")).toHaveLength(7);
+    const locked = screen.getByRole("region", { name: "Locked 3" });
+    expect(within(locked).getAllByRole("listitem")).toHaveLength(3);
     expect(earned.compareDocumentPosition(locked) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
-    const nav = screen.getByRole("navigation", { name: "Primary" });
-    expect(within(nav).getByRole("link", { name: /badges/i })).toHaveTextContent("1/8");
-    expect(within(nav).getByRole("link", { name: /badges/i })).toHaveAttribute(
+    const tabsNav = screen.getByRole("navigation", { name: "Path views" });
+    expect(within(tabsNav).getByRole("link", { name: /badges/i })).toHaveTextContent("1/4");
+    expect(within(tabsNav).getByRole("link", { name: /badges/i })).toHaveAttribute(
       "aria-current",
       "page",
     );
   });
 
-  it("with none earned shows No Badges yet and still lists all eight Locked", async () => {
-    stubProgress(() => HttpResponse.json(emptyProgressFixture satisfies ProgressView));
-    await renderBadges();
+  it("with none earned shows No Badges yet with a direct Open Step 1 CTA and still lists all Locked Badges", async () => {
+    installFakeProgressServer([emptyProgressFixture]);
+    const view = await renderBadges();
 
     expect(await screen.findByText("No Badges yet")).toBeInTheDocument();
-    expect(
-      screen.getByText(
-        "Tick off your first Step to earn First Step. The locked list below shows what unlocks the rest.",
-      ),
-    ).toBeInTheDocument();
-    expect(screen.getByText("0 of 8 earned.")).toBeInTheDocument();
+    expect(screen.getByText("0 of 4 earned in Application Security.")).toBeInTheDocument();
     expect(screen.queryByRole("heading", { level: 2, name: /^Earned/ })).not.toBeInTheDocument();
-    expect(screen.getByRole("heading", { level: 2, name: "Locked 8" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 2, name: "Locked 4" })).toBeInTheDocument();
     expect(screen.getByText("Unlocks when you complete your first Step.")).toBeInTheDocument();
-    expect(screen.getAllByRole("img", { name: "Locked" })).toHaveLength(8);
-    expect(screen.getByRole("link", { name: /badges/i })).toHaveTextContent("0/8");
+    expect(screen.getAllByRole("img", { name: "Locked" })).toHaveLength(4);
+    const tabsNav = screen.getByRole("navigation", { name: "Path views" });
+    expect(within(tabsNav).getByRole("link", { name: /badges/i })).toHaveTextContent("0/4");
+
+    const openStep1 = screen.getByRole("link", { name: "Open Step 1" });
+    expect(openStep1).toHaveAttribute(
+      "href",
+      `/paths/${progressFixture.path.id}/steps/apprentice-sql-injection`,
+    );
+    await view.user.click(openStep1);
+    await waitFor(() => {
+      expect(view.router.state.location.pathname).toBe(
+        `/paths/${progressFixture.path.id}/steps/apprentice-sql-injection`,
+      );
+    });
   });
 
-  it("offers a Reload when the progress request fails", async () => {
-    stubProgress(() => HttpResponse.json({ error: "boom" }, { status: 500 }));
+  it("offers a Reload when the Path request fails", async () => {
+    server.use(
+      ...PATH_DETAIL_URLS.map((url) =>
+        http.get(url, () => HttpResponse.json({ error: "boom" }, { status: 500 })),
+      ),
+    );
     await renderBadges();
 
     expect(await screen.findByRole("button", { name: "Reload" })).toBeInTheDocument();
+  });
+
+  it("shows a layout-matched static skeleton on Badges only after 300ms while loading", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    server.use(
+      ...PATH_DETAIL_URLS.map((url) =>
+        http.get(url, async () => {
+          await gate;
+          return HttpResponse.json(progressFixture);
+        }),
+      ),
+    );
+
+    await renderBadges();
+
+    expect(screen.queryByText("Loading Badges")).not.toBeInTheDocument();
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    expect(screen.queryByText("Loading Badges")).not.toBeInTheDocument();
+
+    await waitFor(
+      () => {
+        expect(screen.getByText("Loading Badges")).toBeInTheDocument();
+      },
+      { timeout: 200 },
+    );
+    expect(document.querySelector("[aria-busy='true']")).not.toBeNull();
+
+    release();
+    expect(await screen.findByRole("heading", { level: 1, name: "Badges" })).toBeInTheDocument();
+    expect(screen.queryByText("Loading Badges")).not.toBeInTheDocument();
   });
 });

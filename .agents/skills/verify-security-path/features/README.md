@@ -1,24 +1,21 @@
-# Security Path Verification Features
+# Kora Verification Features
 
 Index of runtime feature flows driven by `.agents/skills/verify-security-path/scripts/verify.sh`.
 
-| Feature                              | Command                         | What it proves                                                                      |
-| :----------------------------------- | :------------------------------ | :---------------------------------------------------------------------------------- |
-| [login-page](./login-page.md)        | `verify.sh drive login-page`    | `/login` SSR renders `Sign in` and hydrated DOM exposes email/password inputs       |
-| [session-redirect](./session-redirect.md) | `verify.sh drive session-redirect` | Unauthenticated `GET /` redirects to `/login` (or renders `Sign in` inline)         |
-| [sign-in](./sign-in.md)              | `verify.sh drive sign-in`       | Credential sign-in sets session cookie, unlocks SSR `/`, and authenticates `/api/v1/me` |
-| [home](./home.md)                 | `verify.sh drive home`          | Fresh seed: signed-in progress is empty and current is Step 1           |
-| [roadmap](./roadmap.md)             | `verify.sh drive roadmap`       | Signed-in `/roadmap` stays in the shell; progress has 4 Phases (28/9/8/3) |
-| [completions](./completions.md)       | `verify.sh drive completions`   | Tick and untick a Step: 401, 404, PUT x2, future 422, DELETE x2 |
-| [tick-undo](./tick-undo.md)           | `verify.sh drive tick-undo`     | Tick, Undo after tick, and Undo after untick restore the exact `completedAt`, via the web origin |
-| [streak](./streak.md)                | `verify.sh drive streak`        | Fresh seed: 12 weeks, Monday 00:00 Lisbon close, first tick sets thisWeekCounted and streakChanged |
-| [badges](./badges.md)                | `verify.sh drive badges`        | `/badges` is served; 8 Badges in file order, 0 earned on a fresh seed; the first tick earns First Step and Phase 1 shows 1/28; untick revokes |
-| [unlock-band](./unlock-band.md)      | `verify.sh drive unlock-band`   | The last Phase 1 tick returns `newlyEarnedBadgeIds` `[learned-the-attacks]` and Home moves to Phase 2; Undo locks it again; the BSCP tick unlocks Proved it and BSCP passed in file order |
+| Feature | Command | What it proves |
+| :-- | :-- | :-- |
+| `login-page` | `verify.sh drive login-page` | Public SSR `/login` (with `kora:appearance` no-FOUC init script) and `/signup` render forms; optional headless Chrome screenshot and DOM check (`name="email"`, `name="password"`, `Show password` toggle) |
+| `session-redirect` | `verify.sh drive session-redirect` | Unauthenticated `GET /` redirects to `/login` (or renders `Sign in` inline) |
+| `auth-and-settings` | `verify.sh drive auth-and-settings` | `GET /api/auth/config`, multi-user sign-up with `timezone`, wrong-password `401`, seeded Learner sign-in with private `Application Security` Path, `PATCH /api/v1/me` timezone update, SSR `/settings` |
+| `intake-and-start` | `verify.sh drive intake-and-start` | Create Intake with Step 1 preferences, stream SSE reply, generate Draft Path with URL verification, confirm **Start Path**, SSR `/new?topic=...`, `/paths/$pathId/*`, `/plan?open=...`, `/steps/$stepId?tab=notes` |
+| `study-loop` | `verify.sh drive study-loop` | Step 1 Study Brief + Note upsert + Path Notes roll-up, locked Step 2 `409`, lazy Quiz generation + passing submission (`100%`, +50 XP, *First Step* Badge, active Streak), sticky Quiz `409` on delete, Step 2 unlocked |
+| `chapter-summary` | `verify.sh drive chapter-summary` | Unreached Chapter 2 `409` gate, stream reached Chapter 1 Summary reflecting the saved Note, cached `GET` summary read, and `/api/v1/ai/quotas` usage tracking |
+| `path-lifecycle` | `verify.sh drive path-lifecycle` | Cross-Learner isolation (`404` on foreign Path/Step/Note/Quiz/Summary/Intake), Path archive/unarchive preserving XP/Streak, and permanent Path delete |
 
-## Seeded Learner
+## Seeded Founding Learner
 
 Created by `api/src/infra/db/seed.ts` from `LEARNER_EMAIL` and `LEARNER_PASSWORD` during `verify.sh launch` (override via `VERIFY_LEARNER_EMAIL` and `VERIFY_LEARNER_PASSWORD`):
 
-| Email                 | Password                       | Name    |
-| :-------------------- | :----------------------------- | :------ |
-| `learner@example.com` | `verify-only-learner-password` | Learner |
+| Email | Password | Name | Seeded Path |
+| :-- | :-- | :-- | :-- |
+| `learner@example.com` | `verify-only-learner-password` | Learner | `Application Security` (0 XP) |

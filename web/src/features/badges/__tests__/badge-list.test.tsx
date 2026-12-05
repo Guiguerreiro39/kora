@@ -11,35 +11,27 @@ function rowsOf(list: HTMLElement) {
 }
 
 describe("badge list", () => {
-  it("lists earned Badges with the ring closed, name, description and a burp mono date", () => {
-    render(<BadgeList badges={earned} phases={progressFixture.phases} title="Earned" />);
+  it("lists earned Badges with the ring closed, name, description and an accent mono date", () => {
+    render(<BadgeList badges={earned} chapters={progressFixture.chapters} title="Earned" />);
 
     expect(screen.getByRole("heading", { level: 2, name: "Earned 1" })).toBeInTheDocument();
     const [row] = rowsOf(screen.getByRole("list"));
     expect(within(row).getByText("First Step")).toBeInTheDocument();
-    expect(within(row).getByText("Complete your first Step.")).toBeInTheDocument();
+    expect(within(row).getByText("Complete your first Step in this Path.")).toBeInTheDocument();
     expect(within(row).getByRole("img", { name: "Earned" })).toBeInTheDocument();
     const date = within(row).getByText("2 Nov 2026");
-    expect(date).toHaveClass("text-burp", "font-mono");
+    expect(date).toHaveClass("text-accent", "font-mono");
   });
 
-  it("lists locked Badges in file order with the unlock rule and real progress", () => {
-    render(<BadgeList badges={locked} phases={progressFixture.phases} title="Locked" />);
+  it("lists locked deterministic per-Path Badges with unlock rules and progress", () => {
+    render(<BadgeList badges={locked} chapters={progressFixture.chapters} title="Locked" />);
 
-    expect(screen.getByRole("heading", { level: 2, name: "Locked 7" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 2, name: "Locked 3" })).toBeInTheDocument();
     const rows = rowsOf(screen.getByRole("list"));
     const expected = [
-      ["Learned the attacks", "Unlocks when you complete all 28 Steps in phase 1.", "8/28"],
-      ["Proved it", "Unlocks when you complete all 9 Steps in phase 2.", "0/9"],
-      ["BSCP passed", "Unlocks when you complete “Pass the BSCP exam”, phase 2.", "Phase 2"],
-      [
-        "First report",
-        "Unlocks when you complete “Submit your first bug bounty report”, phase 2.",
-        "Phase 2",
-      ],
-      ["First write-up", "Unlocks when you complete “Publish write-up #1”, phase 2.", "Phase 2"],
-      ["Got the title", "Unlocks when you complete all 8 Steps in phase 3.", "0/8"],
-      ["Kept going", "Unlocks when you complete all 3 Steps in phase 4.", "0/3"],
+      ["Learn the attacks", "Unlocks when you complete all 5 Steps in Chapter 1.", "2/5"],
+      ["Prove it", "Unlocks when you complete all 2 Steps in Chapter 2.", "0/2"],
+      ["Path Complete", "Unlocks when you complete every Step in this Path.", "2/7"],
     ] as const;
     expect(rows).toHaveLength(expected.length);
     expected.forEach(([name, rule, meta], index) => {
@@ -50,47 +42,36 @@ describe("badge list", () => {
     });
   });
 
-  it("sets Phase progress in mono and Phase N in plain pencil text", () => {
-    render(<BadgeList badges={locked} phases={progressFixture.phases} title="Locked" />);
+  it("sets Chapter progress in mono pencil text", () => {
+    render(<BadgeList badges={locked} chapters={progressFixture.chapters} title="Locked" />);
 
     const rows = rowsOf(screen.getByRole("list"));
-    const progress = within(rows[0]).getByText("8/28");
+    const progress = within(rows[0]).getByText("2/5");
     expect(progress).toHaveClass("font-mono", "text-pencil");
-    expect(progress).not.toHaveClass("text-burp");
-    const phase = within(rows[2]).getByText("Phase 2");
-    expect(phase).toHaveClass("text-pencil");
-    expect(phase).not.toHaveClass("font-mono");
+    expect(progress).not.toHaveClass("text-accent");
   });
 
-  it("puts the Phase numeral in each Phase ring and draws the arc only where progress is above zero", () => {
-    render(<BadgeList badges={locked} phases={progressFixture.phases} title="Locked" />);
+  it("puts the Chapter numeral in each Chapter ring and draws arcs only where progress > 0", () => {
+    render(<BadgeList badges={locked} chapters={progressFixture.chapters} title="Locked" />);
 
     const rings = screen.getAllByRole("img", { name: "Locked" });
-    expect(rings).toHaveLength(7);
+    expect(rings).toHaveLength(3);
     expect(rings[0]).toHaveTextContent("1");
     expect(rings[1]).toHaveTextContent("2");
-    expect(rings[5]).toHaveTextContent("3");
-    expect(rings[6]).toHaveTextContent("4");
     const arcs = rings.map((ring) => ring.querySelector('[data-slot="arc"]'));
-    expect(arcs.map((arc) => arc !== null)).toEqual([
-      true,
-      false,
-      false,
-      false,
-      false,
-      false,
-      false,
-    ]);
-    expect(100 - Number(arcs[0]?.getAttribute("stroke-dashoffset"))).toBeCloseTo(28.57, 1);
+    expect(arcs.map((arc) => arc !== null)).toEqual([true, false, true]);
+    expect(100 - Number(arcs[0]?.getAttribute("stroke-dashoffset"))).toBeCloseTo(40, 1);
   });
 
-  it("renders a Phase Badge that is earned with its numeral and date", () => {
-    const phaseBadge = {
+  it("renders an earned Chapter Badge with its numeral and date", () => {
+    const chapterBadge = {
       ...badgesFixture[1],
       earnedAt: "2026-12-01T09:00:00.000Z",
-      progress: { done: 28, total: 28 },
+      progress: { done: 5, total: 5 },
     };
-    render(<BadgeList badges={[phaseBadge]} phases={progressFixture.phases} title="Earned" />);
+    render(
+      <BadgeList badges={[chapterBadge]} chapters={progressFixture.chapters} title="Earned" />,
+    );
 
     const ring = screen.getByRole("img", { name: "Earned" });
     expect(ring).toHaveTextContent("1");

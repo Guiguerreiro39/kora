@@ -147,4 +147,36 @@ describe("hud", () => {
     });
     expect(onDismiss).toHaveBeenCalledTimes(1);
   });
+
+  it("supports custom undoLabel and renders cleanly without Undo for confirmation notices", () => {
+    const { rerender } = render(
+      <Hud item={{ id: 3, message: "Timezone saved" }} onDismiss={vi.fn()} />,
+    );
+
+    const status = screen.getByRole("status");
+    expect(status).toHaveTextContent("Timezone saved");
+    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+
+    const onUndo = vi.fn();
+    rerender(
+      <Hud
+        item={{ id: 4, message: "Path archived", undoLabel: "Undo" }}
+        onDismiss={vi.fn()}
+        onUndo={onUndo}
+      />,
+    );
+
+    expect(screen.getAllByRole("status")).toHaveLength(1);
+    expect(screen.getByRole("status")).toHaveTextContent("Path archived");
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    expect(onUndo).toHaveBeenCalledTimes(1);
+  });
+
+  it("removes active role=status immediately when item transitions to null", () => {
+    const { rerender } = render(<Hud item={item} onDismiss={vi.fn()} onUndo={vi.fn()} />);
+    expect(screen.getByRole("status")).toBeInTheDocument();
+
+    rerender(<Hud item={null} onDismiss={vi.fn()} onUndo={vi.fn()} />);
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+  });
 });

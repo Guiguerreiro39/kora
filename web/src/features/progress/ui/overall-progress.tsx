@@ -1,9 +1,9 @@
 import { Progress } from "radix-ui";
-import type { ProgressTotals } from "@/shared/api/generated/models/progressTotals";
+import type { PathTotals } from "@/shared/api/generated/models/pathTotals";
 import { cn } from "@/shared/lib/utils";
 
 export interface OverallProgressProps {
-  totals: ProgressTotals;
+  totals: PathTotals;
   className?: string;
 }
 
@@ -14,7 +14,7 @@ export function OverallProgress({ totals, className }: OverallProgressProps) {
 
   return (
     <Progress.Root
-      aria-label="Roadmap progress"
+      aria-label="Path progress"
       className={cn("w-[200px]", className)}
       getValueLabel={(current, limit) => `${current}/${limit} Steps`}
       max={max}
@@ -22,12 +22,15 @@ export function OverallProgress({ totals, className }: OverallProgressProps) {
     >
       <div aria-hidden="true" className="bg-rule h-1 overflow-hidden rounded-[2px]">
         <Progress.Indicator
-          className="bg-burp block h-full"
+          className="bg-accent block h-full transition-[width] duration-[var(--t-fill)] ease-out motion-reduce:transition-none"
           style={{ width: `${widthPercent}%` }}
         />
       </div>
-      <p className="text-graphite mt-1.5 text-right font-mono text-sm font-medium tracking-normal tabular-nums">
-        {totals.done}/{totals.total} Steps
+      <p className="text-graphite mt-1.5 text-right text-sm">
+        <span className="font-mono font-medium tracking-normal tabular-nums">
+          {totals.done}/{totals.total}
+        </span>{" "}
+        Steps
       </p>
     </Progress.Root>
   );

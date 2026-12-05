@@ -1,11 +1,14 @@
 name: security-path-e2e
 
 x-api-env: &api-env
-  NODE_ENV: production
+  NODE_ENV: test
+  AI_MODE: fake
+  LOG_LEVEL: info
   PORT: "9999"
   DATABASE_URL: file:/data/e2e.db
   BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:-dev-only-e2e-secret-change-in-production-32c}
   BETTER_AUTH_URL: http://localhost:${E2E_WEB_PORT:-3000}
+  CORS_ORIGINS: http://localhost:${E2E_WEB_PORT:-3000}
 
 services:
   migrate:
@@ -16,8 +19,8 @@ services:
     restart: "no"
     environment:
       <<: *api-env
-      LEARNER_EMAIL: ${E2E_LEARNER_EMAIL:?set E2E_LEARNER_EMAIL}
-      LEARNER_PASSWORD: ${E2E_LEARNER_PASSWORD:?set E2E_LEARNER_PASSWORD}
+      LEARNER_EMAIL: ${E2E_LEARNER_EMAIL:-learner@example.com}
+      LEARNER_PASSWORD: ${E2E_LEARNER_PASSWORD:-e2e-only-learner-password}
     volumes:
       - e2e_data:/data
 

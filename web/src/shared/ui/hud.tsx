@@ -1,30 +1,37 @@
+import { AnimatePresence, m, useIsPresent, useReducedMotion } from "motion/react";
 import * as React from "react";
 import { formatWeekUnit } from "@/shared/lib/format";
 import { cn } from "@/shared/lib/utils";
 
 const DISMISS_DELAY_MS = 5000;
+const KORA_EASE_OUT = [0.22, 1, 0.36, 1] as const;
 
 export interface HudItem {
   id: number;
   message: string;
   accent?: string;
   streakCurrent?: number;
+  undoLabel?: string;
 }
 
 export interface HudProps {
   item: HudItem | null;
-  onUndo: () => void;
+  /** Omit for feedback that cannot be undone, such as a sticky Quiz Completion or save notice. */
+  onUndo?: () => void;
   onDismiss: () => void;
   className?: string;
 }
 
 interface HudPillProps {
   item: HudItem;
-  onUndo: () => void;
+  onUndo?: () => void;
   onDismiss: () => void;
+  ref?: React.Ref<HTMLElement>;
 }
 
-function HudPill({ item, onUndo, onDismiss }: HudPillProps) {
+function HudPill({ item, onUndo, onDismiss, ref }: HudPillProps) {
+  const isPresent = useIsPresent();
+  const shouldReduceMotion = useReducedMotion();
   const [hovered, setHovered] = React.useState(false);
   const [focused, setFocused] = React.useState(false);
   const remainingRef = React.useRef(DISMISS_DELAY_MS);
@@ -35,7 +42,7 @@ function HudPill({ item, onUndo, onDismiss }: HudPillProps) {
     onDismissRef.current = onDismiss;
   }, [onDismiss]);
 
-  const paused = hovered || focused;
+  const paused = hovered || focused || !isPresent;
 
   React.useEffect(() => {
     if (paused || dismissedRef.current) {
@@ -56,27 +63,28 @@ function HudPill({ item, onUndo, onDismiss }: HudPillProps) {
     };
   }, [paused]);
 
-  return (
-    <output
-      className="hud-pill bg-hud text-on-hud shadow-hud pointer-events-auto flex max-w-full items-center gap-3 rounded-full py-1 pr-1 pl-4 text-sm whitespace-nowrap"
-      data-slot="hud"
-      onBlur={(event) => {
-        const nextTarget = event.relatedTarget;
-        if (nextTarget instanceof Node && event.currentTarget.contains(nextTarget)) {
-          return;
-        }
-        setFocused(false);
-      }}
-      onFocus={() => {
-        setFocused(true);
-      }}
-      onMouseEnter={() => {
-        setHovered(true);
-      }}
-      onMouseLeave={() => {
-        setHovered(false);
-      }}
-    >
+  const motionProps = shouldReduceMotion
+    ? {
+        initial: { opacity: 0 },
+        animate: { opacity: 1 },
+        exit: { opacity: 0 },
+        transition: { duration: 0.12, ease: "linear" as const },
+      }
+    : {
+        initial: { opacity: 0, y: 6 },
+        animate: { opacity: 1, y: 0 },
+        exit: { opacity: 0, y: 6 },
+        transition: { duration: 0.2, ease: KORA_EASE_OUT },
+      };
+
+  const pillClassName = cn(
+    "bg-hud text-on-hud shadow-hud flex max-w-full items-center gap-3 rounded-full py-1 pl-4 text-sm whitespace-nowrap",
+    isPresent ? "pointer-events-auto" : "pointer-events-none",
+    onUndo ? "pr-1" : "py-2 pr-4",
+  );
+
+  const innerContent = (
+    <>
       <svg
         aria-hidden="true"
         className="size-[14px] shrink-0"
@@ -104,14 +112,61 @@ function HudPill({ item, onUndo, onDismiss }: HudPillProps) {
           {formatWeekUnit(item.streakCurrent)}
         </span>
       ) : null}
-      <button
-        className="text-on-hud h-[var(--hit)] shrink-0 cursor-pointer rounded-full border-0 bg-transparent px-4 font-semibold"
-        onClick={onUndo}
-        type="button"
+      {onUndo ? (
+        <button
+          className="text-on-hud h-[var(--hit)] shrink-0 cursor-pointer rounded-full border-0 bg-transparent px-4 font-semibold transition-opacity duration-[var(--t-press)] ease-out hover:opacity-85 active:opacity-70 motion-reduce:transition-none"
+          disabled={!isPresent}
+          onClick={onUndo}
+          tabIndex={isPresent ? 0 : -1}
+          type="button"
+        >
+          {item.undoLabel ?? "Undo"}
+        </button>
+      ) : null}
+    </>
+  );
+
+  if (!isPresent) {
+    return (
+      <m.div
+        ref={ref as React.Ref<HTMLDivElement>}
+        aria-hidden="true"
+        className={pillClassName}
+        data-slot="hud"
+        data-state="exiting"
+        {...motionProps}
       >
-        Undo
-      </button>
-    </output>
+        {innerContent}
+      </m.div>
+    );
+  }
+
+  return (
+    <m.output
+      ref={ref as React.Ref<HTMLOutputElement>}
+      className={pillClassName}
+      data-slot="hud"
+      data-state="open"
+      onBlur={(event) => {
+        const nextTarget = event.relatedTarget;
+        if (nextTarget instanceof Node && event.currentTarget.contains(nextTarget)) {
+          return;
+        }
+        setFocused(false);
+      }}
+      onFocus={() => {
+        setFocused(true);
+      }}
+      onMouseEnter={() => {
+        setHovered(true);
+      }}
+      onMouseLeave={() => {
+        setHovered(false);
+      }}
+      {...motionProps}
+    >
+      {innerContent}
+    </m.output>
   );
 }
 
@@ -124,7 +179,9 @@ export function Hud({ item, onUndo, onDismiss, className }: HudProps) {
         className,
       )}
     >
-      {item ? <HudPill key={item.id} item={item} onDismiss={onDismiss} onUndo={onUndo} /> : null}
+      <AnimatePresence initial={false} mode="popLayout">
+        {item ? <HudPill key={item.id} item={item} onDismiss={onDismiss} onUndo={onUndo} /> : null}
+      </AnimatePresence>
     </div>
   );
 }

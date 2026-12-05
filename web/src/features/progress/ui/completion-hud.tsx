@@ -3,8 +3,10 @@ import { useSessionFeedback } from "@/features/progress/model/session-feedback";
 import { Hud } from "@/shared/ui/hud";
 
 export function CompletionHud() {
-  const { hud, dismissHud } = useSessionFeedback();
+  const { hud, dismissHud, undoHud } = useSessionFeedback();
   const { undo } = useCompletionActions();
 
-  return <Hud item={hud} onDismiss={dismissHud} onUndo={undo} />;
+  const onUndo = hud?.undo ? (hud.undo.action === "custom" ? undoHud : undo) : undefined;
+
+  return <Hud item={hud} onDismiss={dismissHud} onUndo={onUndo} />;
 }

@@ -1,38 +1,65 @@
 import type { BadgeView } from "@/shared/api/generated/models/badgeView";
 
 const ONE_MINUTE_MS = 60_000;
+export const DEFAULT_TIME_ZONE = "UTC";
 
-const doneDateFormatter = new Intl.DateTimeFormat("en-GB", {
-  day: "numeric",
-  month: "short",
-  timeZone: "Europe/Lisbon",
-});
-
-const badgeDateFormatter = new Intl.DateTimeFormat("en-GB", {
-  day: "numeric",
-  month: "short",
-  year: "numeric",
-  timeZone: "Europe/Lisbon",
-});
-
-const weekCloseWeekdayFormatter = new Intl.DateTimeFormat("en-GB", {
-  weekday: "long",
-  timeZone: "Europe/Lisbon",
-});
-
-const weekCloseTimeFormatter = new Intl.DateTimeFormat("en-GB", {
-  hour: "2-digit",
-  minute: "2-digit",
-  hourCycle: "h23",
-  timeZone: "Europe/Lisbon",
-});
-
-export function formatDoneDate(iso: string): string {
-  return `Done ${doneDateFormatter.format(new Date(iso))}`;
+interface Formatters {
+  doneDate: Intl.DateTimeFormat;
+  badgeDate: Intl.DateTimeFormat;
+  weekCloseWeekday: Intl.DateTimeFormat;
+  weekCloseTime: Intl.DateTimeFormat;
 }
 
-export function formatBadgeDate(iso: string): string {
-  return badgeDateFormatter.format(new Date(iso));
+const formatterCache = new Map<string, Formatters>();
+
+function getFormatters(timeZone: string): Formatters {
+  const safeZone = timeZone || DEFAULT_TIME_ZONE;
+  const cached = formatterCache.get(safeZone);
+  if (cached) {
+    return cached;
+  }
+
+  let resolvedZone = safeZone;
+  try {
+    new Intl.DateTimeFormat("en-GB", { timeZone: resolvedZone });
+  } catch {
+    resolvedZone = DEFAULT_TIME_ZONE;
+  }
+
+  const created: Formatters = {
+    doneDate: new Intl.DateTimeFormat("en-GB", {
+      day: "numeric",
+      month: "short",
+      timeZone: resolvedZone,
+    }),
+    badgeDate: new Intl.DateTimeFormat("en-GB", {
+      day: "numeric",
+      month: "short",
+      year: "numeric",
+      timeZone: resolvedZone,
+    }),
+    weekCloseWeekday: new Intl.DateTimeFormat("en-GB", {
+      weekday: "long",
+      timeZone: resolvedZone,
+    }),
+    weekCloseTime: new Intl.DateTimeFormat("en-GB", {
+      hour: "2-digit",
+      minute: "2-digit",
+      hourCycle: "h23",
+      timeZone: resolvedZone,
+    }),
+  };
+
+  formatterCache.set(safeZone, created);
+  return created;
+}
+
+export function formatDoneDate(iso: string, timeZone: string = DEFAULT_TIME_ZONE): string {
+  return `Done ${getFormatters(timeZone).doneDate.format(new Date(iso))}`;
+}
+
+export function formatBadgeDate(iso: string, timeZone: string = DEFAULT_TIME_ZONE): string {
+  return getFormatters(timeZone).badgeDate.format(new Date(iso));
 }
 
 export function formatBadgeCount(badges: readonly Pick<BadgeView, "earnedAt">[]): string {
@@ -40,11 +67,15 @@ export function formatBadgeCount(badges: readonly Pick<BadgeView, "earnedAt">[])
   return `${earned}/${badges.length}`;
 }
 
-export function formatWeekClose(iso: string): { weekday: string; time: string } {
+export function formatWeekClose(
+  iso: string,
+  timeZone: string = DEFAULT_TIME_ZONE,
+): { weekday: string; time: string } {
   const closeInstant = new Date(Date.parse(iso) - ONE_MINUTE_MS);
+  const formatters = getFormatters(timeZone);
   return {
-    weekday: weekCloseWeekdayFormatter.format(closeInstant),
-    time: weekCloseTimeFormatter.format(closeInstant),
+    weekday: formatters.weekCloseWeekday.format(closeInstant),
+    time: formatters.weekCloseTime.format(closeInstant),
   };
 }
 

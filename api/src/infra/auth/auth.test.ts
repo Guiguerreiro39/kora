@@ -68,7 +68,7 @@ describe("better auth adapter", () => {
     expect(setCookies.some(cookie => cookie.includes("session_data="))).toBe(false);
   });
 
-  it("supports cookie sessions, profile updates, UUID IDs, blocks default sign-up, and disables built-in /api/auth/reference", async () => {
+  it("supports public sign-up, cookie sessions, timezone & profile updates, UUID IDs, and disables built-in /api/auth/reference", async () => {
     const testEnv = parseEnv({
       NODE_ENV: "test",
       DATABASE_URL: ":memory:",
@@ -77,18 +77,9 @@ describe("better auth adapter", () => {
     cleanups.push(close);
     await migrateDatabase(db);
 
-    const { port } = createAuthAdapter(testEnv, db);
+    const { auth, port } = createAuthAdapter(testEnv, db);
 
-    await expect(createBetterAuth(testEnv, db).api.signUpEmail({
-      body: {
-        email: "blocked@example.com",
-        password: "Password123!",
-        name: "Blocked User",
-      },
-    })).rejects.toThrow(/sign up.*not enabled/i);
-
-    const seedAuth = createBetterAuth(testEnv, db, { allowSignUp: true });
-    const signUp = await seedAuth.api.signUpEmail({
+    const signUp = await auth.api.signUpEmail({
       body: {
         email: "user@example.com",
         password: "Password123!",
@@ -110,13 +101,15 @@ describe("better auth adapter", () => {
     const session = await port.getSession(cookieHeaders);
     expect(session?.user.id).toBe(signUp.response.user.id);
     expect(session?.user.email).toBe("user@example.com");
+    expect(session?.user.timezone).toBe("UTC");
 
     const updated = await port.updateProfile(
       cookieHeaders,
-      { name: "Updated Name", image: "https://example.com/avatar.png" },
+      { name: "Updated Name", image: "https://example.com/avatar.png", timezone: "America/New_York" },
     );
     expect(updated.name).toBe("Updated Name");
     expect(updated.image).toBe("https://example.com/avatar.png");
+    expect(updated.timezone).toBe("America/New_York");
 
     // openAPI plugin disables its built-in /api/auth/reference when disableDefaultReference: true
     const defaultRefRes = await port.handler(new Request("http://localhost:9999/api/auth/reference"));

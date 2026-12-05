@@ -5,29 +5,47 @@ const GAIN_DURATION_MS = 3000;
 const NO_BADGES: readonly string[] = [];
 
 export type HudUndo =
-  | { action: "untick"; stepId: string }
-  | { action: "tick"; stepId: string; completedAt: string };
+  | { action: "untick"; pathId: string; stepId: string }
+  | { action: "tick"; pathId: string; stepId: string; completedAt: string; override?: boolean }
+  | { action: "custom"; onUndo: () => void };
 
-export type SessionHudItem = HudItem & { undo: HudUndo };
+export type SessionHudItem = HudItem & { undo?: HudUndo };
+
+export interface NotifyInput {
+  message: string;
+  accent?: string;
+  undoLabel?: string;
+  /** Called if the Learner clicks Undo before the notice expires or is replaced. */
+  onUndo?: () => void;
+  /** Called once if the notice expires, is dismissed, is replaced, or unmounts without Undo. */
+  onCommit?: () => void;
+}
 
 export interface CompletionFailure {
   action: "tick" | "untick";
+  pathId: string;
   stepId: string;
   completedAt?: string;
+  override?: boolean;
   fromHome?: boolean;
 }
 
 export interface TickedInput {
+  pathId: string;
   stepId: string;
   stepNumber: number;
   xp: number;
   streakCurrent?: number;
+  /** Sticky Completions (a passed Quiz) cannot be unticked, so the HUD omits Undo. */
+  sticky?: boolean;
 }
 
 export interface UntickedInput {
+  pathId: string;
   stepId: string;
   stepNumber: number;
   previousCompletedAt: string;
+  override?: boolean;
 }
 
 export interface BadgesUnlockedInput {
@@ -43,6 +61,8 @@ export interface SessionFeedbackContextValue {
   unlockedBadgeIds: readonly string[];
   ticked: (input: TickedInput) => void;
   unticked: (input: UntickedInput) => void;
+  notify: (input: NotifyInput) => void;
+  undoHud: () => void;
   badgesUnlocked: (input: BadgesUnlockedInput) => void;
   failed: (failure: CompletionFailure) => void;
   clearFailure: () => void;
@@ -62,6 +82,7 @@ interface FeedbackState {
 type FeedbackAction =
   | { type: "ticked"; input: TickedInput }
   | { type: "unticked"; input: UntickedInput }
+  | { type: "notify"; input: NotifyInput }
   | { type: "badgesUnlocked"; input: BadgesUnlockedInput }
   | { type: "failed"; failure: CompletionFailure }
   | { type: "clearFailure" }
@@ -82,7 +103,7 @@ function reducer(state: FeedbackState, action: FeedbackAction): FeedbackState {
   switch (action.type) {
     case "ticked": {
       const id = state.nextId;
-      const { stepId, stepNumber, xp, streakCurrent } = action.input;
+      const { pathId, stepId, stepNumber, xp, streakCurrent, sticky } = action.input;
       return {
         nextId: id + 1,
         justId: stepId,
@@ -92,7 +113,7 @@ function reducer(state: FeedbackState, action: FeedbackAction): FeedbackState {
           message: `Step ${stepNumber} done`,
           accent: `+${xp} XP`,
           ...(streakCurrent !== undefined ? { streakCurrent } : {}),
-          undo: { action: "untick", stepId },
+          ...(sticky ? {} : { undo: { action: "untick", pathId, stepId } }),
         },
         failure: null,
         unlockedBadgeIds: NO_BADGES,
@@ -100,7 +121,7 @@ function reducer(state: FeedbackState, action: FeedbackAction): FeedbackState {
     }
     case "unticked": {
       const id = state.nextId;
-      const { stepId, stepNumber, previousCompletedAt } = action.input;
+      const { pathId, stepId, stepNumber, previousCompletedAt, override } = action.input;
       return {
         nextId: id + 1,
         justId: null,
@@ -108,10 +129,31 @@ function reducer(state: FeedbackState, action: FeedbackAction): FeedbackState {
         hud: {
           id,
           message: `Step ${stepNumber} unticked`,
-          undo: { action: "tick", stepId, completedAt: previousCompletedAt },
+          undo: {
+            action: "tick",
+            pathId,
+            stepId,
+            completedAt: previousCompletedAt,
+            ...(override ? { override: true } : {}),
+          },
         },
         failure: null,
         unlockedBadgeIds: NO_BADGES,
+      };
+    }
+    case "notify": {
+      const id = state.nextId;
+      const { message, accent, undoLabel, onUndo } = action.input;
+      return {
+        ...state,
+        nextId: id + 1,
+        hud: {
+          id,
+          message,
+          ...(accent !== undefined ? { accent } : {}),
+          ...(undoLabel !== undefined ? { undoLabel } : {}),
+          ...(onUndo ? { undo: { action: "custom", onUndo } } : {}),
+        },
       };
     }
     case "badgesUnlocked": {
@@ -166,6 +208,26 @@ export interface SessionFeedbackProviderProps {
 
 export function SessionFeedbackProvider({ children }: SessionFeedbackProviderProps) {
   const [state, dispatch] = React.useReducer(reducer, INITIAL_STATE);
+  const pendingCommitRef = React.useRef<(() => void) | null>(null);
+  const hudRef = React.useRef<SessionHudItem | null>(state.hud);
+
+  React.useEffect(() => {
+    hudRef.current = state.hud;
+  }, [state.hud]);
+
+  const flushPendingCommit = React.useCallback(() => {
+    const commit = pendingCommitRef.current;
+    pendingCommitRef.current = null;
+    commit?.();
+  }, []);
+
+  React.useEffect(() => {
+    return () => {
+      const commit = pendingCommitRef.current;
+      pendingCommitRef.current = null;
+      commit?.();
+    };
+  }, []);
 
   React.useEffect(() => {
     if (state.gain === null) {
@@ -181,29 +243,60 @@ export function SessionFeedbackProvider({ children }: SessionFeedbackProviderPro
     };
   }, [state.gain]);
 
-  const ticked = React.useCallback((input: TickedInput) => {
-    dispatch({ type: "ticked", input });
-  }, []);
+  const ticked = React.useCallback(
+    (input: TickedInput) => {
+      flushPendingCommit();
+      dispatch({ type: "ticked", input });
+    },
+    [flushPendingCommit],
+  );
 
-  const unticked = React.useCallback((input: UntickedInput) => {
-    dispatch({ type: "unticked", input });
+  const unticked = React.useCallback(
+    (input: UntickedInput) => {
+      flushPendingCommit();
+      dispatch({ type: "unticked", input });
+    },
+    [flushPendingCommit],
+  );
+
+  const notify = React.useCallback(
+    (input: NotifyInput) => {
+      flushPendingCommit();
+      pendingCommitRef.current = input.onCommit ?? null;
+      dispatch({ type: "notify", input });
+    },
+    [flushPendingCommit],
+  );
+
+  const undoHud = React.useCallback(() => {
+    const currentHud = hudRef.current;
+    pendingCommitRef.current = null;
+    dispatch({ type: "dismissHud" });
+    if (currentHud?.undo?.action === "custom") {
+      currentHud.undo.onUndo();
+    }
   }, []);
 
   const badgesUnlocked = React.useCallback((input: BadgesUnlockedInput) => {
     dispatch({ type: "badgesUnlocked", input });
   }, []);
 
-  const failed = React.useCallback((failure: CompletionFailure) => {
-    dispatch({ type: "failed", failure });
-  }, []);
+  const failed = React.useCallback(
+    (failure: CompletionFailure) => {
+      flushPendingCommit();
+      dispatch({ type: "failed", failure });
+    },
+    [flushPendingCommit],
+  );
 
   const clearFailure = React.useCallback(() => {
     dispatch({ type: "clearFailure" });
   }, []);
 
   const dismissHud = React.useCallback(() => {
+    flushPendingCommit();
     dispatch({ type: "dismissHud" });
-  }, []);
+  }, [flushPendingCommit]);
 
   const clearJust = React.useCallback(() => {
     dispatch({ type: "clearJust" });
@@ -220,6 +313,8 @@ export function SessionFeedbackProvider({ children }: SessionFeedbackProviderPro
       unlockedBadgeIds: state.unlockedBadgeIds,
       ticked,
       unticked,
+      notify,
+      undoHud,
       badgesUnlocked,
       failed,
       clearFailure,
@@ -234,6 +329,8 @@ export function SessionFeedbackProvider({ children }: SessionFeedbackProviderPro
       state.unlockedBadgeIds,
       ticked,
       unticked,
+      notify,
+      undoHud,
       badgesUnlocked,
       failed,
       clearFailure,

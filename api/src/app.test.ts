@@ -1,5 +1,9 @@
-import type { Roadmap } from "@/modules/progress/domain/roadmap";
-import type { CompletionRepository } from "@/modules/progress/progress.repository";
+import type { AiQuotaRepository } from "@/core/ports/ai-quota.port";
+import type { IntakeRepository } from "@/modules/intakes/intakes.repository";
+import type { NoteRepository } from "@/modules/notes/notes.repository";
+import type { PathRepository } from "@/modules/paths/paths.repository";
+import type { QuizRepository } from "@/modules/quizzes/quizzes.repository";
+import type { ChapterSummaryRepository } from "@/modules/summaries/summaries.repository";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { Writable } from "node:stream";
@@ -11,14 +15,76 @@ import { createApp } from "@/app";
 import { createLogger } from "@/core/logger";
 import { AUTH_SECURITY } from "@/core/openapi";
 import { parseEnv } from "@/env";
+import { createFakeAiAdapter } from "@/infra/ai/fake-ai.adapter";
+import { createFakeUrlReachabilityAdapter } from "@/infra/ai/fake-url-reachability.adapter";
 import { MemoryRateLimiterAdapter } from "@/infra/rate-limit/memory-rate-limiter";
 import { createTestApp } from "../tests/helpers/test-app";
 
-const stubRoadmap: Roadmap = { phases: [], badges: [] };
-const stubCompletionRepository: CompletionRepository = {
-  list: async () => [],
-  upsert: async () => {},
-  remove: async () => {},
+const stubPathRepository: PathRepository = {
+  listByLearner: async () => [],
+  findByIdForLearner: async () => null,
+  findStepForLearner: async () => null,
+  create: async () => {
+    throw new Error("Not implemented");
+  },
+  updateStatusForLearner: async () => false,
+  deleteForLearner: async () => false,
+  listCompletionsByLearner: async () => [],
+  upsertCompletion: async () => {},
+  removeCompletion: async () => {},
+  addResourceForLearner: async () => null,
+  deleteResourceForLearner: async () => false,
+};
+
+const stubQuizRepository: QuizRepository = {
+  findLatestQuizForStep: async () => null,
+  findQuizByIdForLearner: async () => null,
+  createQuiz: async () => {
+    throw new Error("Not implemented");
+  },
+  findLatestAttemptForQuiz: async () => null,
+  countAttemptsForStep: async () => 0,
+  recordAttemptAndOptionalCompletion: async () => {
+    throw new Error("Not implemented");
+  },
+};
+
+const stubNoteRepository: NoteRepository = {
+  findStepNoteForLearner: async () => ({ exists: false }),
+  upsertStepNoteForLearner: async () => ({ exists: false }),
+  deleteStepNoteForLearner: async () => ({ exists: false }),
+  findPathNotesForLearner: async () => null,
+};
+
+const stubChapterSummaryRepository: ChapterSummaryRepository = {
+  findSummaryForLearner: async () => null,
+  findChapterSourceForLearner: async () => null,
+  saveSummaryForLearner: async () => null,
+};
+
+const stubIntakeRepository: IntakeRepository = {
+  create: async () => {
+    throw new Error("Not implemented");
+  },
+  findByIdForLearner: async () => null,
+  listByLearner: async () => [],
+  updateTopic: async () => {},
+  appendMessage: async () => {
+    throw new Error("Not implemented");
+  },
+  saveDraftPath: async () => null,
+  discard: async () => null,
+  startPathTransaction: async () => {
+    throw new Error("Not implemented");
+  },
+};
+
+const stubAiQuotaRepository: AiQuotaRepository = {
+  countEventsSince: async () => ({ count: 0, oldestEventAt: null }),
+  recordEvent: async () => {},
+  tryReserveEvent: async () => "stub-event-id",
+  deleteEvent: async () => {},
+  listEventsSince: async () => [],
 };
 
 function collectTsFiles(dir: string): string[] {
@@ -123,8 +189,14 @@ describe("createApp global middleware stack", () => {
         handler: async () => new Response("Not implemented", { status: 501 }),
       },
       rateLimiter: new MemoryRateLimiterAdapter(),
-      roadmap: stubRoadmap,
-      completionRepository: stubCompletionRepository,
+      pathRepository: stubPathRepository,
+      noteRepository: stubNoteRepository,
+      chapterSummaryRepository: stubChapterSummaryRepository,
+      intakeRepository: stubIntakeRepository,
+      quizRepository: stubQuizRepository,
+      aiQuotaRepository: stubAiQuotaRepository,
+      ai: createFakeAiAdapter(),
+      urlReachability: createFakeUrlReachabilityAdapter(),
       checkDb: () => new Promise(() => {}),
       isShuttingDown: () => false,
     });
@@ -202,8 +274,14 @@ describe("createApp global middleware stack", () => {
         }),
       },
       rateLimiter: new MemoryRateLimiterAdapter(),
-      roadmap: stubRoadmap,
-      completionRepository: stubCompletionRepository,
+      pathRepository: stubPathRepository,
+      noteRepository: stubNoteRepository,
+      chapterSummaryRepository: stubChapterSummaryRepository,
+      intakeRepository: stubIntakeRepository,
+      quizRepository: stubQuizRepository,
+      aiQuotaRepository: stubAiQuotaRepository,
+      ai: createFakeAiAdapter(),
+      urlReachability: createFakeUrlReachabilityAdapter(),
       checkDb: async () => {},
       isShuttingDown: () => false,
     });

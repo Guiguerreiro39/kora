@@ -1,13 +1,22 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useNavigate, useRouter } from "@tanstack/react-router";
+import { Link, useNavigate, useRouter } from "@tanstack/react-router";
 import { Schema } from "effect";
 import * as React from "react";
 import { authClient } from "@/features/auth/api/client";
 import { invalidateAuthSession } from "@/features/auth/api/session";
-import { SignInSchema } from "@/features/auth/model/schemas";
+import {
+  AuthEmailSchema,
+  SignInPasswordSchema,
+  SignInSchema,
+  sanitizeRedirect,
+} from "@/features/auth/model/schemas";
+import { PasswordInput } from "@/features/auth/ui/password-input";
 import { Button } from "@/shared/ui/button";
 import { useAppForm } from "@/shared/ui/form";
 import { Input } from "@/shared/ui/input";
+
+const EMAIL_VALIDATOR = Schema.standardSchemaV1(AuthEmailSchema);
+const PASSWORD_VALIDATOR = Schema.standardSchemaV1(SignInPasswordSchema);
 
 export interface SignInFormProps {
   redirectTo?: string;
@@ -24,7 +33,7 @@ function firstError(errors: ReadonlyArray<unknown>): string | null {
   return null;
 }
 
-export function SignInForm({ redirectTo: _redirectTo }: SignInFormProps) {
+export function SignInForm({ redirectTo }: SignInFormProps) {
   const queryClient = useQueryClient();
   const router = useRouter();
   const navigate = useNavigate();
@@ -35,6 +44,9 @@ export function SignInForm({ redirectTo: _redirectTo }: SignInFormProps) {
   const passwordId = React.useId();
   const passwordErrorId = `${passwordId}-error`;
 
+  const emailInputRef = React.useRef<HTMLInputElement>(null);
+  const passwordInputRef = React.useRef<HTMLInputElement>(null);
+
   const form = useAppForm({
     defaultValues: {
       email: "",
@@ -42,6 +54,14 @@ export function SignInForm({ redirectTo: _redirectTo }: SignInFormProps) {
     },
     validators: {
       onSubmit: Schema.standardSchemaV1(SignInSchema),
+    },
+    onSubmitInvalid: ({ formApi }) => {
+      const meta = formApi.state.fieldMeta;
+      if ((meta.email?.errors?.length ?? 0) > 0) {
+        emailInputRef.current?.focus();
+      } else if ((meta.password?.errors?.length ?? 0) > 0) {
+        passwordInputRef.current?.focus();
+      }
     },
     onSubmit: async ({ value }) => {
       setServerError(null);
@@ -55,9 +75,12 @@ export function SignInForm({ redirectTo: _redirectTo }: SignInFormProps) {
         return;
       }
 
+      queryClient.clear();
       await invalidateAuthSession(queryClient);
       await router.invalidate();
-      await navigate({ to: "/" });
+      const dest = sanitizeRedirect(redirectTo);
+      // biome-ignore lint/suspicious/noExplicitAny: Dynamic validated redirect target
+      await navigate({ to: dest as any });
     },
   });
 
@@ -73,10 +96,19 @@ export function SignInForm({ redirectTo: _redirectTo }: SignInFormProps) {
         onSubmit={(e) => {
           e.preventDefault();
           e.stopPropagation();
-          form.handleSubmit();
+          void (async () => {
+            await form.validateAllFields("submit");
+            await form.handleSubmit();
+          })();
         }}
       >
-        <form.Field name="email">
+        <form.Field
+          name="email"
+          validators={{
+            onBlur: EMAIL_VALIDATOR,
+            onSubmit: EMAIL_VALIDATOR,
+          }}
+        >
           {(field) => {
             const errorText = firstError(field.state.meta.errors);
             return (
@@ -87,14 +119,22 @@ export function SignInForm({ redirectTo: _redirectTo }: SignInFormProps) {
                 <Input
                   aria-describedby={errorText ? emailErrorId : undefined}
                   aria-invalid={Boolean(errorText)}
+                  autoCapitalize="none"
                   autoComplete="email"
+                  autoCorrect="off"
                   id={emailId}
                   name={field.name}
                   onBlur={field.handleBlur}
                   onChange={(e) => {
                     if (serverError) setServerError(null);
+                    const hadError = field.state.meta.errors.length > 0;
                     field.handleChange(e.target.value);
+                    if (hadError) {
+                      void field.validate("blur");
+                    }
                   }}
+                  ref={emailInputRef}
+                  spellCheck={false}
                   type="email"
                   value={field.state.value}
                 />
@@ -108,7 +148,13 @@ export function SignInForm({ redirectTo: _redirectTo }: SignInFormProps) {
           }}
         </form.Field>
 
-        <form.Field name="password">
+        <form.Field
+          name="password"
+          validators={{
+            onBlur: PASSWORD_VALIDATOR,
+            onSubmit: PASSWORD_VALIDATOR,
+          }}
+        >
           {(field) => {
             const fieldError = firstError(field.state.meta.errors);
             const errorText = fieldError ?? serverError;
@@ -117,7 +163,7 @@ export function SignInForm({ redirectTo: _redirectTo }: SignInFormProps) {
                 <label className="text-ink text-sm font-medium" htmlFor={passwordId}>
                   Password
                 </label>
-                <Input
+                <PasswordInput
                   aria-describedby={errorText ? passwordErrorId : undefined}
                   aria-invalid={Boolean(errorText)}
                   autoComplete="current-password"
@@ -126,9 +172,13 @@ export function SignInForm({ redirectTo: _redirectTo }: SignInFormProps) {
                   onBlur={field.handleBlur}
                   onChange={(e) => {
                     if (serverError) setServerError(null);
+                    const hadError = field.state.meta.errors.length > 0;
                     field.handleChange(e.target.value);
+                    if (hadError) {
+                      void field.validate("blur");
+                    }
                   }}
-                  type="password"
+                  ref={passwordInputRef}
                   value={field.state.value}
                 />
                 {errorText ? (
@@ -149,6 +199,17 @@ export function SignInForm({ redirectTo: _redirectTo }: SignInFormProps) {
           )}
         </form.Subscribe>
       </form>
+
+      <p className="border-rule text-graphite border-t pt-4 text-sm">
+        New to Kora?{" "}
+        <Link
+          className="text-ink underline-offset-4 hover:underline"
+          search={redirectTo ? { redirect: redirectTo } : {}}
+          to="/signup"
+        >
+          Create an account
+        </Link>
+      </p>
     </div>
   );
 }

@@ -19,7 +19,6 @@
 Artifacts written to `$EVIDENCE_DIR/<UTC>-session-redirect/`:
 - `result.txt`: `<http_code> <redirect_url>` captured from `curl` without `-L` against `http://localhost:3001/`.
 - `root.html`: Raw response body from `GET /`.
-- `analysis.txt`: Records `http_code`, `redirect_url`, and `contains_sign_in` (`true`/`false`).
 
 Passes when either `http_code` is `3xx` pointing to `/login` or `http_code` is `200` and `root.html` contains `Sign in`.
 

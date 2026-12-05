@@ -1,9 +1,7 @@
-import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 
 import { parseEnv } from "@/env";
 import { createContainer, executeCloseSteps } from "@/infra/container";
-import { RoadmapValidationError } from "@/modules/progress/domain/roadmap";
 
 describe("createContainer lifecycle and teardown", () => {
   it("supports markShuttingDown and closes client on close", async () => {
@@ -90,33 +88,41 @@ describe("createContainer lifecycle and teardown", () => {
       "db",
     ]);
   });
-});
 
-describe("createContainer Roadmap loading", () => {
-  it("loads the committed Roadmap at boot", async () => {
-    const env = parseEnv({ NODE_ENV: "test", DATABASE_URL: ":memory:", LOG_LEVEL: "silent" });
+  it("wires deterministic offline fake AI and URL reachability adapters when AI_MODE=fake", async () => {
+    const env = parseEnv({
+      NODE_ENV: "test",
+      AI_MODE: "fake",
+      DATABASE_URL: ":memory:",
+      LOG_LEVEL: "silent",
+      GOOGLE_GENERATIVE_AI_API_KEY: undefined,
+    });
     const container = createContainer(env);
 
     try {
-      expect(container.roadmap.phases).toHaveLength(4);
+      const draft = await container.ai.generateDraftPath({
+        topic: "Distributed Consensus",
+        messages: [{ role: "user", content: "Teach me Raft" }],
+      });
+      expect(draft.title).toBe("Distributed Consensus");
+      expect(draft.chapters.length).toBeGreaterThanOrEqual(2);
+
+      const firstUrl = draft.chapters[0].steps[0].resources[0].url;
+      const checked = await container.urlReachability.checkUrls([firstUrl, "http://insecure.example.com"]);
+      expect(checked.get(firstUrl)?.reachable).toBe(true);
+      expect(checked.get("http://insecure.example.com")?.reachable).toBe(false);
+
+      const quiz = await container.ai.generateQuiz({
+        pathTitle: draft.title,
+        chapterTitle: draft.chapters[0].title,
+        stepTitle: draft.chapters[0].steps[0].title,
+        studyBriefMarkdown: draft.chapters[0].steps[0].studyBriefMarkdown,
+        version: 1,
+      });
+      expect(quiz.length).toBe(5);
     }
     finally {
       await container.close();
     }
-  });
-
-  it("refuses to boot with an invalid Roadmap file", () => {
-    const invalidPath = path.join(
-      process.cwd(),
-      "src/modules/progress/domain/__fixtures__/invalid-roadmap.json",
-    );
-    const env = parseEnv({
-      NODE_ENV: "test",
-      DATABASE_URL: ":memory:",
-      LOG_LEVEL: "silent",
-      ROADMAP_PATH: invalidPath,
-    });
-
-    expect(() => createContainer(env)).toThrow(RoadmapValidationError);
   });
 });

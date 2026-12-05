@@ -7,6 +7,8 @@ import { z } from "zod";
 
 const NodeEnvSchema = z.enum(["development", "test", "production"]);
 const LogLevelSchema = z.enum(["fatal", "error", "warn", "info", "debug", "trace", "silent"]);
+const AiProviderSchema = z.enum(["google"]);
+const AiModeSchema = z.enum(["live", "fake"]);
 
 const ALLOWED_DB_PROTOCOLS = new Set(["file:", "libsql:", "http:", "https:"]);
 const REMOTE_DB_PROTOCOLS = new Set(["libsql:", "https:"]);
@@ -88,7 +90,7 @@ function normalizeOrigin(value: string): string | null {
 
 const RawEnvSchema = z.object({
   NODE_ENV: z.preprocess(emptyToUndefined, NodeEnvSchema.default("development")),
-  APP_NAME: z.preprocess(emptyToUndefined, z.string().trim().min(1).default("Security Path")),
+  APP_NAME: z.preprocess(emptyToUndefined, z.string().trim().min(1).default("Kora")),
   PORT: z.preprocess(emptyToUndefined, z.coerce.number().int().min(0).max(65535).default(9999)),
   LOG_LEVEL: z.preprocess(emptyToUndefined, LogLevelSchema.optional()),
   DATABASE_URL: z.preprocess(
@@ -111,9 +113,21 @@ const RawEnvSchema = z.object({
   ),
   TRUST_PROXY: z.preprocess(parseBooleanEnv, z.boolean().default(false)),
   RATE_LIMIT_ENABLED: z.preprocess(parseBooleanEnv, z.boolean().optional()),
-  ROADMAP_PATH: z.preprocess(emptyToUndefined, z.string().trim().min(1).default("./roadmap.json")),
   LEARNER_EMAIL: z.preprocess(emptyToUndefined, z.string().trim().pipe(z.email()).optional()),
+  SEED_LEARNER_EMAIL: z.preprocess(emptyToUndefined, z.string().trim().pipe(z.email()).optional()),
   LEARNER_PASSWORD: z.preprocess(emptyToUndefined, z.string().min(12).optional()),
+  INVITE_CODE: z.preprocess(emptyToUndefined, z.string().trim().min(1).optional()),
+  AI_PROVIDER: z.preprocess(emptyToUndefined, AiProviderSchema.default("google")),
+  AI_MODEL: z.preprocess(emptyToUndefined, z.string().trim().min(1).default("gemini-2.5-flash")),
+  AI_MODE: z.preprocess(emptyToUndefined, AiModeSchema.optional()),
+  GOOGLE_GENERATIVE_AI_API_KEY: z.preprocess(emptyToUndefined, z.string().trim().min(1).optional()),
+  URL_REACHABILITY_TIMEOUT_MS: z.preprocess(emptyToUndefined, z.coerce.number().int().positive().default(4000)),
+  URL_REACHABILITY_CONCURRENCY: z.preprocess(emptyToUndefined, z.coerce.number().int().positive().max(20).default(6)),
+  AI_QUOTA_WINDOW_MINUTES: z.preprocess(emptyToUndefined, z.coerce.number().int().positive().default(1440)),
+  AI_QUOTA_INTAKE_CHAT_LIMIT: z.preprocess(emptyToUndefined, z.coerce.number().int().positive().default(40)),
+  AI_QUOTA_DRAFT_PATH_LIMIT: z.preprocess(emptyToUndefined, z.coerce.number().int().positive().default(10)),
+  AI_QUOTA_QUIZ_GENERATE_LIMIT: z.preprocess(emptyToUndefined, z.coerce.number().int().positive().default(30)),
+  AI_QUOTA_CHAPTER_SUMMARY_LIMIT: z.preprocess(emptyToUndefined, z.coerce.number().int().positive().default(20)),
 });
 
 export interface Env {
@@ -131,9 +145,21 @@ export interface Env {
   BETTER_AUTH_URL: string;
   TRUST_PROXY: boolean;
   RATE_LIMIT_ENABLED: boolean;
-  ROADMAP_PATH: string;
   LEARNER_EMAIL?: string;
+  SEED_LEARNER_EMAIL?: string;
   LEARNER_PASSWORD?: string;
+  INVITE_CODE?: string;
+  AI_PROVIDER: z.infer<typeof AiProviderSchema>;
+  AI_MODEL: string;
+  AI_MODE: z.infer<typeof AiModeSchema>;
+  GOOGLE_GENERATIVE_AI_API_KEY?: string;
+  URL_REACHABILITY_TIMEOUT_MS: number;
+  URL_REACHABILITY_CONCURRENCY: number;
+  AI_QUOTA_WINDOW_MINUTES: number;
+  AI_QUOTA_INTAKE_CHAT_LIMIT: number;
+  AI_QUOTA_DRAFT_PATH_LIMIT: number;
+  AI_QUOTA_QUIZ_GENERATE_LIMIT: number;
+  AI_QUOTA_CHAPTER_SUMMARY_LIMIT: number;
 }
 
 export interface EnvOverrides extends Partial<Record<keyof Env, string | number | boolean | string[] | undefined>> {}
@@ -199,6 +225,16 @@ export const EnvSchema = RawEnvSchema.transform((input, ctx): Env => {
   }
 
   const rateLimitEnabled = input.RATE_LIMIT_ENABLED ?? (input.NODE_ENV !== "test");
+  const aiMode = input.AI_MODE ?? (input.NODE_ENV === "test" ? "fake" : "live");
+
+  if (input.NODE_ENV === "production" && aiMode === "fake") {
+    ctx.addIssue({
+      code: "custom",
+      path: ["AI_MODE"],
+      message: "AI_MODE='fake' is not allowed when NODE_ENV is 'production'",
+    });
+    return z.NEVER;
+  }
 
   let corsOrigins: string[];
   if (input.CORS_ORIGINS === undefined) {
@@ -243,9 +279,21 @@ export const EnvSchema = RawEnvSchema.transform((input, ctx): Env => {
     BETTER_AUTH_URL: betterAuthUrl,
     TRUST_PROXY: input.TRUST_PROXY,
     RATE_LIMIT_ENABLED: rateLimitEnabled,
-    ROADMAP_PATH: input.ROADMAP_PATH,
     LEARNER_EMAIL: input.LEARNER_EMAIL,
+    SEED_LEARNER_EMAIL: input.SEED_LEARNER_EMAIL,
     LEARNER_PASSWORD: input.LEARNER_PASSWORD,
+    INVITE_CODE: input.INVITE_CODE,
+    AI_PROVIDER: input.AI_PROVIDER,
+    AI_MODEL: input.AI_MODEL,
+    AI_MODE: aiMode,
+    GOOGLE_GENERATIVE_AI_API_KEY: input.GOOGLE_GENERATIVE_AI_API_KEY,
+    URL_REACHABILITY_TIMEOUT_MS: input.URL_REACHABILITY_TIMEOUT_MS,
+    URL_REACHABILITY_CONCURRENCY: input.URL_REACHABILITY_CONCURRENCY,
+    AI_QUOTA_WINDOW_MINUTES: input.AI_QUOTA_WINDOW_MINUTES,
+    AI_QUOTA_INTAKE_CHAT_LIMIT: input.AI_QUOTA_INTAKE_CHAT_LIMIT,
+    AI_QUOTA_DRAFT_PATH_LIMIT: input.AI_QUOTA_DRAFT_PATH_LIMIT,
+    AI_QUOTA_QUIZ_GENERATE_LIMIT: input.AI_QUOTA_QUIZ_GENERATE_LIMIT,
+    AI_QUOTA_CHAPTER_SUMMARY_LIMIT: input.AI_QUOTA_CHAPTER_SUMMARY_LIMIT,
   };
 });
 

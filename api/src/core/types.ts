@@ -3,19 +3,31 @@ import type { Schema } from "hono";
 import type { PinoLogger } from "hono-pino";
 import type { Logger } from "pino";
 
+import type { AiQuotaRepository } from "@/core/ports/ai-quota.port";
+import type { AiPort } from "@/core/ports/ai.port";
 import type { AuthPort, AuthSession, AuthUser } from "@/core/ports/auth";
 import type { RateLimiterPort } from "@/core/ports/rate-limit";
+import type { UrlReachabilityPort } from "@/core/ports/url-reachability.port";
 import type { Env } from "@/env";
-import type { Roadmap } from "@/modules/progress/domain/roadmap";
-import type { CompletionRepository } from "@/modules/progress/progress.repository";
+import type { IntakeRepository } from "@/modules/intakes/intakes.repository";
+import type { NoteRepository } from "@/modules/notes/notes.repository";
+import type { PathRepository } from "@/modules/paths/paths.repository";
+import type { QuizRepository } from "@/modules/quizzes/quizzes.repository";
+import type { ChapterSummaryRepository } from "@/modules/summaries/summaries.repository";
 
 export interface PlatformDeps {
   env: Env;
   logger: Logger;
   auth: AuthPort;
   rateLimiter: RateLimiterPort;
-  roadmap: Roadmap;
-  completionRepository: CompletionRepository;
+  pathRepository: PathRepository;
+  noteRepository: NoteRepository;
+  chapterSummaryRepository: ChapterSummaryRepository;
+  intakeRepository: IntakeRepository;
+  quizRepository: QuizRepository;
+  aiQuotaRepository: AiQuotaRepository;
+  ai: AiPort;
+  urlReachability: UrlReachabilityPort;
   checkDb: () => Promise<void>;
   isShuttingDown?: () => boolean;
 }

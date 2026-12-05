@@ -15,12 +15,25 @@ import { createHttpLogger } from "@/core/logger";
 import { traceContext } from "@/core/observability/trace";
 import { createOpenAPIDocumentConfig, registerOpenAPISecuritySchemes } from "@/core/openapi";
 import { createApiRateLimiter, createAuthRateLimiter } from "@/core/rate-limit";
-import { createAuthModule } from "@/modules/auth/auth.index";
-import { createProgressModule } from "@/modules/progress/progress.index";
+import { createAuthModule, createPublicAuthModule } from "@/modules/auth/auth.index";
+import { createIntakesModule } from "@/modules/intakes/intakes.index";
+import { createNotesModule } from "@/modules/notes/notes.index";
+import { createPathsModule } from "@/modules/paths/paths.index";
+import { createQuizzesModule } from "@/modules/quizzes/quizzes.index";
+import { createSummariesModule } from "@/modules/summaries/summaries.index";
 import { createSystemModule } from "@/modules/system/system.index";
 
 const DEFAULT_BODY_LIMIT_BYTES = 1024 * 1024;
 const DEFAULT_REQUEST_TIMEOUT_MS = 30_000;
+const AI_GENERATE_TIMEOUT_MS = 120_000;
+
+const STREAMING_PATH_PATTERNS = [
+  /^\/api\/v1\/intakes\/[^/]+\/messages$/,
+  /^\/api\/v1\/chapters\/[^/]+\/summary$/,
+];
+const EXTENDED_TIMEOUT_PATH_PATTERNS = [
+  /^\/api\/v1\/intakes\/[^/]+\/generate$/,
+];
 
 const defaultBodyLimit = bodyLimit({
   maxSize: DEFAULT_BODY_LIMIT_BYTES,
@@ -32,6 +45,11 @@ const defaultBodyLimit = bodyLimit({
 const defaultTimeout = timeout(
   DEFAULT_REQUEST_TIMEOUT_MS,
   () => new HTTPException(408, { message: "Request timeout" }),
+);
+
+const aiGenerateTimeout = timeout(
+  AI_GENERATE_TIMEOUT_MS,
+  () => new HTTPException(408, { message: "AI generation timeout" }),
 );
 
 const defaultSecureHeaders = secureHeaders();
@@ -60,7 +78,15 @@ export function createApp(deps: PlatformDeps) {
         return defaultSecureHeaders(c, next);
       })
       .use("*", defaultBodyLimit)
-      .use("*", defaultTimeout),
+      .use("*", async (c, next) => {
+        if (STREAMING_PATH_PATTERNS.some(pattern => pattern.test(c.req.path))) {
+          return next();
+        }
+        if (EXTENDED_TIMEOUT_PATH_PATTERNS.some(pattern => pattern.test(c.req.path))) {
+          return aiGenerateTimeout(c, next);
+        }
+        return defaultTimeout(c, next);
+      }),
   )
     .notFound(notFoundHandler)
     .onError(createErrorHandler(deps.logger));
@@ -85,6 +111,7 @@ export function createApp(deps: PlatformDeps) {
         }),
       )
       .use("/api/auth/*", createAuthRateLimiter(deps))
+      .route("/api/auth", createPublicAuthModule(deps))
       .on(["POST", "GET"], "/api/auth/*", c => deps.auth.handler(c.req.raw)),
   );
 
@@ -94,7 +121,11 @@ export function createApp(deps: PlatformDeps) {
       .use("*", requireAuth(deps.auth)),
   )
     .route("/", createAuthModule(deps))
-    .route("/", createProgressModule(deps));
+    .route("/", createPathsModule(deps))
+    .route("/", createNotesModule(deps))
+    .route("/", createSummariesModule(deps))
+    .route("/", createIntakesModule(deps))
+    .route("/", createQuizzesModule(deps));
 
   return withDocsAndAuth
     .route("/", createSystemModule(deps))

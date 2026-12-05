@@ -1,23 +1,42 @@
+import type { ChapterView } from "@/shared/api/generated/models/chapterView";
+import type { CompletionMethod } from "@/shared/api/generated/models/completionMethod";
 import type { CurrentStep } from "@/shared/api/generated/models/currentStep";
-import type { PhaseView } from "@/shared/api/generated/models/phaseView";
-import type { ProgressView } from "@/shared/api/generated/models/progressView";
+import type { PathProgressView } from "@/shared/api/generated/models/pathProgressView";
+import type { StepLockState } from "@/shared/api/generated/models/stepLockState";
 import type { StepView } from "@/shared/api/generated/models/stepView";
 import type { StreakView } from "@/shared/api/generated/models/streakView";
+import { DEFAULT_TIME_ZONE } from "@/shared/lib/format";
 
-const lisbonDateFormatter = new Intl.DateTimeFormat("en-CA", {
-  timeZone: "Europe/Lisbon",
-  year: "numeric",
-  month: "2-digit",
-  day: "2-digit",
-});
+function getDateFormatter(timeZone: string): Intl.DateTimeFormat {
+  try {
+    return new Intl.DateTimeFormat("en-CA", {
+      timeZone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    });
+  } catch {
+    return new Intl.DateTimeFormat("en-CA", {
+      timeZone: DEFAULT_TIME_ZONE,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    });
+  }
+}
 
-function isInThisWeek(completedAt: string, weekStart: string, weekClosesAt: string): boolean {
+function isInThisWeek(
+  completedAt: string,
+  weekStart: string,
+  weekClosesAt: string,
+  timeZone: string,
+): boolean {
   const instant = Date.parse(completedAt);
   const closesAt = Date.parse(weekClosesAt);
   if (Number.isNaN(instant) || Number.isNaN(closesAt)) {
     return false;
   }
-  return lisbonDateFormatter.format(new Date(instant)) >= weekStart && instant < closesAt;
+  return getDateFormatter(timeZone).format(new Date(instant)) >= weekStart && instant < closesAt;
 }
 
 function tickStreak(streak: StreakView): StreakView {
@@ -38,7 +57,7 @@ function tickStreak(streak: StreakView): StreakView {
   };
 }
 
-function untickStreak(streak: StreakView, phases: PhaseView[]): StreakView {
+function untickStreak(streak: StreakView, chapters: ChapterView[], timeZone: string): StreakView {
   if (!streak.thisWeekCounted || streak.weeks.length === 0) {
     return streak;
   }
@@ -49,11 +68,11 @@ function untickStreak(streak: StreakView, phases: PhaseView[]): StreakView {
     return streak;
   }
 
-  const hasRemainingInThisWeek = phases.some((phase) =>
-    phase.steps.some(
+  const hasRemainingInThisWeek = chapters.some((chapter) =>
+    chapter.steps.some(
       (step) =>
         step.completedAt !== null &&
-        isInThisWeek(step.completedAt, thisWeek.weekStart, streak.weekClosesAt),
+        isInThisWeek(step.completedAt, thisWeek.weekStart, streak.weekClosesAt, timeZone),
     ),
   );
   if (hasRemainingInThisWeek) {
@@ -74,9 +93,9 @@ function untickStreak(streak: StreakView, phases: PhaseView[]): StreakView {
   };
 }
 
-function findStep(phases: PhaseView[], stepId: string): StepView | undefined {
-  for (const phase of phases) {
-    const step = phase.steps.find((entry) => entry.id === stepId);
+function findStep(chapters: ChapterView[], stepId: string): StepView | undefined {
+  for (const chapter of chapters) {
+    const step = chapter.steps.find((entry) => entry.id === stepId);
     if (step) {
       return step;
     }
@@ -84,22 +103,44 @@ function findStep(phases: PhaseView[], stepId: string): StepView | undefined {
   return undefined;
 }
 
-function findCurrentStep(phases: PhaseView[]): CurrentStep | null {
-  for (const phase of phases) {
-    const step = phase.steps.find((entry) => entry.completedAt === null);
-    if (step) {
-      return { phaseId: phase.id, stepId: step.id };
-    }
-  }
-  return null;
+function recomputeLockAndCurrent(chapters: ChapterView[]): {
+  chapters: ChapterView[];
+  current: CurrentStep | null;
+} {
+  let current: CurrentStep | null = null;
+  const updated = chapters.map((chapter) => {
+    const steps = chapter.steps.map((step) => {
+      let lockState: StepLockState;
+      if (step.completedAt !== null) {
+        lockState = "unlocked";
+      } else if (current === null) {
+        current = { chapterId: chapter.id, stepId: step.id };
+        lockState = "unlocked";
+      } else {
+        lockState = "locked";
+      }
+      return { ...step, lockState };
+    });
+    return { ...chapter, steps };
+  });
+
+  return {
+    current,
+    chapters: updated.map((chapter) => ({
+      ...chapter,
+      isCurrent: current !== null && chapter.id === current.chapterId,
+    })),
+  };
 }
 
 function updateStepCompletion(
-  view: ProgressView,
+  view: PathProgressView,
   stepId: string,
   completedAt: string | null,
-): ProgressView {
-  const target = findStep(view.phases, stepId);
+  timeZone: string,
+  override = false,
+): PathProgressView {
+  const target = findStep(view.chapters, stepId);
   if (!target) {
     return view;
   }
@@ -108,45 +149,76 @@ function updateStepCompletion(
   if (isTick ? target.completedAt !== null : target.completedAt === null) {
     return view;
   }
+  if (isTick && target.lockState === "locked") {
+    return view;
+  }
+  if (isTick && target.completionMode === "quiz" && !override) {
+    return view;
+  }
+  if (!isTick && target.completionMethod === "quiz") {
+    return view;
+  }
 
-  const phasesWithStep = view.phases.map((phase) => {
-    const steps = phase.steps.map((step) => {
+  const nextMethod: CompletionMethod | null = isTick
+    ? target.completionMode === "quiz"
+      ? "override"
+      : "manual"
+    : null;
+
+  const chaptersWithStep = view.chapters.map((chapter) => {
+    const steps = chapter.steps.map((step) => {
       if (step.id !== stepId) {
         return step;
       }
-      return { ...step, completedAt };
+      return {
+        ...step,
+        completedAt,
+        completionMethod: nextMethod,
+      };
     });
     const done = steps.filter((step) => step.completedAt !== null).length;
-    return { ...phase, steps, done };
+    return { ...chapter, steps, done };
   });
 
-  const current = findCurrentStep(phasesWithStep);
-  const phases = phasesWithStep.map((phase) => ({
-    ...phase,
-    isCurrent: current !== null && phase.id === current.phaseId,
-  }));
+  const { chapters, current } = recomputeLockAndCurrent(chaptersWithStep);
 
-  const done = phases.reduce((sum, phase) => sum + phase.done, 0);
-  const xp = view.totals.xp + (isTick ? target.xp : -target.xp);
-  const streak = isTick ? tickStreak(view.streak) : untickStreak(view.streak, phases);
+  const done = chapters.reduce((sum, chapter) => sum + chapter.done, 0);
+  const delta = isTick ? target.xp : -target.xp;
+  const xp = view.totals.xp + delta;
+  const learnerXp = Math.max(0, view.learnerTotals.xp + delta);
+  const streak = isTick ? tickStreak(view.streak) : untickStreak(view.streak, chapters, timeZone);
 
   return {
     ...view,
-    phases,
+    chapters,
     current,
     totals: {
       ...view.totals,
       done,
       xp,
     },
+    learnerTotals: {
+      ...view.learnerTotals,
+      xp: learnerXp,
+    },
     streak,
   };
 }
 
-export function applyTick(view: ProgressView, stepId: string, at: string): ProgressView {
-  return updateStepCompletion(view, stepId, at);
+export function applyTick(
+  view: PathProgressView,
+  stepId: string,
+  at: string,
+  timeZone: string = DEFAULT_TIME_ZONE,
+  override = false,
+): PathProgressView {
+  return updateStepCompletion(view, stepId, at, timeZone, override);
 }
 
-export function applyUntick(view: ProgressView, stepId: string): ProgressView {
-  return updateStepCompletion(view, stepId, null);
+export function applyUntick(
+  view: PathProgressView,
+  stepId: string,
+  timeZone: string = DEFAULT_TIME_ZONE,
+): PathProgressView {
+  return updateStepCompletion(view, stepId, null, timeZone);
 }

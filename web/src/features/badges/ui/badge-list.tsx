@@ -2,30 +2,31 @@ import * as React from "react";
 import { BadgeRing } from "@/features/badges/ui/badge-ring";
 import type { BadgeRule } from "@/shared/api/generated/models/badgeRule";
 import type { BadgeView } from "@/shared/api/generated/models/badgeView";
-import type { PhaseView } from "@/shared/api/generated/models/phaseView";
-import { formatBadgeDate } from "@/shared/lib/format";
+import type { ChapterView } from "@/shared/api/generated/models/chapterView";
+import { DEFAULT_TIME_ZONE, formatBadgeDate } from "@/shared/lib/format";
 
 export interface BadgeListProps {
   title: "Earned" | "Locked";
   badges: readonly BadgeView[];
-  phases: readonly PhaseView[];
+  chapters: readonly ChapterView[];
+  timeZone?: string;
 }
 
-export function findPhaseNumber(rule: BadgeRule, phases: readonly PhaseView[]): number | undefined {
-  if (rule.kind === "phaseComplete") {
-    return phases.find((phase) => phase.id === rule.phaseId)?.number;
-  }
-  if (rule.kind === "stepComplete") {
-    return phases.find((phase) => phase.steps.some((step) => step.id === rule.stepId))?.number;
+export function findChapterNumber(
+  rule: BadgeRule,
+  chapters: readonly ChapterView[],
+): number | undefined {
+  if (rule.kind === "chapterComplete") {
+    return chapters.find((chapter) => chapter.id === rule.chapterId)?.number;
   }
   return undefined;
 }
 
-function BadgeMeta({ badge, phaseNumber }: { badge: BadgeView; phaseNumber: number | undefined }) {
+function BadgeMeta({ badge, timeZone }: { badge: BadgeView; timeZone: string }) {
   if (badge.earnedAt !== null) {
     return (
-      <span className="text-burp text-right font-mono text-xs font-medium tracking-normal whitespace-nowrap tabular-nums">
-        {formatBadgeDate(badge.earnedAt)}
+      <span className="text-accent text-right font-mono text-xs font-medium tracking-normal whitespace-nowrap tabular-nums">
+        {formatBadgeDate(badge.earnedAt, timeZone)}
       </span>
     );
   }
@@ -36,15 +37,15 @@ function BadgeMeta({ badge, phaseNumber }: { badge: BadgeView; phaseNumber: numb
       </span>
     );
   }
-  if (badge.rule.kind === "stepComplete" && phaseNumber !== undefined) {
-    return (
-      <span className="text-pencil text-right text-xs whitespace-nowrap">Phase {phaseNumber}</span>
-    );
-  }
   return null;
 }
 
-export function BadgeList({ title, badges, phases }: BadgeListProps) {
+export function BadgeList({
+  title,
+  badges,
+  chapters,
+  timeZone = DEFAULT_TIME_ZONE,
+}: BadgeListProps) {
   const headingId = React.useId();
 
   return (
@@ -61,7 +62,7 @@ export function BadgeList({ title, badges, phases }: BadgeListProps) {
       <ul className="list-none p-0">
         {badges.map((badge) => {
           const earned = badge.earnedAt !== null;
-          const phaseNumber = findPhaseNumber(badge.rule, phases);
+          const chapterNumber = findChapterNumber(badge.rule, chapters);
 
           return (
             <li
@@ -71,7 +72,7 @@ export function BadgeList({ title, badges, phases }: BadgeListProps) {
               <BadgeRing
                 earned={earned}
                 glyph={badge.glyph}
-                numeral={phaseNumber}
+                numeral={chapterNumber}
                 progress={badge.progress}
               />
               <div className="min-w-0">
@@ -80,7 +81,7 @@ export function BadgeList({ title, badges, phases }: BadgeListProps) {
                   {earned ? badge.description : badge.ruleLabel}
                 </p>
               </div>
-              <BadgeMeta badge={badge} phaseNumber={phaseNumber} />
+              <BadgeMeta badge={badge} timeZone={timeZone} />
             </li>
           );
         })}

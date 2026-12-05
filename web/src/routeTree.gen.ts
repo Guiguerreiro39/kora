@@ -11,9 +11,17 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as AppRouteImport } from './routes/_app'
 import { Route as LoginRouteImport } from './routes/login'
+import { Route as SignupRouteImport } from './routes/signup'
 import { Route as AppIndexRouteImport } from './routes/_app/index'
-import { Route as AppBadgesRouteImport } from './routes/_app/badges'
-import { Route as AppRoadmapRouteImport } from './routes/_app/roadmap'
+import { Route as AppNewRouteImport } from './routes/_app/new'
+import { Route as AppSettingsRouteImport } from './routes/_app/settings'
+import { Route as AppPathsPathIdRouteImport } from './routes/_app/paths.$pathId'
+import { Route as AppPathsPathIdIndexRouteImport } from './routes/_app/paths.$pathId.index'
+import { Route as AppPathsPathIdBadgesRouteImport } from './routes/_app/paths.$pathId.badges'
+import { Route as AppPathsPathIdIntakeRouteImport } from './routes/_app/paths.$pathId.intake'
+import { Route as AppPathsPathIdNotesRouteImport } from './routes/_app/paths.$pathId.notes'
+import { Route as AppPathsPathIdPlanRouteImport } from './routes/_app/paths.$pathId.plan'
+import { Route as AppPathsPathIdStepsStepIdRouteImport } from './routes/_app/paths.$pathId.steps.$stepId'
 
 const AppRoute = AppRouteImport.update({
   id: '/_app',
@@ -24,59 +32,155 @@ const LoginRoute = LoginRouteImport.update({
   path: '/login',
   getParentRoute: () => rootRouteImport,
 } as any)
+const SignupRoute = SignupRouteImport.update({
+  id: '/signup',
+  path: '/signup',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const AppIndexRoute = AppIndexRouteImport.update({
   id: '/',
   path: '/',
   getParentRoute: () => AppRoute,
 } as any)
-const AppBadgesRoute = AppBadgesRouteImport.update({
+const AppNewRoute = AppNewRouteImport.update({
+  id: '/new',
+  path: '/new',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppSettingsRoute = AppSettingsRouteImport.update({
+  id: '/settings',
+  path: '/settings',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppPathsPathIdRoute = AppPathsPathIdRouteImport.update({
+  id: '/paths/$pathId',
+  path: '/paths/$pathId',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppPathsPathIdIndexRoute = AppPathsPathIdIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => AppPathsPathIdRoute,
+} as any)
+const AppPathsPathIdBadgesRoute = AppPathsPathIdBadgesRouteImport.update({
   id: '/badges',
   path: '/badges',
-  getParentRoute: () => AppRoute,
+  getParentRoute: () => AppPathsPathIdRoute,
 } as any)
-const AppRoadmapRoute = AppRoadmapRouteImport.update({
-  id: '/roadmap',
-  path: '/roadmap',
-  getParentRoute: () => AppRoute,
+const AppPathsPathIdIntakeRoute = AppPathsPathIdIntakeRouteImport.update({
+  id: '/intake',
+  path: '/intake',
+  getParentRoute: () => AppPathsPathIdRoute,
 } as any)
+const AppPathsPathIdNotesRoute = AppPathsPathIdNotesRouteImport.update({
+  id: '/notes',
+  path: '/notes',
+  getParentRoute: () => AppPathsPathIdRoute,
+} as any)
+const AppPathsPathIdPlanRoute = AppPathsPathIdPlanRouteImport.update({
+  id: '/plan',
+  path: '/plan',
+  getParentRoute: () => AppPathsPathIdRoute,
+} as any)
+const AppPathsPathIdStepsStepIdRoute =
+  AppPathsPathIdStepsStepIdRouteImport.update({
+    id: '/steps/$stepId',
+    path: '/steps/$stepId',
+    getParentRoute: () => AppPathsPathIdRoute,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof AppIndexRoute
   '/login': typeof LoginRoute
-  '/badges': typeof AppBadgesRoute
-  '/roadmap': typeof AppRoadmapRoute
+  '/signup': typeof SignupRoute
+  '/new': typeof AppNewRoute
+  '/settings': typeof AppSettingsRoute
+  '/paths/$pathId': typeof AppPathsPathIdRouteWithChildren
+  '/paths/$pathId/badges': typeof AppPathsPathIdBadgesRoute
+  '/paths/$pathId/intake': typeof AppPathsPathIdIntakeRoute
+  '/paths/$pathId/notes': typeof AppPathsPathIdNotesRoute
+  '/paths/$pathId/plan': typeof AppPathsPathIdPlanRoute
+  '/paths/$pathId/': typeof AppPathsPathIdIndexRoute
+  '/paths/$pathId/steps/$stepId': typeof AppPathsPathIdStepsStepIdRoute
 }
 export interface FileRoutesByTo {
   '/login': typeof LoginRoute
-  '/badges': typeof AppBadgesRoute
-  '/roadmap': typeof AppRoadmapRoute
+  '/signup': typeof SignupRoute
+  '/new': typeof AppNewRoute
+  '/settings': typeof AppSettingsRoute
   '/': typeof AppIndexRoute
+  '/paths/$pathId/badges': typeof AppPathsPathIdBadgesRoute
+  '/paths/$pathId/intake': typeof AppPathsPathIdIntakeRoute
+  '/paths/$pathId/notes': typeof AppPathsPathIdNotesRoute
+  '/paths/$pathId/plan': typeof AppPathsPathIdPlanRoute
+  '/paths/$pathId': typeof AppPathsPathIdIndexRoute
+  '/paths/$pathId/steps/$stepId': typeof AppPathsPathIdStepsStepIdRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/_app': typeof AppRouteWithChildren
   '/login': typeof LoginRoute
-  '/_app/badges': typeof AppBadgesRoute
-  '/_app/roadmap': typeof AppRoadmapRoute
+  '/signup': typeof SignupRoute
+  '/_app/new': typeof AppNewRoute
+  '/_app/settings': typeof AppSettingsRoute
   '/_app/': typeof AppIndexRoute
+  '/_app/paths/$pathId': typeof AppPathsPathIdRouteWithChildren
+  '/_app/paths/$pathId/badges': typeof AppPathsPathIdBadgesRoute
+  '/_app/paths/$pathId/intake': typeof AppPathsPathIdIntakeRoute
+  '/_app/paths/$pathId/notes': typeof AppPathsPathIdNotesRoute
+  '/_app/paths/$pathId/plan': typeof AppPathsPathIdPlanRoute
+  '/_app/paths/$pathId/': typeof AppPathsPathIdIndexRoute
+  '/_app/paths/$pathId/steps/$stepId': typeof AppPathsPathIdStepsStepIdRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/login' | '/badges' | '/roadmap'
+  fullPaths:
+    | '/'
+    | '/login'
+    | '/signup'
+    | '/new'
+    | '/settings'
+    | '/paths/$pathId'
+    | '/paths/$pathId/badges'
+    | '/paths/$pathId/intake'
+    | '/paths/$pathId/notes'
+    | '/paths/$pathId/plan'
+    | '/paths/$pathId/'
+    | '/paths/$pathId/steps/$stepId'
   fileRoutesByTo: FileRoutesByTo
-  to: '/login' | '/badges' | '/roadmap' | '/'
+  to:
+    | '/login'
+    | '/signup'
+    | '/new'
+    | '/settings'
+    | '/'
+    | '/paths/$pathId/badges'
+    | '/paths/$pathId/intake'
+    | '/paths/$pathId/notes'
+    | '/paths/$pathId/plan'
+    | '/paths/$pathId'
+    | '/paths/$pathId/steps/$stepId'
   id:
     | '__root__'
     | '/_app'
     | '/login'
-    | '/_app/badges'
-    | '/_app/roadmap'
+    | '/signup'
+    | '/_app/new'
+    | '/_app/settings'
     | '/_app/'
+    | '/_app/paths/$pathId'
+    | '/_app/paths/$pathId/badges'
+    | '/_app/paths/$pathId/intake'
+    | '/_app/paths/$pathId/notes'
+    | '/_app/paths/$pathId/plan'
+    | '/_app/paths/$pathId/'
+    | '/_app/paths/$pathId/steps/$stepId'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   AppRoute: typeof AppRouteWithChildren
   LoginRoute: typeof LoginRoute
+  SignupRoute: typeof SignupRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -95,6 +199,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof LoginRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/signup': {
+      id: '/signup'
+      path: '/signup'
+      fullPath: '/signup'
+      preLoaderRoute: typeof SignupRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/_app/': {
       id: '/_app/'
       path: '/'
@@ -102,33 +213,106 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppIndexRouteImport
       parentRoute: typeof AppRoute
     }
-    '/_app/badges': {
-      id: '/_app/badges'
-      path: '/badges'
-      fullPath: '/badges'
-      preLoaderRoute: typeof AppBadgesRouteImport
+    '/_app/new': {
+      id: '/_app/new'
+      path: '/new'
+      fullPath: '/new'
+      preLoaderRoute: typeof AppNewRouteImport
       parentRoute: typeof AppRoute
     }
-    '/_app/roadmap': {
-      id: '/_app/roadmap'
-      path: '/roadmap'
-      fullPath: '/roadmap'
-      preLoaderRoute: typeof AppRoadmapRouteImport
+    '/_app/settings': {
+      id: '/_app/settings'
+      path: '/settings'
+      fullPath: '/settings'
+      preLoaderRoute: typeof AppSettingsRouteImport
       parentRoute: typeof AppRoute
+    }
+    '/_app/paths/$pathId': {
+      id: '/_app/paths/$pathId'
+      path: '/paths/$pathId'
+      fullPath: '/paths/$pathId'
+      preLoaderRoute: typeof AppPathsPathIdRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/paths/$pathId/': {
+      id: '/_app/paths/$pathId/'
+      path: '/'
+      fullPath: '/paths/$pathId/'
+      preLoaderRoute: typeof AppPathsPathIdIndexRouteImport
+      parentRoute: typeof AppPathsPathIdRoute
+    }
+    '/_app/paths/$pathId/badges': {
+      id: '/_app/paths/$pathId/badges'
+      path: '/badges'
+      fullPath: '/paths/$pathId/badges'
+      preLoaderRoute: typeof AppPathsPathIdBadgesRouteImport
+      parentRoute: typeof AppPathsPathIdRoute
+    }
+    '/_app/paths/$pathId/intake': {
+      id: '/_app/paths/$pathId/intake'
+      path: '/intake'
+      fullPath: '/paths/$pathId/intake'
+      preLoaderRoute: typeof AppPathsPathIdIntakeRouteImport
+      parentRoute: typeof AppPathsPathIdRoute
+    }
+    '/_app/paths/$pathId/notes': {
+      id: '/_app/paths/$pathId/notes'
+      path: '/notes'
+      fullPath: '/paths/$pathId/notes'
+      preLoaderRoute: typeof AppPathsPathIdNotesRouteImport
+      parentRoute: typeof AppPathsPathIdRoute
+    }
+    '/_app/paths/$pathId/plan': {
+      id: '/_app/paths/$pathId/plan'
+      path: '/plan'
+      fullPath: '/paths/$pathId/plan'
+      preLoaderRoute: typeof AppPathsPathIdPlanRouteImport
+      parentRoute: typeof AppPathsPathIdRoute
+    }
+    '/_app/paths/$pathId/steps/$stepId': {
+      id: '/_app/paths/$pathId/steps/$stepId'
+      path: '/steps/$stepId'
+      fullPath: '/paths/$pathId/steps/$stepId'
+      preLoaderRoute: typeof AppPathsPathIdStepsStepIdRouteImport
+      parentRoute: typeof AppPathsPathIdRoute
     }
   }
 }
 
+interface AppPathsPathIdRouteChildren {
+  AppPathsPathIdBadgesRoute: typeof AppPathsPathIdBadgesRoute
+  AppPathsPathIdIntakeRoute: typeof AppPathsPathIdIntakeRoute
+  AppPathsPathIdNotesRoute: typeof AppPathsPathIdNotesRoute
+  AppPathsPathIdPlanRoute: typeof AppPathsPathIdPlanRoute
+  AppPathsPathIdIndexRoute: typeof AppPathsPathIdIndexRoute
+  AppPathsPathIdStepsStepIdRoute: typeof AppPathsPathIdStepsStepIdRoute
+}
+
+const AppPathsPathIdRouteChildren: AppPathsPathIdRouteChildren = {
+  AppPathsPathIdBadgesRoute: AppPathsPathIdBadgesRoute,
+  AppPathsPathIdIntakeRoute: AppPathsPathIdIntakeRoute,
+  AppPathsPathIdNotesRoute: AppPathsPathIdNotesRoute,
+  AppPathsPathIdPlanRoute: AppPathsPathIdPlanRoute,
+  AppPathsPathIdIndexRoute: AppPathsPathIdIndexRoute,
+  AppPathsPathIdStepsStepIdRoute: AppPathsPathIdStepsStepIdRoute,
+}
+
+const AppPathsPathIdRouteWithChildren = AppPathsPathIdRoute._addFileChildren(
+  AppPathsPathIdRouteChildren,
+)
+
 interface AppRouteChildren {
-  AppBadgesRoute: typeof AppBadgesRoute
-  AppRoadmapRoute: typeof AppRoadmapRoute
+  AppNewRoute: typeof AppNewRoute
+  AppSettingsRoute: typeof AppSettingsRoute
   AppIndexRoute: typeof AppIndexRoute
+  AppPathsPathIdRoute: typeof AppPathsPathIdRouteWithChildren
 }
 
 const AppRouteChildren: AppRouteChildren = {
-  AppBadgesRoute: AppBadgesRoute,
-  AppRoadmapRoute: AppRoadmapRoute,
+  AppNewRoute: AppNewRoute,
+  AppSettingsRoute: AppSettingsRoute,
   AppIndexRoute: AppIndexRoute,
+  AppPathsPathIdRoute: AppPathsPathIdRouteWithChildren,
 }
 
 const AppRouteWithChildren = AppRoute._addFileChildren(AppRouteChildren)
@@ -136,6 +320,7 @@ const AppRouteWithChildren = AppRoute._addFileChildren(AppRouteChildren)
 const rootRouteChildren: RootRouteChildren = {
   AppRoute: AppRouteWithChildren,
   LoginRoute: LoginRoute,
+  SignupRoute: SignupRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

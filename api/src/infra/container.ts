@@ -6,11 +6,19 @@ import type { Env } from "@/env";
 import type { AppAuth } from "@/infra/auth";
 import type { AppDatabase } from "@/infra/db/client";
 import { createLogger } from "@/core/logger";
+import { createFakeAiAdapter } from "@/infra/ai/fake-ai.adapter";
+import { createFakeUrlReachabilityAdapter } from "@/infra/ai/fake-url-reachability.adapter";
+import { createGeminiAiAdapter } from "@/infra/ai/gemini-ai.adapter";
+import { createHttpUrlReachabilityAdapter } from "@/infra/ai/http-url-reachability.adapter";
 import { createAuthAdapter } from "@/infra/auth";
 import { createDb } from "@/infra/db/client";
-import { createDrizzleCompletionRepository } from "@/infra/db/repositories/drizzle-completion.repository";
+import { createDrizzleAiQuotaRepository } from "@/infra/db/repositories/drizzle-ai-quota.repository";
+import { createDrizzleChapterSummaryRepository } from "@/infra/db/repositories/drizzle-chapter-summary.repository";
+import { createDrizzleIntakeRepository } from "@/infra/db/repositories/drizzle-intake.repository";
+import { createDrizzleNoteRepository } from "@/infra/db/repositories/drizzle-note.repository";
+import { createDrizzlePathRepository } from "@/infra/db/repositories/drizzle-path.repository";
+import { createDrizzleQuizRepository } from "@/infra/db/repositories/drizzle-quiz.repository";
 import { MemoryRateLimiterAdapter } from "@/infra/rate-limit/memory-rate-limiter";
-import { loadRoadmap } from "@/modules/progress/domain/roadmap";
 
 export interface Container extends PlatformDeps {
   db: AppDatabase;
@@ -41,11 +49,27 @@ export async function executeCloseSteps(
 }
 
 export function createContainer(env: Env): Container {
-  const roadmap = loadRoadmap(env.ROADMAP_PATH);
   const logger = createLogger(env);
   const { db, client, ping, close: closeDb } = createDb(env);
   const { auth: betterAuth, port: auth } = createAuthAdapter(env, db);
-  const completionRepository = createDrizzleCompletionRepository(db);
+  const pathRepository = createDrizzlePathRepository(db);
+  const noteRepository = createDrizzleNoteRepository(db);
+  const chapterSummaryRepository = createDrizzleChapterSummaryRepository(db);
+  const intakeRepository = createDrizzleIntakeRepository(db);
+  const quizRepository = createDrizzleQuizRepository(db);
+  const aiQuotaRepository = createDrizzleAiQuotaRepository(db);
+  const ai = env.AI_MODE === "fake"
+    ? createFakeAiAdapter()
+    : createGeminiAiAdapter({
+        apiKey: env.GOOGLE_GENERATIVE_AI_API_KEY,
+        model: env.AI_MODEL,
+      });
+  const urlReachability = env.AI_MODE === "fake"
+    ? createFakeUrlReachabilityAdapter()
+    : createHttpUrlReachabilityAdapter({
+        timeoutMs: env.URL_REACHABILITY_TIMEOUT_MS,
+        concurrency: env.URL_REACHABILITY_CONCURRENCY,
+      });
   let shuttingDown = false;
   let closePromise: Promise<void> | null = null;
 
@@ -61,8 +85,14 @@ export function createContainer(env: Env): Container {
     auth,
     rateLimiter,
     betterAuth,
-    roadmap,
-    completionRepository,
+    pathRepository,
+    noteRepository,
+    chapterSummaryRepository,
+    intakeRepository,
+    quizRepository,
+    aiQuotaRepository,
+    ai,
+    urlReachability,
     db,
     client,
     checkDb: ping,

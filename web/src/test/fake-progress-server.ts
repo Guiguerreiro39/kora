@@ -1,7 +1,22 @@
 import { HttpResponse, http } from "msw";
+import type { ChapterSummaryView } from "@/shared/api/generated/models/chapterSummaryView";
+import type { CompletionMethod } from "@/shared/api/generated/models/completionMethod";
 import type { CompletionResult } from "@/shared/api/generated/models/completionResult";
-import type { ProgressView } from "@/shared/api/generated/models/progressView";
-import { badgesFor, progressFixture } from "@/test/fixtures/progress.fixture";
+import type { DeletePathResult } from "@/shared/api/generated/models/deletePathResult";
+import type { PathListView } from "@/shared/api/generated/models/pathListView";
+import type { PathNotesView } from "@/shared/api/generated/models/pathNotesView";
+import type { PathProgressView } from "@/shared/api/generated/models/pathProgressView";
+import type { PathStatus } from "@/shared/api/generated/models/pathStatus";
+import type { ResourceView } from "@/shared/api/generated/models/resourceView";
+import type { StepDetailView } from "@/shared/api/generated/models/stepDetailView";
+import type { StepNote } from "@/shared/api/generated/models/stepNote";
+import type { StreakView } from "@/shared/api/generated/models/streakView";
+import {
+  badgesForChapters,
+  progressFixture,
+  withSequentialLockState,
+  zeroStreakFixture,
+} from "@/test/fixtures/progress.fixture";
 import { honoErrorResponse, server } from "@/test/msw-server";
 
 const BASES = [
@@ -12,33 +27,156 @@ const BASES = [
 ] as const;
 
 export interface FakeCall {
-  method: "PUT" | "DELETE";
+  method: "PUT" | "DELETE" | "POST";
   stepId: string;
-  body: { completedAt?: string } | null;
+  body: Record<string, unknown> | null;
+  resourceId?: string;
 }
 
-/** A tiny in-memory stand-in for the progress and completions API. */
-export function installFakeProgressServer(initial: ProgressView = progressFixture) {
-  const completed = new Map<string, string>();
-  for (const phase of initial.phases) {
-    for (const step of phase.steps) {
-      if (step.completedAt) completed.set(step.id, step.completedAt);
+export interface FakePathLifecycleCall {
+  method: "PATCH" | "DELETE";
+  pathId: string;
+  body: { status?: PathStatus } | null;
+}
+
+export interface FakeNoteCall {
+  stepId: string;
+  contentMarkdown: string;
+}
+
+export interface FakeChapterSummaryCall {
+  method: "GET" | "POST";
+  chapterId: string;
+  regenerate?: boolean;
+}
+
+interface StoredCompletion {
+  completedAt: string;
+  method: CompletionMethod;
+}
+
+function isValidHttpsUrl(value: string): boolean {
+  try {
+    const parsed = new URL(value);
+    return parsed.protocol === "https:" && parsed.hostname.length > 0;
+  } catch {
+    return false;
+  }
+}
+
+function extractDomain(url: string): string {
+  try {
+    return new URL(url).hostname;
+  } catch {
+    return url;
+  }
+}
+
+/** Stateful in-memory MSW stand-in for Kora's multi-Path, Step, Resource, Lifecycle, and Completion APIs. */
+export function installFakeProgressServer(
+  initial: PathProgressView | readonly PathProgressView[] = [progressFixture],
+) {
+  const initialPaths: PathProgressView[] = (
+    Array.isArray(initial) ? [...initial] : [initial as PathProgressView]
+  ).map((entry) => ({
+    ...entry,
+    path: { ...entry.path },
+  }));
+  const completed = new Map<string, StoredCompletion>();
+  const resourcesByStep = new Map<string, ResourceView[]>();
+  const stepToPathId = new Map<string, string>();
+  const notesByStep = new Map<string, StepNote>();
+  const noteCalls: FakeNoteCall[] = [];
+  const summariesByChapter = new Map<string, ChapterSummaryView>();
+  const summaryCalls: FakeChapterSummaryCall[] = [];
+  let summaryQuotaLimit: number | null = null;
+  let summaryQuotaUsed = 0;
+  let summaryCounter = 1;
+  let noteFailuresRemaining = 0;
+  let resourceCounter = 1;
+
+  for (const pathView of initialPaths) {
+    for (const chapter of pathView.chapters) {
+      if (chapter.summaryGeneratedAt) {
+        summariesByChapter.set(chapter.id, {
+          chapterId: chapter.id,
+          summaryMarkdown: `## ${chapter.title}\n\nCached revision sheet for **${chapter.title}**.`,
+          summaryGeneratedAt: chapter.summaryGeneratedAt,
+        });
+      }
+      for (const step of chapter.steps) {
+        stepToPathId.set(step.id, pathView.path.id);
+        resourcesByStep.set(
+          step.id,
+          step.resources.map((res) => ({ ...res })),
+        );
+        if (step.completedAt) {
+          completed.set(step.id, {
+            completedAt: step.completedAt,
+            method:
+              step.completionMethod ?? (step.completionMode === "quiz" ? "override" : "manual"),
+          });
+        }
+      }
     }
   }
-  const knownIds = new Set(initial.phases.flatMap((phase) => phase.steps.map((step) => step.id)));
-  const calls: FakeCall[] = [];
-  const failures: Array<{ method: FakeCall["method"]; stepId?: string }> = [];
-  const gates: Array<{ method: FakeCall["method"]; wait: Promise<void>; afterApply: boolean }> = [];
 
-  function streakOf(allSteps: ProgressView["phases"][number]["steps"]) {
-    const base = initial.streak;
+  const calls: FakeCall[] = [];
+  const lifecycleCalls: FakePathLifecycleCall[] = [];
+  const failures: Array<{ method: FakeCall["method"]; stepId?: string }> = [];
+  const lifecycleFailures: Array<{ method: FakePathLifecycleCall["method"]; pathId?: string }> = [];
+  const gates: Array<{ method: FakeCall["method"]; wait: Promise<void>; afterApply: boolean }> = [];
+  let deletedCompletedPath = false;
+
+  const initialStreakTemplate = initialPaths[0]?.streak ?? zeroStreakFixture;
+
+  function baseStreak(): StreakView {
+    return initialStreakTemplate;
+  }
+
+  function deriveGlobalStreak(): StreakView {
+    const base = baseStreak();
     const thisWeek = base.weeks[base.weeks.length - 1];
     if (!thisWeek) return base;
+
+    if (deletedCompletedPath) {
+      const timestamps = [...completed.values()].map((entry) => entry.completedAt);
+      const weeks = base.weeks.map((week, index) => {
+        const start = `${week.weekStart}T00:00:00.000Z`;
+        const nextWeek = base.weeks[index + 1];
+        const end = nextWeek ? `${nextWeek.weekStart}T00:00:00.000Z` : base.weekClosesAt;
+        const counted = timestamps.some((at) => at >= start && at < end);
+        return { ...week, counted };
+      });
+      const thisWeekCounted = weeks[weeks.length - 1]?.counted ?? false;
+      let current = 0;
+      const startIndex = thisWeekCounted ? weeks.length - 1 : weeks.length - 2;
+      for (let i = startIndex; i >= 0 && weeks[i]?.counted; i -= 1) {
+        current += 1;
+      }
+      let longest = 0;
+      let run = 0;
+      for (const week of weeks) {
+        if (week.counted) {
+          run += 1;
+          if (run > longest) longest = run;
+        } else {
+          run = 0;
+        }
+      }
+      return {
+        ...base,
+        current,
+        longest,
+        thisWeekCounted,
+        weeks,
+      };
+    }
+
     const thisWeekStart = `${thisWeek.weekStart}T00:00:00.000Z`;
-    const countedThisWeek = allSteps.some((step) => {
-      const at = step.completedAt;
-      return at !== null && at >= thisWeekStart && at < base.weekClosesAt;
-    });
+    const countedThisWeek = [...completed.values()].some(
+      (entry) => entry.completedAt >= thisWeekStart && entry.completedAt < base.weekClosesAt,
+    );
     if (countedThisWeek === base.thisWeekCounted) {
       return {
         ...base,
@@ -47,7 +185,7 @@ export function installFakeProgressServer(initial: ProgressView = progressFixtur
         ),
       };
     }
-    const current = countedThisWeek ? base.current + 1 : base.current;
+    const current = countedThisWeek ? base.current + 1 : Math.max(0, base.current - 1);
     return {
       ...base,
       current,
@@ -59,42 +197,252 @@ export function installFakeProgressServer(initial: ProgressView = progressFixtur
     };
   }
 
-  function view(): ProgressView {
-    let current: ProgressView["current"] = null;
-    const phases = initial.phases.map((phase) => {
-      const steps = phase.steps.map((step) => ({
-        ...step,
-        completedAt: completed.get(step.id) ?? null,
-      }));
+  function computeLearnerTotals() {
+    let xp = 0;
+    let activePathCount = 0;
+    let archivedPathCount = 0;
+    for (const pathView of initialPaths) {
+      if (pathView.path.status === "active") {
+        activePathCount += 1;
+      } else {
+        archivedPathCount += 1;
+      }
+      for (const chapter of pathView.chapters) {
+        for (const step of chapter.steps) {
+          if (completed.has(step.id)) {
+            xp += step.xp;
+          }
+        }
+      }
+    }
+    return { xp, activePathCount, archivedPathCount };
+  }
+
+  function viewFor(pathId: string): PathProgressView | null {
+    const template = initialPaths.find((p) => p.path.id === pathId);
+    if (!template) return null;
+
+    let current: PathProgressView["current"] = null;
+    const chapters = template.chapters.map((chapter) => {
+      const steps = chapter.steps.map((step) => {
+        const entry = completed.get(step.id) ?? null;
+        return {
+          ...step,
+          resources: (resourcesByStep.get(step.id) ?? []).map((r) => ({ ...r })),
+          completedAt: entry?.completedAt ?? null,
+          completionMethod: entry?.method ?? null,
+        };
+      });
       if (current === null) {
         const next = steps.find((step) => step.completedAt === null);
-        if (next) current = { phaseId: phase.id, stepId: next.id };
+        if (next) {
+          current = { chapterId: chapter.id, stepId: next.id };
+        }
       }
-      return { ...phase, steps, done: steps.filter((step) => step.completedAt).length };
+      const summary = summariesByChapter.get(chapter.id);
+      return {
+        ...chapter,
+        steps,
+        done: steps.filter((step) => step.completedAt !== null).length,
+        summaryGeneratedAt: summary?.summaryGeneratedAt ?? chapter.summaryGeneratedAt ?? null,
+      };
     });
-    const allSteps = phases.flatMap((phase) => phase.steps);
+
+    const hydratedChapters = withSequentialLockState(
+      chapters.map((chapter) => ({
+        ...chapter,
+        isCurrent: chapter.id === current?.chapterId,
+      })),
+    );
+    const allSteps = hydratedChapters.flatMap((chapter) => chapter.steps);
+
     return {
-      ...initial,
-      phases: phases.map((phase) => ({ ...phase, isCurrent: phase.id === current?.phaseId })),
+      ...template,
+      chapters: hydratedChapters,
       totals: {
-        ...initial.totals,
-        done: allSteps.filter((step) => step.completedAt).length,
         xp: allSteps.reduce((sum, step) => sum + (step.completedAt ? step.xp : 0), 0),
+        xpTotal: allSteps.reduce((sum, step) => sum + step.xp, 0),
+        done: allSteps.filter((step) => step.completedAt !== null).length,
+        total: allSteps.length,
       },
+      learnerTotals: computeLearnerTotals(),
       current,
-      streak: streakOf(allSteps),
-      badges: badgesFor(phases, initial.badges),
+      streak: deriveGlobalStreak(),
+      badges: badgesForChapters(hydratedChapters),
     };
   }
 
-  function newlyEarned(before: ProgressView, after: ProgressView): string[] {
-    const had = new Set(before.badges.filter((badge) => badge.earnedAt).map((badge) => badge.id));
-    return after.badges.filter((badge) => badge.earnedAt && !had.has(badge.id)).map((b) => b.id);
+  function stepDetailFor(pathId: string, stepId: string): StepDetailView | null {
+    const pathView = viewFor(pathId);
+    if (!pathView) return null;
+
+    const flat = pathView.chapters.flatMap((chapter) =>
+      chapter.steps.map((step) => ({ chapter, step })),
+    );
+    const idx = flat.findIndex((item) => item.step.id === stepId);
+    if (idx < 0) return null;
+
+    const target = flat[idx];
+    if (!target) return null;
+
+    const toNav = (item: (typeof flat)[number] | undefined) =>
+      item
+        ? {
+            id: item.step.id,
+            number: item.step.number,
+            chapterNumber: item.chapter.number,
+            title: item.step.title,
+          }
+        : null;
+
+    return {
+      path: pathView.path,
+      chapter: {
+        id: target.chapter.id,
+        number: target.chapter.number,
+        totalChapters: pathView.chapters.length,
+        title: target.chapter.title,
+        description: target.chapter.description,
+        done: target.chapter.done,
+        total: target.chapter.total,
+      },
+      step: target.step,
+      previousStep: toNav(flat[idx - 1]),
+      nextStep: toNav(flat[idx + 1]),
+    };
   }
 
-  async function handle(method: FakeCall["method"], request: Request, stepId: string) {
+  function findChapterContext(chapterId: string) {
+    for (const pathView of initialPaths) {
+      const chapter = pathView.chapters.find((c) => c.id === chapterId);
+      if (chapter) {
+        return { pathView, chapter };
+      }
+    }
+    return null;
+  }
+
+  function buildFakeChapterSummaryMarkdown(chapterId: string): string {
+    const context = findChapterContext(chapterId);
+    if (!context) return "";
+    const { pathView, chapter } = context;
+    const stepLines = chapter.steps.map(
+      (step, idx) =>
+        `- **Step ${idx + 1}: ${step.title}** — ${step.studyBriefMarkdown.split("\n")[0] ?? ""}`,
+    );
+    const noteLines = chapter.steps.flatMap((step) => {
+      const note = notesByStep.get(step.id);
+      const trimmed = note?.contentMarkdown.trim() ?? "";
+      return trimmed ? [`- **${step.title}**: ${trimmed}`] : [];
+    });
+
+    const sections = [
+      `## ${chapter.title}`,
+      `Synthesized from ${chapter.steps.length} ${chapter.steps.length === 1 ? "Step" : "Steps"} in **${pathView.path.title}**.`,
+      ["### Key Takeaways", ...stepLines].join("\n"),
+      ["### Mental Models", `- Connect every Step in **${chapter.title}** before moving on.`].join(
+        "\n",
+      ),
+      ...(noteLines.length > 0 ? [["### From Your Notes", ...noteLines].join("\n")] : []),
+      ["### Common Pitfalls", `- Skipping edge cases across **${chapter.title}**.`].join("\n"),
+    ];
+    return sections.join("\n\n");
+  }
+
+  function createSseStreamResponse(frames: Array<{ event: string; data: unknown }>) {
+    const encoder = new TextEncoder();
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        for (const frame of frames) {
+          controller.enqueue(
+            encoder.encode(`event: ${frame.event}\ndata: ${JSON.stringify(frame.data)}\n\n`),
+          );
+        }
+        controller.close();
+      },
+    });
+    return new Response(stream, {
+      status: 200,
+      headers: {
+        "content-type": "text/event-stream; charset=utf-8",
+      },
+    });
+  }
+
+  function pathNotesFor(pathId: string): PathNotesView | null {
+    const template = initialPaths.find((p) => p.path.id === pathId);
+    if (!template) return null;
+
+    const chapters = template.chapters
+      .map((chapter) => ({
+        id: chapter.id,
+        number: chapter.number,
+        orderIndex: chapter.orderIndex,
+        title: chapter.title,
+        notes: chapter.steps.flatMap((step) => {
+          const note = notesByStep.get(step.id);
+          return note
+            ? [
+                {
+                  stepId: step.id,
+                  stepNumber: step.number,
+                  stepOrderIndex: step.orderIndex,
+                  stepTitle: step.title,
+                  contentMarkdown: note.contentMarkdown,
+                  updatedAt: note.updatedAt,
+                },
+              ]
+            : [];
+        }),
+      }))
+      .filter((chapter) => chapter.notes.length > 0);
+
+    return {
+      path: { id: template.path.id, title: template.path.title },
+      totalNotes: chapters.reduce((sum, chapter) => sum + chapter.notes.length, 0),
+      chapters,
+    };
+  }
+
+  function listView(statusFilter: string | null = "active"): PathListView {
+    const effective = statusFilter ?? "active";
+    const views = initialPaths
+      .map((p) => viewFor(p.path.id))
+      .filter((v): v is PathProgressView => v !== null);
+    const filtered = effective === "all" ? views : views.filter((v) => v.path.status === effective);
+
+    return {
+      paths: filtered.map((v) => {
+        const currentStep = v.current
+          ? (v.chapters.flatMap((c) => c.steps).find((s) => s.id === v.current?.stepId)?.title ??
+            null)
+          : null;
+        return {
+          ...v.path,
+          done: v.totals.done,
+          total: v.totals.total,
+          xp: v.totals.xp,
+          xpTotal: v.totals.xpTotal,
+          chapterCount: v.chapters.length,
+          currentStepTitle: currentStep,
+        };
+      }),
+      totals: computeLearnerTotals(),
+      streak: deriveGlobalStreak(),
+    };
+  }
+
+  function newlyEarned(before: PathProgressView, after: PathProgressView): string[] {
+    const had = new Set(before.badges.filter((badge) => badge.earnedAt).map((badge) => badge.id));
+    return after.badges
+      .filter((badge) => badge.earnedAt && !had.has(badge.id))
+      .map((badge) => badge.id);
+  }
+
+  async function handleCompletion(method: "PUT" | "DELETE", request: Request, stepId: string) {
     const text = await request.text();
-    calls.push({ method, stepId, body: text ? JSON.parse(text) : null });
+    const parsedBody = text ? (JSON.parse(text) as Record<string, unknown>) : null;
+    calls.push({ method, stepId, body: parsedBody });
     const gateIndex = gates.findIndex((entry) => entry.method === method);
     const gate = gateIndex >= 0 ? gates.splice(gateIndex, 1)[0] : undefined;
     if (gate && !gate.afterApply) await gate.wait;
@@ -105,46 +453,388 @@ export function installFakeProgressServer(initial: ProgressView = progressFixtur
       failures.splice(failure, 1);
       return honoErrorResponse(500, "INTERNAL", "boom");
     }
-    if (!knownIds.has(stepId)) return honoErrorResponse(404, "NOT_FOUND", "Unknown step");
-    const before = view();
+    const pathId = stepToPathId.get(stepId);
+    if (!pathId) return honoErrorResponse(404, "NOT_FOUND", "Unknown step");
+    const before = viewFor(pathId);
+    if (!before) return honoErrorResponse(404, "NOT_FOUND", "Unknown path");
+
+    const stepView = before.chapters
+      .flatMap((chapter) => chapter.steps)
+      .find((entry) => entry.id === stepId);
+    if (!stepView) return honoErrorResponse(404, "NOT_FOUND", "Unknown step");
+
     if (method === "PUT") {
-      const requested = (text ? JSON.parse(text) : {}).completedAt as string | undefined;
-      if (requested || !completed.has(stepId)) {
-        completed.set(stepId, requested ?? new Date().toISOString());
+      if (stepView.lockState === "locked") {
+        return honoErrorResponse(409, "STEP_LOCKED", "Step is locked");
+      }
+      const override = parsedBody?.override === true;
+      if (stepView.completionMode === "quiz" && !override) {
+        return honoErrorResponse(422, "QUIZ_REQUIRED", "Quiz Step requires override");
+      }
+      const requested = parsedBody?.completedAt as string | undefined;
+      const existing = completed.get(stepId);
+      const nextMethod: CompletionMethod =
+        stepView.completionMode === "quiz" ? "override" : "manual";
+      if (existing?.method === "quiz") {
+        if (requested) {
+          return honoErrorResponse(409, "STICKY_QUIZ_COMPLETION", "Quiz completion is sticky");
+        }
+      } else if (requested || !existing) {
+        completed.set(stepId, {
+          completedAt: requested ?? new Date().toISOString(),
+          method: nextMethod,
+        });
       }
     } else {
+      const existing = completed.get(stepId);
+      if (existing?.method === "quiz") {
+        return honoErrorResponse(409, "STICKY_QUIZ_COMPLETION", "Quiz completion is sticky");
+      }
       completed.delete(stepId);
     }
-    const after = view();
+
+    const after = viewFor(pathId);
+    if (!after) return honoErrorResponse(404, "NOT_FOUND", "Unknown path");
+
     const result: CompletionResult = {
       view: after,
       xpDelta: after.totals.xp - before.totals.xp,
       newlyEarnedBadgeIds: newlyEarned(before, after),
-      streakChanged: false,
+      streakChanged:
+        after.streak.current !== before.streak.current ||
+        after.streak.thisWeekCounted !== before.streak.thisWeekCounted,
     };
     if (gate?.afterApply) await gate.wait;
     return HttpResponse.json(result);
   }
 
+  async function handlePatchPath(request: Request, pathId: string) {
+    const text = await request.text();
+    const parsed = (text ? JSON.parse(text) : {}) as { status?: PathStatus };
+    lifecycleCalls.push({ method: "PATCH", pathId, body: parsed });
+
+    const failureIdx = lifecycleFailures.findIndex(
+      (entry) =>
+        entry.method === "PATCH" && (entry.pathId === undefined || entry.pathId === pathId),
+    );
+    if (failureIdx >= 0) {
+      lifecycleFailures.splice(failureIdx, 1);
+      return honoErrorResponse(500, "INTERNAL", "Could not update Path");
+    }
+
+    if (parsed.status !== "active" && parsed.status !== "archived") {
+      return honoErrorResponse(422, "VALIDATION_ERROR", "At least one field must be provided");
+    }
+
+    const found = initialPaths.find((p) => p.path.id === pathId);
+    if (!found) {
+      return honoErrorResponse(404, "NOT_FOUND", "Unknown path");
+    }
+
+    found.path = {
+      ...found.path,
+      status: parsed.status,
+      updatedAt: new Date().toISOString(),
+    };
+
+    const updated = viewFor(pathId);
+    if (!updated) {
+      return honoErrorResponse(404, "NOT_FOUND", "Unknown path");
+    }
+    return HttpResponse.json(updated);
+  }
+
+  async function handleDeletePath(pathId: string) {
+    lifecycleCalls.push({ method: "DELETE", pathId, body: null });
+
+    const failureIdx = lifecycleFailures.findIndex(
+      (entry) =>
+        entry.method === "DELETE" && (entry.pathId === undefined || entry.pathId === pathId),
+    );
+    if (failureIdx >= 0) {
+      lifecycleFailures.splice(failureIdx, 1);
+      return honoErrorResponse(500, "INTERNAL", "Could not delete Path");
+    }
+
+    const index = initialPaths.findIndex((p) => p.path.id === pathId);
+    if (index < 0) {
+      return honoErrorResponse(404, "NOT_FOUND", "Unknown path");
+    }
+
+    const [removed] = initialPaths.splice(index, 1);
+    if (removed) {
+      for (const chapter of removed.chapters) {
+        for (const step of chapter.steps) {
+          if (completed.delete(step.id)) {
+            deletedCompletedPath = true;
+          }
+          stepToPathId.delete(step.id);
+        }
+      }
+    }
+
+    const result: DeletePathResult = {
+      deletedPathId: pathId,
+      totals: computeLearnerTotals(),
+      streak: deriveGlobalStreak(),
+    };
+    return HttpResponse.json(result);
+  }
+
+  /** Mirrors the API recording a sticky `quiz` Completion when a Quiz Attempt first passes. */
+  function recordQuizCompletion(pathId: string, stepId: string): CompletionResult | null {
+    const before = viewFor(pathId);
+    if (!before || completed.has(stepId)) return null;
+    completed.set(stepId, { completedAt: new Date().toISOString(), method: "quiz" });
+    const after = viewFor(pathId);
+    if (!after) return null;
+    return {
+      view: after,
+      xpDelta: after.totals.xp - before.totals.xp,
+      newlyEarnedBadgeIds: newlyEarned(before, after),
+      streakChanged:
+        before.streak.current !== after.streak.current ||
+        before.streak.thisWeekCounted !== after.streak.thisWeekCounted,
+    };
+  }
+
   server.use(
     ...BASES.flatMap((base) => [
-      http.get(`${base}/api/v1/progress`, () => HttpResponse.json(view())),
+      http.get(`${base}/api/v1/intakes`, () => {
+        return HttpResponse.json({ intakes: [] });
+      }),
+      http.get(`${base}/api/v1/paths`, ({ request }) => {
+        const url = new URL(request.url, "http://localhost:9999");
+        return HttpResponse.json(listView(url.searchParams.get("status")));
+      }),
+      http.get(`${base}/api/v1/paths/:pathId`, ({ params }) => {
+        const found = viewFor(String(params.pathId));
+        if (!found) {
+          return honoErrorResponse(404, "NOT_FOUND", "Unknown path");
+        }
+        return HttpResponse.json(found);
+      }),
+      http.patch(`${base}/api/v1/paths/:pathId`, ({ request, params }) =>
+        handlePatchPath(request, String(params.pathId)),
+      ),
+      http.delete(`${base}/api/v1/paths/:pathId`, ({ params }) =>
+        handleDeletePath(String(params.pathId)),
+      ),
+      http.get(`${base}/api/v1/paths/:pathId/steps/:stepId`, ({ params }) => {
+        const found = stepDetailFor(String(params.pathId), String(params.stepId));
+        if (!found) {
+          return honoErrorResponse(404, "NOT_FOUND", "Unknown step");
+        }
+        return HttpResponse.json(found);
+      }),
+      http.post(`${base}/api/v1/steps/:stepId/resources`, async ({ request, params }) => {
+        const stepId = String(params.stepId);
+        const text = await request.text();
+        const body = text ? (JSON.parse(text) as Record<string, unknown>) : {};
+        calls.push({ method: "POST", stepId, body });
+
+        if (!stepToPathId.has(stepId)) {
+          return honoErrorResponse(404, "NOT_FOUND", "Unknown step");
+        }
+        const title = typeof body.title === "string" ? body.title.trim() : "";
+        const url = typeof body.url === "string" ? body.url.trim() : "";
+        const kind =
+          typeof body.kind === "string" && body.kind.trim() ? body.kind.trim() : "article";
+
+        if (!title || !isValidHttpsUrl(url)) {
+          return honoErrorResponse(
+            422,
+            "VALIDATION_ERROR",
+            !title ? "Title is required" : "URL must be a valid https:// address",
+          );
+        }
+
+        const list = resourcesByStep.get(stepId) ?? [];
+        const maxOrder = list.reduce((max, item) => Math.max(max, item.orderIndex), -1);
+        const created: ResourceView = {
+          id: `custom-res-${resourceCounter++}`,
+          orderIndex: maxOrder + 1,
+          title,
+          url,
+          kind,
+          domain: extractDomain(url),
+        };
+        list.push(created);
+        resourcesByStep.set(stepId, list);
+        return HttpResponse.json(created, { status: 201 });
+      }),
+      http.delete(`${base}/api/v1/steps/:stepId/resources/:resourceId`, ({ params }) => {
+        const stepId = String(params.stepId);
+        const resourceId = String(params.resourceId);
+        calls.push({ method: "DELETE", stepId, resourceId, body: null });
+
+        const list = resourcesByStep.get(stepId);
+        if (!list) {
+          return honoErrorResponse(404, "NOT_FOUND", "Unknown step");
+        }
+        const idx = list.findIndex((item) => item.id === resourceId);
+        if (idx < 0) {
+          return honoErrorResponse(404, "NOT_FOUND", "Unknown resource");
+        }
+        list.splice(idx, 1);
+        return HttpResponse.json({ id: resourceId, deleted: true });
+      }),
+      http.get(`${base}/api/v1/steps/:stepId/note`, ({ params }) => {
+        const stepId = String(params.stepId);
+        if (!stepToPathId.has(stepId)) {
+          return honoErrorResponse(404, "NOT_FOUND", "Unknown step");
+        }
+        return HttpResponse.json({ stepId, note: notesByStep.get(stepId) ?? null });
+      }),
+      http.put(`${base}/api/v1/steps/:stepId/note`, async ({ request, params }) => {
+        const stepId = String(params.stepId);
+        const body = (await request.json()) as { contentMarkdown?: string };
+        const contentMarkdown = body.contentMarkdown ?? "";
+        noteCalls.push({ stepId, contentMarkdown });
+
+        if (noteFailuresRemaining > 0) {
+          noteFailuresRemaining -= 1;
+          return honoErrorResponse(500, "INTERNAL", "Could not save Note");
+        }
+        if (!stepToPathId.has(stepId)) {
+          return honoErrorResponse(404, "NOT_FOUND", "Unknown step");
+        }
+        if (contentMarkdown.trim().length === 0) {
+          notesByStep.delete(stepId);
+          return HttpResponse.json({ stepId, note: null });
+        }
+        const note: StepNote = { contentMarkdown, updatedAt: new Date().toISOString() };
+        notesByStep.set(stepId, note);
+        return HttpResponse.json({ stepId, note });
+      }),
+      http.get(`${base}/api/v1/paths/:pathId/notes`, ({ params }) => {
+        const found = pathNotesFor(String(params.pathId));
+        if (!found) {
+          return honoErrorResponse(404, "NOT_FOUND", "Unknown path");
+        }
+        return HttpResponse.json(found);
+      }),
+      http.get(`${base}/api/v1/chapters/:chapterId/summary`, ({ params }) => {
+        const chapterId = String(params.chapterId);
+        summaryCalls.push({ method: "GET", chapterId });
+        if (!findChapterContext(chapterId)) {
+          return honoErrorResponse(404, "NOT_FOUND", "Chapter not found");
+        }
+        const existing = summariesByChapter.get(chapterId);
+        return HttpResponse.json(
+          existing ?? {
+            chapterId,
+            summaryMarkdown: null,
+            summaryGeneratedAt: null,
+          },
+        );
+      }),
+      http.post(`${base}/api/v1/chapters/:chapterId/summary`, async ({ request, params }) => {
+        const chapterId = String(params.chapterId);
+        const text = await request.text();
+        const body = text ? (JSON.parse(text) as { regenerate?: boolean }) : {};
+        const regenerate = body.regenerate === true;
+        summaryCalls.push({ method: "POST", chapterId, regenerate });
+
+        if (!findChapterContext(chapterId)) {
+          return honoErrorResponse(404, "NOT_FOUND", "Chapter not found");
+        }
+
+        const existing = summariesByChapter.get(chapterId);
+        if (existing?.summaryMarkdown && !regenerate) {
+          return createSseStreamResponse([
+            { event: "chunk", data: { delta: existing.summaryMarkdown } },
+            { event: "done", data: { summary: existing, cached: true } },
+          ]);
+        }
+
+        if (summaryQuotaLimit !== null && summaryQuotaUsed >= summaryQuotaLimit) {
+          const resetAt = "2026-12-05T00:00:00.000Z";
+          return honoErrorResponse(
+            429,
+            "AI_QUOTA_EXCEEDED",
+            `AI quota reached for Chapter Summaries (${summaryQuotaUsed}/${summaryQuotaLimit} in the last 1440 minutes). Try again after ${resetAt}.`,
+            {
+              operation: "chapter_summary",
+              label: "Chapter Summaries",
+              used: summaryQuotaUsed,
+              limit: summaryQuotaLimit,
+              remaining: 0,
+              windowMinutes: 1440,
+              resetAt,
+              retryAfterSeconds: 3600,
+            },
+          );
+        }
+
+        summaryQuotaUsed += 1;
+        const markdown = buildFakeChapterSummaryMarkdown(chapterId);
+        const generatedAt = new Date(Date.UTC(2026, 11, 4, 12, 0, summaryCounter++)).toISOString();
+        const saved: ChapterSummaryView = {
+          chapterId,
+          summaryMarkdown: markdown,
+          summaryGeneratedAt: generatedAt,
+        };
+        summariesByChapter.set(chapterId, saved);
+
+        const midpoint = Math.max(1, Math.floor(markdown.length / 2));
+        return createSseStreamResponse([
+          { event: "chunk", data: { delta: markdown.slice(0, midpoint) } },
+          { event: "chunk", data: { delta: markdown.slice(midpoint) } },
+          { event: "done", data: { summary: saved, cached: false } },
+        ]);
+      }),
       http.put(`${base}/api/v1/completions/:stepId`, ({ request, params }) =>
-        handle("PUT", request, String(params.stepId)),
+        handleCompletion("PUT", request, String(params.stepId)),
       ),
       http.delete(`${base}/api/v1/completions/:stepId`, ({ request, params }) =>
-        handle("DELETE", request, String(params.stepId)),
+        handleCompletion("DELETE", request, String(params.stepId)),
       ),
     ]),
   );
 
   return {
     calls,
-    view,
+    lifecycleCalls,
+    noteCalls,
+    summaryCalls,
+    seedChapterSummary(
+      chapterId: string,
+      summaryMarkdown: string,
+      summaryGeneratedAt = "2026-11-20T12:00:00.000Z",
+    ) {
+      summariesByChapter.set(chapterId, { chapterId, summaryMarkdown, summaryGeneratedAt });
+    },
+    setSummaryQuotaLimit(limit: number | null) {
+      summaryQuotaLimit = limit;
+    },
+    seedNote(stepId: string, contentMarkdown: string) {
+      notesByStep.set(stepId, { contentMarkdown, updatedAt: new Date().toISOString() });
+    },
+    noteFor(stepId: string) {
+      return notesByStep.get(stepId) ?? null;
+    },
+    failNextNoteSave(times = 1) {
+      noteFailuresRemaining += times;
+    },
+    view(pathId: string = initialPaths[0]?.path.id ?? "path-appsec") {
+      const found = viewFor(pathId);
+      if (!found) {
+        throw new Error(`Unknown pathId ${pathId}`);
+      }
+      return found;
+    },
+    stepDetail(pathId: string, stepId: string) {
+      return stepDetailFor(pathId, stepId);
+    },
+    recordQuizCompletion,
+    listView,
     failNext(method: FakeCall["method"], stepId?: string) {
       failures.push({ method, stepId });
     },
-    /** Hold the next request before the server applies it, or (afterApply) hold only its response. */
+    failNextLifecycle(method: FakePathLifecycleCall["method"], pathId?: string) {
+      lifecycleFailures.push({ method, pathId });
+    },
     holdNext(method: FakeCall["method"], options: { afterApply?: boolean } = {}) {
       let release!: () => void;
       const wait = new Promise<void>((resolve) => {

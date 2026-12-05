@@ -24,7 +24,7 @@ describe("parseEnv", () => {
     });
 
     expect(env.NODE_ENV).toBe("test");
-    expect(env.APP_NAME).toBe("Security Path");
+    expect(env.APP_NAME).toBe("Kora");
     expect(env.DATABASE_URL).toBe(":memory:");
     expect(env.LOG_LEVEL).toBe("silent");
     expect(env.PORT).toBe(9999);
@@ -234,26 +234,25 @@ describe("parseEnv", () => {
     expect(() => parseEnv({ NODE_ENV: "test", SHUTDOWN_DRAIN_DELAY_MS: "abc" })).toThrow(EnvValidationError);
   });
 
-  it("defaults ROADMAP_PATH to ./roadmap.json and accepts an override", () => {
-    expect(parseEnv({ NODE_ENV: "test" }).ROADMAP_PATH).toBe("./roadmap.json");
-    expect(parseEnv({ NODE_ENV: "test", ROADMAP_PATH: "/tmp/x.json" }).ROADMAP_PATH).toBe("/tmp/x.json");
-  });
-
-  it("validates optional LEARNER_EMAIL and LEARNER_PASSWORD keys", () => {
+  it("validates optional SEED_LEARNER_EMAIL alongside LEARNER_EMAIL and LEARNER_PASSWORD keys", () => {
     const omitted = parseEnv({
       NODE_ENV: "test",
       LEARNER_EMAIL: undefined,
+      SEED_LEARNER_EMAIL: undefined,
       LEARNER_PASSWORD: undefined,
     });
     expect(omitted.LEARNER_EMAIL).toBeUndefined();
+    expect(omitted.SEED_LEARNER_EMAIL).toBeUndefined();
     expect(omitted.LEARNER_PASSWORD).toBeUndefined();
 
     const configured = parseEnv({
       NODE_ENV: "test",
       LEARNER_EMAIL: "  learner@example.com  ",
+      SEED_LEARNER_EMAIL: "  founder@example.com  ",
       LEARNER_PASSWORD: " twelve-char ",
     });
     expect(configured.LEARNER_EMAIL).toBe("learner@example.com");
+    expect(configured.SEED_LEARNER_EMAIL).toBe("founder@example.com");
     expect(configured.LEARNER_PASSWORD).toBe(" twelve-char ");
 
     expect(() => parseEnv({
@@ -267,6 +266,47 @@ describe("parseEnv", () => {
       LEARNER_EMAIL: "not-an-email",
       LEARNER_PASSWORD: "valid-password-12",
     })).toThrow(EnvValidationError);
+
+    expect(() => parseEnv({
+      NODE_ENV: "test",
+      SEED_LEARNER_EMAIL: "not-an-email",
+    })).toThrow(EnvValidationError);
+  });
+
+  it("validates optional INVITE_CODE key", () => {
+    expect(parseEnv({ NODE_ENV: "test", INVITE_CODE: undefined }).INVITE_CODE).toBeUndefined();
+    expect(parseEnv({ NODE_ENV: "test", INVITE_CODE: "" }).INVITE_CODE).toBeUndefined();
+    expect(parseEnv({ NODE_ENV: "test", INVITE_CODE: "   " }).INVITE_CODE).toBeUndefined();
+    expect(parseEnv({ NODE_ENV: "test", INVITE_CODE: "  early-kora-2026  " }).INVITE_CODE).toBe("early-kora-2026");
+  });
+
+  it("parses AI provider, model, mode, reachability, and quota defaults and blocks AI_MODE=fake in production", () => {
+    const testEnv = parseEnv({ NODE_ENV: "test" });
+    expect(testEnv.AI_PROVIDER).toBe("google");
+    expect(testEnv.AI_MODEL).toBe("gemini-2.5-flash");
+    expect(testEnv.AI_MODE).toBe("fake");
+    expect(testEnv.GOOGLE_GENERATIVE_AI_API_KEY).toBeUndefined();
+    expect(testEnv.URL_REACHABILITY_TIMEOUT_MS).toBe(4000);
+    expect(testEnv.URL_REACHABILITY_CONCURRENCY).toBe(6);
+    expect(testEnv.AI_QUOTA_WINDOW_MINUTES).toBe(1440);
+    expect(testEnv.AI_QUOTA_INTAKE_CHAT_LIMIT).toBe(40);
+    expect(testEnv.AI_QUOTA_DRAFT_PATH_LIMIT).toBe(10);
+    expect(testEnv.AI_QUOTA_QUIZ_GENERATE_LIMIT).toBe(30);
+    expect(testEnv.AI_QUOTA_CHAPTER_SUMMARY_LIMIT).toBe(20);
+
+    const devEnv = parseEnv({ NODE_ENV: "development" });
+    expect(devEnv.AI_MODE).toBe("live");
+
+    const devFake = parseEnv({ NODE_ENV: "development", AI_MODE: "fake" });
+    expect(devFake.AI_MODE).toBe("fake");
+
+    expect(() => parseEnv({
+      NODE_ENV: "production",
+      DATABASE_URL: "file:/data/app.db",
+      BETTER_AUTH_SECRET: "a-very-long-and-secure-production-secret-32chars",
+      BETTER_AUTH_URL: "https://api.example.com",
+      AI_MODE: "fake",
+    })).toThrow(EnvValidationError);
   });
 
   it("parses .env.example cleanly via EnvSchema, covers all Env keys, and boots with zero external services", async () => {
@@ -276,7 +316,7 @@ describe("parseEnv", () => {
     const validated = EnvSchema.parse(parsedExample);
 
     expect(validated.NODE_ENV).toBe("development");
-    expect(validated.APP_NAME).toBe("Security Path");
+    expect(validated.APP_NAME).toBe("Kora");
     expect(validated.PORT).toBe(9999);
     expect(validated.LOG_LEVEL).toBe("debug");
     expect(validated.DATABASE_URL).toBe("file:dev.db");

@@ -1,0 +1,202 @@
+export type PathStatus = "active" | "archived";
+export type StepCompletionMode = "quiz" | "manual";
+export type CompletionMethod = "quiz" | "manual" | "override";
+export type StepLockState = "unlocked" | "locked";
+
+export interface ResourceRecord {
+  id: string;
+  orderIndex: number;
+  title: string;
+  url: string;
+  kind: string;
+}
+
+export interface StepRecord {
+  id: string;
+  orderIndex: number;
+  title: string;
+  studyBriefMarkdown: string;
+  xp: number;
+  completionMode: StepCompletionMode;
+  resources: ResourceRecord[];
+}
+
+export interface ChapterRecord {
+  id: string;
+  orderIndex: number;
+  title: string;
+  description: string;
+  summaryMarkdown?: string | null;
+  summaryGeneratedAt?: Date | null;
+  steps: StepRecord[];
+}
+
+export interface PathRecord {
+  id: string;
+  learnerId: string;
+  intakeId?: string | null;
+  title: string;
+  description: string;
+  status: PathStatus;
+  createdAt: Date;
+  updatedAt: Date;
+  chapters: ChapterRecord[];
+}
+
+export interface CompletionRecord {
+  learnerId: string;
+  stepId: string;
+  method: CompletionMethod;
+  completedAt: Date;
+}
+
+export interface ResourceView {
+  id: string;
+  orderIndex: number;
+  title: string;
+  url: string;
+  kind: string;
+  domain: string;
+}
+
+export interface StepView {
+  id: string;
+  number: number;
+  orderIndex: number;
+  title: string;
+  studyBriefMarkdown: string;
+  xp: number;
+  completionMode: StepCompletionMode;
+  lockState: StepLockState;
+  resources: ResourceView[];
+  completedAt: string | null;
+  completionMethod: CompletionMethod | null;
+}
+
+export interface StepNavigationLink {
+  id: string;
+  number: number;
+  chapterNumber: number;
+  title: string;
+}
+
+export interface StepChapterSummary {
+  id: string;
+  number: number;
+  totalChapters: number;
+  title: string;
+  description: string;
+  done: number;
+  total: number;
+}
+
+export interface StepDetailView {
+  path: PathMetadataView;
+  chapter: StepChapterSummary;
+  step: StepView;
+  previousStep: StepNavigationLink | null;
+  nextStep: StepNavigationLink | null;
+}
+
+export interface ChapterView {
+  id: string;
+  number: number;
+  orderIndex: number;
+  title: string;
+  description: string;
+  xpTotal: number;
+  done: number;
+  total: number;
+  isCurrent: boolean;
+  summaryGeneratedAt: string | null;
+  steps: StepView[];
+}
+
+export interface PathTotals {
+  xp: number;
+  xpTotal: number;
+  done: number;
+  total: number;
+}
+
+export interface LearnerTotals {
+  xp: number;
+  activePathCount: number;
+  archivedPathCount: number;
+}
+
+export interface CurrentStep {
+  chapterId: string;
+  stepId: string;
+}
+
+export interface StreakWeek {
+  weekStart: string;
+  counted: boolean;
+}
+
+export interface StreakView {
+  current: number;
+  longest: number;
+  thisWeekCounted: boolean;
+  weekClosesAt: string;
+  weeks: StreakWeek[];
+}
+
+export interface BadgeProgress {
+  done: number;
+  total: number;
+}
+
+export type BadgeGlyph = "numeral" | "flag" | "award";
+
+export type BadgeRule
+  = | { kind: "firstCompletion" }
+    | { kind: "chapterComplete"; chapterId: string }
+    | { kind: "pathComplete" };
+
+export interface BadgeView {
+  id: string;
+  name: string;
+  description: string;
+  glyph: BadgeGlyph;
+  rule: BadgeRule;
+  ruleLabel: string;
+  earnedAt: string | null;
+  progress: BadgeProgress | null;
+}
+
+export interface PathMetadataView {
+  id: string;
+  intakeId: string | null;
+  title: string;
+  description: string;
+  status: PathStatus;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface PathSummaryView extends PathMetadataView {
+  done: number;
+  total: number;
+  xp: number;
+  xpTotal: number;
+  chapterCount: number;
+  currentStepTitle: string | null;
+}
+
+export interface PathListView {
+  paths: PathSummaryView[];
+  totals: LearnerTotals;
+  streak: StreakView;
+}
+
+export interface PathProgressView {
+  path: PathMetadataView;
+  chapters: ChapterView[];
+  totals: PathTotals;
+  learnerTotals: LearnerTotals;
+  current: CurrentStep | null;
+  streak: StreakView;
+  badges: BadgeView[];
+}

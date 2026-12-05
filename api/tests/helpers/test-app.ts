@@ -15,6 +15,7 @@ export interface SeedUserOptions {
   password?: string;
   name?: string;
   image?: string | null;
+  timezone?: string;
 }
 
 export interface SeededUserResult {
@@ -59,7 +60,7 @@ export async function createTestApp(
 
   const app = createApp(deps);
   const client = testClient(app);
-  const seedAuth = createBetterAuth(env, container.db, { allowSignUp: true });
+  const seedAuth = createBetterAuth(env, container.db, { allowSignUp: true, bypassInviteCode: true });
 
   async function seedUser(options?: SeedUserOptions): Promise<SeededUserResult> {
     const email = options?.email ?? `user-${crypto.randomUUID()}@example.com`;
@@ -72,6 +73,7 @@ export async function createTestApp(
         password,
         name,
         ...(typeof options?.image === "string" ? { image: options.image } : {}),
+        ...(typeof options?.timezone === "string" ? { timezone: options.timezone } : {}),
       },
       returnHeaders: true,
     });
