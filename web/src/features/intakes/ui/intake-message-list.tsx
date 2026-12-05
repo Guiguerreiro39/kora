@@ -10,6 +10,7 @@ export interface IntakeMessageListProps {
   contextMessageId?: string | null;
   showTimestamps?: boolean;
   autoScroll?: boolean;
+  scrollMode?: "contained" | "natural";
   className?: string;
 }
 
@@ -34,14 +35,16 @@ export function IntakeMessageList({
   contextMessageId = null,
   showTimestamps = false,
   autoScroll = true,
+  scrollMode = "contained",
   className,
 }: IntakeMessageListProps) {
   const scrollContainerRef = React.useRef<HTMLDivElement | null>(null);
   const messageCount = messages.length;
   const streamingLength = streamingReply?.length ?? 0;
+  const isNatural = scrollMode === "natural";
 
   React.useEffect(() => {
-    if (!autoScroll) {
+    if (!autoScroll || isNatural) {
       return;
     }
     const el = scrollContainerRef.current;
@@ -49,12 +52,12 @@ export function IntakeMessageList({
       return;
     }
     el.scrollTop = el.scrollHeight;
-  }, [autoScroll, messageCount, isStreaming, streamingLength]);
+  }, [autoScroll, isNatural, messageCount, isStreaming, streamingLength]);
 
   return (
     <div
-      className={cn("min-h-0 flex-1 overflow-y-auto overscroll-contain", className)}
-      data-slot="intake-message-scroll"
+      className={cn(!isNatural && "min-h-0 flex-1 overflow-y-auto overscroll-contain", className)}
+      data-slot={isNatural ? "intake-message-flow" : "intake-message-scroll"}
       ref={scrollContainerRef}
     >
       <ol aria-live="polite" className="space-y-4">

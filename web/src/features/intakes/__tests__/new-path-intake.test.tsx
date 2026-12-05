@@ -1745,6 +1745,174 @@ describe("New Path Intake flow", () => {
     expect(await screen.findByText("Rust Async Internals")).toBeInTheDocument();
     expect(container.querySelector('[data-slot="draft-path-generating"]')).toBeNull();
   });
+
+  it("renders Stage 2 Clarify in Today's two-column layout with conversation/composer in main and preferences, message count, and actions in the right rail", async () => {
+    const intakeId = "intake-clarify-2col";
+    const clarifyIntake = {
+      id: intakeId,
+      topic: "Kubernetes security",
+      status: "in_progress" as const,
+      draftPath: null,
+      generationStatus: "idle" as const,
+      generationAttempts: 0,
+      generationError: null,
+      generationStartedAt: null,
+      messages: [
+        {
+          id: "msg-2c-0",
+          role: "assistant" as const,
+          content:
+            "Let's design your Kubernetes security Path, tailored for Intermediate experience, 5–8h per week, and a Hands-on focus. What clusters do you operate?",
+          orderIndex: 0,
+          createdAt: "2026-12-05T10:00:00.000Z",
+        },
+      ],
+      createdAt: "2026-12-05T10:00:00.000Z",
+      updatedAt: "2026-12-05T10:00:00.000Z",
+    };
+
+    registerAllOrigins("get", "/api/v1/intakes", async () => HttpResponse.json({ intakes: [] }));
+    registerAllOrigins("get", `/api/v1/intakes/${intakeId}`, async () =>
+      HttpResponse.json(clarifyIntake),
+    );
+
+    const { container, router, user } = await renderAppRoutes({
+      initialEntries: [`/new?intakeId=${intakeId}`],
+      user: learner,
+    });
+
+    expect(await screen.findByText(/what clusters do you operate/i)).toBeInTheDocument();
+
+    const layout = container.querySelector('[data-slot="clarify-layout"]');
+    expect(layout).not.toBeNull();
+    expect(layout).toHaveClass("wide:flex-row", "wide:gap-12");
+
+    // Main column: stepper, heading, natural-flow conversation, and composer
+    const main = within(layout as HTMLElement).getByRole("main");
+    expect(main).toHaveClass("max-w-[var(--column)]");
+    expect(within(main).getByRole("navigation", { name: /intake progress/i })).toBeInTheDocument();
+    expect(
+      within(main).getByRole("heading", { level: 1, name: "Intake: Kubernetes security" }),
+    ).toBeInTheDocument();
+    expect(main.querySelector('[data-slot="clarify-chat-container"]')).not.toBeNull();
+    expect(main.querySelector('[data-slot="intake-message-flow"]')).not.toBeNull();
+    expect(within(main).getByLabelText(/your reply/i)).toBeInTheDocument();
+
+    // Right rail / inline footer: message count, selected preferences, Generate Draft Path, All drafts, Discard draft
+    const rail = screen.getByRole("complementary", { name: /intake summary/i });
+    expect(rail).toHaveClass("wide:sticky", "wide:w-[var(--ledger)]", "wide:flex-none");
+    expect(within(rail).getByText("Messages")).toBeInTheDocument();
+    expect(within(rail).getByText("1")).toBeInTheDocument();
+
+    const prefs = within(rail).getByRole("list", { name: /selected preferences/i });
+    expect(within(prefs).getByText("Experience")).toBeInTheDocument();
+    expect(within(prefs).getByText("Intermediate")).toBeInTheDocument();
+    expect(within(prefs).getByText("Weekly pace")).toBeInTheDocument();
+    expect(within(prefs).getByText("5–8h")).toBeInTheDocument();
+    expect(within(prefs).getByText("Learning focus")).toBeInTheDocument();
+    expect(within(prefs).getByText("Hands-on")).toBeInTheDocument();
+
+    const actions = within(rail).getByRole("region", { name: /intake actions/i });
+    expect(within(actions).getByRole("button", { name: /generate draft path/i })).toBeEnabled();
+    const allDraftsBtn = within(actions).getByRole("button", { name: /all drafts/i });
+    expect(allDraftsBtn).toBeEnabled();
+    expect(within(actions).getByRole("button", { name: /discard draft/i })).toBeEnabled();
+
+    await user.click(allDraftsBtn);
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe("/new");
+      expect(router.state.location.search).toEqual({});
+    });
+  });
+
+  it("preserves busy and disabled states on Stage 2 Clarify rail actions while discarding and handles read-only Intakes cleanly", async () => {
+    const activeId = "intake-clarify-busy";
+    const completedId = "intake-clarify-readonly";
+    let releaseDiscard: () => void = () => {};
+    const discardGate = new Promise<void>((resolve) => {
+      releaseDiscard = resolve;
+    });
+
+    const activeIntake = {
+      id: activeId,
+      topic: "TypeScript type systems",
+      status: "in_progress" as const,
+      draftPath: null,
+      generationStatus: "idle" as const,
+      generationAttempts: 0,
+      generationError: null,
+      generationStartedAt: null,
+      messages: [
+        {
+          id: "msg-b-0",
+          role: "assistant" as const,
+          content: "What type-level problems do you want to solve?",
+          orderIndex: 0,
+          createdAt: "2026-12-05T10:00:00.000Z",
+        },
+      ],
+      createdAt: "2026-12-05T10:00:00.000Z",
+      updatedAt: "2026-12-05T10:00:00.000Z",
+    };
+
+    const completedIntake = {
+      ...activeIntake,
+      id: completedId,
+      status: "completed" as const,
+    };
+
+    registerAllOrigins("get", "/api/v1/intakes", async () => HttpResponse.json({ intakes: [] }));
+    registerAllOrigins("get", `/api/v1/intakes/${activeId}`, async () =>
+      HttpResponse.json(activeIntake),
+    );
+    registerAllOrigins("get", `/api/v1/intakes/${completedId}`, async () =>
+      HttpResponse.json(completedIntake),
+    );
+    registerAllOrigins("post", `/api/v1/intakes/${activeId}/discard`, async () => {
+      await discardGate;
+      return HttpResponse.json({ ...activeIntake, status: "discarded" });
+    });
+
+    const first = await renderAppRoutes({
+      initialEntries: [`/new?intakeId=${activeId}`],
+      user: learner,
+    });
+
+    const rail = await screen.findByRole("complementary", { name: /intake summary/i });
+    const generateBtn = within(rail).getByRole("button", { name: /generate draft path/i });
+    const allDraftsBtn = within(rail).getByRole("button", { name: /all drafts/i });
+    const discardBtn = within(rail).getByRole("button", { name: /discard draft/i });
+
+    await first.user.click(discardBtn);
+
+    expect(discardBtn).toBeDisabled();
+    expect(discardBtn).toHaveAttribute("aria-busy", "true");
+    expect(generateBtn).toBeDisabled();
+    expect(allDraftsBtn).toBeDisabled();
+
+    releaseDiscard();
+    await waitFor(() => {
+      expect(first.router.state.location.pathname).toBe("/new");
+      expect(first.router.state.location.search).toEqual({});
+    });
+    first.unmount();
+
+    // Read-only Stage 2 renders Start a new Intake + All drafts without Generate or Discard
+    await renderAppRoutes({
+      initialEntries: [`/new?intakeId=${completedId}`],
+      user: learner,
+    });
+
+    const readonlyRail = await screen.findByRole("complementary", { name: /intake summary/i });
+    expect(within(readonlyRail).getByRole("button", { name: /start a new intake/i })).toBeEnabled();
+    expect(within(readonlyRail).getByRole("button", { name: /all drafts/i })).toBeEnabled();
+    expect(
+      within(readonlyRail).queryByRole("button", { name: /generate draft path/i }),
+    ).not.toBeInTheDocument();
+    expect(
+      within(readonlyRail).queryByRole("button", { name: /discard draft/i }),
+    ).not.toBeInTheDocument();
+  });
 });
 
 describe("DraftPathGeneratingView realistic progression", () => {
