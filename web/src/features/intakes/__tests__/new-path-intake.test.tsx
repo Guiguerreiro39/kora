@@ -1621,6 +1621,11 @@ describe("New Path Intake flow", () => {
       expect(container.querySelector('[data-slot="draft-path-generating"]')).not.toBeNull();
     });
     expect(screen.getByText(/building your draft path/i)).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "Turning your Intake conversation into ordered Chapters, Study Briefs, and verified Resources.",
+      ),
+    ).toBeInTheDocument();
     expect(screen.getByText(/structuring chapters and steps/i)).toBeInTheDocument();
 
     releaseGenerate();

@@ -173,22 +173,46 @@ describe("Original Intake on a started Path", () => {
     ]);
     registerIntake(async () => HttpResponse.json(intakeWithOptions));
 
-    const { container } = await renderAppRoutes({
-      initialEntries: ["/paths/path-rust/intake"],
-      user: learner,
+    const originalScrollHeight = Object.getOwnPropertyDescriptor(
+      HTMLElement.prototype,
+      "scrollHeight",
+    );
+    Object.defineProperty(HTMLElement.prototype, "scrollHeight", {
+      configurable: true,
+      get() {
+        return 960;
+      },
     });
 
-    const summary = await screen.findByLabelText(/intake context summary/i);
-    expect(within(summary).getByText("I want to improve my japanese")).toBeInTheDocument();
-    expect(within(summary).getByText("Dec 1, 2026")).toBeInTheDocument();
-    expect(within(summary).getByText("3")).toBeInTheDocument();
-    expect(within(summary).getByText("Intermediate")).toBeInTheDocument();
-    expect(within(summary).getByText("5–8h")).toBeInTheDocument();
-    expect(within(summary).getByText("Hands-on")).toBeInTheDocument();
+    try {
+      const { container } = await renderAppRoutes({
+        initialEntries: ["/paths/path-rust/intake"],
+        user: learner,
+      });
 
-    const transcript = container.querySelector('[data-slot="original-intake-transcript"]');
-    expect(transcript).not.toBeNull();
-    expect(within(transcript as HTMLElement).getByText("3 messages")).toBeInTheDocument();
-    expect(within(transcript as HTMLElement).getByText("Step 1 preferences")).toBeInTheDocument();
+      const summary = await screen.findByLabelText(/intake context summary/i);
+      expect(within(summary).getByText("I want to improve my japanese")).toBeInTheDocument();
+      expect(within(summary).getByText("Dec 1, 2026")).toBeInTheDocument();
+      expect(within(summary).getByText("3")).toBeInTheDocument();
+      expect(within(summary).getByText("Intermediate")).toBeInTheDocument();
+      expect(within(summary).getByText("5–8h")).toBeInTheDocument();
+      expect(within(summary).getByText("Hands-on")).toBeInTheDocument();
+
+      const transcript = container.querySelector('[data-slot="original-intake-transcript"]');
+      expect(transcript).not.toBeNull();
+      expect(within(transcript as HTMLElement).getByText("3 messages")).toBeInTheDocument();
+      expect(within(transcript as HTMLElement).getByText("Step 1 preferences")).toBeInTheDocument();
+
+      // Read-only transcript must start at the top (scrollTop === 0) so Kora's first message isn't clipped
+      const scrollRegion = transcript?.querySelector('[data-slot="intake-message-scroll"]');
+      expect(scrollRegion).not.toBeNull();
+      expect((scrollRegion as HTMLElement).scrollTop).toBe(0);
+    } finally {
+      if (originalScrollHeight) {
+        Object.defineProperty(HTMLElement.prototype, "scrollHeight", originalScrollHeight);
+      } else {
+        delete (HTMLElement.prototype as { scrollHeight?: number }).scrollHeight;
+      }
+    }
   });
 });

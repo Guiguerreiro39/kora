@@ -763,7 +763,7 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
           </h1>
         </header>
 
-        <DraftPathGeneratingView topic={intake.topic} />
+        <DraftPathGeneratingView />
       </main>
     );
   }
@@ -879,6 +879,7 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
           data-slot="clarify-chat-container"
         >
           <IntakeMessageList
+            autoScroll={!isReadOnly}
             className="py-4 pr-1"
             contextMessageId={parsedContext.contextMessageId}
             isStreaming={isStreaming}

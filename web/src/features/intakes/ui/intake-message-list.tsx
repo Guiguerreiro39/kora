@@ -9,6 +9,7 @@ export interface IntakeMessageListProps {
   streamingReply?: string | null;
   contextMessageId?: string | null;
   showTimestamps?: boolean;
+  autoScroll?: boolean;
   className?: string;
 }
 
@@ -32,6 +33,7 @@ export function IntakeMessageList({
   streamingReply = null,
   contextMessageId = null,
   showTimestamps = false,
+  autoScroll = true,
   className,
 }: IntakeMessageListProps) {
   const scrollContainerRef = React.useRef<HTMLDivElement | null>(null);
@@ -39,16 +41,20 @@ export function IntakeMessageList({
   const streamingLength = streamingReply?.length ?? 0;
 
   React.useEffect(() => {
+    if (!autoScroll) {
+      return;
+    }
     const el = scrollContainerRef.current;
     if (!el || (messageCount === 0 && !isStreaming && streamingLength === 0)) {
       return;
     }
     el.scrollTop = el.scrollHeight;
-  }, [messageCount, isStreaming, streamingLength]);
+  }, [autoScroll, messageCount, isStreaming, streamingLength]);
 
   return (
     <div
       className={cn("min-h-0 flex-1 overflow-y-auto overscroll-contain", className)}
+      data-slot="intake-message-scroll"
       ref={scrollContainerRef}
     >
       <ol aria-live="polite" className="space-y-4">

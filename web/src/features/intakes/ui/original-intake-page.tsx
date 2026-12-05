@@ -210,6 +210,7 @@ export function OriginalIntakePage({ pathId, intakeId }: OriginalIntakePageProps
         </div>
 
         <IntakeMessageList
+          autoScroll={false}
           className="max-h-[min(60dvh,560px)] p-4"
           contextMessageId={parsedContext.contextMessageId}
           messages={intake.messages}

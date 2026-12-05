@@ -41,11 +41,7 @@ const GENERATING_STEPS = [
   "Verifying external Resource links",
 ] as const;
 
-export interface DraftPathGeneratingViewProps {
-  topic?: string;
-}
-
-export function DraftPathGeneratingView({ topic }: DraftPathGeneratingViewProps) {
+export function DraftPathGeneratingView() {
   const [activeStepIndex, setActiveStepIndex] = React.useState(0);
 
   React.useEffect(() => {
@@ -76,9 +72,8 @@ export function DraftPathGeneratingView({ topic }: DraftPathGeneratingViewProps)
               Building your Draft Path…
             </h2>
             <p className="text-graphite mt-1 text-sm text-pretty">
-              {topic
-                ? `Turning your ${topic} conversation into ordered Chapters, Study Briefs, and verified Resources.`
-                : "Turning your conversation into ordered Chapters, Study Briefs, and verified Resources."}
+              Turning your Intake conversation into ordered Chapters, Study Briefs, and verified
+              Resources.
             </p>
           </div>
         </div>
