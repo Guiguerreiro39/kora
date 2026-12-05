@@ -15,22 +15,37 @@ const topic = "Distributed Consensus";
 const noteMarker =
   "Quorum takeaway: Raft elects one leader per term with a majority vote.";
 
-const deterministicCorrectAnswers = [
-  "Understanding core mechanics and verifying assumptions systematically",
-  "Testing edge cases and boundary conditions deliberately",
-  "Documenting trade-offs and failure modes in your Notes",
-  "Reproduce the failure minimally and inspect the violated invariant",
-  "Key failure modes are handled explicitly and predictably",
-  "Behavior is verified against the objectives in the Study Brief",
-  "It establishes a foundational concept reused by later Steps in the Chapter",
+const deterministicQuestionAnswers: ReadonlyArray<ReadonlyArray<string>> = [
+  ["Understanding core mechanics and verifying assumptions systematically"],
+  [
+    "Testing edge cases and boundary conditions deliberately",
+    "Documenting trade-offs and failure modes in your Notes",
+  ],
+  ["Reproduce the failure minimally and inspect the violated invariant"],
+  [
+    "Key failure modes are handled explicitly and predictably",
+    "Behavior is verified against the objectives in the Study Brief",
+  ],
+  [
+    "It establishes a foundational concept reused by later Steps in the Chapter",
+  ],
 ];
 
-test("the Learner signs up, completes an Intake, saves a Note, passes Step 1 Quiz, reloads, and generates a Chapter Summary", async ({
+const deterministicKeyboardKeys: ReadonlyArray<ReadonlyArray<string>> = [
+  ["1"],
+  ["1", "3"],
+  ["2"],
+  ["2", "4"],
+  ["1"],
+];
+
+test("the Learner completes guided 3-stage Intake, Step Workspace with Undo HUD, stepped Quiz runner, reload persistence, URL-synced Chapters, and Chapter Summary", async ({
   page,
 }, testInfo) => {
+  const isMobile = testInfo.project.name === "mobile";
   const freshEmail = `kora-e2e-${testInfo.project.name}-${Date.now()}@example.com`;
 
-  // 1. Unauthenticated root redirects to Sign in -> navigate to Create account
+  // 1. Unauthenticated root redirects to Sign in -> Create account with password visibility toggle
   await page.goto("/");
   await expect(
     page.getByRole("heading", { level: 1, name: "Sign in" }),
@@ -43,36 +58,85 @@ test("the Learner signs up, completes an Intake, saves a Note, passes Step 1 Qui
 
   await page.getByLabel("Name").fill("Kora Learner");
   await page.getByLabel("Email").fill(freshEmail);
-  await page.getByLabel("Password").fill(seededLearnerPassword);
+  const passwordInput = page.getByLabel("Password", { exact: true });
+  await passwordInput.fill(seededLearnerPassword);
+
+  const showPasswordButton = page.getByRole("button", {
+    name: "Show password",
+  });
+  await showPasswordButton.click();
+  await expect(passwordInput).toHaveAttribute("type", "text");
+  await page.getByRole("button", { name: "Hide password" }).click();
+  await expect(passwordInput).toHaveAttribute("type", "password");
+
   await page.getByRole("button", { name: "Create account" }).click();
 
-  // Clean empty state for a new Learner
+  // Clean empty state with guided starter topic chips
   await expect(
     page.getByRole("heading", { level: 1, name: "Start your first Path" }),
   ).toBeVisible();
 
-  // 2. Start an Intake, stream a reply, generate Draft Path, and click Start Path
-  await page.getByRole("link", { name: "+ New Path" }).click();
+  // 2. Guided 3-stage New Path Intake (URL topic prefill, context chips, collapsible Draft Path, Start Path)
+  await page
+    .getByRole("link", { name: "SQL & Database Internals" })
+    .click();
   await expect(
     page.getByRole("heading", { level: 1, name: "New Path" }),
   ).toBeVisible();
+  await expect(page).toHaveURL(/\/new\?topic=/);
 
-  await page.getByLabel("What do you want to learn?").fill(topic);
+  const stepper = page.getByRole("navigation", { name: "Intake progress" });
+  await expect(
+    stepper.locator('li[aria-current="step"]'),
+  ).toContainText("Topic & goals");
+
+  const topicInput = page.getByLabel("What do you want to learn?");
+  await expect(topicInput).toHaveValue("SQL & Database Internals");
+  await topicInput.fill(topic);
+
+  // Select Stage 1 optional context chips (auto-sent as first Learner reply)
+  const intermediateChip = page.getByRole("button", {
+    name: "Intermediate",
+    exact: true,
+  });
+  const paceChip = page.getByRole("button", { name: "5–8h", exact: true });
+  const focusChip = page.getByRole("button", {
+    name: "Balanced",
+    exact: true,
+  });
+  await intermediateChip.click();
+  await paceChip.click();
+  await focusChip.click();
+  await expect(intermediateChip).toHaveAttribute("aria-pressed", "true");
+  await expect(paceChip).toHaveAttribute("aria-pressed", "true");
+  await expect(focusChip).toHaveAttribute("aria-pressed", "true");
+
   await page.getByRole("button", { name: "Start Intake" }).click();
 
   await expect(
     page.getByRole("heading", { level: 1, name: `Intake: ${topic}` }),
   ).toBeVisible();
+  await expect(
+    stepper.locator('li[aria-current="step"]'),
+  ).toContainText("Clarify");
 
-  await page
-    .getByLabel("Your reply")
-    .fill("I want practical mental models for Raft and Paxos.");
-  await page.getByRole("button", { name: "Send" }).click();
+  // Auto-submitted context reply + streamed adaptive question
+  await expect(
+    page.getByText(
+      "Experience: Intermediate. Weekly pace: 5–8h. Learning focus: Balanced.",
+    ),
+  ).toBeVisible();
   await expect(
     page.getByText(/What concrete goal or outcome do you want to reach/i),
   ).toBeVisible();
 
-  await page.getByRole("button", { name: "Generate now" }).click();
+  // Generate Draft Path from sticky Intake actions bar
+  const intakeActions = page.getByRole("region", { name: "Intake actions" });
+  await intakeActions.getByRole("button", { name: "Generate now" }).click();
+
+  await expect(
+    stepper.locator('li[aria-current="step"]'),
+  ).toContainText("Review Draft Path");
 
   const draftPreview = page.getByRole("region", { name: "Draft Path preview" });
   await expect(
@@ -81,13 +145,35 @@ test("the Learner signs up, completes an Intake, saves a Note, passes Step 1 Qui
   await expect(
     draftPreview.getByText(/Verified 5 of 5 external Resource links/i),
   ).toBeVisible();
+
+  // Collapsible Draft Path chapters (Ch 1 open, Ch 2 collapsed) + expandable Step row
+  const ch1Toggle = draftPreview.getByRole("button", {
+    name: /Core Mental Models/,
+  });
+  const ch2Toggle = draftPreview.getByRole("button", {
+    name: /Applied Practice/,
+  });
+  await expect(ch1Toggle).toHaveAttribute("aria-expanded", "true");
+  await expect(ch2Toggle).toHaveAttribute("aria-expanded", "false");
+
+  const draftStep1Toggle = draftPreview.getByRole("button", {
+    name: new RegExp(`Foundations of ${topic}`),
+  });
+  await expect(draftStep1Toggle).toHaveAttribute("aria-expanded", "false");
+  await draftStep1Toggle.click();
+  await expect(draftStep1Toggle).toHaveAttribute("aria-expanded", "true");
   await expect(
-    draftPreview.getByText(`Foundations of ${topic}`),
+    draftPreview.getByText(
+      `Build a clear mental model of how ${topic} works from first principles.`,
+    ),
   ).toBeVisible();
 
-  await page.getByRole("button", { name: "Start Path" }).click();
+  await ch2Toggle.click();
+  await expect(ch2Toggle).toHaveAttribute("aria-expanded", "true");
 
-  // 3. Open Step 1 from Today empty home, read Study Brief, and auto-save a Note
+  await intakeActions.getByRole("button", { name: "Start Path" }).click();
+
+  // 3. Progressive Step Workspace (no PathTabs, sticky breadcrumb, Resource Undo HUD, desktop rail vs mobile ?tab= sub-tabs)
   const step1Title = `Foundations of ${topic}`;
   const step2Title = "Core patterns & trade-offs";
 
@@ -103,6 +189,21 @@ test("the Learner signs up, completes an Intake, saves a Note, passes Step 1 Qui
     page.getByRole("heading", { level: 1, name: step1Title }),
   ).toBeVisible();
   await expect(
+    page.getByRole("navigation", { name: "Path views" }),
+  ).toHaveCount(0);
+  await expect(
+    page.getByRole("button", { name: "Path actions" }),
+  ).toHaveCount(0);
+
+  const breadcrumb = page.getByRole("navigation", { name: "Breadcrumb" });
+  await expect(
+    breadcrumb.getByRole("link", { name: `Back to Path: ${topic}` }),
+  ).toBeVisible();
+  await expect(
+    breadcrumb.getByText("Chapter 1 of 2, Step 1 of 2"),
+  ).toBeVisible();
+
+  await expect(
     page.getByRole("heading", { level: 2, name: "Study Brief" }),
   ).toBeVisible();
   await expect(
@@ -111,38 +212,170 @@ test("the Learner signs up, completes an Intake, saves a Note, passes Step 1 Qui
     ),
   ).toBeVisible();
 
+  // Optimistic Resource removal + 5-second Undo HUD
+  const firstResourceTitle = `${topic} official overview`;
+  await expect(
+    page.getByRole("link", { name: new RegExp(firstResourceTitle) }),
+  ).toBeVisible();
+  await page
+    .getByRole("button", { name: `Remove “${firstResourceTitle}”` })
+    .click();
+
+  await expect(
+    page.getByRole("link", { name: new RegExp(firstResourceTitle) }),
+  ).toHaveCount(0);
+  const hud = page.locator('[data-slot="hud"]');
+  await expect(hud).toContainText("Resource removed");
+  await hud.getByRole("button", { name: "Undo" }).click();
+  await expect(
+    page.getByRole("link", { name: new RegExp(firstResourceTitle) }),
+  ).toBeVisible();
+
+  // Notes: mobile switches URL-synced ?tab=notes sub-tab; desktop edits inline in sticky Notes rail
+  if (isMobile) {
+    const stepTabs = page.getByRole("tablist", { name: "Step sections" });
+    await expect(stepTabs).toBeVisible();
+    await stepTabs.getByRole("tab", { name: "Notes" }).click();
+    await expect(page).toHaveURL(/[?&]tab=notes/);
+  } else {
+    await expect(
+      page.getByRole("complementary", { name: "Step Notes" }),
+    ).toBeVisible();
+  }
+
   const noteInput = page.getByRole("textbox", { name: "Note" });
   await noteInput.fill(noteMarker);
   await expect(page.getByText("Saved", { exact: true })).toBeVisible();
 
-  // 4. Load and pass Step 1's Quiz, verifying unlock + First Step Badge + XP/Streak
-  await page.getByRole("button", { name: "Take Quiz" }).click();
-  await expect(
-    page.getByRole("button", { name: "Submit answers" }),
-  ).toBeVisible();
+  // Verify Note Write/Preview toggle
+  await page.getByRole("button", { name: "Preview", exact: true }).click();
+  await expect(page.getByText(noteMarker)).toBeVisible();
+  await page.getByRole("button", { name: "Write", exact: true }).click();
 
-  for (const answerLabel of deterministicCorrectAnswers) {
-    await page.getByLabel(answerLabel).check();
+  // 4. Focused Step Quiz Runner Sheet (mid-attempt resume, shortcuts / stepped nav, pass review -> Continue to Next Step)
+  if (isMobile) {
+    const stepTabs = page.getByRole("tablist", { name: "Step sections" });
+    await stepTabs.getByRole("tab", { name: "Quiz" }).click();
+    await expect(page).toHaveURL(/[?&]tab=quiz/);
   }
 
-  await page.getByRole("button", { name: "Submit answers" }).click();
+  await page.getByRole("button", { name: "Take Quiz" }).click();
+  const quizDialog = page.getByRole("dialog", { name: "Step Quiz" });
+  await expect(quizDialog).toBeVisible();
+  await expect(quizDialog.getByText("Question 1 of 5")).toBeVisible();
 
-  await expect(page.getByText("Passed", { exact: true })).toBeVisible();
-  await expect(page.getByText("100%", { exact: true })).toBeVisible();
+  // Answer Question 1, close sheet, verify "Resume Quiz (1/5)" preserves in-memory answers
+  if (isMobile) {
+    await quizDialog
+      .locator("label", { hasText: deterministicQuestionAnswers[0][0] })
+      .click();
+    await quizDialog.getByRole("button", { name: "Close Quiz" }).click();
+  } else {
+    await page.keyboard.press("1");
+    await page.keyboard.press("Escape");
+  }
+
+  await expect(quizDialog).toBeHidden();
+  const resumeButton = page.getByRole("button", { name: "Resume Quiz (1/5)" });
+  await expect(resumeButton).toBeVisible();
+  await resumeButton.click();
+
+  await expect(quizDialog).toBeVisible();
   await expect(
-    page.getByText("Step complete. The next Step is unlocked."),
+    quizDialog.getByLabel(deterministicQuestionAnswers[0][0]),
+  ).toBeChecked();
+
+  // Complete all 5 questions (keyboard shortcuts on desktop; tap + Next/Submit on mobile)
+  if (isMobile) {
+    await quizDialog.getByRole("button", { name: "Next" }).click();
+    for (let q = 1; q < deterministicQuestionAnswers.length; q += 1) {
+      await expect(
+        quizDialog.getByText(`Question ${q + 1} of 5`),
+      ).toBeVisible();
+      for (const answerLabel of deterministicQuestionAnswers[q]) {
+        await quizDialog.locator("label", { hasText: answerLabel }).click();
+      }
+      if (q < deterministicQuestionAnswers.length - 1) {
+        await quizDialog.getByRole("button", { name: "Next" }).click();
+      } else {
+        await quizDialog
+          .getByRole("button", { name: "Submit answers" })
+          .click();
+      }
+    }
+  } else {
+    // Advance Q1 -> Q2 with Enter, verify ArrowLeft goes back to Q1, then Enter back to Q2
+    await page.keyboard.press("Enter");
+    await expect(quizDialog.getByText("Question 2 of 5")).toBeVisible();
+    await page.keyboard.press("ArrowLeft");
+    await expect(quizDialog.getByText("Question 1 of 5")).toBeVisible();
+    await page.keyboard.press("Enter");
+    await expect(quizDialog.getByText("Question 2 of 5")).toBeVisible();
+
+    for (let q = 1; q < deterministicKeyboardKeys.length; q += 1) {
+      await expect(
+        quizDialog.getByText(`Question ${q + 1} of 5`),
+      ).toBeVisible();
+      for (const key of deterministicKeyboardKeys[q]) {
+        await page.keyboard.press(key);
+      }
+      await page.keyboard.press("Enter");
+    }
+  }
+
+  // Verify in-sheet graded results, Badge, and Continue to Next Step
+  await expect(quizDialog.getByText("Passed", { exact: true })).toBeVisible();
+  await expect(quizDialog.getByText("100%", { exact: true })).toBeVisible();
+  await expect(quizDialog.getByText("+50 XP")).toBeVisible();
+  await expect(
+    quizDialog.getByText("Step complete. The next Step is unlocked."),
   ).toBeVisible();
-  await expect(page.getByText("Badge earned: First Step")).toBeVisible();
-  await expect(page.getByText("Completed via Quiz")).toBeVisible();
+  await expect(quizDialog.getByText("Badge earned: First Step")).toBeVisible();
 
-  // 5. Reload browser to prove persistence of Note, Completion, XP, Streak, Badge, and unlocked Step 2
+  await quizDialog
+    .getByRole("button", { name: "Continue to Next Step" })
+    .click();
+
+  // Landed on unlocked Step 2
+  await expect(quizDialog).toBeHidden();
+  await expect(
+    page.getByRole("heading", { level: 1, name: step2Title }),
+  ).toBeVisible();
+  await expect(
+    page.getByText("Current unlocked Step, Quiz check"),
+  ).toBeVisible();
+
+  // 5. Return to Step 1 ([ shortcut on desktop, breadcrumb link on mobile) and reload to prove persistence
+  if (isMobile) {
+    await page
+      .getByRole("link", { name: `Previous Step: ${step1Title}` })
+      .click();
+  } else {
+    await page.keyboard.press("[");
+  }
+
+  await expect(
+    page.getByRole("heading", { level: 1, name: step1Title }),
+  ).toBeVisible();
+
   await page.reload();
-
   await expect(page.getByText("Completed via Quiz")).toBeVisible();
-  await expect(page.getByRole("textbox", { name: "Note" })).toHaveValue(noteMarker);
 
-  // Navigate to Path view and confirm Step 1 completed + Step 2 unlocked + 1/4 progress
-  await page.getByRole("link", { name: "Back to Path" }).click();
+  if (isMobile) {
+    await page
+      .getByRole("tablist", { name: "Step sections" })
+      .getByRole("tab", { name: "Notes" })
+      .click();
+  }
+  await expect(page.getByRole("textbox", { name: "Note" })).toHaveValue(
+    noteMarker,
+  );
+
+  // 6. Navigate to Path Plan via breadcrumb, check progress & URL-synced expanded Chapters (?open=)
+  await page
+    .getByRole("navigation", { name: "Breadcrumb" })
+    .getByRole("link", { name: `Back to Path: ${topic}` })
+    .click();
   await expect(
     page.getByRole("heading", { level: 1, name: topic }),
   ).toBeVisible();
@@ -156,6 +389,20 @@ test("the Learner signs up, completes an Intake, saves a Note, passes Step 1 Qui
   await expect(
     page.getByRole("link", { name: step2Title, exact: true }),
   ).toBeVisible();
+
+  // Expand collapsed Chapter 2 and verify ?open= persists across reload
+  const showCh2Steps = page.getByRole("button", { name: "Show 2 Steps" });
+  await expect(showCh2Steps).toHaveAttribute("aria-expanded", "false");
+  await showCh2Steps.click();
+  await expect(page).toHaveURL(/[?&]open=/);
+  await expect(
+    page.getByRole("button", { name: "Hide 2 Steps" }),
+  ).toHaveAttribute("aria-expanded", "true");
+
+  await page.reload();
+  await expect(
+    page.getByRole("button", { name: "Hide 2 Steps" }),
+  ).toHaveAttribute("aria-expanded", "true");
 
   // Confirm Today view reflects persisted XP (50 XP) and active weekly Streak
   const pathTabs = page.getByRole("navigation", { name: "Path views" });
@@ -174,12 +421,10 @@ test("the Learner signs up, completes an Intake, saves a Note, passes Step 1 Qui
 
   // Confirm Badges view reflects persisted First Step Badge
   await pathTabs.getByRole("link", { name: /^Badges/ }).click();
-  await expect(
-    page.getByText(`1 of 4 earned in ${topic}.`),
-  ).toBeVisible();
+  await expect(page.getByText(`1 of 4 earned in ${topic}.`)).toBeVisible();
   await expect(page.getByText("First Step", { exact: true })).toBeVisible();
 
-  // 6. Return to Path view and generate Chapter 1 Summary grounded in the saved Note
+  // 7. Return to Path view and generate Chapter 1 Summary grounded in the saved Note
   await pathTabs.getByRole("link", { name: /^Path/ }).click();
   await expect(
     page.getByRole("heading", { level: 1, name: topic }),
@@ -209,6 +454,271 @@ test("the Learner signs up, completes an Intake, saves a Note, passes Step 1 Qui
   ).toBeVisible();
 });
 
+test("Quick Switcher, Settings Timezone combobox, Appearance zero-FOUC dark reload, Path actions Archive Undo / Delete AlertDialog, and reduced-motion", async ({
+  page,
+}, testInfo) => {
+  const isMobile = testInfo.project.name === "mobile";
+  const freshEmail = `kora-e2e-ux-${testInfo.project.name}-${Date.now()}@example.com`;
+  const pathTopic = "Rust Async";
+  const consoleErrors: string[] = [];
+  const failedApiResponses: string[] = [];
+  const pageErrors: string[] = [];
+  page.on("console", (msg) => {
+    if (msg.type() === "error") {
+      const locationUrl = msg.location().url ?? "";
+      if (!locationUrl.endsWith("/favicon.ico")) {
+        consoleErrors.push(`${msg.text()} (${locationUrl})`);
+      }
+    }
+  });
+  page.on("response", (res) => {
+    if (res.status() >= 400 && !res.url().endsWith("/favicon.ico")) {
+      failedApiResponses.push(`${res.status()} ${res.url()}`);
+    }
+  });
+  page.on("pageerror", (err) => {
+    pageErrors.push(err.message);
+  });
+
+  // 1. Sign up & quickly create a Path
+  await page.goto("/signup");
+  await page.getByLabel("Name").fill("UX Learner");
+  await page.getByLabel("Email").fill(freshEmail);
+  await page.getByLabel("Password", { exact: true }).fill(seededLearnerPassword);
+  await page.getByRole("button", { name: "Create account" }).click();
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Start your first Path" }),
+  ).toBeVisible();
+
+  await page.getByRole("link", { name: "+ New Path" }).click();
+  await page.getByLabel("What do you want to learn?").fill(pathTopic);
+  await page.getByRole("button", { name: "Start Intake" }).click();
+  await expect(
+    page.getByRole("heading", { level: 1, name: `Intake: ${pathTopic}` }),
+  ).toBeVisible();
+
+  const intakeActions = page.getByRole("region", { name: "Intake actions" });
+  await intakeActions.getByRole("button", { name: "Generate now" }).click();
+  const startPathButton = intakeActions.getByRole("button", {
+    name: "Start Path",
+  });
+  await expect(startPathButton).toBeEnabled();
+  await startPathButton.click();
+  await expect(
+    page.getByRole("heading", {
+      level: 1,
+      name: `Start with Step 1: Foundations of ${pathTopic}`,
+    }),
+  ).toBeVisible();
+
+  // 2. Mobile Switch Path sheet (44px target) on mobile viewport
+  if (isMobile) {
+    const switchPathTrigger = page.getByRole("button", { name: "Switch Path" });
+    await expect(switchPathTrigger).toBeVisible();
+    const triggerBox = await switchPathTrigger.boundingBox();
+    expect(triggerBox?.height ?? 0).toBeGreaterThanOrEqual(44);
+    await switchPathTrigger.click();
+    const mobileSheet = page.locator('[data-slot="mobile-path-sheet"]');
+    await expect(mobileSheet).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(mobileSheet).toBeHidden();
+  }
+
+  // 3. Global Quick Switcher (Cmd/Ctrl+K on desktop, search button on mobile) -> navigate to Settings
+  if (isMobile) {
+    await page.getByRole("button", { name: "Open Quick Switcher" }).click();
+  } else {
+    await page.keyboard.press("ControlOrMeta+k");
+  }
+
+  const quickSwitcherDialog = page.getByRole("dialog", {
+    name: "Quick Switcher",
+  });
+  await expect(quickSwitcherDialog).toBeVisible();
+  const switcherInput = quickSwitcherDialog.getByRole("combobox");
+  await expect(switcherInput).toBeFocused();
+  await switcherInput.fill("Settings");
+  await quickSwitcherDialog
+    .getByRole("option", { name: /Settings/ })
+    .click();
+
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Settings" }),
+  ).toBeVisible();
+
+  // Verify input-focus guard: Cmd/Ctrl+K while focused inside an input must NOT open Quick Switcher
+  const timezoneInput = page.getByRole("combobox", { name: "Timezone" });
+  await timezoneInput.click();
+  if (!isMobile) {
+    await page.keyboard.press("ControlOrMeta+k");
+    await expect(quickSwitcherDialog).toBeHidden();
+  }
+
+  // 4. Searchable Timezone combobox + Save + HUD confirmation + reload persistence
+  await timezoneInput.fill("Tokyo");
+  await page.getByRole("option", { name: "Asia/Tokyo" }).click();
+  await expect(timezoneInput).toHaveValue("Asia/Tokyo");
+  await page.getByRole("button", { name: "Save timezone" }).click();
+
+  const hud = page.locator('[data-slot="hud"]');
+  await expect(hud).toContainText("Timezone saved");
+
+  await page.reload();
+  await expect(
+    page.getByRole("combobox", { name: "Timezone" }),
+  ).toHaveValue("Asia/Tokyo");
+
+  // 5. Persisted Appearance switching (Dark) + zero dark-mode FOUC on reload
+  await page.getByRole("radio", { name: "Dark" }).check({ force: true });
+  await expect
+    .poll(() =>
+      page.evaluate(() => ({
+        theme: document.documentElement.dataset.theme ?? null,
+        stored: window.localStorage.getItem("kora:appearance"),
+        themeColor:
+          document
+            .querySelector('meta[name="theme-color"]')
+            ?.getAttribute("content") ?? null,
+        bg: getComputedStyle(document.body).backgroundColor,
+      })),
+    )
+    .toEqual({
+      theme: "dark",
+      stored: "dark",
+      themeColor: "#0a0a0a",
+      bg: "rgb(10, 10, 10)",
+    });
+
+  // Record theme attributes synchronously at DOMContentLoaded (before React hydration)
+  await page.addInitScript(() => {
+    const target = window as unknown as Record<string, unknown>;
+    document.addEventListener("DOMContentLoaded", () => {
+      target.__koraThemeAtDcl = document.documentElement.dataset.theme ?? null;
+      target.__koraThemeColorAtDcl =
+        document
+          .querySelector('meta[name="theme-color"]')
+          ?.getAttribute("content") ?? null;
+      target.__koraBgAtDcl = getComputedStyle(document.body).backgroundColor;
+    });
+  });
+
+  await page.reload();
+  const dclThemeSnapshot = await page.evaluate(() => {
+    const target = window as unknown as Record<string, unknown>;
+    return {
+      theme: target.__koraThemeAtDcl,
+      themeColor: target.__koraThemeColorAtDcl,
+      bgAtDcl: target.__koraBgAtDcl,
+    };
+  });
+  expect(dclThemeSnapshot).toEqual({
+    theme: "dark",
+    themeColor: "#0a0a0a",
+    bgAtDcl: "rgb(10, 10, 10)",
+  });
+
+  // Switch Appearance via Quick Switcher back to Light, then navigate to Path
+  if (isMobile) {
+    await page.getByRole("button", { name: "Open Quick Switcher" }).click();
+  } else {
+    await page.keyboard.press("ControlOrMeta+k");
+  }
+  await expect(quickSwitcherDialog).toBeVisible();
+  await quickSwitcherDialog.getByRole("combobox").fill("Appearance: Light");
+  await quickSwitcherDialog
+    .getByRole("option", { name: "Appearance: Light" })
+    .click();
+  await expect
+    .poll(() =>
+      page.evaluate(() => ({
+        theme: document.documentElement.dataset.theme ?? null,
+        bg: getComputedStyle(document.body).backgroundColor,
+      })),
+    )
+    .toEqual({
+      theme: "light",
+      bg: "rgb(255, 255, 255)",
+    });
+
+  // Jump back to the Path via Quick Switcher
+  if (isMobile) {
+    await page.getByRole("button", { name: "Open Quick Switcher" }).click();
+  } else {
+    await page.keyboard.press("ControlOrMeta+k");
+  }
+  await expect(quickSwitcherDialog).toBeVisible();
+  await quickSwitcherDialog.getByRole("combobox").fill(pathTopic);
+  await quickSwitcherDialog
+    .getByRole("option", { name: new RegExp(pathTopic) })
+    .first()
+    .click();
+  await expect(
+    page.getByRole("heading", {
+      level: 1,
+      name: `Start with Step 1: Foundations of ${pathTopic}`,
+    }),
+  ).toBeVisible();
+
+  // 6. "..." Path actions menu: Archive executes immediately + 5s Undo HUD restores Path
+  await page.getByRole("button", { name: "Path actions" }).click();
+  await page.getByRole("menuitem", { name: "Archive Path" }).click();
+
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Start your first Path" }),
+  ).toBeVisible();
+  await expect(hud).toContainText("Path archived");
+  await hud.getByRole("button", { name: "Undo" }).click();
+
+  await expect(
+    page.getByRole("heading", {
+      level: 1,
+      name: `Start with Step 1: Foundations of ${pathTopic}`,
+    }),
+  ).toBeVisible();
+
+  // Delete Path opens Radix AlertDialog (Cancel first, then permanent delete)
+  await page.getByRole("button", { name: "Path actions" }).click();
+  await page.getByRole("menuitem", { name: "Delete Path" }).click();
+
+  const alertDialog = page.getByRole("alertdialog", {
+    name: `Delete “${pathTopic}” permanently?`,
+  });
+  await expect(alertDialog).toBeVisible();
+  await alertDialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(alertDialog).toBeHidden();
+
+  await page.getByRole("button", { name: "Path actions" }).click();
+  await page.getByRole("menuitem", { name: "Delete Path" }).click();
+  await expect(alertDialog).toBeVisible();
+  await alertDialog
+    .getByRole("button", { name: "Delete permanently" })
+    .click();
+
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Start your first Path" }),
+  ).toBeVisible();
+
+  // 7. prefers-reduced-motion: reduce disables CSS transitions without errors
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.reload();
+  const starterLink = page.getByRole("link", {
+    name: "SQL & Database Internals",
+  });
+  await expect(starterLink).toBeVisible();
+  const reducedMotionCheck = await starterLink.evaluate((el) => ({
+    matches: window.matchMedia("(prefers-reduced-motion: reduce)").matches,
+    transitionProperty: getComputedStyle(el).transitionProperty,
+  }));
+  expect(reducedMotionCheck).toEqual({
+    matches: true,
+    transitionProperty: "none",
+  });
+
+  expect(failedApiResponses).toEqual([]);
+  expect(consoleErrors).toEqual([]);
+  expect(pageErrors).toEqual([]);
+});
+
 test("the seeded founding Learner signs in and sees only their seeded AppSec Path", async ({
   page,
 }) => {
@@ -218,7 +728,7 @@ test("the seeded founding Learner signs in and sees only their seeded AppSec Pat
   ).toBeVisible();
 
   await page.getByLabel("Email").fill(seededLearnerEmail);
-  await page.getByLabel("Password").fill(seededLearnerPassword);
+  await page.getByLabel("Password", { exact: true }).fill(seededLearnerPassword);
   await page.getByRole("button", { name: "Sign in" }).click();
 
   await expect(

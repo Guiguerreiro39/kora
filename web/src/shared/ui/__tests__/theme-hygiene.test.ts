@@ -34,6 +34,11 @@ describe("Theme Hygiene & Single-Source Tokens", () => {
     expect(existsSync(themeCssPath)).toBe(true);
   });
 
+  it("pins Tailwind CSS scanning to src/ so SSR and client Docker builds emit matching CSS hashes", () => {
+    const indexCss = readFileSync(join(process.cwd(), "src/styles/index.css"), "utf8");
+    expect(indexCss).toContain('source("../")');
+  });
+
   it("consolidates DESIGN.md at repo root and removes stale web/DESIGN.md", () => {
     const staleWebDesignPath = join(process.cwd(), "DESIGN.md");
     const canonicalRootDesignPath = join(process.cwd(), "..", "DESIGN.md");
