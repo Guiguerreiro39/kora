@@ -1,5 +1,29 @@
 # Changelog
 
+## [1.4.0](https://github.com/Guiguerreiro39/security-path/compare/api-v1.3.0...api-v1.4.0) (2026-12-05)
+
+
+### Features
+
+* add db-backed multi-path foundation, rebuilt appsec seed, and path switcher ui ([0ba85c6](https://github.com/Guiguerreiro39/security-path/commit/0ba85c64aa2f7b8db121de675d3ae044c504ea16))
+* add dedicated step workspace, sequential locking, skip override, and custom resources ([980b736](https://github.com/Guiguerreiro39/security-path/commit/980b736dc67a67b37d2a1562f046b08219eebd83))
+* add intake chat, search-grounded draft path generation, start path, and ai quotas ([b6cc706](https://github.com/Guiguerreiro39/security-path/commit/b6cc7069f11aa0eb7e78d9d87705f3ba42388134))
+* add lazy step quizzes with server grading and pass-to-unlock ([3a650e1](https://github.com/Guiguerreiro39/security-path/commit/3a650e16b425e5211ebb7bfd85e67b0134c191d3))
+* add learner-isolated path archive, unarchive, and delete endpoints ([d905096](https://github.com/Guiguerreiro39/security-path/commit/d905096a5222d22ab6fea56c2081a7c15f274cbc))
+* add multi-user sign-up, invite-code gate, timezone settings, and Kora rebrand ([0f7b54a](https://github.com/Guiguerreiro39/security-path/commit/0f7b54a85abf08f871516a35bb5959c3bc080bcf))
+* add on-demand streaming chapter summaries grounded in steps and notes ([9e72aee](https://github.com/Guiguerreiro39/security-path/commit/9e72aee6adcb7dc415fff95ed393976ab10e6791))
+* add per-step markdown notes with auto-save and path notes roll-up ([b90f418](https://github.com/Guiguerreiro39/security-path/commit/b90f41887d194ba124e54ef6801dd696b60c0e29))
+* add resumable intakes, discard draft, and draft path refinement ([1b029c4](https://github.com/Guiguerreiro39/security-path/commit/1b029c4a381cd25f8f4b3c649926b4b81c8e677e))
+* kora multi-user learning path platform ([8b9bc1d](https://github.com/Guiguerreiro39/security-path/commit/8b9bc1d39ec9b4092e4dfce62c65622faed35b9f))
+* revamp intake clarify chat, draft path progression, and original intake ([4fdd11c](https://github.com/Guiguerreiro39/security-path/commit/4fdd11cb8f42dd6eaaa276740ed3b9a0cad4b22c))
+* revamp today left column, preserve plan scroll, gate chapter summaries, add loaders ([b6f63f1](https://github.com/Guiguerreiro39/security-path/commit/b6f63f13595e3c076003e7ffc1d5e467d1880f0e))
+* **web:** kora UX and interaction craft (spec [#61](https://github.com/Guiguerreiro39/security-path/issues/61)) ([9ffb272](https://github.com/Guiguerreiro39/security-path/commit/9ffb27271ab303a9bc6be2abc9e751b2b51cc8de))
+
+
+### Bug Fixes
+
+* **api:** harden url reachability, intake concurrency, json parsing, and ai quotas ([ce15cef](https://github.com/Guiguerreiro39/security-path/commit/ce15cefa41d487e84cd95373f8bf9e38fb5957cd))
+
 ## [1.3.0](https://github.com/Guiguerreiro39/security-path/compare/api-v1.2.0...api-v1.3.0) (2026-12-02)
 
 

@@ -1,5 +1,42 @@
 # Changelog
 
+## [0.1.4](https://github.com/Guiguerreiro39/security-path/compare/web-v0.1.3...web-v0.1.4) (2026-12-05)
+
+
+### Features
+
+* add archived paths management in settings and path lifecycle actions ([5c46058](https://github.com/Guiguerreiro39/security-path/commit/5c46058933ad6fd151793fc17b478580dc3e2d9c))
+* add db-backed multi-path foundation, rebuilt appsec seed, and path switcher ui ([0ba85c6](https://github.com/Guiguerreiro39/security-path/commit/0ba85c64aa2f7b8db121de675d3ae044c504ea16))
+* add dedicated step workspace, sequential locking, skip override, and custom resources ([980b736](https://github.com/Guiguerreiro39/security-path/commit/980b736dc67a67b37d2a1562f046b08219eebd83))
+* add intake chat, search-grounded draft path generation, start path, and ai quotas ([b6cc706](https://github.com/Guiguerreiro39/security-path/commit/b6cc7069f11aa0eb7e78d9d87705f3ba42388134))
+* add learner-isolated path archive, unarchive, and delete endpoints ([d905096](https://github.com/Guiguerreiro39/security-path/commit/d905096a5222d22ab6fea56c2081a7c15f274cbc))
+* add multi-user sign-up, invite-code gate, timezone settings, and Kora rebrand ([0f7b54a](https://github.com/Guiguerreiro39/security-path/commit/0f7b54a85abf08f871516a35bb5959c3bc080bcf))
+* add on-demand streaming chapter summaries grounded in steps and notes ([9e72aee](https://github.com/Guiguerreiro39/security-path/commit/9e72aee6adcb7dc415fff95ed393976ab10e6791))
+* add per-step markdown notes with auto-save and path notes roll-up ([b90f418](https://github.com/Guiguerreiro39/security-path/commit/b90f41887d194ba124e54ef6801dd696b60c0e29))
+* add resumable intakes, discard draft, and draft path refinement ([1b029c4](https://github.com/Guiguerreiro39/security-path/commit/1b029c4a381cd25f8f4b3c649926b4b81c8e677e))
+* add step quiz section with graded review, retake, and pass feedback ([413ba70](https://github.com/Guiguerreiro39/security-path/commit/413ba70149dd225f74b25848a62baa9a65510555))
+* kora multi-user learning path platform ([8b9bc1d](https://github.com/Guiguerreiro39/security-path/commit/8b9bc1d39ec9b4092e4dfce62c65622faed35b9f))
+* revamp intake clarify chat, draft path progression, and original intake ([4fdd11c](https://github.com/Guiguerreiro39/security-path/commit/4fdd11cb8f42dd6eaaa276740ed3b9a0cad4b22c))
+* revamp today left column, preserve plan scroll, gate chapter summaries, add loaders ([b6f63f1](https://github.com/Guiguerreiro39/security-path/commit/b6f63f13595e3c076003e7ffc1d5e467d1880f0e))
+* **web:** add 3-stage guided New Path Intake and collapsible Draft Path preview ([12c6e62](https://github.com/Guiguerreiro39/security-path/commit/12c6e622f902d177affdfcc513d82fbd7771af94))
+* **web:** add animated loaders, fix markdown rendering and search focus ring ([6f864e4](https://github.com/Guiguerreiro39/security-path/commit/6f864e4e0e96c54d80eba77f036717af442ef444))
+* **web:** add motion and overlay primitives, generalized hud, and appearance switcher ([396b159](https://github.com/Guiguerreiro39/security-path/commit/396b159fc07c2c21917d0107cfe23d8c5e8d75e8))
+* **web:** add path plan disclosures, delayed skeletons, and guided empty states ([427f29a](https://github.com/Guiguerreiro39/security-path/commit/427f29a70e6fb2b660f0aad7b53b2bc4dc5d8cc1))
+* **web:** add quick switcher, path actions menu with archive undo, and mobile chrome ([0d1e285](https://github.com/Guiguerreiro39/security-path/commit/0d1e285c9f73203b4fe44b7e40b9d8103cdb9c05))
+* **web:** add searchable timezone combobox, settings skeletons, and auth form polish ([90504ef](https://github.com/Guiguerreiro39/security-path/commit/90504efed230ae169dc8c8be6044991f5dbf1cbb))
+* **web:** focused step quiz runner sheet with shortcuts and resume ([56899c4](https://github.com/Guiguerreiro39/security-path/commit/56899c40b26fa4ddc2b91544cc05deae542f0a94))
+* **web:** kora UX and interaction craft (spec [#61](https://github.com/Guiguerreiro39/security-path/issues/61)) ([9ffb272](https://github.com/Guiguerreiro39/security-path/commit/9ffb27271ab303a9bc6be2abc9e751b2b51cc8de))
+* **web:** progressive step workspace with sticky breadcrumb, notes rail, and resource undo hud ([ac4276e](https://github.com/Guiguerreiro39/security-path/commit/ac4276e158b0e09e4b824f418e3477a8ff0ef941))
+* **web:** unify step quiz, redesign resources, add notes accordions and loaders ([ec39402](https://github.com/Guiguerreiro39/security-path/commit/ec394028d11a18ddd95637b4a84f2ca4cbe848ad))
+
+
+### Bug Fixes
+
+* **web:** bound draft path viewport height and center realistic generating loader ([47fd760](https://github.com/Guiguerreiro39/security-path/commit/47fd7609edf2c2e9a85cb4c9615ab80bf3ff8b06))
+* **web:** isolate caches, reset step state, sanitize links, and harden sse and autosave ([af079b8](https://github.com/Guiguerreiro39/security-path/commit/af079b88c682d1c0808c820ea761ba33cdf36138))
+* **web:** resolve 9 interrogate code-review findings for spec [#61](https://github.com/Guiguerreiro39/security-path/issues/61) ([4059ac8](https://github.com/Guiguerreiro39/security-path/commit/4059ac8007de7c6d8daa1b2a85ce09e37c99f860))
+* **web:** start original intake at top and stop splicing raw prompt in draft loader ([b9c8ec5](https://github.com/Guiguerreiro39/security-path/commit/b9c8ec5600c7cb3a082d64c2157f968aa8665428))
+
 ## [0.1.3](https://github.com/Guiguerreiro39/security-path/compare/web-v0.1.2...web-v0.1.3) (2026-12-02)
 
 
