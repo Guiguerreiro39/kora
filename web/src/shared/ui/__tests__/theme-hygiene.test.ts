@@ -34,6 +34,32 @@ describe("Theme Hygiene & Single-Source Tokens", () => {
     expect(existsSync(themeCssPath)).toBe(true);
   });
 
+  it("consolidates DESIGN.md at repo root and removes stale web/DESIGN.md", () => {
+    const staleWebDesignPath = join(process.cwd(), "DESIGN.md");
+    const canonicalRootDesignPath = join(process.cwd(), "..", "DESIGN.md");
+    expect(existsSync(staleWebDesignPath)).toBe(false);
+    expect(existsSync(canonicalRootDesignPath)).toBe(true);
+
+    const rootDesign = readFileSync(canonicalRootDesignPath, "utf8");
+    expect(rootDesign).toContain("Path");
+    expect(rootDesign).toContain("Chapter");
+    expect(rootDesign).not.toContain("--burp");
+    expect(rootDesign).not.toContain("bg-burp");
+
+    const webAgents = readFileSync(join(process.cwd(), "AGENTS.md"), "utf8");
+    expect(webAgents).toContain("../DESIGN.md");
+    expect(webAgents).not.toMatch(/(?<!\.)\.\/DESIGN\.md/);
+  });
+
+  it("supports explicit light/dark/system theme overrides, touch-action, and reduced-motion disclosures", () => {
+    const content = readFileSync(themeCssPath, "utf8");
+    expect(content).toContain('[data-theme="dark"]');
+    expect(content).toContain('[data-theme="light"]');
+    expect(content).toContain("touch-action: manipulation");
+    expect(content).toContain("grid-template-rows");
+    expect(content).toContain("prefers-reduced-motion: reduce");
+  });
+
   it("pastes DESIGN.md tokens, maps them in @theme, and self-hosts fonts", () => {
     expect(existsSync(themeCssPath)).toBe(true);
     const content = readFileSync(themeCssPath, "utf8");

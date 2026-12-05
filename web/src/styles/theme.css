@@ -33,7 +33,7 @@
 }
 
 :root {
-  color-scheme: light;
+  color-scheme: light dark;
   --paper: #ffffff;
   --paper-2: #fafafa; /* sidebar, hover */
   --ink: #171717;
@@ -91,7 +91,7 @@
 }
 
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme="light"]) {
     color-scheme: dark;
     --paper: #0a0a0a;
     --paper-2: #121212;
@@ -113,7 +113,10 @@
   }
 }
 
-/* Kept for a future toggle only. MVP has no toggle; dark follows prefers-color-scheme. */
+[data-theme="light"] {
+  color-scheme: light;
+}
+
 [data-theme="dark"] {
   color-scheme: dark;
   --paper: #0a0a0a;
@@ -135,7 +138,16 @@
   --hud-shadow: 0 8px 24px -6px rgb(0 0 0 / 0.7);
 }
 
-@custom-variant dark (@media (prefers-color-scheme: dark));
+@custom-variant dark {
+  &:where([data-theme="dark"], [data-theme="dark"] *) {
+    @slot;
+  }
+  @media (prefers-color-scheme: dark) {
+    &:where(:root:not([data-theme="light"]), :root:not([data-theme="light"]) *) {
+      @slot;
+    }
+  }
+}
 
 @theme inline {
   --color-paper: var(--paper);
@@ -184,6 +196,13 @@
     color: var(--ink);
     font-family: var(--font-ui);
     -webkit-font-smoothing: antialiased;
+    caret-color: var(--accent);
+  }
+
+  @media (pointer: fine) {
+    html {
+      overscroll-behavior: none;
+    }
   }
 
   body {
@@ -194,6 +213,17 @@
     font-family: var(--font-ui);
     font-size: var(--fs-15);
     line-height: var(--lh-15);
+  }
+
+  a,
+  button,
+  [role="button"],
+  input,
+  select,
+  textarea,
+  summary {
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
   }
 
   :focus-visible {
@@ -267,6 +297,68 @@
   }
 }
 
+@keyframes overlay-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes overlay-fade-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes surface-enter {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.99);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes surface-exit {
+  from {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(4px) scale(0.99);
+  }
+}
+
+@keyframes sheet-enter {
+  from {
+    opacity: 0;
+    transform: translateX(16px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes sheet-exit {
+  from {
+    opacity: 1;
+    transform: translateX(0);
+  }
+  to {
+    opacity: 0;
+    transform: translateX(12px);
+  }
+}
+
 .hud-pill {
   animation: hud-in var(--t-ui) var(--ease-out) 120ms both;
 }
@@ -291,6 +383,49 @@
   animation: ring-close var(--t-ring) var(--ease-out) both;
 }
 
+.disclosure-panel {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition:
+    grid-template-rows var(--t-ui) var(--ease-out),
+    opacity var(--t-ui) var(--ease-out);
+}
+
+.disclosure-panel[data-state="open"] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+
+.disclosure-panel-inner {
+  overflow: hidden;
+  min-height: 0;
+}
+
+.overlay-backdrop[data-state="open"] {
+  animation: overlay-fade-in var(--t-ui) var(--ease-out) both;
+}
+
+.overlay-backdrop[data-state="closed"] {
+  animation: overlay-fade-out var(--t-press) var(--ease-out) both;
+}
+
+.overlay-surface[data-state="open"] {
+  animation: surface-enter var(--t-ui) var(--ease-out) both;
+}
+
+.overlay-surface[data-state="closed"] {
+  animation: surface-exit var(--t-press) var(--ease-out) both;
+}
+
+.sheet-surface[data-state="open"] {
+  animation: sheet-enter var(--t-ui) var(--ease-out) both;
+}
+
+.sheet-surface[data-state="closed"] {
+  animation: sheet-exit var(--t-press) var(--ease-out) both;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .hud-pill {
     animation: hud-fade 120ms linear both;
@@ -310,5 +445,21 @@
 
   .ring-close {
     animation: hud-fade 120ms linear both;
+  }
+
+  .disclosure-panel {
+    transition: none;
+  }
+
+  .overlay-backdrop[data-state="open"],
+  .overlay-surface[data-state="open"],
+  .sheet-surface[data-state="open"] {
+    animation: hud-fade 120ms linear both;
+  }
+
+  .overlay-backdrop[data-state="closed"],
+  .overlay-surface[data-state="closed"],
+  .sheet-surface[data-state="closed"] {
+    animation: overlay-fade-out 120ms linear both;
   }
 }

@@ -61,8 +61,10 @@ export function StepRow({
   return (
     <li
       className={cn(
-        "grid min-h-12 grid-cols-[var(--hit)_28px_1fr_auto] items-start border-b",
-        isCurrent ? "bg-accent-wash -mx-3 rounded-md border-transparent px-3" : "border-rule",
+        "grid min-h-12 grid-cols-[var(--hit)_28px_1fr_auto] items-start border-b transition-colors duration-[var(--t-press)] ease-out motion-reduce:transition-none",
+        isCurrent
+          ? "bg-accent-wash -mx-3 rounded-md border-transparent px-3"
+          : "border-rule hover:bg-paper-2",
       )}
     >
       <span className="grid size-[var(--hit)] place-items-center">
@@ -108,16 +110,16 @@ export function StepRow({
         ) : !isChecked && step.completionMode === "quiz" ? (
           <Link
             aria-label={`Open Step “${step.title}”`}
-            className="grid size-[var(--hit)] place-items-center no-underline"
+            className="group grid size-[var(--hit)] place-items-center no-underline"
             params={{ pathId, stepId: step.id }}
             to="/paths/$pathId/steps/$stepId"
           >
             <span
               className={cn(
-                "grid size-[18px] place-items-center rounded-[4px] border-[1.5px]",
+                "grid size-[18px] place-items-center rounded-[4px] border-[1.5px] transition-[color,border-color,transform] duration-[var(--t-press)] ease-out group-active:scale-95 motion-reduce:transition-none motion-reduce:group-active:scale-100",
                 isCurrent
                   ? "border-accent bg-paper text-accent"
-                  : "border-rule-strong bg-paper text-pencil",
+                  : "border-rule-strong bg-paper text-pencil group-hover:border-ink group-hover:text-ink",
               )}
             >
               <svg
@@ -140,7 +142,7 @@ export function StepRow({
             aria-busy={isSaving || undefined}
             aria-label={isChecked ? `Untick “${step.title}”` : `Tick off “${step.title}”`}
             checked={isChecked}
-            className="grid size-[var(--hit)] cursor-pointer place-items-center border-0 bg-transparent p-0 disabled:cursor-not-allowed"
+            className="group grid size-[var(--hit)] cursor-pointer place-items-center border-0 bg-transparent p-0 disabled:cursor-not-allowed"
             onCheckedChange={(checked) => {
               if (checked === true) {
                 tick(step.id, fromHome ? { fromHome: true } : undefined);
@@ -151,10 +153,10 @@ export function StepRow({
           >
             <span
               className={cn(
-                "text-on-accent grid size-[18px] place-items-center rounded-[4px] border-[1.5px] transition-colors duration-[var(--t-press)] ease-out motion-reduce:transition-none",
+                "text-on-accent grid size-[18px] place-items-center rounded-[4px] border-[1.5px] transition-[color,background-color,border-color,transform] duration-[var(--t-press)] ease-out group-active:scale-95 motion-reduce:transition-none motion-reduce:group-active:scale-100",
                 isChecked && "border-accent bg-accent",
                 !isChecked && isCurrent && "border-accent bg-paper",
-                !isChecked && !isCurrent && "border-rule-strong bg-paper",
+                !isChecked && !isCurrent && "border-rule-strong bg-paper group-hover:border-ink",
               )}
             >
               <svg

@@ -7,9 +7,17 @@ import { useLearnerProfile, useUpdateLearnerTimezone } from "@/features/settings
 import { AiQuotasSection } from "@/features/settings/ui/ai-quotas-section";
 import { ArchivedPathsSection } from "@/features/settings/ui/archived-paths-section";
 import { decodeApiError } from "@/shared/api/contracts";
+import { type Appearance, useAppearance } from "@/shared/lib/appearance";
 import { DEFAULT_TIME_ZONE } from "@/shared/lib/format";
 import { getSupportedTimeZones } from "@/shared/lib/timezone";
+import { cn } from "@/shared/lib/utils";
 import { Button } from "@/shared/ui/button";
+
+const APPEARANCE_OPTIONS: ReadonlyArray<{ value: Appearance; label: string }> = [
+  { value: "system", label: "System" },
+  { value: "light", label: "Light" },
+  { value: "dark", label: "Dark" },
+];
 
 export function SettingsPage() {
   const queryClient = useQueryClient();
@@ -18,6 +26,8 @@ export function SettingsPage() {
 
   const profileQuery = useLearnerProfile();
   const updateTimezone = useUpdateLearnerTimezone();
+  const { appearance, systemTheme, setAppearance } = useAppearance();
+  const appearanceGroupName = React.useId();
 
   const storedTimezone = profileQuery.data?.timezone ?? DEFAULT_TIME_ZONE;
   const [selectedTimezone, setSelectedTimezone] = React.useState<string>(storedTimezone);
@@ -93,6 +103,48 @@ export function SettingsPage() {
           <dt className="text-graphite">Email</dt>
           <dd className="text-ink">{profileQuery.data?.email ?? "—"}</dd>
         </dl>
+      </section>
+
+      <section className="border-rule border-t pt-6">
+        <h2 className="text-ink text-base font-semibold tracking-[-0.01em]">Appearance</h2>
+        <p className="text-graphite mt-1 text-sm text-pretty">
+          Choose how Kora looks on this browser.{" "}
+          {appearance === "system"
+            ? `Currently following your device (${systemTheme}).`
+            : `Pinned to ${appearance} mode.`}
+        </p>
+
+        <fieldset className="mt-4 max-w-sm border-0 p-0">
+          <legend className="sr-only">Appearance mode</legend>
+          <div className="border-rule-strong divide-rule grid grid-cols-3 divide-x rounded-md border">
+            {APPEARANCE_OPTIONS.map((option) => {
+              const checked = appearance === option.value;
+              return (
+                <label
+                  key={option.value}
+                  className={cn(
+                    "has-[:focus-visible]:outline-accent relative flex min-h-[var(--hit)] cursor-pointer items-center justify-center px-3 text-sm font-medium transition-colors duration-[var(--t-press)] ease-out select-none first:rounded-l-[5px] last:rounded-r-[5px] has-[:focus-visible]:z-10 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 motion-reduce:transition-none md:min-h-9",
+                    checked
+                      ? "bg-accent-wash text-accent"
+                      : "bg-paper text-graphite hover:bg-paper-2 hover:text-ink",
+                  )}
+                >
+                  <input
+                    checked={checked}
+                    className="sr-only"
+                    name={appearanceGroupName}
+                    onChange={() => {
+                      setAppearance(option.value);
+                    }}
+                    type="radio"
+                    value={option.value}
+                  />
+                  <span>{option.label}</span>
+                </label>
+              );
+            })}
+          </div>
+        </fieldset>
       </section>
 
       <section className="border-rule border-t pt-6">

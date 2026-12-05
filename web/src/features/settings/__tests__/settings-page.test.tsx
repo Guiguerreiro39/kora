@@ -373,4 +373,51 @@ describe("Settings route & Learner preferences", () => {
     });
     expect(screen.queryByRole("link", { name: /Application Security/i })).not.toBeInTheDocument();
   });
+
+  it("switches Appearance between System, Light, and Dark in Settings and persists across reloads", async () => {
+    const { user, unmount } = await renderAppRoutes({
+      initialEntries: ["/settings"],
+      user: learner,
+    });
+
+    expect(await screen.findByRole("heading", { name: "Appearance" })).toBeInTheDocument();
+
+    const systemRadio = screen.getByRole("radio", { name: /^system/i });
+    const darkRadio = screen.getByRole("radio", { name: /^dark$/i });
+
+    expect(systemRadio).toBeChecked();
+    expect(screen.getByRole("radio", { name: /^light$/i })).not.toBeChecked();
+
+    await user.click(darkRadio);
+    expect(darkRadio).toBeChecked();
+    expect(localStorage.getItem("kora:appearance")).toBe("dark");
+    expect(document.documentElement.dataset.theme).toBe("dark");
+    expect(document.querySelector('meta[name="theme-color"]')?.getAttribute("content")).toBe(
+      "#0a0a0a",
+    );
+
+    // Simulate reload by unmounting and remounting the full route tree
+    unmount();
+    const remounted = await renderAppRoutes({
+      initialEntries: ["/settings"],
+      user: learner,
+    });
+
+    expect(await screen.findByRole("radio", { name: /^dark$/i })).toBeChecked();
+    expect(document.documentElement.dataset.theme).toBe("dark");
+
+    await remounted.user.click(screen.getByRole("radio", { name: /^light$/i }));
+    expect(localStorage.getItem("kora:appearance")).toBe("light");
+    expect(document.documentElement.dataset.theme).toBe("light");
+    expect(document.querySelector('meta[name="theme-color"]')?.getAttribute("content")).toBe(
+      "#ffffff",
+    );
+
+    await remounted.user.click(screen.getByRole("radio", { name: /^system/i }));
+    expect(localStorage.getItem("kora:appearance")).toBeNull();
+    expect(document.documentElement.dataset.theme).toBeUndefined();
+    expect(document.querySelector('meta[name="color-scheme"]')?.getAttribute("content")).toBe(
+      "light dark",
+    );
+  });
 });

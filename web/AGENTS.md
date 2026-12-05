@@ -2,7 +2,7 @@
 
 ## Design System
 
-Always adhere to the design system, colors, typography, components, and layout specifications defined in [DESIGN.md](./DESIGN.md) when building or modifying frontend UI components, styling, and layouts.
+Always adhere to the design system, colors, typography, components, overlays, motion tokens, and layout specifications defined in [DESIGN.md](../DESIGN.md) when building or modifying frontend UI components, styling, and layouts.
 
 ## Agent skills
 
@@ -20,7 +20,7 @@ Configured at the repo root. See [../AGENTS.md](../AGENTS.md).
 
 - **Observability and defect discipline.** Call `ObservabilityPort` (`src/shared/observability/port.ts`) rather than vendor SDKs directly. Report only unexpected `Defect`s (`500`/`503`, `UnknownError`, `SchemaDecodeError`, uncaught React 19 errors) via `captureDefect` / `captureReactError`, record expected `4xx` domain errors as PII-safe breadcrumbs via `recordBreadcrumb`, and preserve outbound `X-Request-Id` and W3C `traceparent` headers.
 
-- **Single-source design tokens and forms.** Express all colors, surfaces, radii, typography, and tactile elevation through semantic `Design Token` utilities in `src/styles/theme.css` (`@theme inline`, `shadow-tactile`, `interactive-tactile`, `lucide-react` icons, verified by `src/shared/ui/__tests__/theme-hygiene.test.ts`), and build forms with `useAppForm` and `Field Primitive`s in `src/shared/ui/form.tsx` (`Schema.standardSchemaV1`).
+- **Single-source design tokens and forms.** Express all colors, surfaces, radii, typography, and motion through semantic `Design Token` utilities in `src/styles/theme.css` (`@theme inline`, hairline rules, `shadow-hud` on the HUD pill only, inline hairline SVG icons, verified by `src/shared/ui/__tests__/theme-hygiene.test.ts`), and build forms with `useAppForm` and `Field Primitive`s in `src/shared/ui/form.tsx` (`Schema.standardSchemaV1`).
 
 - **File naming and formatting.** Name source and documentation files in `kebab-case` (except TanStack Router file conventions under `src/routes/**` such as `__root.tsx` and `_app.tsx`) and format/sort imports and Tailwind classes with Biome (`pnpm lint:fix`).
 
@@ -33,7 +33,7 @@ Configured at the repo root. See [../AGENTS.md](../AGENTS.md).
 ## Context pointers
 
 - `GLOSSARY.md`: consult when naming layers, feature slices, segments, ports, adapters, contracts, defects, design tokens, theme presets, field primitives, or test harnesses.
-- `DESIGN.md`: consult when building or modifying UI components, layouts, typography, surface hierarchy, tactile shadows, or `Theme Preset`s (`src/styles/theme.css`).
+- `../DESIGN.md`: consult when building or modifying UI components, layouts, typography, surface hierarchy, overlays, motion, or Appearance tokens (`src/styles/theme.css`).
 - `docs/architecture.md`: consult when editing `getRouter` / `createAppRuntime`, `customFetch` / `defineContract`, `authSessionQueryOptions`, `ObservabilityPort` adapters, or `server.mjs`.
 - `docs/development.md`: consult when onboarding from template, rebranding or pruning slices, adding environment variables, syncing OpenAPI specs, scaffolding a `Feature Slice`, or writing tests.
 - `docs/adr/`: consult before changing FSD layer rules, Orval/Effect contracts, Better Auth guards, telemetry, Tailwind v4 tokens, `shadcn/ui` forms, Vitest harnesses, CI/Docker, or release pipeline / git governance (`ADR-0001` through `ADR-0010`).
