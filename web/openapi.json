@@ -377,6 +377,10 @@
           },
           "domain": {
             "type": "string"
+          },
+          "ogImageUrl": {
+            "type": "string",
+            "nullable": true
           }
         },
         "required": [
@@ -385,7 +389,8 @@
           "title",
           "url",
           "kind",
-          "domain"
+          "domain",
+          "ogImageUrl"
         ]
       },
       "CompletionMethod": {
@@ -1015,6 +1020,21 @@
             "type": "string",
             "nullable": true
           },
+          "generationStatus": {
+            "$ref": "#/components/schemas/IntakeGenerationStatus"
+          },
+          "generationAttempts": {
+            "type": "integer"
+          },
+          "generationError": {
+            "type": "string",
+            "nullable": true
+          },
+          "generationStartedAt": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time"
+          },
           "createdAt": {
             "type": "string",
             "format": "date-time"
@@ -1031,6 +1051,10 @@
           "messageCount",
           "hasDraftPath",
           "draftPathTitle",
+          "generationStatus",
+          "generationAttempts",
+          "generationError",
+          "generationStartedAt",
           "createdAt",
           "updatedAt"
         ]
@@ -1041,6 +1065,14 @@
           "in_progress",
           "completed",
           "discarded"
+        ]
+      },
+      "IntakeGenerationStatus": {
+        "type": "string",
+        "enum": [
+          "idle",
+          "generating",
+          "failed"
         ]
       },
       "IntakeView": {
@@ -1057,6 +1089,21 @@
           },
           "draftPath": {
             "$ref": "#/components/schemas/DraftPath"
+          },
+          "generationStatus": {
+            "$ref": "#/components/schemas/IntakeGenerationStatus"
+          },
+          "generationAttempts": {
+            "type": "integer"
+          },
+          "generationError": {
+            "type": "string",
+            "nullable": true
+          },
+          "generationStartedAt": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time"
           },
           "messages": {
             "type": "array",
@@ -1078,6 +1125,10 @@
           "topic",
           "status",
           "draftPath",
+          "generationStatus",
+          "generationAttempts",
+          "generationError",
+          "generationStartedAt",
           "messages",
           "createdAt",
           "updatedAt"
@@ -1196,6 +1247,11 @@
             "minLength": 1,
             "maxLength": 40,
             "default": "article"
+          },
+          "ogImageUrl": {
+            "type": "string",
+            "nullable": true,
+            "default": null
           }
         },
         "required": [
@@ -1270,44 +1326,6 @@
         },
         "required": [
           "content"
-        ]
-      },
-      "GenerateDraftPathResponse": {
-        "type": "object",
-        "properties": {
-          "intake": {
-            "$ref": "#/components/schemas/IntakeView"
-          },
-          "draftPath": {
-            "$ref": "#/components/schemas/DraftPath"
-          },
-          "verificationSummary": {
-            "$ref": "#/components/schemas/UrlVerificationSummary"
-          }
-        },
-        "required": [
-          "intake",
-          "draftPath",
-          "verificationSummary"
-        ]
-      },
-      "UrlVerificationSummary": {
-        "type": "object",
-        "properties": {
-          "checked": {
-            "type": "integer"
-          },
-          "kept": {
-            "type": "integer"
-          },
-          "dropped": {
-            "type": "integer"
-          }
-        },
-        "required": [
-          "checked",
-          "kept",
-          "dropped"
         ]
       },
       "GenerateDraftPathBody": {
@@ -4748,12 +4766,12 @@
           }
         },
         "responses": {
-          "200": {
-            "description": "Validated, Search-grounded Draft Path with verified Resource URLs",
+          "202": {
+            "description": "Draft Path generation enqueued in the background",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/GenerateDraftPathResponse"
+                  "$ref": "#/components/schemas/IntakeView"
                 }
               }
             }

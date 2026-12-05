@@ -15,11 +15,15 @@ import { createPathsService } from "./paths.service";
 
 export interface PathsModuleDeps {
   pathRepository: PlatformDeps["pathRepository"];
+  urlReachability: PlatformDeps["urlReachability"];
+  logger?: PlatformDeps["logger"];
 }
 
 export function createPathsHandlers(deps: PathsModuleDeps) {
   const service = createPathsService({
     pathRepository: deps.pathRepository,
+    urlReachability: deps.urlReachability,
+    logger: deps.logger,
   });
 
   const listPaths: AppRouteHandler<typeof listPathsRoute> = async (c) => {

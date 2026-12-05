@@ -4,6 +4,7 @@
  * Kora
  * OpenAPI spec version: 1.0.0
  */
+import type { IntakeGenerationStatus } from './intakeGenerationStatus.ts';
 import type { IntakeStatus } from './intakeStatus.ts';
 
 export interface IntakeSummaryView {
@@ -14,6 +15,12 @@ export interface IntakeSummaryView {
   hasDraftPath: boolean;
   /** @nullable */
   draftPathTitle: string | null;
+  generationStatus: IntakeGenerationStatus;
+  generationAttempts: number;
+  /** @nullable */
+  generationError: string | null;
+  /** @nullable */
+  generationStartedAt: string | null;
   createdAt: string;
   updatedAt: string;
 }

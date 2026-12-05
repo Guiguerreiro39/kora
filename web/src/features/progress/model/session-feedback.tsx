@@ -9,16 +9,28 @@ export type HudUndo =
   | { action: "tick"; pathId: string; stepId: string; completedAt: string; override?: boolean }
   | { action: "custom"; onUndo: () => void };
 
-export type SessionHudItem = HudItem & { undo?: HudUndo };
+export interface HudAction {
+  label: string;
+  onAction: () => void;
+}
+
+export type SessionHudItem = HudItem & {
+  undo?: HudUndo;
+  hudAction?: HudAction;
+};
 
 export interface NotifyInput {
   message: string;
   accent?: string;
+  tone?: "default" | "alarm";
   undoLabel?: string;
   /** Called if the Learner clicks Undo before the notice expires or is replaced. */
   onUndo?: () => void;
   /** Called once if the notice expires, is dismissed, is replaced, or unmounts without Undo. */
   onCommit?: () => void;
+  /** Optional non-undo follow-up action button (e.g. "Review" or "View"). */
+  actionLabel?: string;
+  onAction?: () => void;
 }
 
 export interface CompletionFailure {
@@ -63,6 +75,7 @@ export interface SessionFeedbackContextValue {
   unticked: (input: UntickedInput) => void;
   notify: (input: NotifyInput) => void;
   undoHud: () => void;
+  triggerHudAction: () => void;
   badgesUnlocked: (input: BadgesUnlockedInput) => void;
   failed: (failure: CompletionFailure) => void;
   clearFailure: () => void;
@@ -143,7 +156,7 @@ function reducer(state: FeedbackState, action: FeedbackAction): FeedbackState {
     }
     case "notify": {
       const id = state.nextId;
-      const { message, accent, undoLabel, onUndo } = action.input;
+      const { message, accent, tone, undoLabel, onUndo, actionLabel, onAction } = action.input;
       return {
         ...state,
         nextId: id + 1,
@@ -151,8 +164,15 @@ function reducer(state: FeedbackState, action: FeedbackAction): FeedbackState {
           id,
           message,
           ...(accent !== undefined ? { accent } : {}),
+          ...(tone !== undefined ? { tone } : {}),
           ...(undoLabel !== undefined ? { undoLabel } : {}),
           ...(onUndo ? { undo: { action: "custom", onUndo } } : {}),
+          ...(onAction
+            ? {
+                actionLabel: actionLabel ?? "View",
+                hudAction: { label: actionLabel ?? "View", onAction },
+              }
+            : {}),
         },
       };
     }
@@ -277,6 +297,13 @@ export function SessionFeedbackProvider({ children }: SessionFeedbackProviderPro
     }
   }, []);
 
+  const triggerHudAction = React.useCallback(() => {
+    const currentHud = hudRef.current;
+    pendingCommitRef.current = null;
+    dispatch({ type: "dismissHud" });
+    currentHud?.hudAction?.onAction();
+  }, []);
+
   const badgesUnlocked = React.useCallback((input: BadgesUnlockedInput) => {
     dispatch({ type: "badgesUnlocked", input });
   }, []);
@@ -315,6 +342,7 @@ export function SessionFeedbackProvider({ children }: SessionFeedbackProviderPro
       unticked,
       notify,
       undoHud,
+      triggerHudAction,
       badgesUnlocked,
       failed,
       clearFailure,
@@ -331,6 +359,7 @@ export function SessionFeedbackProvider({ children }: SessionFeedbackProviderPro
       unticked,
       notify,
       undoHud,
+      triggerHudAction,
       badgesUnlocked,
       failed,
       clearFailure,

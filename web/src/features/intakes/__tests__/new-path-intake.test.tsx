@@ -36,6 +36,7 @@ const sampleDraftPath = {
               title: "Asynchronous Programming in Rust",
               url: "https://rust-lang.github.io/async-book/",
               kind: "docs",
+              ogImageUrl: null,
             },
           ],
         },
@@ -50,6 +51,7 @@ const sampleDraftPath = {
               title: "Tokio Mini-Redis tutorial",
               url: "https://tokio.rs/tokio/tutorial",
               kind: "lab",
+              ogImageUrl: null,
             },
           ],
         },
@@ -84,6 +86,10 @@ describe("New Path Intake flow", () => {
       topic: "Rust async internals",
       status: "in_progress" as const,
       draftPath: null,
+      generationStatus: "idle" as const,
+      generationAttempts: 0,
+      generationError: null,
+      generationStartedAt: null,
       messages: [
         {
           id: "msg-0",
@@ -159,14 +165,17 @@ describe("New Path Intake flow", () => {
     });
 
     registerAllOrigins("post", `/api/v1/intakes/${intakeId}/generate`, async () => {
-      return HttpResponse.json({
-        intake: {
+      return HttpResponse.json(
+        {
           ...initialIntake,
           draftPath: sampleDraftPath,
+          generationStatus: "idle",
+          generationAttempts: 1,
+          generationError: null,
+          generationStartedAt: null,
         },
-        draftPath: sampleDraftPath,
-        verificationSummary: { checked: 2, kept: 2, dropped: 0 },
-      });
+        { status: 202 },
+      );
     });
 
     registerAllOrigins("post", `/api/v1/intakes/${intakeId}/start`, async () => {
@@ -333,6 +342,10 @@ describe("New Path Intake flow", () => {
       topic: "Distributed consensus",
       status: "in_progress" as const,
       draftPath: null,
+      generationStatus: "idle" as const,
+      generationAttempts: 0,
+      generationError: null,
+      generationStartedAt: null,
       messages: [
         {
           id: "msg-0",
@@ -401,6 +414,10 @@ describe("New Path Intake flow", () => {
       topic: "Rust async internals",
       status: "in_progress" as const,
       draftPath: sampleDraftPath,
+      generationStatus: "idle" as const,
+      generationAttempts: 1,
+      generationError: null,
+      generationStartedAt: null,
       messages: [
         {
           id: "msg-a-0",
@@ -426,6 +443,10 @@ describe("New Path Intake flow", () => {
       topic: "GraphQL federation",
       status: "in_progress" as const,
       draftPath: null,
+      generationStatus: "idle" as const,
+      generationAttempts: 0,
+      generationError: null,
+      generationStartedAt: null,
       messages: [
         {
           id: "msg-b-0",
@@ -465,6 +486,10 @@ describe("New Path Intake flow", () => {
           messageCount: item.messages.length,
           hasDraftPath: item.draftPath !== null,
           draftPathTitle: item.draftPath?.title ?? null,
+          generationStatus: item.generationStatus,
+          generationAttempts: item.generationAttempts,
+          generationError: item.generationError,
+          generationStartedAt: item.generationStartedAt,
           createdAt: item.createdAt,
           updatedAt: item.updatedAt,
         }));
@@ -501,20 +526,21 @@ describe("New Path Intake flow", () => {
     });
 
     // Both unfinished Intakes appear in the drafts list
-    expect(await screen.findByText("Rust async internals")).toBeInTheDocument();
-    expect(screen.getByText("GraphQL federation")).toBeInTheDocument();
+    const draftsSection = await screen.findByRole("region", { name: "Unfinished drafts" });
+    expect(within(draftsSection).getByText("Rust async internals")).toBeInTheDocument();
+    expect(within(draftsSection).getByText("GraphQL federation")).toBeInTheDocument();
 
     // Discard "GraphQL federation" from the list
-    const discardButtons = screen.getAllByRole("button", { name: /discard/i });
+    const discardButtons = within(draftsSection).getAllByRole("button", { name: /discard/i });
     await firstRender.user.click(discardButtons[1]);
 
     await waitFor(() => {
-      expect(screen.queryByText("GraphQL federation")).not.toBeInTheDocument();
+      expect(within(draftsSection).queryByText("GraphQL federation")).not.toBeInTheDocument();
     });
     expect(discardedIds.has(intakeB.id)).toBe(true);
 
     // Resume "Rust async internals" -> updates URL search param and loads conversation + Draft Path
-    await firstRender.user.click(screen.getByRole("button", { name: /resume/i }));
+    await firstRender.user.click(within(draftsSection).getByRole("button", { name: /resume/i }));
 
     await waitFor(() => {
       expect(firstRender.router.state.location.pathname).toBe("/new");
@@ -594,7 +620,12 @@ describe("New Path Intake flow", () => {
               xp: 150,
               completionMode: "manual" as const,
               resources: [
-                { title: "Tokio internals", url: "https://tokio.rs/blog", kind: "article" },
+                {
+                  title: "Tokio internals",
+                  url: "https://tokio.rs/blog",
+                  kind: "article",
+                  ogImageUrl: null,
+                },
               ],
             },
           ],
@@ -607,6 +638,10 @@ describe("New Path Intake flow", () => {
       topic: "Rust async internals",
       status: "in_progress" as const,
       draftPath: sampleDraftPath as typeof sampleDraftPath | null,
+      generationStatus: "idle" as const,
+      generationAttempts: 1,
+      generationError: null,
+      generationStartedAt: null,
       messages: baseMessages,
       createdAt: "2026-12-03T20:00:00.000Z",
       updatedAt: "2026-12-03T20:00:00.000Z",
@@ -732,7 +767,7 @@ describe("New Path Intake flow", () => {
             controller.enqueue(encoder.encode('event: chunk\r\ndata: {"delta":"Hello"}\r\n\r'));
             controller.enqueue(
               encoder.encode(
-                '\nevent: done\r\ndata: {"message":null,"intake":{"id":"intake-split","topic":"Rust","status":"in_progress","messages":[],"draftPath":null,"createdPathId":null,"createdAt":"2026-01-01T00:00:00.000Z","updatedAt":"2026-01-01T00:00:00.000Z"}}\r\n\r\n',
+                '\nevent: done\r\ndata: {"message":null,"intake":{"id":"intake-split","topic":"Rust","status":"in_progress","messages":[],"draftPath":null,"generationStatus":"idle","generationAttempts":0,"generationError":null,"generationStartedAt":null,"createdPathId":null,"createdAt":"2026-01-01T00:00:00.000Z","updatedAt":"2026-01-01T00:00:00.000Z"}}\r\n\r\n',
               ),
             );
             controller.close();
@@ -773,6 +808,10 @@ describe("New Path Intake flow", () => {
         },
       ],
       draftPath: null,
+      generationStatus: "idle" as const,
+      generationAttempts: 0,
+      generationError: null,
+      generationStartedAt: null,
       createdPathId: null,
       createdAt: "2026-01-01T00:00:00.000Z",
       updatedAt: "2026-01-01T00:00:00.000Z",
@@ -835,7 +874,14 @@ describe("New Path Intake flow", () => {
                     studyBriefMarkdown: "Brief",
                     xp: 50,
                     completionMode: "quiz",
-                    resources: [{ title: "Untrusted Draft Link", url: unsafeUrl, kind: "article" }],
+                    resources: [
+                      {
+                        title: "Untrusted Draft Link",
+                        url: unsafeUrl,
+                        kind: "article",
+                        ogImageUrl: null,
+                      },
+                    ],
                   },
                 ],
               },
@@ -856,6 +902,10 @@ describe("New Path Intake flow", () => {
       topic: "PostgreSQL query tuning",
       status: "in_progress" as const,
       draftPath: null,
+      generationStatus: "idle" as const,
+      generationAttempts: 0,
+      generationError: null,
+      generationStartedAt: null,
       messages: [
         {
           id: "msg-s-0",
@@ -877,11 +927,17 @@ describe("New Path Intake flow", () => {
       HttpResponse.json(initialIntake, { status: 201 }),
     );
     registerAllOrigins("post", `/api/v1/intakes/${intakeId}/generate`, async () =>
-      HttpResponse.json({
-        intake: { ...initialIntake, draftPath: sampleDraftPath },
-        draftPath: sampleDraftPath,
-        verificationSummary: { checked: 2, kept: 2, dropped: 0 },
-      }),
+      HttpResponse.json(
+        {
+          ...initialIntake,
+          draftPath: sampleDraftPath,
+          generationStatus: "idle",
+          generationAttempts: 1,
+          generationError: null,
+          generationStartedAt: null,
+        },
+        { status: 202 },
+      ),
     );
 
     const { user } = await renderAppRoutes({
@@ -975,6 +1031,10 @@ describe("New Path Intake flow", () => {
       topic: "Kubernetes security",
       status: "in_progress" as const,
       draftPath: null,
+      generationStatus: "idle" as const,
+      generationAttempts: 0,
+      generationError: null,
+      generationStartedAt: null,
       messages: [
         {
           id: "msg-c-0",
@@ -1063,6 +1123,10 @@ describe("New Path Intake flow", () => {
       topic: "Distributed consensus",
       status: "in_progress" as const,
       draftPath: null,
+      generationStatus: "idle" as const,
+      generationAttempts: 0,
+      generationError: null,
+      generationStartedAt: null,
       messages: [
         {
           id: "msg-nc-0",
@@ -1123,6 +1187,13 @@ describe("New Path Intake flow", () => {
                   title: "std::pin documentation",
                   url: "https://doc.rust-lang.org/std/pin/index.html",
                   kind: "docs",
+                  ogImageUrl: null,
+                },
+                {
+                  title: "Pin and Future walkthrough",
+                  url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+                  kind: "video",
+                  ogImageUrl: "https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg",
                 },
               ],
             },
@@ -1149,13 +1220,16 @@ describe("New Path Intake flow", () => {
       screen.queryByRole("link", { name: /asynchronous programming in rust/i }),
     ).not.toBeInTheDocument();
 
-    // Expand Step 1 -> reveals Study Brief & accessible Resource link
+    // Expand Step 1 -> reveals Study Brief & accessible compact Resource link with kind label (no thumbnail)
     await userEventLib.click(step1Toggle);
     expect(step1Toggle).toHaveAttribute("aria-expanded", "true");
-    expect(screen.getByRole("link", { name: /asynchronous programming in rust/i })).toHaveAttribute(
-      "href",
-      "https://rust-lang.github.io/async-book/",
-    );
+    const step1ResourceLink = screen.getByRole("link", {
+      name: /asynchronous programming in rust/i,
+    });
+    expect(step1ResourceLink).toHaveAttribute("href", "https://rust-lang.github.io/async-book/");
+    expect(step1ResourceLink).toHaveTextContent("Docs");
+    expect(step1ResourceLink).toHaveTextContent("rust-lang.github.io");
+    expect(step1ResourceLink.querySelector("img")).toBeNull();
 
     // Collapse Chapter 1 and expand Chapter 2
     await userEventLib.click(ch1Toggle);
@@ -1173,6 +1247,12 @@ describe("New Path Intake flow", () => {
       "href",
       "https://doc.rust-lang.org/std/pin/index.html",
     );
+    const ytDraftLink = screen.getByRole("link", { name: /pin and future walkthrough/i });
+    expect(ytDraftLink).toHaveAttribute("href", "https://www.youtube.com/watch?v=dQw4w9WgXcQ");
+    expect(ytDraftLink).toHaveTextContent("Video");
+    expect(ytDraftLink.querySelector("img")).toBeNull();
+    expect(document.querySelector("iframe")).toBeNull();
+    expect(screen.queryByRole("button", { name: /Play video:/i })).toBeNull();
   });
 
   it("shows quick-revision prompt chips once a Draft Path exists and keeps Generate/Start Path in a sticky action bar", async () => {
@@ -1184,6 +1264,10 @@ describe("New Path Intake flow", () => {
       topic: "Rust async internals",
       status: "in_progress" as const,
       draftPath: null,
+      generationStatus: "idle" as const,
+      generationAttempts: 0,
+      generationError: null,
+      generationStartedAt: null,
       messages: [
         {
           id: "msg-rc-0",
@@ -1207,11 +1291,17 @@ describe("New Path Intake flow", () => {
       HttpResponse.json(stage2Intake),
     );
     registerAllOrigins("post", `/api/v1/intakes/${intakeId}/generate`, async () =>
-      HttpResponse.json({
-        intake: { ...stage2Intake, draftPath: sampleDraftPath },
-        draftPath: sampleDraftPath,
-        verificationSummary: { checked: 2, kept: 2, dropped: 0 },
-      }),
+      HttpResponse.json(
+        {
+          ...stage2Intake,
+          draftPath: sampleDraftPath,
+          generationStatus: "idle",
+          generationAttempts: 1,
+          generationError: null,
+          generationStartedAt: null,
+        },
+        { status: 202 },
+      ),
     );
     registerAllOrigins("post", `/api/v1/intakes/${intakeId}/messages`, async ({ request }) => {
       const body = (await request.json()) as { content: string };
@@ -1326,6 +1416,10 @@ describe("New Path Intake flow", () => {
       topic: "Rust async internals",
       status: "in_progress" as const,
       draftPath: null,
+      generationStatus: "idle" as const,
+      generationAttempts: 0,
+      generationError: null,
+      generationStartedAt: null,
       messages: [
         {
           id: "msg-slow-0",
@@ -1382,6 +1476,10 @@ describe("New Path Intake flow", () => {
         },
       ],
       draftPath: null,
+      generationStatus: "idle" as const,
+      generationAttempts: 0,
+      generationError: null,
+      generationStartedAt: null,
       startedPathId: null,
       createdAt: "2026-12-01T10:00:00.000Z",
       updatedAt: "2026-12-01T10:00:00.000Z",
@@ -1401,6 +1499,10 @@ describe("New Path Intake flow", () => {
         },
       ],
       draftPath: null,
+      generationStatus: "idle" as const,
+      generationAttempts: 0,
+      generationError: null,
+      generationStartedAt: null,
       startedPathId: null,
       createdAt: "2026-12-02T10:00:00.000Z",
       updatedAt: "2026-12-02T10:00:00.000Z",
@@ -1520,6 +1622,10 @@ describe("New Path Intake flow", () => {
       topic: "I want to improve my japanese",
       status: "in_progress" as const,
       draftPath: null,
+      generationStatus: "idle" as const,
+      generationAttempts: 0,
+      generationError: null,
+      generationStartedAt: null,
       messages: [
         {
           id: "msg-l-0",
@@ -1587,11 +1693,17 @@ describe("New Path Intake flow", () => {
 
     registerAllOrigins("post", `/api/v1/intakes/${intakeId}/generate`, async () => {
       await generateGate;
-      return HttpResponse.json({
-        intake: { ...baseIntake, draftPath: sampleDraftPath },
-        draftPath: sampleDraftPath,
-        verificationSummary: { checked: 2, kept: 2, dropped: 0 },
-      });
+      return HttpResponse.json(
+        {
+          ...baseIntake,
+          draftPath: sampleDraftPath,
+          generationStatus: "idle",
+          generationAttempts: 1,
+          generationError: null,
+          generationStartedAt: null,
+        },
+        { status: 202 },
+      );
     });
 
     const { container, user } = await renderAppRoutes({
@@ -1635,7 +1747,9 @@ describe("New Path Intake flow", () => {
         "Turning your Intake conversation into ordered Chapters, Study Briefs, and verified Resources.",
       ),
     ).toBeInTheDocument();
-    expect(screen.getByText(/this usually takes 10–20 seconds/i)).toBeInTheDocument();
+    expect(
+      screen.getByText(/this usually takes a few minutes.*leave this page.*sidebar/i),
+    ).toBeInTheDocument();
     expect(
       within(generatingSection).getByText(DRAFT_GENERATING_STEPS[0].label, { selector: "li span" }),
     ).toBeInTheDocument();
@@ -1643,6 +1757,174 @@ describe("New Path Intake flow", () => {
     releaseGenerate();
     expect(await screen.findByText("Rust Async Internals")).toBeInTheDocument();
     expect(container.querySelector('[data-slot="draft-path-generating"]')).toBeNull();
+  });
+
+  it("renders Stage 2 Clarify in Today's two-column layout with conversation/composer in main and preferences, message count, and actions in the right rail", async () => {
+    const intakeId = "intake-clarify-2col";
+    const clarifyIntake = {
+      id: intakeId,
+      topic: "Kubernetes security",
+      status: "in_progress" as const,
+      draftPath: null,
+      generationStatus: "idle" as const,
+      generationAttempts: 0,
+      generationError: null,
+      generationStartedAt: null,
+      messages: [
+        {
+          id: "msg-2c-0",
+          role: "assistant" as const,
+          content:
+            "Let's design your Kubernetes security Path, tailored for Intermediate experience, 5–8h per week, and a Hands-on focus. What clusters do you operate?",
+          orderIndex: 0,
+          createdAt: "2026-12-05T10:00:00.000Z",
+        },
+      ],
+      createdAt: "2026-12-05T10:00:00.000Z",
+      updatedAt: "2026-12-05T10:00:00.000Z",
+    };
+
+    registerAllOrigins("get", "/api/v1/intakes", async () => HttpResponse.json({ intakes: [] }));
+    registerAllOrigins("get", `/api/v1/intakes/${intakeId}`, async () =>
+      HttpResponse.json(clarifyIntake),
+    );
+
+    const { container, router, user } = await renderAppRoutes({
+      initialEntries: [`/new?intakeId=${intakeId}`],
+      user: learner,
+    });
+
+    expect(await screen.findByText(/what clusters do you operate/i)).toBeInTheDocument();
+
+    const layout = container.querySelector('[data-slot="clarify-layout"]');
+    expect(layout).not.toBeNull();
+    expect(layout).toHaveClass("wide:flex-row", "wide:gap-12");
+
+    // Main column: stepper, heading, natural-flow conversation, and composer
+    const main = within(layout as HTMLElement).getByRole("main");
+    expect(main).toHaveClass("max-w-[var(--column)]");
+    expect(within(main).getByRole("navigation", { name: /intake progress/i })).toBeInTheDocument();
+    expect(
+      within(main).getByRole("heading", { level: 1, name: "Intake: Kubernetes security" }),
+    ).toBeInTheDocument();
+    expect(main.querySelector('[data-slot="clarify-chat-container"]')).not.toBeNull();
+    expect(main.querySelector('[data-slot="intake-message-flow"]')).not.toBeNull();
+    expect(within(main).getByLabelText(/your reply/i)).toBeInTheDocument();
+
+    // Right rail / inline footer: message count, selected preferences, Generate Draft Path, All drafts, Discard draft
+    const rail = screen.getByRole("complementary", { name: /intake summary/i });
+    expect(rail).toHaveClass("wide:sticky", "wide:w-[var(--ledger)]", "wide:flex-none");
+    expect(within(rail).getByText("Messages")).toBeInTheDocument();
+    expect(within(rail).getByText("1")).toBeInTheDocument();
+
+    const prefs = within(rail).getByRole("list", { name: /selected preferences/i });
+    expect(within(prefs).getByText("Experience")).toBeInTheDocument();
+    expect(within(prefs).getByText("Intermediate")).toBeInTheDocument();
+    expect(within(prefs).getByText("Weekly pace")).toBeInTheDocument();
+    expect(within(prefs).getByText("5–8h")).toBeInTheDocument();
+    expect(within(prefs).getByText("Learning focus")).toBeInTheDocument();
+    expect(within(prefs).getByText("Hands-on")).toBeInTheDocument();
+
+    const actions = within(rail).getByRole("region", { name: /intake actions/i });
+    expect(within(actions).getByRole("button", { name: /generate draft path/i })).toBeEnabled();
+    const allDraftsBtn = within(actions).getByRole("button", { name: /all drafts/i });
+    expect(allDraftsBtn).toBeEnabled();
+    expect(within(actions).getByRole("button", { name: /discard draft/i })).toBeEnabled();
+
+    await user.click(allDraftsBtn);
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe("/new");
+      expect(router.state.location.search).toEqual({});
+    });
+  });
+
+  it("preserves busy and disabled states on Stage 2 Clarify rail actions while discarding and handles read-only Intakes cleanly", async () => {
+    const activeId = "intake-clarify-busy";
+    const completedId = "intake-clarify-readonly";
+    let releaseDiscard: () => void = () => {};
+    const discardGate = new Promise<void>((resolve) => {
+      releaseDiscard = resolve;
+    });
+
+    const activeIntake = {
+      id: activeId,
+      topic: "TypeScript type systems",
+      status: "in_progress" as const,
+      draftPath: null,
+      generationStatus: "idle" as const,
+      generationAttempts: 0,
+      generationError: null,
+      generationStartedAt: null,
+      messages: [
+        {
+          id: "msg-b-0",
+          role: "assistant" as const,
+          content: "What type-level problems do you want to solve?",
+          orderIndex: 0,
+          createdAt: "2026-12-05T10:00:00.000Z",
+        },
+      ],
+      createdAt: "2026-12-05T10:00:00.000Z",
+      updatedAt: "2026-12-05T10:00:00.000Z",
+    };
+
+    const completedIntake = {
+      ...activeIntake,
+      id: completedId,
+      status: "completed" as const,
+    };
+
+    registerAllOrigins("get", "/api/v1/intakes", async () => HttpResponse.json({ intakes: [] }));
+    registerAllOrigins("get", `/api/v1/intakes/${activeId}`, async () =>
+      HttpResponse.json(activeIntake),
+    );
+    registerAllOrigins("get", `/api/v1/intakes/${completedId}`, async () =>
+      HttpResponse.json(completedIntake),
+    );
+    registerAllOrigins("post", `/api/v1/intakes/${activeId}/discard`, async () => {
+      await discardGate;
+      return HttpResponse.json({ ...activeIntake, status: "discarded" });
+    });
+
+    const first = await renderAppRoutes({
+      initialEntries: [`/new?intakeId=${activeId}`],
+      user: learner,
+    });
+
+    const rail = await screen.findByRole("complementary", { name: /intake summary/i });
+    const generateBtn = within(rail).getByRole("button", { name: /generate draft path/i });
+    const allDraftsBtn = within(rail).getByRole("button", { name: /all drafts/i });
+    const discardBtn = within(rail).getByRole("button", { name: /discard draft/i });
+
+    await first.user.click(discardBtn);
+
+    expect(discardBtn).toBeDisabled();
+    expect(discardBtn).toHaveAttribute("aria-busy", "true");
+    expect(generateBtn).toBeDisabled();
+    expect(allDraftsBtn).toBeDisabled();
+
+    releaseDiscard();
+    await waitFor(() => {
+      expect(first.router.state.location.pathname).toBe("/new");
+      expect(first.router.state.location.search).toEqual({});
+    });
+    first.unmount();
+
+    // Read-only Stage 2 renders Start a new Intake + All drafts without Generate or Discard
+    await renderAppRoutes({
+      initialEntries: [`/new?intakeId=${completedId}`],
+      user: learner,
+    });
+
+    const readonlyRail = await screen.findByRole("complementary", { name: /intake summary/i });
+    expect(within(readonlyRail).getByRole("button", { name: /start a new intake/i })).toBeEnabled();
+    expect(within(readonlyRail).getByRole("button", { name: /all drafts/i })).toBeEnabled();
+    expect(
+      within(readonlyRail).queryByRole("button", { name: /generate draft path/i }),
+    ).not.toBeInTheDocument();
+    expect(
+      within(readonlyRail).queryByRole("button", { name: /discard draft/i }),
+    ).not.toBeInTheDocument();
   });
 });
 
@@ -1708,5 +1990,1149 @@ describe("DraftPathGeneratingView realistic progression", () => {
     // Unmount cleans up all scheduled timers
     unmount();
     expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("computes elapsed time from startedAt (clamped >= 0), displays Attempt X of 3 when attempts > 1, and shows updated copy", () => {
+    vi.useFakeTimers();
+    const now = new Date("2026-12-05T12:00:30.000Z");
+    vi.setSystemTime(now);
+
+    const started20sAgo = new Date(now.getTime() - 20_000).toISOString();
+    const { container, rerender, unmount } = render(
+      <DraftPathGeneratingView attempts={2} startedAt={started20sAgo} />,
+    );
+
+    expect(container.querySelector('[data-slot="draft-path-elapsed"]')).toHaveTextContent("20s");
+    expect(screen.getByText(/attempt 2 of 3/i)).toBeInTheDocument();
+    expect(
+      screen.getByText(/this usually takes a few minutes.*leave this page.*sidebar/i),
+    ).toBeInTheDocument();
+
+    // Steps already past 14.5s start immediately at step 3
+    const states = Array.from(container.querySelectorAll("ol > li")).map((li) =>
+      li.getAttribute("data-step-state"),
+    );
+    expect(states).toEqual(["complete", "complete", "current"]);
+
+    // Future startedAt clamps elapsed time to 0s and hides Attempt X of 3 on attempt 1
+    const futureStartedAt = new Date(now.getTime() + 10_000).toISOString();
+    rerender(<DraftPathGeneratingView attempts={1} startedAt={futureStartedAt} />);
+    expect(container.querySelector('[data-slot="draft-path-elapsed"]')).toHaveTextContent("0s");
+    expect(screen.queryByText(/attempt \d+ of 3/i)).not.toBeInTheDocument();
+
+    unmount();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+});
+
+describe("Async Draft Path polling and failure recovery on /new", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("polls GET /api/v1/intakes/:id every 3s while generating, shows Attempt X of 3, and stops polling immediately once settled", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const intakeId = "intake-poll-1";
+    let getCount = 0;
+
+    const baseIntake = {
+      id: intakeId,
+      topic: "Rust Async",
+      status: "in_progress" as const,
+      draftPath: null,
+      generationStatus: "idle" as const,
+      generationAttempts: 0,
+      generationError: null,
+      generationStartedAt: null,
+      messages: [
+        {
+          id: "m-poll-0",
+          role: "assistant" as const,
+          content: "What are your Rust goals?",
+          orderIndex: 0,
+          createdAt: "2026-12-05T12:00:00.000Z",
+        },
+      ],
+      createdAt: "2026-12-05T12:00:00.000Z",
+      updatedAt: "2026-12-05T12:00:00.000Z",
+    };
+
+    const startedAt = new Date().toISOString();
+
+    registerAllOrigins("get", "/api/v1/intakes", async () => HttpResponse.json({ intakes: [] }));
+    registerAllOrigins("get", `/api/v1/intakes/${intakeId}`, async () => {
+      getCount += 1;
+      if (getCount === 1) {
+        return HttpResponse.json(baseIntake);
+      }
+      if (getCount === 2) {
+        return HttpResponse.json({
+          ...baseIntake,
+          generationStatus: "generating",
+          generationAttempts: 2,
+          generationStartedAt: startedAt,
+        });
+      }
+      return HttpResponse.json({
+        ...baseIntake,
+        draftPath: sampleDraftPath,
+        generationStatus: "idle",
+        generationAttempts: 2,
+        generationError: null,
+        generationStartedAt: null,
+      });
+    });
+
+    registerAllOrigins("post", `/api/v1/intakes/${intakeId}/generate`, async () =>
+      HttpResponse.json(
+        {
+          ...baseIntake,
+          generationStatus: "generating",
+          generationAttempts: 1,
+          generationError: null,
+          generationStartedAt: startedAt,
+        },
+        { status: 202 },
+      ),
+    );
+
+    const { user } = await renderAppRoutes({
+      initialEntries: [`/new?intakeId=${intakeId}`],
+      user: learner,
+    });
+
+    await screen.findByText("What are your Rust goals?");
+    expect(getCount).toBe(1);
+
+    await user.click(screen.getByRole("button", { name: /generate draft path/i }));
+
+    expect(await screen.findByText(/building your draft path/i)).toBeInTheDocument();
+    expect(screen.queryByText(/attempt \d+ of 3/i)).not.toBeInTheDocument();
+
+    // Advance 3000ms -> poll #1 returns generating with attempt 2
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3000);
+    });
+    expect(await screen.findByText(/attempt 2 of 3/i)).toBeInTheDocument();
+    expect(getCount).toBe(2);
+
+    // Advance another 3000ms -> poll #2 returns idle with draftPath
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3000);
+    });
+    expect(await screen.findByText("Rust Async Internals")).toBeInTheDocument();
+    expect(getCount).toBe(3);
+
+    // Advance 9000ms more -> polling has stopped completely
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(9000);
+    });
+    expect(getCount).toBe(3);
+  });
+
+  it("displays generationError cleanly with a one-click Retry button when failed and stops polling", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const intakeId = "intake-failed-1";
+    let getCount = 0;
+    let generateCalls = 0;
+
+    const failedIntake = {
+      id: intakeId,
+      topic: "System Design",
+      status: "in_progress" as const,
+      draftPath: null,
+      generationStatus: "failed" as const,
+      generationAttempts: 3,
+      generationError: "Draft Path generation timed out. Please retry.",
+      generationStartedAt: null,
+      messages: [
+        {
+          id: "m-fail-0",
+          role: "assistant" as const,
+          content: "What scale do you want to design for?",
+          orderIndex: 0,
+          createdAt: "2026-12-05T12:00:00.000Z",
+        },
+      ],
+      createdAt: "2026-12-05T12:00:00.000Z",
+      updatedAt: "2026-12-05T12:00:00.000Z",
+    };
+
+    registerAllOrigins("get", "/api/v1/intakes", async () => HttpResponse.json({ intakes: [] }));
+    registerAllOrigins("get", `/api/v1/intakes/${intakeId}`, async () => {
+      getCount += 1;
+      if (generateCalls === 0) {
+        return HttpResponse.json(failedIntake);
+      }
+      return HttpResponse.json({
+        ...failedIntake,
+        draftPath: sampleDraftPath,
+        generationStatus: "idle",
+        generationAttempts: 1,
+        generationError: null,
+        generationStartedAt: null,
+      });
+    });
+
+    registerAllOrigins("post", `/api/v1/intakes/${intakeId}/generate`, async () => {
+      generateCalls += 1;
+      return HttpResponse.json(
+        {
+          ...failedIntake,
+          generationStatus: "generating",
+          generationAttempts: 1,
+          generationError: null,
+          generationStartedAt: new Date().toISOString(),
+        },
+        { status: 202 },
+      );
+    });
+
+    const { user } = await renderAppRoutes({
+      initialEntries: [`/new?intakeId=${intakeId}`],
+      user: learner,
+    });
+
+    expect(
+      await screen.findByText("Draft Path generation timed out. Please retry."),
+    ).toBeInTheDocument();
+    const retryBtn = screen.getByRole("button", { name: /^retry$/i });
+    expect(retryBtn).toBeEnabled();
+
+    // No polling while failed
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(6000);
+    });
+    expect(getCount).toBe(1);
+
+    // Click Retry -> triggers POST /generate (202) -> shows generating view -> poll settles
+    await user.click(retryBtn);
+    expect(generateCalls).toBe(1);
+    expect(await screen.findByText(/building your draft path/i)).toBeInTheDocument();
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3000);
+    });
+    expect(await screen.findByText("Rust Async Internals")).toBeInTheDocument();
+  });
+
+  it("stops polling Intake A and clears generating view when switching directly to ?intakeId=B", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let pollACount = 0;
+
+    const generatingA = {
+      id: "intake-gen-a",
+      topic: "Rust Async",
+      status: "in_progress" as const,
+      draftPath: null,
+      generationStatus: "generating" as const,
+      generationAttempts: 1,
+      generationError: null,
+      generationStartedAt: new Date().toISOString(),
+      messages: [
+        {
+          id: "m-ga-0",
+          role: "assistant" as const,
+          content: "What async runtime?",
+          orderIndex: 0,
+          createdAt: "2026-12-05T12:00:00.000Z",
+        },
+      ],
+      createdAt: "2026-12-05T12:00:00.000Z",
+      updatedAt: "2026-12-05T12:00:00.000Z",
+    };
+
+    const idleB = {
+      id: "intake-idle-b",
+      topic: "PostgreSQL Tuning",
+      status: "in_progress" as const,
+      draftPath: null,
+      generationStatus: "idle" as const,
+      generationAttempts: 0,
+      generationError: null,
+      generationStartedAt: null,
+      messages: [
+        {
+          id: "m-ib-0",
+          role: "assistant" as const,
+          content: "What queries are slow?",
+          orderIndex: 0,
+          createdAt: "2026-12-05T12:00:00.000Z",
+        },
+      ],
+      createdAt: "2026-12-05T12:00:00.000Z",
+      updatedAt: "2026-12-05T12:00:00.000Z",
+    };
+
+    registerAllOrigins("get", "/api/v1/intakes", async () => HttpResponse.json({ intakes: [] }));
+    registerAllOrigins("get", "/api/v1/intakes/intake-gen-a", async () => {
+      pollACount += 1;
+      return HttpResponse.json(generatingA);
+    });
+    registerAllOrigins("get", "/api/v1/intakes/intake-idle-b", async () =>
+      HttpResponse.json(idleB),
+    );
+
+    const { router } = await renderAppRoutes({
+      initialEntries: ["/new?intakeId=intake-gen-a"],
+      user: learner,
+    });
+
+    expect(await screen.findByText(/building your draft path/i)).toBeInTheDocument();
+    const countBeforeSwitch = pollACount;
+
+    await act(async () => {
+      await router.navigate({ to: "/new", search: { intakeId: "intake-idle-b" } });
+    });
+
+    expect(await screen.findByText("What queries are slow?")).toBeInTheDocument();
+    expect(screen.queryByText(/building your draft path/i)).not.toBeInTheDocument();
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(6000);
+    });
+    expect(pollACount).toBe(countBeforeSwitch);
+  });
+
+  it("transitions from turn-4 SSE done (generationStatus: 'generating') into 3s polling and Stage 3 Review Draft Path", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const intakeId = "intake-turn4-async";
+    let getCount = 0;
+    const startedAt = new Date().toISOString();
+
+    const baseIntake = {
+      id: intakeId,
+      topic: "PostgreSQL Tuning",
+      status: "in_progress" as const,
+      draftPath: null,
+      generationStatus: "idle" as const,
+      generationAttempts: 0,
+      generationError: null,
+      generationStartedAt: null,
+      messages: [
+        {
+          id: "m-t4-0",
+          role: "assistant" as const,
+          content: "What queries are slow?",
+          orderIndex: 0,
+          createdAt: "2026-12-05T12:00:00.000Z",
+        },
+      ],
+      createdAt: "2026-12-05T12:00:00.000Z",
+      updatedAt: "2026-12-05T12:00:00.000Z",
+    };
+
+    const generatingIntake = {
+      ...baseIntake,
+      generationStatus: "generating" as const,
+      generationAttempts: 1,
+      generationStartedAt: startedAt,
+      messages: [
+        ...baseIntake.messages,
+        {
+          id: "m-t4-1",
+          role: "user" as const,
+          content: "Hands-on labs and official docs.",
+          orderIndex: 1,
+          createdAt: "2026-12-05T12:01:00.000Z",
+        },
+        {
+          id: "m-t4-2",
+          role: "assistant" as const,
+          content: "Got it—building your Draft Path now.",
+          orderIndex: 2,
+          createdAt: "2026-12-05T12:01:01.000Z",
+        },
+      ],
+    };
+
+    registerAllOrigins("get", "/api/v1/intakes", async () => HttpResponse.json({ intakes: [] }));
+    registerAllOrigins("get", `/api/v1/intakes/${intakeId}`, async () => {
+      getCount += 1;
+      if (getCount === 1) {
+        return HttpResponse.json(baseIntake);
+      }
+      if (getCount === 2) {
+        return HttpResponse.json({
+          ...generatingIntake,
+          generationAttempts: 2,
+        });
+      }
+      return HttpResponse.json({
+        ...generatingIntake,
+        draftPath: sampleDraftPath,
+        generationStatus: "idle",
+        generationAttempts: 2,
+        generationError: null,
+        generationStartedAt: null,
+      });
+    });
+
+    registerAllOrigins("post", `/api/v1/intakes/${intakeId}/messages`, async () => {
+      const encoder = new TextEncoder();
+      const stream = new ReadableStream({
+        start(controller) {
+          controller.enqueue(
+            encoder.encode(
+              'event: chunk\ndata: {"delta":"Got it—building your Draft Path now."}\n\n',
+            ),
+          );
+          controller.enqueue(
+            encoder.encode(
+              `event: done\ndata: ${JSON.stringify({
+                message: generatingIntake.messages[2],
+                intake: generatingIntake,
+              })}\n\n`,
+            ),
+          );
+          controller.close();
+        },
+      });
+      return new HttpResponse(stream, {
+        status: 200,
+        headers: { "content-type": "text/event-stream; charset=utf-8" },
+      });
+    });
+
+    const { user } = await renderAppRoutes({
+      initialEntries: [`/new?intakeId=${intakeId}`],
+      user: learner,
+    });
+
+    await screen.findByText("What queries are slow?");
+    expect(getCount).toBe(1);
+
+    await user.type(screen.getByLabelText(/your reply/i), "Hands-on labs and official docs.");
+    await user.click(screen.getByRole("button", { name: /^send$/i }));
+
+    expect(await screen.findByText(/building your draft path/i)).toBeInTheDocument();
+    expect(getCount).toBe(1);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3000);
+    });
+    expect(await screen.findByText(/attempt 2 of 3/i)).toBeInTheDocument();
+    expect(getCount).toBe(2);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3000);
+    });
+    expect(await screen.findByText("Rust Async Internals")).toBeInTheDocument();
+    expect(getCount).toBe(3);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(6000);
+    });
+    expect(getCount).toBe(3);
+  });
+
+  it("keeps Stage 3 DraftPathPreview visible with non-blocking banner (elapsed + attempt) and disables actions during Regenerate", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const now = new Date("2026-12-05T12:00:10.000Z");
+    vi.setSystemTime(now);
+    const started5sAgo = new Date(now.getTime() - 5000).toISOString();
+
+    const intakeId = "intake-stage3-regen";
+    let getCount = 0;
+
+    const revisedDraft = {
+      ...sampleDraftPath,
+      title: "Rust Async Internals (Regenerated)",
+    };
+
+    const baseStage3 = {
+      id: intakeId,
+      topic: "Rust async internals",
+      status: "in_progress" as const,
+      draftPath: sampleDraftPath,
+      generationStatus: "idle" as const,
+      generationAttempts: 1,
+      generationError: null,
+      generationStartedAt: null,
+      messages: [
+        {
+          id: "m-s3-0",
+          role: "assistant" as const,
+          content: "Here is your Draft Path.",
+          orderIndex: 0,
+          createdAt: "2026-12-05T11:55:00.000Z",
+        },
+      ],
+      createdAt: "2026-12-05T11:55:00.000Z",
+      updatedAt: "2026-12-05T11:55:00.000Z",
+    };
+
+    registerAllOrigins("get", "/api/v1/intakes", async () => HttpResponse.json({ intakes: [] }));
+    registerAllOrigins("get", `/api/v1/intakes/${intakeId}`, async () => {
+      getCount += 1;
+      if (getCount === 1) {
+        return HttpResponse.json(baseStage3);
+      }
+      if (getCount === 2) {
+        return HttpResponse.json({
+          ...baseStage3,
+          generationStatus: "generating",
+          generationAttempts: 2,
+          generationStartedAt: started5sAgo,
+        });
+      }
+      return HttpResponse.json({
+        ...baseStage3,
+        draftPath: revisedDraft,
+        generationStatus: "idle",
+        generationAttempts: 2,
+        generationError: null,
+        generationStartedAt: null,
+      });
+    });
+
+    registerAllOrigins("post", `/api/v1/intakes/${intakeId}/generate`, async () =>
+      HttpResponse.json(
+        {
+          ...baseStage3,
+          generationStatus: "generating",
+          generationAttempts: 1,
+          generationError: null,
+          generationStartedAt: started5sAgo,
+        },
+        { status: 202 },
+      ),
+    );
+
+    const { container, user } = await renderAppRoutes({
+      initialEntries: [`/new?intakeId=${intakeId}`],
+      user: learner,
+    });
+
+    expect(await screen.findByText("Rust Async Internals")).toBeInTheDocument();
+    expect(screen.getByText("The Future trait and Poll")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /^regenerate$/i }));
+
+    // Existing DraftPathPreview stays visible and inspectable (does NOT blank out to DraftPathGeneratingView)
+    expect(screen.queryByText(/building your draft path/i)).not.toBeInTheDocument();
+    expect(screen.getByText("Rust Async Internals")).toBeInTheDocument();
+    expect(screen.getByText("The Future trait and Poll")).toBeInTheDocument();
+
+    // Non-blocking generating status banner shows server-anchored elapsed time (5s)
+    const banner = container.querySelector(
+      '[data-slot="draft-path-refining-banner"]',
+    ) as HTMLElement;
+    expect(banner).toBeInTheDocument();
+    expect(banner).toHaveClass("border-rule", "rounded-md", "border");
+    expect(banner.querySelector('[data-slot="draft-path-elapsed"]')).toHaveTextContent("5s");
+    expect(screen.queryByText(/attempt \d+ of 3/i)).not.toBeInTheDocument();
+
+    // Start Path, Regenerate, and Refine with chat are all disabled while generating
+    expect(screen.getByRole("button", { name: /start path/i })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /regenerate/i })).toBeDisabled();
+    for (const refineBtn of screen.getAllByRole("button", { name: /refine with chat/i })) {
+      expect(refineBtn).toBeDisabled();
+    }
+
+    // Advance 3s -> poll #1 returns attempt 2 (elapsed = 8s)
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3000);
+    });
+    expect(await screen.findByText(/attempt 2 of 3/i)).toBeInTheDocument();
+    expect(banner.querySelector('[data-slot="draft-path-elapsed"]')).toHaveTextContent("8s");
+
+    // Advance 3s -> poll #2 settles to regenerated Draft Path and re-enables actions
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3000);
+    });
+    expect(await screen.findByText("Rust Async Internals (Regenerated)")).toBeInTheDocument();
+    expect(
+      container.querySelector('[data-slot="draft-path-refining-banner"]'),
+    ).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /start path/i })).toBeEnabled();
+    expect(screen.getByRole("button", { name: /^regenerate$/i })).toBeEnabled();
+    for (const refineBtn of screen.getAllByRole("button", { name: /refine with chat/i })) {
+      expect(refineBtn).toBeEnabled();
+    }
+  });
+
+  it("handles async Stage 3 Refine with chat SSE handoff, preserves preview, disables actions, and polls to updated draft", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const now = new Date("2026-12-05T12:10:00.000Z");
+    vi.setSystemTime(now);
+    const startedAt = now.toISOString();
+
+    const intakeId = "intake-stage3-refine-async";
+    let getCount = 0;
+
+    const refinedDraft = {
+      ...sampleDraftPath,
+      title: "Rust Async Internals (Refined)",
+    };
+
+    const baseStage3 = {
+      id: intakeId,
+      topic: "Rust async internals",
+      status: "in_progress" as const,
+      draftPath: sampleDraftPath,
+      generationStatus: "idle" as const,
+      generationAttempts: 1,
+      generationError: null,
+      generationStartedAt: null,
+      messages: [
+        {
+          id: "m-sr-0",
+          role: "assistant" as const,
+          content: "Here is your Draft Path.",
+          orderIndex: 0,
+          createdAt: "2026-12-05T12:00:00.000Z",
+        },
+      ],
+      createdAt: "2026-12-05T12:00:00.000Z",
+      updatedAt: "2026-12-05T12:00:00.000Z",
+    };
+
+    const generatingAfterChat = {
+      ...baseStage3,
+      generationStatus: "generating" as const,
+      generationAttempts: 1,
+      generationStartedAt: startedAt,
+      messages: [
+        ...baseStage3.messages,
+        {
+          id: "m-sr-1",
+          role: "user" as const,
+          content: "Add a hands-on benchmark step",
+          orderIndex: 1,
+          createdAt: "2026-12-05T12:10:00.000Z",
+        },
+        {
+          id: "m-sr-2",
+          role: "assistant" as const,
+          content: "I'll add a hands-on benchmark step and update your Draft Path.",
+          orderIndex: 2,
+          createdAt: "2026-12-05T12:10:01.000Z",
+        },
+      ],
+    };
+
+    registerAllOrigins("get", "/api/v1/intakes", async () => HttpResponse.json({ intakes: [] }));
+    registerAllOrigins("get", `/api/v1/intakes/${intakeId}`, async () => {
+      getCount += 1;
+      if (getCount === 1) {
+        return HttpResponse.json(baseStage3);
+      }
+      if (getCount === 2) {
+        return HttpResponse.json({
+          ...generatingAfterChat,
+          generationAttempts: 2,
+        });
+      }
+      return HttpResponse.json({
+        ...generatingAfterChat,
+        draftPath: refinedDraft,
+        generationStatus: "idle",
+        generationAttempts: 2,
+        generationError: null,
+        generationStartedAt: null,
+      });
+    });
+
+    registerAllOrigins("post", `/api/v1/intakes/${intakeId}/messages`, async () => {
+      const encoder = new TextEncoder();
+      const stream = new ReadableStream({
+        start(controller) {
+          controller.enqueue(
+            encoder.encode(
+              'event: chunk\ndata: {"delta":"I\'ll add a hands-on benchmark step and update your Draft Path."}\n\n',
+            ),
+          );
+          controller.enqueue(
+            encoder.encode(
+              `event: done\ndata: ${JSON.stringify({
+                message: generatingAfterChat.messages[2],
+                intake: generatingAfterChat,
+              })}\n\n`,
+            ),
+          );
+          controller.close();
+        },
+      });
+      return new HttpResponse(stream, {
+        status: 200,
+        headers: { "content-type": "text/event-stream; charset=utf-8" },
+      });
+    });
+
+    const { container, user } = await renderAppRoutes({
+      initialEntries: [`/new?intakeId=${intakeId}`],
+      user: learner,
+    });
+
+    expect(await screen.findByText("Rust Async Internals")).toBeInTheDocument();
+
+    const [openRefineBtn] = screen.getAllByRole("button", { name: /refine with chat/i });
+    await user.click(openRefineBtn as HTMLElement);
+
+    await user.type(await screen.findByLabelText(/your reply/i), "Add a hands-on benchmark step");
+    await user.click(screen.getByRole("button", { name: /^send$/i }));
+
+    expect(
+      await screen.findByText("I'll add a hands-on benchmark step and update your Draft Path."),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText(/your reply/i)).toBeDisabled();
+
+    // Close the sheet -> Stage 3 keeps preview visible with non-blocking generating banner & disabled actions
+    await user.click(screen.getByRole("button", { name: /close refinement chat/i }));
+
+    expect(screen.getByText("Rust Async Internals")).toBeInTheDocument();
+    expect(container.querySelector('[data-slot="draft-path-refining-banner"]')).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /start path/i })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /regenerate/i })).toBeDisabled();
+    for (const refineBtn of screen.getAllByRole("button", { name: /refine with chat/i })) {
+      expect(refineBtn).toBeDisabled();
+    }
+
+    // Poll #1 -> Attempt 2 of 3
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3000);
+    });
+    expect(await screen.findByText(/attempt 2 of 3/i)).toBeInTheDocument();
+
+    // Poll #2 -> Settled with refined Draft Path
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3000);
+    });
+    expect(await screen.findByText("Rust Async Internals (Refined)")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /start path/i })).toBeEnabled();
+  });
+
+  it("preserves previous Stage 3 DraftPathPreview on failure, renders inline alarm banner with Retry, and recovers via POST /generate", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const intakeId = "intake-stage3-failed";
+    let generateCalls = 0;
+
+    const recoveredDraft = {
+      ...sampleDraftPath,
+      title: "Rust Async Internals (Recovered)",
+    };
+
+    const failedStage3 = {
+      id: intakeId,
+      topic: "Rust async internals",
+      status: "in_progress" as const,
+      draftPath: sampleDraftPath,
+      generationStatus: "failed" as const,
+      generationAttempts: 3,
+      generationError: "Draft Path generation timed out. Please retry.",
+      generationStartedAt: null,
+      messages: [
+        {
+          id: "m-sf-0",
+          role: "assistant" as const,
+          content: "Here is your Draft Path.",
+          orderIndex: 0,
+          createdAt: "2026-12-05T12:00:00.000Z",
+        },
+      ],
+      createdAt: "2026-12-05T12:00:00.000Z",
+      updatedAt: "2026-12-05T12:00:00.000Z",
+    };
+
+    registerAllOrigins("get", "/api/v1/intakes", async () => HttpResponse.json({ intakes: [] }));
+    registerAllOrigins("get", `/api/v1/intakes/${intakeId}`, async () => {
+      if (generateCalls === 0) {
+        return HttpResponse.json(failedStage3);
+      }
+      return HttpResponse.json({
+        ...failedStage3,
+        draftPath: recoveredDraft,
+        generationStatus: "idle",
+        generationAttempts: 1,
+        generationError: null,
+        generationStartedAt: null,
+      });
+    });
+
+    registerAllOrigins("post", `/api/v1/intakes/${intakeId}/generate`, async () => {
+      generateCalls += 1;
+      return HttpResponse.json(
+        {
+          ...failedStage3,
+          generationStatus: "generating",
+          generationAttempts: 1,
+          generationError: null,
+          generationStartedAt: new Date().toISOString(),
+        },
+        { status: 202 },
+      );
+    });
+
+    const { container, user } = await renderAppRoutes({
+      initialEntries: [`/new?intakeId=${intakeId}`],
+      user: learner,
+    });
+
+    // Previous DraftPathPreview remains intact & inspectable alongside inline alarm banner
+    expect(await screen.findByText("Rust Async Internals")).toBeInTheDocument();
+    expect(screen.getByText("The Future trait and Poll")).toBeInTheDocument();
+    const failedBanner = container.querySelector(
+      '[data-slot="draft-generation-failed"]',
+    ) as HTMLElement;
+    expect(failedBanner).toBeInTheDocument();
+    expect(failedBanner).toHaveClass("border-alarm", "bg-alarm-wash", "text-alarm");
+    expect(failedBanner).toHaveTextContent("Draft Path generation timed out. Please retry.");
+
+    const retryBtn = screen.getByRole("button", { name: /^retry$/i });
+    expect(retryBtn).toBeEnabled();
+    expect(screen.getByRole("button", { name: /start path/i })).toBeEnabled();
+
+    await user.click(retryBtn);
+    expect(generateCalls).toBe(1);
+
+    // Non-blocking generating banner appears while previous draft remains visible
+    expect(container.querySelector('[data-slot="draft-path-refining-banner"]')).toBeInTheDocument();
+    expect(screen.getByText("Rust Async Internals")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /start path/i })).toBeDisabled();
+
+    // Poll settles to recovered Draft Path
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3000);
+    });
+    expect(await screen.findByText("Rust Async Internals (Recovered)")).toBeInTheDocument();
+    expect(
+      container.querySelector('[data-slot="draft-generation-failed"]'),
+    ).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /start path/i })).toBeEnabled();
+  });
+
+  it("clears Stage 1 errorMessage and transient UI state when navigating directly from /new to /new?intakeId=B", async () => {
+    const intakeB = {
+      id: "intake-b-stage1-leak",
+      topic: "Rust Async Internals",
+      status: "in_progress" as const,
+      draftPath: null,
+      generationStatus: "idle" as const,
+      generationAttempts: 0,
+      generationError: null,
+      generationStartedAt: null,
+      messages: [
+        {
+          id: "m-b-0",
+          role: "assistant" as const,
+          content: "What async runtime do you use in Rust?",
+          orderIndex: 0,
+          createdAt: "2026-12-05T10:05:00.000Z",
+        },
+      ],
+      createdAt: "2026-12-05T10:05:00.000Z",
+      updatedAt: "2026-12-05T10:05:00.000Z",
+    };
+
+    registerAllOrigins("get", "/api/v1/intakes", async () =>
+      HttpResponse.json({
+        intakes: [
+          {
+            id: intakeB.id,
+            topic: intakeB.topic,
+            status: "in_progress",
+            messageCount: 1,
+            hasDraftPath: false,
+            draftPathTitle: null,
+            generationStatus: "failed",
+            generationAttempts: 1,
+            generationError: "Draft B failed earlier",
+            generationStartedAt: null,
+            createdAt: intakeB.createdAt,
+            updatedAt: intakeB.updatedAt,
+          },
+        ],
+      }),
+    );
+    registerAllOrigins("get", `/api/v1/intakes/${intakeB.id}`, async () =>
+      HttpResponse.json(intakeB),
+    );
+    registerAllOrigins("post", "/api/v1/intakes", async () =>
+      honoErrorResponse(429, "AI_QUOTA_EXCEEDED", "Stage 1 AI quota reached"),
+    );
+
+    const { user, router } = await renderAppRoutes({
+      initialEntries: ["/new"],
+      user: learner,
+    });
+
+    await user.type(await screen.findByLabelText(/what do you want to learn/i), "Distributed SQL");
+    await user.click(screen.getByRole("button", { name: "Start Intake" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Stage 1 AI quota reached");
+
+    const sidebarDraftB = await screen.findByRole("link", { name: /Rust Async Internals/i });
+    await user.click(sidebarDraftB);
+
+    await waitFor(() => {
+      expect(router.state.location.search).toEqual({ intakeId: intakeB.id });
+    });
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Intake: Rust Async Internals" }),
+    ).toBeInTheDocument();
+
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("scopes in-flight POST /generate and POST /start mutations to their target intakeId across ?intakeId=A -> ?intakeId=B navigation", async () => {
+    let generateAResolved = false;
+    let resolveGenerateA!: () => void;
+    const generateGateA = new Promise<void>((resolve) => {
+      resolveGenerateA = resolve;
+    });
+
+    let resolveStartA!: () => void;
+    const startGateA = new Promise<void>((resolve) => {
+      resolveStartA = resolve;
+    });
+
+    const intakeA = {
+      id: "intake-race-a",
+      topic: "Kubernetes Security",
+      status: "in_progress" as const,
+      draftPath: null,
+      generationStatus: "idle" as const,
+      generationAttempts: 0,
+      generationError: null,
+      generationStartedAt: null,
+      messages: [
+        {
+          id: "m-ra-0",
+          role: "assistant" as const,
+          content: "Tell me about your Kubernetes clusters.",
+          orderIndex: 0,
+          createdAt: "2026-12-05T10:00:00.000Z",
+        },
+      ],
+      createdAt: "2026-12-05T10:00:00.000Z",
+      updatedAt: "2026-12-05T10:00:00.000Z",
+    };
+
+    const intakeB = {
+      id: "intake-race-b",
+      topic: "Rust Async Internals",
+      status: "in_progress" as const,
+      draftPath: null,
+      generationStatus: "idle" as const,
+      generationAttempts: 0,
+      generationError: null,
+      generationStartedAt: null,
+      messages: [
+        {
+          id: "m-rb-0",
+          role: "assistant" as const,
+          content: "What async runtime do you use in Rust?",
+          orderIndex: 0,
+          createdAt: "2026-12-05T10:05:00.000Z",
+        },
+      ],
+      createdAt: "2026-12-05T10:05:00.000Z",
+      updatedAt: "2026-12-05T10:05:00.000Z",
+    };
+
+    const intakeC = {
+      id: "intake-race-c",
+      topic: "Distributed Tracing",
+      status: "in_progress" as const,
+      draftPath: sampleDraftPath,
+      generationStatus: "idle" as const,
+      generationAttempts: 1,
+      generationError: null,
+      generationStartedAt: null,
+      messages: [
+        {
+          id: "m-rc-0",
+          role: "assistant" as const,
+          content: "Here is your Distributed Tracing Draft Path.",
+          orderIndex: 0,
+          createdAt: "2026-12-05T10:06:00.000Z",
+        },
+      ],
+      createdAt: "2026-12-05T10:06:00.000Z",
+      updatedAt: "2026-12-05T10:06:00.000Z",
+    };
+
+    const intakesList = {
+      intakes: [
+        {
+          id: intakeA.id,
+          topic: intakeA.topic,
+          status: "in_progress" as const,
+          messageCount: 1,
+          hasDraftPath: false,
+          draftPathTitle: null,
+          generationStatus: "idle" as const,
+          generationAttempts: 0,
+          generationError: null,
+          generationStartedAt: null,
+          createdAt: intakeA.createdAt,
+          updatedAt: intakeA.updatedAt,
+        },
+        {
+          id: intakeB.id,
+          topic: intakeB.topic,
+          status: "in_progress" as const,
+          messageCount: 1,
+          hasDraftPath: false,
+          draftPathTitle: null,
+          generationStatus: "failed" as const,
+          generationAttempts: 1,
+          generationError: "Previous failure on B",
+          generationStartedAt: null,
+          createdAt: intakeB.createdAt,
+          updatedAt: intakeB.updatedAt,
+        },
+        {
+          id: intakeC.id,
+          topic: intakeC.topic,
+          status: "in_progress" as const,
+          messageCount: 1,
+          hasDraftPath: true,
+          draftPathTitle: sampleDraftPath.title,
+          generationStatus: "idle" as const,
+          generationAttempts: 1,
+          generationError: null,
+          generationStartedAt: null,
+          createdAt: intakeC.createdAt,
+          updatedAt: intakeC.updatedAt,
+        },
+      ],
+    };
+
+    registerAllOrigins("get", "/api/v1/intakes", async () =>
+      HttpResponse.json({
+        intakes: intakesList.intakes.map((item) =>
+          item.id === intakeA.id && generateAResolved
+            ? {
+                ...item,
+                generationStatus: "generating" as const,
+                generationAttempts: 1,
+                generationStartedAt: "2026-12-05T10:10:00.000Z",
+              }
+            : item,
+        ),
+      }),
+    );
+    registerAllOrigins("get", `/api/v1/intakes/${intakeA.id}`, async () =>
+      HttpResponse.json(
+        generateAResolved
+          ? {
+              ...intakeA,
+              generationStatus: "generating",
+              generationAttempts: 1,
+              generationStartedAt: "2026-12-05T10:10:00.000Z",
+            }
+          : intakeA,
+      ),
+    );
+    registerAllOrigins("get", `/api/v1/intakes/${intakeB.id}`, async () =>
+      HttpResponse.json(intakeB),
+    );
+    registerAllOrigins("get", `/api/v1/intakes/${intakeC.id}`, async () =>
+      HttpResponse.json(intakeC),
+    );
+    registerAllOrigins("post", `/api/v1/intakes/${intakeA.id}/generate`, async () => {
+      await generateGateA;
+      generateAResolved = true;
+      return HttpResponse.json(
+        {
+          ...intakeA,
+          generationStatus: "generating",
+          generationAttempts: 1,
+          generationStartedAt: "2026-12-05T10:10:00.000Z",
+        },
+        { status: 202 },
+      );
+    });
+    registerAllOrigins("post", `/api/v1/intakes/${intakeC.id}/start`, async () => {
+      await startGateA;
+      return HttpResponse.json(
+        {
+          pathId: "path-race-c",
+          intakeId: intakeC.id,
+          title: sampleDraftPath.title,
+          description: sampleDraftPath.description,
+        },
+        { status: 201 },
+      );
+    });
+
+    const { user, router } = await renderAppRoutes({
+      initialEntries: [`/new?intakeId=${intakeA.id}`],
+      user: learner,
+    });
+
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Intake: Kubernetes Security" }),
+    ).toBeInTheDocument();
+
+    // 1. Start POST /intake-race-a/generate while on Intake A
+    await user.click(screen.getByRole("button", { name: "Generate Draft Path" }));
+
+    // Switch directly to Intake B via sidebar Draft Paths link while A's generate is in flight
+    const sidebarDraftB = await screen.findByRole("link", { name: /Rust Async Internals/i });
+    await user.click(sidebarDraftB);
+
+    await waitFor(() => {
+      expect(router.state.location.search).toEqual({ intakeId: intakeB.id });
+    });
+
+    // While A's generate is STILL pending, Intake B renders its Clarify chat (not A's generating view) and enabled actions
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Intake: Rust Async Internals" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Building your Draft Path/i)).not.toBeInTheDocument();
+    expect(screen.getByText("What async runtime do you use in Rust?")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Generate Draft Path" })).toBeEnabled();
+
+    // Resolve Intake A's in-flight POST /generate -> Intake B must stay intact
+    await act(async () => {
+      resolveGenerateA();
+    });
+
+    await waitFor(() => {
+      expect(screen.queryByText(/Building your Draft Path/i)).not.toBeInTheDocument();
+      expect(
+        screen.getByRole("heading", { level: 1, name: "Intake: Rust Async Internals" }),
+      ).toBeInTheDocument();
+      expect(screen.getByText("What async runtime do you use in Rust?")).toBeInTheDocument();
+    });
+
+    // 2. Now test in-flight POST /start on Intake C -> switch to Intake B -> resolve Start C -> B must stay mounted
+    const sidebarDraftC = await screen.findByRole("link", { name: /Distributed Tracing/i });
+    await user.click(sidebarDraftC);
+
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Intake: Distributed Tracing" }),
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Start Path" }));
+
+    await user.click(await screen.findByRole("link", { name: /Rust Async Internals/i }));
+    await waitFor(() => {
+      expect(router.state.location.search).toEqual({ intakeId: intakeB.id });
+    });
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Intake: Rust Async Internals" }),
+    ).toBeInTheDocument();
+
+    await act(async () => {
+      resolveStartA();
+      await new Promise((resolve) => setTimeout(resolve, 30));
+    });
+
+    expect(router.state.location.pathname).toBe("/new");
+    expect(router.state.location.search).toEqual({ intakeId: intakeB.id });
+    expect(
+      screen.getByRole("heading", { level: 1, name: "Intake: Rust Async Internals" }),
+    ).toBeInTheDocument();
+
+    // 3. Returning to Intake A still hydrates A's generating state cleanly from cache
+    await user.click(await screen.findByRole("link", { name: /Kubernetes Security/i }));
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Intake: Kubernetes Security" }),
+    ).toBeInTheDocument();
+    expect(await screen.findByText(/Building your Draft Path/i)).toBeInTheDocument();
   });
 });

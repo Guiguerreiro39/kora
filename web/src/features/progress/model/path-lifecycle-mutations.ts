@@ -52,6 +52,14 @@ async function syncUpdatedPathCaches(
   ]);
 }
 
+function isPathSubtreeQuery(queryKey: readonly unknown[], pathId: string): boolean {
+  const key = queryKey[0];
+  return (
+    typeof key === "string" &&
+    (key === `/api/v1/paths/${pathId}` || key.startsWith(`/api/v1/paths/${pathId}/`))
+  );
+}
+
 /**
  * Restores an archived Path back to active status using QueryClient directly so HUD Undo
  * continues to work cleanly even after PathLifecycleActions unmounts on navigation.
@@ -92,13 +100,16 @@ export function useDeletePath() {
     {
       mutationFn: (pathId: string) => deleteApiV1PathsPathId(pathId),
       onSuccess: async (_result, pathId) => {
-        queryClient.removeQueries({ queryKey: getGetApiV1PathsPathIdQueryKey(pathId) });
+        await queryClient.cancelQueries({
+          predicate: (query) => isPathSubtreeQuery(query.queryKey, pathId),
+        });
         await Promise.all([
           queryClient.invalidateQueries({ queryKey: getGetApiV1PathsQueryKey() }),
           queryClient.invalidateQueries({
             predicate: (query) =>
               typeof query.queryKey[0] === "string" &&
-              query.queryKey[0].startsWith("/api/v1/paths/"),
+              query.queryKey[0].startsWith("/api/v1/paths/") &&
+              !isPathSubtreeQuery(query.queryKey, pathId),
           }),
         ]);
       },
@@ -109,5 +120,10 @@ export function useDeletePath() {
   return {
     ...mutation,
     refreshActivePathIds: () => refreshActivePathIds(queryClient),
+    removeDeletedPathQueries: (pathId: string) => {
+      queryClient.removeQueries({
+        predicate: (query) => isPathSubtreeQuery(query.queryKey, pathId),
+      });
+    },
   };
 }

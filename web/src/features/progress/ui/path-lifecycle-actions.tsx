@@ -127,10 +127,12 @@ export function PathLifecycleActions({ path }: PathLifecycleActionsProps) {
 
   async function handleConfirmDelete() {
     setDeleteErrorMessage(null);
+    const deletedPathId = path.id;
     try {
-      await deletePath.mutateAsync(path.id);
+      await deletePath.mutateAsync(deletedPathId);
       setDeleteDialogOpen(false);
-      await navigateAway(path.id, deletePath.refreshActivePathIds);
+      await navigateAway(deletedPathId, deletePath.refreshActivePathIds);
+      deletePath.removeDeletedPathQueries(deletedPathId);
     } catch (err) {
       const decoded = decodeApiError(err);
       setDeleteErrorMessage(decoded.message || "Could not delete Path.");

@@ -242,7 +242,7 @@ function reviseExistingDraftPath(input: GenerateDraftPathInput): RawDraftPath {
   const lower = instruction.toLowerCase();
   const slug = slugify(existing.title || input.topic || "study");
 
-  const chapters = existing.chapters.map(ch => ({
+  const chapters: RawDraftPath["chapters"] = existing.chapters.map(ch => ({
     title: ch.title,
     description: ch.description,
     steps: ch.steps.map(step => ({
@@ -250,7 +250,11 @@ function reviseExistingDraftPath(input: GenerateDraftPathInput): RawDraftPath {
       studyBriefMarkdown: step.studyBriefMarkdown,
       xp: step.xp,
       completionMode: step.completionMode,
-      resources: step.resources.map(res => ({ ...res })),
+      resources: step.resources.map(res => ({
+        title: res.title,
+        url: res.url,
+        kind: res.kind,
+      })),
     })),
   }));
 
@@ -334,7 +338,7 @@ function buildDefaultDraftPath(input: GenerateDraftPathInput): RawDraftPath {
         steps: [
           {
             title: `Foundations of ${topicTitle}`,
-            studyBriefMarkdown: `Build a clear mental model of how ${topicTitle} works from first principles. Focus on the core terminology, architecture boundaries, and the primary failure modes practitioners watch for.`,
+            studyBriefMarkdown: `Read the "${topicTitle} official overview" doc section and "${topicTitle} architecture notes" article to map core terminology, architecture boundaries, and primary failure modes, then summarize three invariants in your Notes.`,
             xp: 50,
             completionMode: "quiz",
             resources: [
@@ -352,7 +356,7 @@ function buildDefaultDraftPath(input: GenerateDraftPathInput): RawDraftPath {
           },
           {
             title: `Core patterns & trade-offs`,
-            studyBriefMarkdown: `Compare the most common patterns used in ${topicTitle} and understand when each choice pays off versus when it adds unnecessary complexity.`,
+            studyBriefMarkdown: `Work through the "${topicTitle} reference guide" article to compare the main design patterns and write down when each trade-off pays off versus adds complexity.`,
             xp: 75,
             completionMode: "quiz",
             resources: [
@@ -371,7 +375,7 @@ function buildDefaultDraftPath(input: GenerateDraftPathInput): RawDraftPath {
         steps: [
           {
             title: `Debugging and edge cases in ${topicTitle}`,
-            studyBriefMarkdown: `Trace realistic failure cases, diagnose bottlenecks methodically, and verify fixes using repeatable checks instead of guesswork.`,
+            studyBriefMarkdown: `Study the "${topicTitle} troubleshooting handbook" guide to trace common failure cases and list repeatable diagnostic checks you can run before guessing.`,
             xp: 75,
             completionMode: "quiz",
             resources: [
@@ -384,7 +388,7 @@ function buildDefaultDraftPath(input: GenerateDraftPathInput): RawDraftPath {
           },
           {
             title: `Build a small ${topicTitle} project`,
-            studyBriefMarkdown: `Put everything together by shipping a focused, self-contained project that exercises the key concepts from Chapter 1 and Chapter 2. Document your design decisions and trade-offs.`,
+            studyBriefMarkdown: `Complete the "${topicTitle} project checklist" lab exercise by shipping a focused, self-contained project that applies the concepts from Chapter 1 and documents your design trade-offs.`,
             xp: 125,
             completionMode: "manual",
             resources: [

@@ -23,7 +23,7 @@ A concise in-app orientation for a **Step** stating its learning objectives and 
 _Avoid_: Lesson body, textbook, article
 
 **Resource**:
-A verified external link a **Step** points to (documentation, a tutorial, an interactive lab, a video, or a book).
+A verified external learning item a **Step** points to — a specific video, article, documentation page, book, course, or interactive lab rather than a generic site homepage — which may surface an embedded player or preview image.
 _Avoid_: Content, material, link
 
 ### Creation
@@ -33,7 +33,7 @@ A short adaptive conversation where the **Learner** states what they want to lea
 _Avoid_: Onboarding, wizard, prompt
 
 **Draft Path**:
-An uncommitted preview of a **Path** generated during an **Intake** that can be revised through conversation before the **Learner** confirms and starts it.
+An uncommitted **Path** preview generated asynchronously during an **Intake** — tracked through generating, ready, and failed states — that can be inspected and revised before the **Learner** confirms and starts it.
 _Avoid_: Preview plan, proposal
 
 ### Study tools

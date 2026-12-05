@@ -14,7 +14,9 @@ export interface HttpUrlReachabilityOptions {
 const DEFAULT_TIMEOUT_MS = 4000;
 const DEFAULT_CONCURRENCY = 6;
 const MAX_REDIRECTS = 5;
+const MAX_HEAD_BYTES = 65_536;
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
+const HTML_CONTENT_TYPES = new Set(["text/html", "application/xhtml+xml"]);
 const USER_AGENT = "KoraLinkVerifier/1.0 (+https://kora.local)";
 
 function createTimeoutSignal(timeoutMs: number, externalSignal?: AbortSignal): AbortSignal {
@@ -30,23 +32,164 @@ async function cancelBodyQuietly(response: Response): Promise<void> {
     await response.body?.cancel();
   }
   catch {
-    // Ignore body cancellation failures when checking headers only
+    // Ignore body cancellation failures when discarding unused bodies
+  }
+}
+
+function isHtmlContentType(rawContentType: string | null): boolean {
+  if (!rawContentType) {
+    return false;
+  }
+  const mediaType = rawContentType.split(";")[0]?.trim().toLowerCase() ?? "";
+  return HTML_CONTENT_TYPES.has(mediaType);
+}
+
+function decodeHtmlEntities(value: string): string {
+  return value.replace(
+    /&(amp|lt|gt|quot|apos|#(\d+)|#x([0-9a-f]+));/gi,
+    (match, named: string, dec?: string, hex?: string) => {
+      if (dec !== undefined) {
+        const codePoint = Number.parseInt(dec, 10);
+        if (codePoint > 0 && codePoint <= 0x10FFFF && !(codePoint >= 0xD800 && codePoint <= 0xDFFF)) {
+          return String.fromCodePoint(codePoint);
+        }
+        return match;
+      }
+      if (hex !== undefined) {
+        const codePoint = Number.parseInt(hex, 16);
+        if (codePoint > 0 && codePoint <= 0x10FFFF && !(codePoint >= 0xD800 && codePoint <= 0xDFFF)) {
+          return String.fromCodePoint(codePoint);
+        }
+        return match;
+      }
+      switch (named.toLowerCase()) {
+        case "amp":
+          return "&";
+        case "lt":
+          return "<";
+        case "gt":
+          return ">";
+        case "quot":
+          return "\"";
+        case "apos":
+          return "'";
+        default:
+          return match;
+      }
+    },
+  );
+}
+
+function parseMetaAttributes(tagAttributes: string): Record<string, string> {
+  const attrs: Record<string, string> = {};
+  const attrRegex = /([\w:-]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/g;
+  let match = attrRegex.exec(tagAttributes);
+  while (match !== null) {
+    const attrName = match[1]?.toLowerCase();
+    const rawValue = match[2] ?? match[3] ?? match[4] ?? "";
+    if (attrName) {
+      attrs[attrName] = decodeHtmlEntities(rawValue);
+    }
+    match = attrRegex.exec(tagAttributes);
+  }
+  return attrs;
+}
+
+function extractOgImageFromHtml(html: string, baseUrl: string): string | null {
+  const headEndMatch = /<\/head>/i.exec(html);
+  const headHtml = headEndMatch ? html.slice(0, headEndMatch.index) : html;
+
+  const ogCandidates: string[] = [];
+  const twitterCandidates: string[] = [];
+  const metaTagRegex = /<meta\b((?:"[^"]*"|'[^']*'|[^>"'])*)>/gi;
+
+  let match = metaTagRegex.exec(headHtml);
+  while (match !== null) {
+    const attrs = parseMetaAttributes(match[1] ?? "");
+    const key = (attrs.property ?? attrs.name ?? "").trim().toLowerCase();
+    const content = attrs.content?.trim();
+
+    if (content) {
+      if (key === "og:image") {
+        ogCandidates.push(content);
+      }
+      else if (key === "twitter:image") {
+        twitterCandidates.push(content);
+      }
+    }
+
+    match = metaTagRegex.exec(headHtml);
+  }
+
+  for (const candidate of [...ogCandidates, ...twitterCandidates]) {
+    try {
+      const resolved = new URL(candidate, baseUrl).toString();
+      if (isSafeHttpsUrl(resolved)) {
+        return resolved;
+      }
+    }
+    catch {
+      // Ignore malformed candidate URL
+    }
+  }
+
+  return null;
+}
+
+async function readBoundedHtmlHead(response: Response): Promise<string> {
+  if (!response.body) {
+    return "";
+  }
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder("utf-8", { fatal: false });
+  let bytesRead = 0;
+  let html = "";
+
+  try {
+    while (bytesRead < MAX_HEAD_BYTES) {
+      const { done, value } = await reader.read();
+      if (done) {
+        break;
+      }
+      if (!value || value.byteLength === 0) {
+        continue;
+      }
+
+      const remaining = MAX_HEAD_BYTES - bytesRead;
+      const slice = value.byteLength > remaining ? value.subarray(0, remaining) : value;
+      bytesRead += slice.byteLength;
+      html += decoder.decode(slice, { stream: true });
+
+      if (/<\/head>/i.test(html)) {
+        break;
+      }
+    }
+
+    html += decoder.decode();
+    return html;
+  }
+  finally {
+    try {
+      await reader.cancel();
+    }
+    catch {
+      // Ignore stream cancellation failures
+    }
   }
 }
 
 type RedirectProbeResult
-  = | { ok: true; status: number; finalUrl: string }
+  = | { ok: true; status: number; finalUrl: string; response: Response }
     | { ok: false; reason: string; status?: number };
 
 async function fetchWithSafeRedirects(
   initialUrl: string,
-  initialMethod: "HEAD" | "GET",
   fetchImpl: typeof fetch,
   timeoutMs: number,
   externalSignal?: AbortSignal,
 ): Promise<RedirectProbeResult> {
   let currentUrl = initialUrl;
-  let method = initialMethod;
 
   for (let hop = 0; hop <= MAX_REDIRECTS; hop += 1) {
     if (!isSafeHttpsUrl(currentUrl)) {
@@ -57,7 +200,7 @@ async function fetchWithSafeRedirects(
     }
 
     const response = await fetchImpl(currentUrl, {
-      method,
+      method: "GET",
       redirect: "manual",
       signal: createTimeoutSignal(timeoutMs, externalSignal),
       headers: {
@@ -68,9 +211,10 @@ async function fetchWithSafeRedirects(
     const location = REDIRECT_STATUSES.has(response.status)
       ? response.headers.get("location")
       : null;
-    await cancelBodyQuietly(response);
 
     if (location !== null) {
+      await cancelBodyQuietly(response);
+
       if (hop === MAX_REDIRECTS) {
         return {
           ok: false,
@@ -100,9 +244,6 @@ async function fetchWithSafeRedirects(
       }
 
       currentUrl = nextUrl;
-      if (response.status === 303) {
-        method = "GET";
-      }
       continue;
     }
 
@@ -110,6 +251,7 @@ async function fetchWithSafeRedirects(
       ok: true,
       status: response.status,
       finalUrl: currentUrl,
+      response,
     };
   }
 
@@ -130,46 +272,42 @@ async function probeSingleUrl(
       url,
       reachable: false,
       reason: "invalid_or_non_https_url",
+      ogImageUrl: null,
     };
   }
 
   try {
-    const headResult = await fetchWithSafeRedirects(url, "HEAD", fetchImpl, timeoutMs, externalSignal);
-    if (!headResult.ok) {
+    const getResult = await fetchWithSafeRedirects(url, fetchImpl, timeoutMs, externalSignal);
+    if (!getResult.ok) {
       return {
         url,
         reachable: false,
-        ...(headResult.status !== undefined ? { status: headResult.status } : {}),
-        reason: headResult.reason,
+        ...(getResult.status !== undefined ? { status: getResult.status } : {}),
+        reason: getResult.reason,
+        ogImageUrl: null,
       };
     }
 
-    if (headResult.status === 405 || headResult.status === 501) {
-      const getResult = await fetchWithSafeRedirects(headResult.finalUrl, "GET", fetchImpl, timeoutMs, externalSignal);
-      if (!getResult.ok) {
-        return {
-          url,
-          reachable: false,
-          ...(getResult.status !== undefined ? { status: getResult.status } : {}),
-          reason: getResult.reason,
-        };
-      }
+    const { status, finalUrl, response } = getResult;
+    const reachable = isReachableHttpStatus(status);
+    const shouldExtractHtml = status >= 200 && status < 300 && isHtmlContentType(response.headers.get("content-type"));
 
-      const reachable = isReachableHttpStatus(getResult.status);
-      return {
-        url,
-        reachable,
-        status: getResult.status,
-        ...(reachable ? {} : { reason: `http_${getResult.status}` }),
-      };
+    let ogImageUrl: string | null = null;
+    if (shouldExtractHtml) {
+      const headHtml = await readBoundedHtmlHead(response);
+      ogImageUrl = extractOgImageFromHtml(headHtml, finalUrl);
+    }
+    else {
+      await cancelBodyQuietly(response);
     }
 
-    const reachable = isReachableHttpStatus(headResult.status);
     return {
       url,
       reachable,
-      status: headResult.status,
-      ...(reachable ? {} : { reason: `http_${headResult.status}` }),
+      status,
+      finalUrl,
+      ogImageUrl,
+      ...(reachable ? {} : { reason: `http_${status}` }),
     };
   }
   catch (err) {
@@ -177,6 +315,7 @@ async function probeSingleUrl(
       url,
       reachable: false,
       reason: err instanceof Error ? err.name : "network_error",
+      ogImageUrl: null,
     };
   }
 }
@@ -218,6 +357,13 @@ export function createHttpUrlReachabilityAdapter(
 
       await Promise.all(workers);
       return results;
+    },
+
+    async extractMetadata(
+      url: string,
+      checkOptions?: UrlReachabilityCheckOptions,
+    ): Promise<UrlReachabilityResult> {
+      return probeSingleUrl(url, fetchImpl, timeoutMs, checkOptions?.signal);
     },
   };
 }

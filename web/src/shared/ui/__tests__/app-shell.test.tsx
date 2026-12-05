@@ -1,6 +1,6 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import { HttpResponse, http } from "msw";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { installFakeProgressServer } from "@/test/fake-progress-server";
 import { progressFixture, rustPathFixture } from "@/test/fixtures/progress.fixture";
 import { server } from "@/test/msw-server";
@@ -184,6 +184,10 @@ describe("app shell multi-Path navigation and switcher", () => {
           status: "in_progress",
           messages: [],
           draftPath: null,
+          generationStatus: "idle",
+          generationAttempts: 0,
+          generationError: null,
+          generationStartedAt: null,
           startedPathId: null,
           createdAt: "2026-12-01T10:00:00.000Z",
           updatedAt: "2026-12-01T10:00:00.000Z",
@@ -229,5 +233,618 @@ describe("app shell multi-Path navigation and switcher", () => {
     const sidebar = container.querySelector("aside");
     expect(shell).toHaveClass("min-h-dvh");
     expect(sidebar).toHaveClass("sticky", "top-0", "md:h-dvh", "md:self-start");
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("renders started Draft Paths in the desktop sidebar with status icons, links to /new?intakeId=<id>, and excludes pre-generation idle intakes", async () => {
+    installFakeProgressServer([progressFixture]);
+    const intakesPayload = {
+      intakes: [
+        {
+          id: "draft-gen-1",
+          topic: "Kubernetes Security",
+          status: "in_progress",
+          messageCount: 3,
+          hasDraftPath: false,
+          draftPathTitle: null,
+          generationStatus: "generating",
+          generationAttempts: 1,
+          generationError: null,
+          generationStartedAt: "2026-12-05T12:00:00.000Z",
+          createdAt: "2026-12-05T11:55:00.000Z",
+          updatedAt: "2026-12-05T12:00:00.000Z",
+        },
+        {
+          id: "draft-ready-2",
+          topic: "Rust Async",
+          status: "in_progress",
+          messageCount: 4,
+          hasDraftPath: true,
+          draftPathTitle: "Rust Async Internals",
+          generationStatus: "idle",
+          generationAttempts: 1,
+          generationError: null,
+          generationStartedAt: null,
+          createdAt: "2026-12-05T11:40:00.000Z",
+          updatedAt: "2026-12-05T11:45:00.000Z",
+        },
+        {
+          id: "draft-failed-3",
+          topic: "WebAssembly Sandboxing",
+          status: "in_progress",
+          messageCount: 2,
+          hasDraftPath: false,
+          draftPathTitle: null,
+          generationStatus: "failed",
+          generationAttempts: 3,
+          generationError: "Timed out",
+          generationStartedAt: null,
+          createdAt: "2026-12-05T11:30:00.000Z",
+          updatedAt: "2026-12-05T11:35:00.000Z",
+        },
+        {
+          id: "draft-clarify-4",
+          topic: "Pre-gen Clarifying Topic",
+          status: "in_progress",
+          messageCount: 1,
+          hasDraftPath: false,
+          draftPathTitle: null,
+          generationStatus: "idle",
+          generationAttempts: 0,
+          generationError: null,
+          generationStartedAt: null,
+          createdAt: "2026-12-05T11:20:00.000Z",
+          updatedAt: "2026-12-05T11:20:00.000Z",
+        },
+      ],
+    };
+
+    server.use(
+      http.get("http://localhost:9999/api/v1/intakes", () => HttpResponse.json(intakesPayload)),
+      http.get("http://localhost:3000/api/v1/intakes", () => HttpResponse.json(intakesPayload)),
+      http.get("http://localhost:3001/api/v1/intakes", () => HttpResponse.json(intakesPayload)),
+      http.get("/api/v1/intakes", () => HttpResponse.json(intakesPayload)),
+      http.get("*/api/v1/intakes/draft-ready-2", () =>
+        HttpResponse.json({
+          id: "draft-ready-2",
+          topic: "Rust Async",
+          status: "in_progress",
+          messages: [],
+          draftPath: {
+            title: "Rust Async Internals",
+            description: "Learn async Rust",
+            chapters: [
+              {
+                title: "Futures",
+                description: "Future fundamentals",
+                steps: [
+                  {
+                    title: "Poll trait",
+                    studyBriefMarkdown: "Study Poll",
+                    completionMode: "manual",
+                    resources: [
+                      {
+                        title: "Async Book",
+                        url: "https://rust-lang.github.io/async-book/",
+                        kind: "article",
+                        ogImageUrl: null,
+                      },
+                    ],
+                  },
+                ],
+              },
+            ],
+          },
+          generationStatus: "idle",
+          generationAttempts: 1,
+          generationError: null,
+          generationStartedAt: null,
+          startedPathId: null,
+          createdAt: "2026-12-05T11:40:00.000Z",
+          updatedAt: "2026-12-05T11:45:00.000Z",
+        }),
+      ),
+    );
+
+    const { user, router } = await renderAppRoutes({
+      initialEntries: ["/paths/path-appsec"],
+      user: learner,
+    });
+
+    const draftSection = await screen.findByRole("region", { name: "Draft Paths" });
+    const genLink = within(draftSection).getByRole("link", { name: /Kubernetes Security/i });
+    const readyLink = within(draftSection).getByRole("link", { name: /Rust Async/i });
+    const failedLink = within(draftSection).getByRole("link", { name: /WebAssembly Sandboxing/i });
+
+    expect(genLink).toHaveAttribute("href", "/new?intakeId=draft-gen-1");
+    expect(genLink.querySelector(".kora-spinner")).not.toBeNull();
+
+    expect(readyLink).toHaveAttribute("href", "/new?intakeId=draft-ready-2");
+    expect(readyLink.querySelector('[data-status="ready"]')).not.toBeNull();
+
+    expect(failedLink).toHaveAttribute("href", "/new?intakeId=draft-failed-3");
+    expect(failedLink.querySelector('[data-status="failed"]')).toHaveClass("text-alarm");
+
+    expect(
+      within(draftSection).queryByRole("link", { name: /Pre-gen Clarifying Topic/i }),
+    ).not.toBeInTheDocument();
+
+    await user.click(readyLink);
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe("/new");
+      expect(router.state.location.search).toEqual({ intakeId: "draft-ready-2" });
+    });
+    expect(readyLink).toHaveAttribute("aria-current", "page");
+    expect(genLink).not.toHaveAttribute("aria-current", "page");
+  });
+
+  it("renders mobile Switch Path trigger and Draft Paths in the mobile sheet even when active Paths is empty", async () => {
+    installFakeProgressServer([]);
+    const intakesPayload = {
+      intakes: [
+        {
+          id: "draft-mobile-1",
+          topic: "Mobile Threat Modeling",
+          status: "in_progress",
+          messageCount: 3,
+          hasDraftPath: true,
+          draftPathTitle: "Mobile Threat Modeling",
+          generationStatus: "idle",
+          generationAttempts: 1,
+          generationError: null,
+          generationStartedAt: null,
+          createdAt: "2026-12-05T11:40:00.000Z",
+          updatedAt: "2026-12-05T11:45:00.000Z",
+        },
+        {
+          id: "draft-mobile-2",
+          topic: "Zero Trust Networks",
+          status: "in_progress",
+          messageCount: 2,
+          hasDraftPath: false,
+          draftPathTitle: null,
+          generationStatus: "generating",
+          generationAttempts: 1,
+          generationError: null,
+          generationStartedAt: "2026-12-05T12:00:00.000Z",
+          createdAt: "2026-12-05T11:55:00.000Z",
+          updatedAt: "2026-12-05T12:00:00.000Z",
+        },
+      ],
+    };
+
+    server.use(
+      http.get("http://localhost:9999/api/v1/intakes", () => HttpResponse.json(intakesPayload)),
+      http.get("http://localhost:3000/api/v1/intakes", () => HttpResponse.json(intakesPayload)),
+      http.get("http://localhost:3001/api/v1/intakes", () => HttpResponse.json(intakesPayload)),
+      http.get("/api/v1/intakes", () => HttpResponse.json(intakesPayload)),
+      http.get("*/api/v1/intakes/draft-mobile-1", () =>
+        HttpResponse.json({
+          id: "draft-mobile-1",
+          topic: "Mobile Threat Modeling",
+          status: "in_progress",
+          messages: [],
+          draftPath: {
+            title: "Mobile Threat Modeling",
+            description: "Threat modeling",
+            chapters: [
+              {
+                title: "Basics",
+                description: "Basics",
+                steps: [
+                  {
+                    title: "STRIDE",
+                    studyBriefMarkdown: "Study STRIDE",
+                    completionMode: "manual",
+                    resources: [
+                      {
+                        title: "OWASP",
+                        url: "https://owasp.org/",
+                        kind: "article",
+                        ogImageUrl: null,
+                      },
+                    ],
+                  },
+                ],
+              },
+            ],
+          },
+          generationStatus: "idle",
+          generationAttempts: 1,
+          generationError: null,
+          generationStartedAt: null,
+          startedPathId: null,
+          createdAt: "2026-12-05T11:40:00.000Z",
+          updatedAt: "2026-12-05T11:45:00.000Z",
+        }),
+      ),
+    );
+
+    const { user, router } = await renderAppRoutes({
+      initialEntries: ["/"],
+      user: learner,
+    });
+
+    const trigger = await screen.findByRole("button", { name: "Switch Path" });
+    await user.click(trigger);
+
+    const sheet = await screen.findByRole("dialog", { name: /switch path/i });
+    expect(sheet).toHaveAttribute("data-slot", "mobile-path-sheet");
+    expect(within(sheet).getByText("Draft Paths")).toBeInTheDocument();
+
+    const readyDraftLink = within(sheet).getByRole("link", { name: /Mobile Threat Modeling/i });
+    const genDraftLink = within(sheet).getByRole("link", { name: /Zero Trust Networks/i });
+    expect(readyDraftLink).toHaveAttribute("href", "/new?intakeId=draft-mobile-1");
+    expect(readyDraftLink.querySelector('[data-status="ready"]')).not.toBeNull();
+    expect(genDraftLink.querySelector(".kora-spinner")).not.toBeNull();
+
+    await user.click(readyDraftLink);
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe("/new");
+      expect(router.state.location.search).toEqual({ intakeId: "draft-mobile-1" });
+      expect(screen.queryByRole("dialog", { name: /switch path/i })).not.toBeInTheDocument();
+    });
+  });
+
+  it("polls active intakes every 3s while generating, stops when settled, suppresses initial-load toasts, and fires Review HUD on off-screen completion", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    installFakeProgressServer([progressFixture]);
+
+    let intakesCalls = 0;
+    const baseReady = {
+      id: "draft-already-ready",
+      topic: "Already Ready Topic",
+      status: "in_progress" as const,
+      messageCount: 3,
+      hasDraftPath: true,
+      draftPathTitle: "Already Ready Topic",
+      generationStatus: "idle" as const,
+      generationAttempts: 1,
+      generationError: null,
+      generationStartedAt: null,
+      createdAt: "2026-12-05T10:00:00.000Z",
+      updatedAt: "2026-12-05T10:05:00.000Z",
+    };
+    const baseAlreadyFailed = {
+      id: "draft-already-failed",
+      topic: "Already Failed Topic",
+      status: "in_progress" as const,
+      messageCount: 2,
+      hasDraftPath: false,
+      draftPathTitle: null,
+      generationStatus: "failed" as const,
+      generationAttempts: 3,
+      generationError: "Timed out",
+      generationStartedAt: null,
+      createdAt: "2026-12-05T10:00:00.000Z",
+      updatedAt: "2026-12-05T10:05:00.000Z",
+    };
+    const generatingDraft = {
+      id: "draft-bg-1",
+      topic: "GraphQL Security",
+      status: "in_progress" as const,
+      messageCount: 3,
+      hasDraftPath: false,
+      draftPathTitle: null,
+      generationStatus: "generating" as const,
+      generationAttempts: 1,
+      generationError: null,
+      generationStartedAt: new Date().toISOString(),
+      createdAt: "2026-12-05T11:55:00.000Z",
+      updatedAt: "2026-12-05T12:00:00.000Z",
+    };
+
+    const handler = () => {
+      intakesCalls += 1;
+      if (intakesCalls <= 2) {
+        return HttpResponse.json({
+          intakes: [baseReady, baseAlreadyFailed, generatingDraft],
+        });
+      }
+      return HttpResponse.json({
+        intakes: [
+          baseReady,
+          baseAlreadyFailed,
+          {
+            ...generatingDraft,
+            hasDraftPath: true,
+            draftPathTitle: "GraphQL Security",
+            generationStatus: "idle" as const,
+            generationStartedAt: null,
+          },
+        ],
+      });
+    };
+
+    server.use(
+      http.get("http://localhost:9999/api/v1/intakes", handler),
+      http.get("http://localhost:3000/api/v1/intakes", handler),
+      http.get("http://localhost:3001/api/v1/intakes", handler),
+      http.get("/api/v1/intakes", handler),
+      http.get("*/api/v1/intakes/draft-bg-1", () =>
+        HttpResponse.json({
+          id: "draft-bg-1",
+          topic: "GraphQL Security",
+          status: "in_progress",
+          messages: [],
+          draftPath: {
+            title: "GraphQL Security",
+            description: "Secure GraphQL APIs",
+            chapters: [
+              {
+                title: "Depth Limiting",
+                description: "Prevent DoS",
+                steps: [
+                  {
+                    title: "Query Complexity",
+                    studyBriefMarkdown: "Study complexity",
+                    completionMode: "manual",
+                    resources: [
+                      {
+                        title: "OWASP GraphQL",
+                        url: "https://owasp.org/",
+                        kind: "article",
+                        ogImageUrl: null,
+                      },
+                    ],
+                  },
+                ],
+              },
+            ],
+          },
+          generationStatus: "idle",
+          generationAttempts: 1,
+          generationError: null,
+          generationStartedAt: null,
+          startedPathId: null,
+          createdAt: "2026-12-05T11:55:00.000Z",
+          updatedAt: "2026-12-05T12:00:00.000Z",
+        }),
+      ),
+    );
+
+    const { user, router } = await renderAppRoutes({
+      initialEntries: ["/paths/path-appsec"],
+      user: learner,
+    });
+
+    await screen.findByRole("heading", { name: "Learn the attacks" });
+    const draftSection = await screen.findByRole("region", { name: "Draft Paths" });
+    expect(
+      within(draftSection).getByRole("link", { name: /GraphQL Security/i }),
+    ).toBeInTheDocument();
+
+    // Initial load must NOT trigger HUD for already-ready or already-failed Draft Paths
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    expect(intakesCalls).toBe(1);
+
+    // 3s later -> poll #1 (still generating, still no HUD)
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3000);
+    });
+    expect(intakesCalls).toBe(2);
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+
+    // Another 3s -> poll #2 (settled to ready -> fires Review HUD)
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3000);
+    });
+    expect(intakesCalls).toBe(3);
+
+    const hud = await screen.findByRole("status");
+    expect(hud).toHaveTextContent(/Draft Path ready: GraphQL Security/i);
+    const reviewButton = within(hud).getByRole("button", { name: "Review" });
+
+    // Advance 9s without clicking (actually hover/check polling stopped before auto-dismiss, wait: 9s would auto-dismiss HUD at 5s! Let's click Review first, then check polling stopped!)
+    await user.click(reviewButton);
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe("/new");
+      expect(router.state.location.search).toEqual({ intakeId: "draft-bg-1" });
+    });
+    expect(
+      await screen.findByRole("heading", { name: /Intake: GraphQL Security/i }),
+    ).toBeInTheDocument();
+
+    // Polling stopped completely once none are generating
+    const callsAtStop = intakesCalls;
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(9000);
+    });
+    expect(intakesCalls).toBe(callsAtStop);
+  });
+
+  it("fires View HUD when an off-screen Draft Path transitions from generating to failed and navigates on click", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    installFakeProgressServer([progressFixture]);
+
+    let intakesCalls = 0;
+    const generatingDraft = {
+      id: "draft-fail-bg",
+      topic: "Kernel Fuzzing",
+      status: "in_progress" as const,
+      messageCount: 3,
+      hasDraftPath: false,
+      draftPathTitle: null,
+      generationStatus: "generating" as const,
+      generationAttempts: 1,
+      generationError: null,
+      generationStartedAt: new Date().toISOString(),
+      createdAt: "2026-12-05T11:55:00.000Z",
+      updatedAt: "2026-12-05T12:00:00.000Z",
+    };
+
+    const handler = () => {
+      intakesCalls += 1;
+      if (intakesCalls === 1) {
+        return HttpResponse.json({ intakes: [generatingDraft] });
+      }
+      return HttpResponse.json({
+        intakes: [
+          {
+            ...generatingDraft,
+            generationStatus: "failed" as const,
+            generationAttempts: 3,
+            generationError: "Generation failed after 3 attempts.",
+            generationStartedAt: null,
+          },
+        ],
+      });
+    };
+
+    server.use(
+      http.get("http://localhost:9999/api/v1/intakes", handler),
+      http.get("http://localhost:3000/api/v1/intakes", handler),
+      http.get("http://localhost:3001/api/v1/intakes", handler),
+      http.get("/api/v1/intakes", handler),
+      http.get("*/api/v1/intakes/draft-fail-bg", () =>
+        HttpResponse.json({
+          id: "draft-fail-bg",
+          topic: "Kernel Fuzzing",
+          status: "in_progress",
+          messages: [],
+          draftPath: null,
+          generationStatus: "failed",
+          generationAttempts: 3,
+          generationError: "Generation failed after 3 attempts.",
+          generationStartedAt: null,
+          startedPathId: null,
+          createdAt: "2026-12-05T11:55:00.000Z",
+          updatedAt: "2026-12-05T12:00:00.000Z",
+        }),
+      ),
+    );
+
+    const { user, router } = await renderAppRoutes({
+      initialEntries: ["/paths/path-appsec"],
+      user: learner,
+    });
+
+    await screen.findByRole("region", { name: "Draft Paths" });
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3000);
+    });
+
+    const hud = await screen.findByRole("status");
+    expect(hud).toHaveTextContent(/Draft Path failed: Kernel Fuzzing/i);
+    await user.click(within(hud).getByRole("button", { name: "View" }));
+
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe("/new");
+      expect(router.state.location.search).toEqual({ intakeId: "draft-fail-bg" });
+    });
+    expect(
+      await screen.findByRole("heading", { name: /Intake: Kernel Fuzzing/i }),
+    ).toBeInTheDocument();
+  });
+
+  it("does not fire a HUD toast when the Learner is already viewing /new?intakeId=<id>", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    installFakeProgressServer([progressFixture]);
+
+    let settled = false;
+    const generatingDraft = {
+      id: "draft-on-screen",
+      topic: "Supply Chain Security",
+      status: "in_progress" as const,
+      messageCount: 3,
+      hasDraftPath: false,
+      draftPathTitle: null,
+      generationStatus: "generating" as const,
+      generationAttempts: 1,
+      generationError: null,
+      generationStartedAt: new Date().toISOString(),
+      createdAt: "2026-12-05T11:55:00.000Z",
+      updatedAt: "2026-12-05T12:00:00.000Z",
+    };
+
+    const listHandler = () =>
+      HttpResponse.json({
+        intakes: [
+          settled
+            ? {
+                ...generatingDraft,
+                hasDraftPath: true,
+                draftPathTitle: "Supply Chain Security",
+                generationStatus: "idle" as const,
+                generationStartedAt: null,
+              }
+            : generatingDraft,
+        ],
+      });
+
+    server.use(
+      http.get("http://localhost:9999/api/v1/intakes", listHandler),
+      http.get("http://localhost:3000/api/v1/intakes", listHandler),
+      http.get("http://localhost:3001/api/v1/intakes", listHandler),
+      http.get("/api/v1/intakes", listHandler),
+      http.get("*/api/v1/intakes/draft-on-screen", () =>
+        HttpResponse.json({
+          id: "draft-on-screen",
+          topic: "Supply Chain Security",
+          status: "in_progress",
+          messages: [],
+          draftPath: settled
+            ? {
+                title: "Supply Chain Security",
+                description: "Secure builds",
+                chapters: [
+                  {
+                    title: "SBOM",
+                    description: "SBOM basics",
+                    steps: [
+                      {
+                        title: "SLSA",
+                        studyBriefMarkdown: "Study SLSA",
+                        completionMode: "manual",
+                        resources: [
+                          {
+                            title: "SLSA",
+                            url: "https://slsa.dev/",
+                            kind: "article",
+                            ogImageUrl: null,
+                          },
+                        ],
+                      },
+                    ],
+                  },
+                ],
+              }
+            : null,
+          generationStatus: settled ? "idle" : "generating",
+          generationAttempts: 1,
+          generationError: null,
+          generationStartedAt: settled ? null : generatingDraft.generationStartedAt,
+          startedPathId: null,
+          createdAt: "2026-12-05T11:55:00.000Z",
+          updatedAt: "2026-12-05T12:00:00.000Z",
+        }),
+      ),
+    );
+
+    const { router } = await renderAppRoutes({
+      initialEntries: ["/new?intakeId=draft-on-screen"],
+      user: learner,
+    });
+
+    expect(await screen.findByText(/building your draft path/i)).toBeInTheDocument();
+
+    settled = true;
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3000);
+    });
+
+    expect(await screen.findByText("SBOM")).toBeInTheDocument();
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+
+    // Navigating away after it settled must not fire a delayed toast either
+    await act(async () => {
+      await router.navigate({ params: { pathId: "path-appsec" }, to: "/paths/$pathId" });
+    });
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
   });
 });

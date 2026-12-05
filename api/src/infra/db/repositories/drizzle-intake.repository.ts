@@ -8,10 +8,12 @@ import type {
   IntakeRecord,
   IntakeRepository,
   IntakeStatus,
+  RecoverStaleGenerationsInput,
+  StartGenerationInput,
   StartPathTransactionInput,
   StartPathTransactionResult,
 } from "@/modules/intakes/intakes.repository";
-import { and, asc, desc, eq, inArray } from "drizzle-orm";
+import { and, asc, count, desc, eq, inArray, isNull, lte, or } from "drizzle-orm";
 
 import { ConflictError, NotFoundError } from "@/core/errors";
 import { DraftPathSchema } from "@/core/ports/ai.port";
@@ -81,6 +83,10 @@ async function hydrateIntakes(
     topic: row.topic,
     status: row.status,
     draftPath: parseDraftPathJson(row.draftPathJson),
+    generationStatus: row.generationStatus,
+    generationAttempts: row.generationAttempts,
+    generationError: row.generationError ?? null,
+    generationStartedAt: row.generationStartedAt ?? null,
     messages: messagesByIntake.get(row.id) ?? [],
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
@@ -235,11 +241,168 @@ RETURNING order_index`,
       return this.findByIdForLearner(learnerId, intakeId);
     },
 
+    async startGeneration(input: StartGenerationInput): Promise<IntakeRecord | null> {
+      const startedMs = input.startedAt.getTime();
+      const result = await db.$client.execute({
+        sql: `UPDATE intake
+SET generation_status = 'generating',
+    generation_attempts = 1,
+    generation_error = NULL,
+    generation_started_at = ?,
+    updated_at = ?
+WHERE id = ?
+  AND learner_id = ?
+  AND status = 'in_progress'
+  AND generation_status != 'generating'
+  AND (
+    SELECT COUNT(*)
+    FROM intake
+    WHERE learner_id = ?
+      AND status = 'in_progress'
+      AND generation_status = 'generating'
+  ) < ?
+RETURNING id`,
+        args: [
+          startedMs,
+          startedMs,
+          input.intakeId,
+          input.learnerId,
+          input.learnerId,
+          input.maxConcurrentForLearner,
+        ],
+      });
+
+      if (result.rows.length === 0) {
+        return null;
+      }
+
+      const started = await this.findByIdForLearner(input.learnerId, input.intakeId);
+      if (!started || started.status !== "in_progress" || started.generationStatus !== "generating") {
+        return null;
+      }
+      return started;
+    },
+
+    async updateGenerationAttempt(intakeId: string, attempts: number): Promise<void> {
+      await db
+        .update(intakeTable)
+        .set({
+          generationAttempts: attempts,
+          updatedAt: new Date(),
+        })
+        .where(and(
+          eq(intakeTable.id, intakeId),
+          eq(intakeTable.status, "in_progress"),
+          eq(intakeTable.generationStatus, "generating"),
+        ));
+    },
+
+    async completeGeneration(
+      learnerId: string,
+      intakeId: string,
+      draftPath: DraftPath,
+    ): Promise<IntakeRecord | null> {
+      const updatedRows = await db
+        .update(intakeTable)
+        .set({
+          draftPathJson: JSON.stringify(draftPath),
+          generationStatus: "idle",
+          generationError: null,
+          generationStartedAt: null,
+          updatedAt: new Date(),
+        })
+        .where(and(
+          eq(intakeTable.id, intakeId),
+          eq(intakeTable.learnerId, learnerId),
+          eq(intakeTable.status, "in_progress"),
+          eq(intakeTable.generationStatus, "generating"),
+        ))
+        .returning({ id: intakeTable.id });
+
+      if (updatedRows.length === 0) {
+        return null;
+      }
+
+      return this.findByIdForLearner(learnerId, intakeId);
+    },
+
+    async failGeneration(
+      learnerId: string,
+      intakeId: string,
+      errorMessage: string,
+    ): Promise<IntakeRecord | null> {
+      const updatedRows = await db
+        .update(intakeTable)
+        .set({
+          generationStatus: "failed",
+          generationError: errorMessage,
+          generationStartedAt: null,
+          updatedAt: new Date(),
+        })
+        .where(and(
+          eq(intakeTable.id, intakeId),
+          eq(intakeTable.learnerId, learnerId),
+          eq(intakeTable.status, "in_progress"),
+          eq(intakeTable.generationStatus, "generating"),
+        ))
+        .returning({ id: intakeTable.id });
+
+      if (updatedRows.length === 0) {
+        return null;
+      }
+
+      return this.findByIdForLearner(learnerId, intakeId);
+    },
+
+    async countActiveGenerations(learnerId: string): Promise<number> {
+      const [row] = await db
+        .select({ total: count() })
+        .from(intakeTable)
+        .where(and(
+          eq(intakeTable.learnerId, learnerId),
+          eq(intakeTable.status, "in_progress"),
+          eq(intakeTable.generationStatus, "generating"),
+        ));
+
+      return Number(row?.total ?? 0);
+    },
+
+    async recoverStaleGenerations(input: RecoverStaleGenerationsInput): Promise<string[]> {
+      const conditions = [eq(intakeTable.generationStatus, "generating")];
+      if (input.learnerId) {
+        conditions.push(eq(intakeTable.learnerId, input.learnerId));
+      }
+      if (input.staleBefore) {
+        const staleCondition = or(
+          isNull(intakeTable.generationStartedAt),
+          lte(intakeTable.generationStartedAt, input.staleBefore),
+        );
+        if (staleCondition) {
+          conditions.push(staleCondition);
+        }
+      }
+
+      const updatedRows = await db
+        .update(intakeTable)
+        .set({
+          generationStatus: "failed",
+          generationError: input.errorMessage,
+          generationStartedAt: null,
+          updatedAt: input.now ?? new Date(),
+        })
+        .where(and(...conditions))
+        .returning({ id: intakeTable.id });
+
+      return updatedRows.map(row => row.id);
+    },
+
     async discard(learnerId: string, intakeId: string): Promise<IntakeRecord | null> {
       const updatedRows = await db
         .update(intakeTable)
         .set({
           status: "discarded",
+          generationStatus: "idle",
+          generationStartedAt: null,
           updatedAt: new Date(),
         })
         .where(and(
@@ -294,6 +457,7 @@ RETURNING order_index`,
               title: resourceInput.title,
               url: resourceInput.url,
               kind: resourceInput.kind,
+              ogImageUrl: resourceInput.ogImageUrl ?? null,
             });
           });
         });

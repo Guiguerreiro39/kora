@@ -17,6 +17,9 @@ export const DraftResourceSchema = z.object({
     message: "Resource URL must be a valid https:// URL",
   }),
   kind: z.string().trim().min(1).max(40).default("article"),
+  ogImageUrl: z.string().trim().refine(isSafeHttpsUrl, {
+    message: "ogImageUrl must be a valid https:// URL",
+  }).nullable().default(null),
 }).openapi("DraftResource");
 
 export const DraftStepSchema = z.object({
@@ -93,6 +96,7 @@ export interface GenerateDraftPathInput {
   messages: readonly IntakeConversationMessage[];
   existingDraft?: DraftPath | null;
   instruction?: string;
+  retryFeedback?: string;
   signal?: AbortSignal;
 }
 

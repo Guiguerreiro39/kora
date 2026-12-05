@@ -390,7 +390,71 @@ drive_intake_and_start() {
     -o "${run_dir}/intake-generate.json" \
     -w '%{http_code}' \
     "${API_URL}/api/v1/intakes/${intake_id}/generate")" || return 1
-  [[ "$gen_code" == "200" ]] || { echo "FAIL: POST /api/v1/intakes/:id/generate returned ${gen_code}" >&2; return 1; }
+  [[ "$gen_code" == "202" ]] || { echo "FAIL: POST /api/v1/intakes/:id/generate returned ${gen_code} (expected 202)" >&2; return 1; }
+
+  python3 - "${run_dir}/intake-generate.json" <<'PY'
+import json, sys
+from pathlib import Path
+gen = json.loads(Path(sys.argv[1]).read_text())
+assert gen["generationStatus"] == "generating", gen
+assert gen["generationAttempts"] == 1, gen
+assert gen["generationError"] is None, gen
+assert gen["generationStartedAt"] is not None, gen
+PY
+
+  local poll_ready=0
+  for _ in $(seq 1 30); do
+    local poll_code=""
+    poll_code="$(curl -sS -b "$FRESH_COOKIE_JAR" -o "${run_dir}/intake-poll.json" -w '%{http_code}' "${API_URL}/api/v1/intakes/${intake_id}")" || return 1
+    [[ "$poll_code" == "200" ]] || { echo "FAIL: GET /api/v1/intakes/:id returned ${poll_code}" >&2; return 1; }
+
+    local poll_state=""
+    poll_state="$(python3 - "${run_dir}/intake-poll.json" <<'PY'
+import json, sys
+from pathlib import Path
+data = json.loads(Path(sys.argv[1]).read_text())
+status = data.get("generationStatus")
+if status == "failed":
+    print("failed")
+elif status == "idle" and data.get("draftPath") is not None:
+    print("ready")
+else:
+    print("pending")
+PY
+)"
+    if [[ "$poll_state" == "ready" ]]; then
+      poll_ready=1
+      break
+    elif [[ "$poll_state" == "failed" ]]; then
+      echo "FAIL: Draft Path generation transitioned to failed: $(cat "${run_dir}/intake-poll.json")" >&2
+      return 1
+    fi
+    sleep 0.5
+  done
+  [[ "$poll_ready" == "1" ]] || { echo "FAIL: Timed out polling GET /api/v1/intakes/:id for ready Draft Path" >&2; return 1; }
+
+  local list_code=""
+  list_code="$(curl -sS -b "$FRESH_COOKIE_JAR" -o "${run_dir}/intakes-list.json" -w '%{http_code}' "${API_URL}/api/v1/intakes?status=in_progress")" || return 1
+  [[ "$list_code" == "200" ]] || { echo "FAIL: GET /api/v1/intakes?status=in_progress returned ${list_code}" >&2; return 1; }
+
+  python3 - "$intake_id" "${run_dir}/intake-poll.json" "${run_dir}/intakes-list.json" <<'PY'
+import json, sys
+from pathlib import Path
+intake_id = sys.argv[1]
+polled = json.loads(Path(sys.argv[2]).read_text())
+listed = json.loads(Path(sys.argv[3]).read_text())
+
+assert polled["generationStatus"] == "idle", polled
+assert polled["draftPath"] is not None, polled
+for ch in polled["draftPath"]["chapters"]:
+    for step in ch["steps"]:
+        for res in step["resources"]:
+            assert "ogImageUrl" in res, res
+
+matching = [item for item in listed.get("intakes", []) if item["id"] == intake_id]
+assert len(matching) == 1, listed
+assert matching[0]["generationStatus"] == "idle" and matching[0]["hasDraftPath"] is True, matching[0]
+PY
 
   local start_code=""
   start_code="$(curl -sS -b "$FRESH_COOKIE_JAR" -X POST \
@@ -426,6 +490,8 @@ step1 = ch1["steps"][0]
 step2 = ch1["steps"][1]
 assert data["path"]["title"] == "Distributed Consensus", data["path"]
 assert step1["lockState"] == "unlocked" and step2["lockState"] == "locked"
+for res in step1["resources"]:
+    assert "ogImageUrl" in res and res["ogImageUrl"] is None, res
 Path(sys.argv[1]).write_text(json.dumps({
     "intakeId": sys.argv[2],
     "pathId": data["path"]["id"],
@@ -437,6 +503,43 @@ Path(sys.argv[1]).write_text(json.dumps({
 PY
 
   read -r chapter1_id step1_id < <(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d["chapter1Id"], d["step1Id"])' "$FLOW_STATE_FILE")
+
+  # Verify manual + Add Resource YouTube auto-tagging (kind: "video") and ogImageUrl: null fallback
+  local yt_add_code=""
+  yt_add_code="$(curl -sS -b "$FRESH_COOKIE_JAR" -X POST \
+    -H "Content-Type: application/json" \
+    -d '{"title":"Raft Consensus Walkthrough","url":"https://www.youtube.com/watch?v=dQw4w9WgXcQ"}' \
+    -o "${run_dir}/resource-add-youtube.json" \
+    -w '%{http_code}' \
+    "${API_URL}/api/v1/steps/${step1_id}/resources")" || return 1
+  [[ "$yt_add_code" == "201" ]] || { echo "FAIL: POST /api/v1/steps/:stepId/resources returned ${yt_add_code}" >&2; return 1; }
+
+  local step_yt_code=""
+  step_yt_code="$(curl -sS -b "$FRESH_COOKIE_JAR" -o "${run_dir}/step1-youtube.json" -w '%{http_code}' "${API_URL}/api/v1/paths/${path_id}/steps/${step1_id}")" || return 1
+  [[ "$step_yt_code" == "200" ]] || { echo "FAIL: GET step1 after adding YouTube resource returned ${step_yt_code}" >&2; return 1; }
+
+  local yt_res_id=""
+  yt_res_id="$(python3 - "${run_dir}/resource-add-youtube.json" "${run_dir}/step1-youtube.json" <<'PY'
+import json, sys
+from pathlib import Path
+added = json.loads(Path(sys.argv[1]).read_text())
+step_detail = json.loads(Path(sys.argv[2]).read_text())
+assert added["kind"] == "video", added
+assert added["domain"] == "www.youtube.com", added
+assert added["ogImageUrl"] is None, added
+persisted = [r for r in step_detail["step"]["resources"] if r["id"] == added["id"]]
+assert len(persisted) == 1 and persisted[0]["kind"] == "video" and persisted[0]["ogImageUrl"] is None, step_detail
+print(added["id"])
+PY
+)"
+
+  local yt_del_code=""
+  yt_del_code="$(curl -sS -b "$FRESH_COOKIE_JAR" -X DELETE \
+    -o "${run_dir}/resource-delete-youtube.json" \
+    -w '%{http_code}' \
+    "${API_URL}/api/v1/steps/${step1_id}/resources/${yt_res_id}")" || return 1
+  [[ "$yt_del_code" == "200" ]] || { echo "FAIL: DELETE temporary YouTube resource returned ${yt_del_code}" >&2; return 1; }
+
   for sub in "/plan?open=${chapter1_id}" "/steps/${step1_id}" "/steps/${step1_id}?tab=notes" "/steps/${step1_id}?tab=quiz"; do
     local param_code=""
     param_code="$(curl -sS -b "$FRESH_COOKIE_JAR" -o /dev/null -w '%{http_code}' "${WEB_URL}/paths/${path_id}${sub}")" || return 1

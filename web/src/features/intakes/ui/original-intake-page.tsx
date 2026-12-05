@@ -6,6 +6,7 @@ import {
 } from "@/features/intakes/model/intake-presets";
 import { IntakeSpinner } from "@/features/intakes/ui/intake-loaders";
 import { IntakeMessageList } from "@/features/intakes/ui/intake-message-list";
+import { IntakePreferencesList } from "@/features/intakes/ui/intake-preferences-list";
 import { decodeApiError } from "@/shared/api/contracts";
 import { SkeletonBar, SkeletonRegion, useDelayedPending } from "@/shared/ui/skeleton";
 
@@ -70,43 +71,46 @@ export function OriginalIntakePage({ pathId, intakeId }: OriginalIntakePageProps
     }
 
     return (
-      <main className="max-w-[var(--column)] min-w-0 flex-1">
+      <main className="min-w-0 flex-1">
         <SkeletonRegion label="Loading Original Intake">
-          <div className="border-rule space-y-2.5 border-b pb-5">
-            <div className="flex items-center gap-2.5">
-              <IntakeSpinner className="text-accent" size="sm" />
-              <SkeletonBar className="h-7 w-[42%]" />
+          <div className="wide:max-w-none wide:grid-cols-[minmax(0,var(--column))_var(--ledger)] wide:items-start wide:gap-x-12 grid max-w-[var(--column)] grid-cols-1 gap-y-5">
+            <div className="border-rule space-y-2.5 border-b pb-4">
+              <div className="flex items-center gap-2.5">
+                <IntakeSpinner className="text-accent" size="sm" />
+                <SkeletonBar className="h-7 w-[42%]" />
+              </div>
+              <SkeletonBar className="h-3.5 w-[78%]" />
             </div>
-            <SkeletonBar className="h-3.5 w-[78%]" />
-          </div>
-          <div className="border-rule grid grid-cols-3 gap-4 border-b py-4">
-            <div className="space-y-1.5">
-              <SkeletonBar className="h-3 w-12" />
-              <SkeletonBar className="h-4 w-24" />
+
+            <div className="border-rule wide:col-start-2 wide:row-start-1 wide:row-span-2 wide:w-[var(--ledger)] wide:border-b-0 wide:pb-0 space-y-3 border-b pb-4">
+              <SkeletonBar className="h-3 w-24" />
+              <SkeletonBar className="h-4 w-[85%]" />
+              <div className="wide:grid-cols-1 grid grid-cols-3 gap-3 pt-1">
+                <SkeletonBar className="h-4 w-full" />
+                <SkeletonBar className="h-4 w-full" />
+                <SkeletonBar className="h-4 w-full" />
+              </div>
             </div>
-            <div className="space-y-1.5">
-              <SkeletonBar className="h-3 w-14" />
-              <SkeletonBar className="h-4 w-16" />
-            </div>
-            <div className="space-y-1.5">
-              <SkeletonBar className="h-3 w-12" />
-              <SkeletonBar className="h-4 w-20" />
-            </div>
-          </div>
-          <div className="border-rule mt-6 space-y-4 rounded-md border p-4">
-            <div className="space-y-2">
-              <SkeletonBar className="h-3 w-10" />
-              <SkeletonBar className="h-4 w-[86%]" />
-              <SkeletonBar className="h-4 w-[62%]" />
-            </div>
-            <div className="border-rule bg-paper-2 space-y-2 rounded-md border p-3">
-              <SkeletonBar className="h-3 w-8" />
-              <SkeletonBar className="h-4 w-[74%]" />
-            </div>
-            <div className="space-y-2">
-              <SkeletonBar className="h-3 w-10" />
-              <SkeletonBar className="h-4 w-[90%]" />
-              <SkeletonBar className="h-4 w-[54%]" />
+
+            <div className="wide:col-start-1 wide:row-start-2 space-y-4">
+              <div className="border-rule flex items-center justify-between border-b pb-2.5">
+                <SkeletonBar className="h-4 w-36" />
+                <SkeletonBar className="h-3.5 w-16" />
+              </div>
+              <div className="space-y-2">
+                <SkeletonBar className="h-3 w-10" />
+                <SkeletonBar className="h-4 w-[86%]" />
+                <SkeletonBar className="h-4 w-[62%]" />
+              </div>
+              <div className="border-rule bg-paper-2 space-y-2 rounded-md border p-3">
+                <SkeletonBar className="h-3 w-8" />
+                <SkeletonBar className="h-4 w-[74%]" />
+              </div>
+              <div className="space-y-2">
+                <SkeletonBar className="h-3 w-10" />
+                <SkeletonBar className="h-4 w-[90%]" />
+                <SkeletonBar className="h-4 w-[54%]" />
+              </div>
             </div>
           </div>
         </SkeletonRegion>
@@ -119,104 +123,104 @@ export function OriginalIntakePage({ pathId, intakeId }: OriginalIntakePageProps
   const createdLabel = formatCreatedDate(intake.createdAt);
 
   return (
-    <main className="max-w-[var(--column)] min-w-0 flex-1">
-      <header className="border-rule border-b pb-5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h1 className="text-ink text-xl font-semibold tracking-[-0.02em] text-balance md:text-2xl">
-            Original Intake
-          </h1>
-          <span className="border-rule bg-paper-2 text-graphite rounded-md border px-2 py-0.5 text-xs font-medium">
-            Read-only
-          </span>
-        </div>
-        <p className="text-graphite mt-1.5 text-sm text-pretty">
-          Your goals and preferences as captured before this Path started.
-        </p>
+    <main className="min-w-0 flex-1">
+      <div
+        className="wide:max-w-none wide:grid-cols-[minmax(0,var(--column))_var(--ledger)] wide:items-start wide:gap-x-12 grid max-w-[var(--column)] grid-cols-1 gap-y-5"
+        data-slot="original-intake-layout"
+      >
+        <header className="border-rule border-b pb-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h1 className="text-ink text-xl font-semibold tracking-[-0.02em] text-balance md:text-2xl">
+              Original Intake
+            </h1>
+            <span className="border-rule bg-paper-2 text-graphite rounded-md border px-2 py-0.5 text-xs font-medium">
+              Read-only
+            </span>
+          </div>
+          <p className="text-graphite mt-1.5 text-sm text-pretty">
+            Your goals and preferences as captured before this Path started.
+          </p>
+        </header>
 
-        {/* Structured Intake context & conversation stats ledger */}
-        <dl
+        {/* Sticky 240px right rail on wide:; collapses to compact summary strip above transcript below 1120px */}
+        <aside
           aria-label="Intake context summary"
-          className="border-rule mt-4 space-y-3 border-t pt-4"
+          className="border-rule wide:col-start-2 wide:row-start-1 wide:row-span-2 wide:sticky wide:top-10 wide:w-[var(--ledger)] wide:border-b-0 wide:pb-0 border-b pb-4"
         >
-          {intake.topic ? (
-            <div>
-              <dt className="text-pencil text-xs">Original prompt</dt>
-              <dd className="text-ink mt-0.5 text-base font-medium text-pretty">{intake.topic}</dd>
-            </div>
-          ) : null}
+          <dl className="space-y-3 wide:space-y-0">
+            {intake.topic ? (
+              <div className="wide:border-rule wide:border-b wide:pb-3">
+                <dt className="text-pencil text-xs">Original prompt</dt>
+                <dd className="text-ink mt-1 text-sm font-medium text-pretty">{intake.topic}</dd>
+              </div>
+            ) : null}
 
-          <div className="grid grid-cols-2 gap-4 sm:grid-cols-3">
-            <div>
-              <dt className="text-pencil text-xs">Created</dt>
-              <dd className="text-ink mt-0.5 font-mono text-sm font-medium tabular-nums">
-                <time dateTime={intake.createdAt}>{createdLabel}</time>
-              </dd>
+            <div className="wide:grid-cols-1 wide:gap-0 grid grid-cols-3 gap-3">
+              <div className="wide:border-rule wide:grid wide:grid-cols-[1fr_auto] wide:items-baseline wide:gap-3 wide:border-b wide:py-[9px] min-w-0">
+                <dt className="text-pencil wide:text-graphite wide:text-sm text-xs">Status</dt>
+                <dd className="text-ink wide:mt-0 wide:text-right mt-0.5 text-sm font-medium">
+                  {formatIntakeStatus(intake.status)}
+                </dd>
+              </div>
+
+              <div className="wide:border-rule wide:grid wide:grid-cols-[1fr_auto] wide:items-baseline wide:gap-3 wide:border-b wide:py-[9px] min-w-0">
+                <dt className="text-pencil wide:text-graphite wide:text-sm text-xs">Created</dt>
+                <dd className="text-ink wide:mt-0 wide:text-right mt-0.5 text-sm">
+                  <time
+                    className="font-mono font-medium tracking-normal tabular-nums"
+                    dateTime={intake.createdAt}
+                  >
+                    {createdLabel}
+                  </time>
+                </dd>
+              </div>
+
+              <div className="wide:border-rule wide:grid wide:grid-cols-[1fr_auto] wide:items-baseline wide:gap-3 wide:border-b wide:py-[9px] min-w-0">
+                <dt className="text-pencil wide:text-graphite wide:text-sm text-xs">Messages</dt>
+                <dd className="text-ink wide:mt-0 wide:text-right mt-0.5 text-sm">
+                  <span className="font-mono font-medium tracking-normal tabular-nums">
+                    {intake.messages.length}
+                  </span>
+                </dd>
+              </div>
             </div>
-            <div>
-              <dt className="text-pencil text-xs">Messages</dt>
-              <dd className="text-ink mt-0.5 font-mono text-sm font-medium tabular-nums">
-                {intake.messages.length}
-              </dd>
-            </div>
-            <div>
-              <dt className="text-pencil text-xs">Status</dt>
-              <dd className="text-ink mt-0.5 text-sm font-medium">
-                {formatIntakeStatus(intake.status)}
-              </dd>
-            </div>
+
+            {hasSelectedOptions ? (
+              <div className="wide:pt-4">
+                <dt className="text-pencil text-xs">Step 1 preferences</dt>
+                <dd className="mt-2">
+                  <IntakePreferencesList context={parsedContext} />
+                </dd>
+              </div>
+            ) : null}
+          </dl>
+        </aside>
+
+        {/* Natural page-scrolling conversation transcript immediately below compact header */}
+        <section
+          aria-label="Intake conversation"
+          className="wide:col-start-1 wide:row-start-2 min-w-0"
+          data-slot="original-intake-transcript"
+        >
+          <div className="border-rule flex items-baseline justify-between gap-3 border-b pb-2.5">
+            <h2 className="text-ink text-base font-semibold tracking-[-0.01em]">
+              Conversation transcript
+            </h2>
+            <span className="text-pencil font-mono text-xs font-medium tabular-nums">
+              {formatMessageCount(intake.messages.length)}
+            </span>
           </div>
 
-          {hasSelectedOptions ? (
-            <div className="border-rule border-t pt-3">
-              <dt className="text-pencil text-xs">Step 1 preferences</dt>
-              <dd className="mt-2 flex flex-wrap gap-2">
-                {parsedContext.experience ? (
-                  <span className="border-rule bg-paper-2 inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs">
-                    <span className="text-pencil">Experience</span>
-                    <span className="text-ink font-medium">{parsedContext.experience}</span>
-                  </span>
-                ) : null}
-                {parsedContext.pace ? (
-                  <span className="border-rule bg-paper-2 inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs">
-                    <span className="text-pencil">Weekly pace</span>
-                    <span className="text-ink font-mono font-medium tabular-nums">
-                      {parsedContext.pace}
-                    </span>
-                  </span>
-                ) : null}
-                {parsedContext.focus ? (
-                  <span className="border-rule bg-paper-2 inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs">
-                    <span className="text-pencil">Learning focus</span>
-                    <span className="text-ink font-medium">{parsedContext.focus}</span>
-                  </span>
-                ) : null}
-              </dd>
-            </div>
-          ) : null}
-        </dl>
-      </header>
-
-      {/* Bounded scrollable conversation transcript */}
-      <section
-        aria-label="Intake conversation"
-        className="border-rule mt-6 flex min-h-0 flex-col rounded-md border"
-        data-slot="original-intake-transcript"
-      >
-        <div className="border-rule bg-paper-2 flex items-center justify-between gap-3 border-b px-4 py-2.5 text-xs">
-          <span className="text-ink font-medium">Conversation transcript</span>
-          <span className="text-pencil font-mono font-medium tabular-nums">
-            {formatMessageCount(intake.messages.length)}
-          </span>
-        </div>
-
-        <IntakeMessageList
-          autoScroll={false}
-          className="max-h-[min(60dvh,560px)] p-4"
-          contextMessageId={parsedContext.contextMessageId}
-          messages={intake.messages}
-          showTimestamps
-        />
-      </section>
+          <IntakeMessageList
+            autoScroll={false}
+            className="pt-4"
+            contextMessageId={parsedContext.contextMessageId}
+            messages={intake.messages}
+            scrollMode="natural"
+            showTimestamps
+          />
+        </section>
+      </div>
     </main>
   );
 }

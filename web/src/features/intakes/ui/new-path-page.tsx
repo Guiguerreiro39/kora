@@ -28,8 +28,13 @@ import {
 } from "@/features/intakes/model/intake-presets";
 import { DraftPathPreview } from "@/features/intakes/ui/draft-path-preview";
 import { IntakeChatComposer } from "@/features/intakes/ui/intake-chat-composer";
-import { DraftPathGeneratingView, IntakeSpinner } from "@/features/intakes/ui/intake-loaders";
+import {
+  DraftPathGeneratingView,
+  DraftPathRefiningBanner,
+  IntakeSpinner,
+} from "@/features/intakes/ui/intake-loaders";
 import { IntakeMessageList } from "@/features/intakes/ui/intake-message-list";
+import { IntakePreferencesList } from "@/features/intakes/ui/intake-preferences-list";
 import { IntakeStepper } from "@/features/intakes/ui/intake-stepper";
 import { decodeApiError } from "@/shared/api/contracts";
 import {
@@ -88,6 +93,52 @@ function ChatBubbleIcon({ className }: { className?: string }) {
   );
 }
 
+interface DraftGenerationFailedBannerProps {
+  title: string;
+  message: string;
+  retryVariant: "go" | "line";
+  isRetrying: boolean;
+  disabled: boolean;
+  onRetry: () => void;
+  className?: string;
+}
+
+function DraftGenerationFailedBanner({
+  title,
+  message,
+  retryVariant,
+  isRetrying,
+  disabled,
+  onRetry,
+  className,
+}: DraftGenerationFailedBannerProps) {
+  return (
+    <div
+      className={cn(
+        "border-alarm bg-alarm-wash text-alarm flex shrink-0 flex-col gap-3 rounded-md border px-3.5 py-3 text-sm sm:flex-row sm:items-center sm:justify-between",
+        className,
+      )}
+      data-slot="draft-generation-failed"
+      role="alert"
+    >
+      <div className="min-w-0 space-y-0.5">
+        <p className="font-medium">{title}</p>
+        <p className="text-pretty">{message}</p>
+      </div>
+      <Button
+        busy={isRetrying}
+        className="shrink-0"
+        disabled={disabled}
+        onClick={onRetry}
+        type="button"
+        variant={retryVariant}
+      >
+        Retry
+      </Button>
+    </div>
+  );
+}
+
 export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -101,12 +152,22 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
   const [topicInput, setTopicInput] = React.useState(initialTopic ?? "");
   const [contextSelection, setContextSelection] =
     React.useState<IntakeContextSelection>(EMPTY_CONTEXT_SELECTION);
+  const activeIntakeIdRef = React.useRef<string | undefined>(intakeId);
+  activeIntakeIdRef.current = intakeId;
   const [intake, setIntake] = React.useState<IntakeData | null>(null);
   const intakeRef = React.useRef<IntakeData | null>(null);
   intakeRef.current = intake;
+  const [isStreaming, setIsStreaming] = React.useState(false);
   const isWaitingForIntake = Boolean(intakeId && intake?.id !== intakeId);
   const loadedIntakeQuery = useIntake(intakeId, {
-    enabled: isWaitingForIntake,
+    enabled: Boolean(intakeId),
+    refetchInterval: (query) => {
+      const current = query.state.data;
+      if (intakeId && current?.id === intakeId && current.generationStatus === "generating") {
+        return 3000;
+      }
+      return false;
+    },
   });
   const showResumedIntakeSkeleton = useDelayedPending(
     Boolean(isWaitingForIntake && !loadedIntakeQuery.isError),
@@ -117,7 +178,6 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
     React.useState<UrlVerificationSummaryData | null>(null);
   const [replyInput, setReplyInput] = React.useState("");
   const [streamingReply, setStreamingReply] = React.useState<string | null>(null);
-  const [isStreaming, setIsStreaming] = React.useState(false);
   const [discardingId, setDiscardingId] = React.useState<string | null>(null);
   const [errorMessage, setErrorMessage] = React.useState<string | null>(null);
   const [isRefineChatOpen, setIsRefineChatOpen] = React.useState(false);
@@ -137,9 +197,16 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
     };
   }, []);
 
+  const prevIntakeIdRef = React.useRef<string | undefined>(intakeId);
+
   // Reset local workspace state when returning to /new or switching directly to another ?intakeId=
   React.useEffect(() => {
-    if (!intakeId || (intakeRef.current && intakeRef.current.id !== intakeId)) {
+    const prevIntakeId = prevIntakeIdRef.current;
+    prevIntakeIdRef.current = intakeId;
+
+    const switchedTarget = intakeId !== prevIntakeId && intakeRef.current?.id !== intakeId;
+    const mismatchedIntake = Boolean(intakeRef.current && intakeRef.current.id !== intakeId);
+    if (!intakeId || switchedTarget || mismatchedIntake) {
       abortRef.current?.abort();
       abortRef.current = null;
       isStreamingRef.current = false;
@@ -172,14 +239,32 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
     if (fetched.id !== intakeId) {
       return;
     }
+    const wasGenerating =
+      intakeRef.current?.id === intakeId && intakeRef.current.generationStatus === "generating";
     intakeRef.current = fetched;
     setIntake(fetched);
     setMessages(fetched.messages);
     setDraftPath(fetched.draftPath);
-  }, [intakeId, loadedIntakeQuery.data]);
+    if (wasGenerating && fetched.generationStatus !== "generating") {
+      void queryClient.invalidateQueries({
+        queryKey: getGetApiV1IntakesQueryKey({ status: "in_progress" }),
+      });
+    }
+  }, [intakeId, loadedIntakeQuery.data, queryClient]);
 
-  const isBusy =
-    isStreaming || generateDraft.isPending || discardIntake.isPending || startPath.isPending;
+  const currentIntakeId = intake?.id ?? intakeId;
+  const isGeneratingCurrentIntake =
+    generateDraft.isPending &&
+    Boolean(currentIntakeId) &&
+    generateDraft.variables?.intakeId === currentIntakeId;
+  const isStartingCurrentPath =
+    startPath.isPending && Boolean(currentIntakeId) && startPath.variables === currentIntakeId;
+  const isDiscardingCurrentTarget =
+    discardIntake.isPending && (!currentIntakeId || discardIntake.variables === currentIntakeId);
+  const isServerGenerating = intake?.generationStatus === "generating";
+  const isActionBusy =
+    isStreaming || isGeneratingCurrentIntake || isDiscardingCurrentTarget || isStartingCurrentPath;
+  const isBusy = isActionBusy || Boolean(isServerGenerating);
 
   async function streamLearnerMessage(
     targetIntakeId: string,
@@ -210,18 +295,19 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
 
     try {
       await streamIntakeMessage(targetIntakeId, trimmed, {
+        queryClient,
         signal: controller.signal,
         onChunk: (delta) => {
-          if (controller.signal.aborted) return;
+          if (controller.signal.aborted || activeIntakeIdRef.current !== targetIntakeId) return;
           setStreamingReply((prev) => (prev ?? "") + delta);
         },
         onDraft: (nextDraft, summary) => {
-          if (controller.signal.aborted) return;
+          if (controller.signal.aborted || activeIntakeIdRef.current !== targetIntakeId) return;
           setDraftPath(nextDraft);
           setVerificationSummary(summary ?? null);
         },
         onDone: ({ intake: updatedIntake, verificationSummary: summary }) => {
-          if (controller.signal.aborted) return;
+          if (controller.signal.aborted || activeIntakeIdRef.current !== targetIntakeId) return;
           completed = true;
           intakeRef.current = updatedIntake;
           setIntake(updatedIntake);
@@ -230,21 +316,19 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
           if (summary) {
             setVerificationSummary(summary);
           }
-          queryClient.setQueryData(
-            getGetApiV1IntakesIntakeIdQueryKey(updatedIntake.id),
-            updatedIntake,
-          );
-          void queryClient.invalidateQueries({
-            queryKey: getGetApiV1IntakesQueryKey({ status: "in_progress" }),
-          });
         },
         onStreamError: (streamErr) => {
-          if (controller.signal.aborted) return;
+          if (controller.signal.aborted || activeIntakeIdRef.current !== targetIntakeId) return;
           streamErrored = true;
           setErrorMessage(streamErr.message);
         },
       });
-      if (!controller.signal.aborted && streamErrored && !completed) {
+      if (
+        !controller.signal.aborted &&
+        activeIntakeIdRef.current === targetIntakeId &&
+        streamErrored &&
+        !completed
+      ) {
         setMessages((prev) => prev.filter((msg) => msg.id !== optimisticUserMessage.id));
         if (options.restoreReplyOnFailure) {
           setReplyInput(trimmed);
@@ -252,7 +336,10 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
       }
       void queryClient.invalidateQueries({ queryKey: getGetApiV1AiQuotasQueryKey() });
     } catch (err) {
-      if (!(err instanceof DOMException && err.name === "AbortError")) {
+      if (
+        !(err instanceof DOMException && err.name === "AbortError") &&
+        activeIntakeIdRef.current === targetIntakeId
+      ) {
         setErrorMessage(formatErrorMessage(err, "Could not send your reply. Please try again."));
         setMessages((prev) => prev.filter((msg) => msg.id !== optimisticUserMessage.id));
         if (options.restoreReplyOnFailure) {
@@ -271,6 +358,7 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
 
   async function handleStartIntake(e: React.FormEvent) {
     e.preventDefault();
+    const originIntakeId = activeIntakeIdRef.current;
     setErrorMessage(null);
 
     try {
@@ -280,6 +368,9 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
         pace: contextSelection.pace,
         focus: contextSelection.focus,
       });
+      if (activeIntakeIdRef.current !== originIntakeId) {
+        return;
+      }
       setTopicInput("");
       setContextSelection(EMPTY_CONTEXT_SELECTION);
       intakeRef.current = created;
@@ -294,6 +385,9 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
         replace: true,
       });
     } catch (err) {
+      if (activeIntakeIdRef.current !== originIntakeId) {
+        return;
+      }
       setErrorMessage(formatErrorMessage(err, "Could not start Intake. Please try again."));
     }
   }
@@ -309,14 +403,18 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
   }
 
   async function handleDiscardDraft(targetIntakeId: string, returnToList: boolean) {
-    if (isBusy) {
+    if (isActionBusy) {
       return;
     }
+    const originIntakeId = activeIntakeIdRef.current;
     setErrorMessage(null);
     setDiscardingId(targetIntakeId);
 
     try {
       await discardIntake.mutateAsync(targetIntakeId);
+      if (activeIntakeIdRef.current !== originIntakeId) {
+        return;
+      }
       if (returnToList) {
         setIsRefineChatOpen(false);
         await navigate({
@@ -326,9 +424,12 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
         });
       }
     } catch (err) {
+      if (activeIntakeIdRef.current !== originIntakeId) {
+        return;
+      }
       setErrorMessage(formatErrorMessage(err, "Could not discard this draft. Please try again."));
     } finally {
-      setDiscardingId(null);
+      setDiscardingId((prev) => (prev === targetIntakeId ? null : prev));
     }
   }
 
@@ -364,15 +465,23 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
     if (intake?.status !== "in_progress" || isBusy) {
       return;
     }
+    const targetIntakeId = intake.id;
     setErrorMessage(null);
 
     try {
-      const result = await generateDraft.mutateAsync({ intakeId: intake.id });
-      setIntake(result.intake);
-      setMessages(result.intake.messages);
-      setDraftPath(result.draftPath);
-      setVerificationSummary(result.verificationSummary);
+      const accepted = await generateDraft.mutateAsync({ intakeId: targetIntakeId });
+      if (activeIntakeIdRef.current !== targetIntakeId) {
+        return;
+      }
+      intakeRef.current = accepted;
+      setIntake(accepted);
+      setMessages(accepted.messages);
+      setDraftPath(accepted.draftPath);
+      setVerificationSummary(null);
     } catch (err) {
+      if (activeIntakeIdRef.current !== targetIntakeId) {
+        return;
+      }
       setErrorMessage(
         formatErrorMessage(err, "Could not generate a Draft Path. Please try again."),
       );
@@ -383,16 +492,23 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
     if (intake?.status !== "in_progress" || !draftPath || isBusy) {
       return;
     }
+    const targetIntakeId = intake.id;
     setErrorMessage(null);
 
     try {
-      const started = await startPath.mutateAsync(intake.id);
+      const started = await startPath.mutateAsync(targetIntakeId);
+      if (activeIntakeIdRef.current !== targetIntakeId) {
+        return;
+      }
       setIsRefineChatOpen(false);
       await navigate({
         to: "/paths/$pathId",
         params: { pathId: started.pathId },
       });
     } catch (err) {
+      if (activeIntakeIdRef.current !== targetIntakeId) {
+        return;
+      }
       setErrorMessage(formatErrorMessage(err, "Could not start this Path. Please try again."));
     }
   }
@@ -694,7 +810,15 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
                         <span className="font-mono font-medium tabular-nums">
                           {formatMessageCount(item.messageCount)}
                         </span>
-                        <span>{item.hasDraftPath ? "Draft Path ready" : "Clarifying goals"}</span>
+                        <span>
+                          {item.generationStatus === "generating"
+                            ? "Generating Draft Path…"
+                            : item.hasDraftPath
+                              ? "Draft Path ready"
+                              : item.generationStatus === "failed"
+                                ? "Generation failed"
+                                : "Clarifying goals"}
+                        </span>
                       </div>
                     </div>
 
@@ -739,8 +863,9 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
     ? draftPath.chapters.reduce((sum, ch) => sum + ch.steps.length, 0)
     : 0;
   const hasUserReply = messages.some((m) => m.role === "user");
-  const isGeneratingInitialDraft = !draftPath && generateDraft.isPending;
-  const isUpdatingDraft = generateDraft.isPending || (isStreaming && draftPath !== null);
+  const isGeneratingInitialDraft = !draftPath && (isServerGenerating || isGeneratingCurrentIntake);
+  const isUpdatingDraft =
+    isServerGenerating || isGeneratingCurrentIntake || (isStreaming && draftPath !== null);
 
   // Stage 2 -> 3 transition: Dedicated animated Draft Path generating screen
   if (isGeneratingInitialDraft) {
@@ -751,7 +876,10 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
           <div className="mb-1 flex items-center gap-3">
             <Button
               className="h-auto px-0 text-xs md:h-auto md:text-xs"
-              disabled
+              disabled={isActionBusy}
+              onClick={() => {
+                void navigate({ to: "/new", search: {} });
+              }}
               type="button"
               variant="text"
             >
@@ -763,154 +891,133 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
           </h1>
         </header>
 
-        <DraftPathGeneratingView />
+        <DraftPathGeneratingView
+          attempts={intake.generationAttempts}
+          startedAt={intake.generationStartedAt}
+        />
       </main>
     );
   }
 
-  // Stage 2: Focused, viewport-bounded Clarify chat (no empty Draft Path column)
+  // Stage 2: Today-style two-column Clarify workspace (640px main column + 48px gap + sticky 240px right rail)
   if (!draftPath) {
     return (
-      <main className="flex h-[calc(100dvh-52px-var(--tabbar)-3.75rem-env(safe-area-inset-bottom))] min-h-[440px] max-w-[var(--column)] min-w-0 flex-1 flex-col md:h-[calc(100dvh-5.5rem)]">
-        <IntakeStepper className="mb-3 shrink-0" stage={2} />
-        <header className="border-rule flex shrink-0 flex-col gap-3 border-b pb-3.5 sm:flex-row sm:items-end sm:justify-between">
-          <div className="min-w-0">
-            <div className="mb-1 flex items-center gap-3">
-              <Button
-                className="h-auto px-0 text-xs md:h-auto md:text-xs"
-                disabled={isBusy}
-                onClick={() => {
-                  void navigate({ to: "/new", search: {} });
-                }}
-                type="button"
-                variant="text"
-              >
-                All drafts
-              </Button>
-            </div>
+      <div
+        className="wide:flex-row wide:items-start wide:gap-12 flex flex-col gap-6"
+        data-slot="clarify-layout"
+      >
+        <main className="max-w-[var(--column)] min-w-0 flex-1">
+          <IntakeStepper className="mb-3" stage={2} />
+          <header className="border-rule border-b pb-3.5">
             <h1 className="text-ink text-xl font-semibold tracking-[-0.02em] text-balance md:text-2xl">
               {intake.topic ? `Intake: ${intake.topic}` : "New Path Intake"}
             </h1>
-            {showContextBadges ? (
-              <ul
-                aria-label="Selected preferences"
-                className="mt-2 flex flex-wrap items-center gap-1.5"
-              >
-                {parsedContext.experience ? (
-                  <li className="border-rule bg-paper-2 inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-xs">
-                    <span className="text-pencil">Experience</span>
-                    <span className="text-ink font-medium">{parsedContext.experience}</span>
-                  </li>
-                ) : null}
-                {parsedContext.pace ? (
-                  <li className="border-rule bg-paper-2 inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-xs">
-                    <span className="text-pencil">Pace</span>
-                    <span className="text-ink font-mono font-medium tabular-nums">
-                      {parsedContext.pace}
-                    </span>
-                  </li>
-                ) : null}
-                {parsedContext.focus ? (
-                  <li className="border-rule bg-paper-2 inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-xs">
-                    <span className="text-pencil">Focus</span>
-                    <span className="text-ink font-medium">{parsedContext.focus}</span>
-                  </li>
-                ) : null}
-              </ul>
-            ) : (
+            {!showContextBadges ? (
               <p className="text-graphite mt-1 text-sm text-pretty">
                 Answer Kora’s questions to tailor your Path, or generate a Draft Path anytime.
               </p>
-            )}
-          </div>
+            ) : null}
+          </header>
 
           {isReadOnly ? (
-            <div className="flex shrink-0 flex-wrap items-center gap-2">
-              <Button
-                onClick={() => {
-                  void navigate({ to: "/new", search: {}, replace: true });
-                }}
-                type="button"
-                variant="line"
-              >
-                Start a new Intake
-              </Button>
+            <div
+              className="border-rule bg-paper-2 text-graphite mt-3 rounded-md border px-3.5 py-2.5 text-sm"
+              role="status"
+            >
+              This Intake is <span className="text-ink font-medium">{intake.status}</span> and
+              read-only.
             </div>
-          ) : (
-            <div className="flex shrink-0 flex-wrap items-center gap-2">
-              <Button
-                busy={discardingId === intake.id}
-                className="hover:text-alarm"
-                disabled={isBusy}
-                onClick={() => {
-                  void handleDiscardDraft(intake.id, true);
-                }}
-                type="button"
-                variant="text"
-              >
-                Discard draft
-              </Button>
+          ) : null}
+
+          {intake.generationStatus === "failed" && !isReadOnly ? (
+            <DraftGenerationFailedBanner
+              className="mt-3"
+              disabled={isBusy}
+              isRetrying={isGeneratingCurrentIntake}
+              message={intake.generationError || "Could not generate a Draft Path. Please retry."}
+              onRetry={handleGenerateNow}
+              retryVariant="go"
+              title="Draft Path generation failed"
+            />
+          ) : null}
+
+          {errorMessage ? (
+            <div
+              className="border-alarm bg-alarm-wash text-alarm mt-3 rounded-md border px-3.5 py-2.5 text-sm"
+              role="alert"
+            >
+              {errorMessage}
             </div>
-          )}
-        </header>
+          ) : null}
 
-        {isReadOnly ? (
-          <div
-            className="border-rule bg-paper-2 text-graphite mt-3 shrink-0 rounded-md border px-3.5 py-2.5 text-sm"
-            role="status"
+          <section
+            aria-label="Intake conversation"
+            className="mt-4"
+            data-slot="clarify-chat-container"
           >
-            This Intake is <span className="text-ink font-medium">{intake.status}</span> and
-            read-only.
-          </div>
-        ) : null}
+            <IntakeMessageList
+              autoScroll={false}
+              className="pb-4"
+              contextMessageId={parsedContext.contextMessageId}
+              isStreaming={isStreaming}
+              messages={messages}
+              scrollMode="natural"
+              streamingReply={streamingReply}
+            />
 
-        {errorMessage ? (
-          <div
-            className="border-alarm bg-alarm-wash text-alarm mt-3 shrink-0 rounded-md border px-3.5 py-2.5 text-sm"
-            role="alert"
-          >
-            {errorMessage}
-          </div>
-        ) : null}
+            {!isReadOnly ? (
+              <div className="border-rule border-t pt-4">
+                <IntakeChatComposer
+                  disabled={isBusy}
+                  id={replyInputId}
+                  isSending={isStreaming}
+                  onChange={setReplyInput}
+                  onSubmit={handleSendReply}
+                  placeholder="Share your background, goal, or weekly pace…"
+                  value={replyInput}
+                />
+              </div>
+            ) : null}
+          </section>
+        </main>
 
-        <section
-          aria-label="Intake conversation"
-          className="flex min-h-0 flex-1 flex-col"
-          data-slot="clarify-chat-container"
+        {/* Sticky 240px right rail at wide:; collapses to inline compact footer/summary below 1120px */}
+        <aside
+          aria-label="Intake summary"
+          className="border-rule wide:sticky wide:top-10 wide:w-[var(--ledger)] wide:flex-none wide:self-start wide:border-t-0 wide:pt-0 w-full max-w-[var(--column)] border-t pt-5"
+          data-slot="clarify-rail"
         >
-          <IntakeMessageList
-            autoScroll={!isReadOnly}
-            className="py-4 pr-1"
-            contextMessageId={parsedContext.contextMessageId}
-            isStreaming={isStreaming}
-            messages={messages}
-            streamingReply={streamingReply}
-          />
+          <dl>
+            <div className="border-rule flex items-baseline justify-between gap-3 border-b pb-[9px] wide:py-[9px]">
+              <dt className="text-graphite text-sm">Messages</dt>
+              <dd className="text-ink text-right font-mono text-sm font-medium tracking-normal tabular-nums">
+                {messages.length}
+              </dd>
+            </div>
+          </dl>
 
-          {!isReadOnly ? (
-            <div className="border-rule shrink-0 space-y-3 border-t pt-3">
-              <IntakeChatComposer
-                disabled={isBusy}
-                id={replyInputId}
-                isSending={isStreaming}
-                onChange={setReplyInput}
-                onSubmit={handleSendReply}
-                placeholder="Share your background, goal, or weekly pace…"
-                value={replyInput}
+          {showContextBadges ? (
+            <div className="border-rule border-b py-3">
+              <p className="text-pencil text-xs">Selected preferences</p>
+              <IntakePreferencesList
+                ariaLabel="Selected preferences"
+                className="mt-2"
+                context={parsedContext}
               />
+            </div>
+          ) : null}
 
-              <section
-                aria-label="Intake actions"
-                className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between"
-              >
-                <p className="text-graphite text-xs">
+          <section aria-label="Intake actions" className="mt-4 space-y-3">
+            {!isReadOnly ? (
+              <>
+                <p className="text-graphite text-xs text-pretty">
                   {hasUserReply
                     ? "Ready to see your structured plan? Generate your Draft Path anytime."
                     : "Skip ahead or answer a couple of questions for a sharper Draft Path."}
                 </p>
                 <Button
-                  busy={generateDraft.isPending}
-                  className="w-full shrink-0 sm:w-auto"
+                  busy={isGeneratingCurrentIntake}
+                  className="w-full"
                   disabled={isBusy}
                   onClick={handleGenerateNow}
                   type="button"
@@ -918,11 +1025,62 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
                 >
                   Generate Draft Path
                 </Button>
-              </section>
-            </div>
-          ) : null}
-        </section>
-      </main>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <Button
+                    className="px-0 text-xs md:px-0 md:text-xs"
+                    disabled={isBusy}
+                    onClick={() => {
+                      void navigate({ to: "/new", search: {} });
+                    }}
+                    type="button"
+                    variant="text"
+                  >
+                    All drafts
+                  </Button>
+                  <Button
+                    busy={discardingId === intake.id}
+                    className="hover:text-alarm px-0 text-xs md:px-0 md:text-xs"
+                    disabled={isActionBusy}
+                    onClick={() => {
+                      void handleDiscardDraft(intake.id, true);
+                    }}
+                    type="button"
+                    variant="text"
+                  >
+                    Discard draft
+                  </Button>
+                </div>
+              </>
+            ) : (
+              <div className="space-y-2">
+                <Button
+                  className="w-full"
+                  onClick={() => {
+                    void navigate({ to: "/new", search: {}, replace: true });
+                  }}
+                  type="button"
+                  variant="line"
+                >
+                  Start a new Intake
+                </Button>
+                <div>
+                  <Button
+                    className="px-0 text-xs md:px-0 md:text-xs"
+                    disabled={isBusy}
+                    onClick={() => {
+                      void navigate({ to: "/new", search: {} });
+                    }}
+                    type="button"
+                    variant="text"
+                  >
+                    All drafts
+                  </Button>
+                </div>
+              </div>
+            )}
+          </section>
+        </aside>
+      </div>
     );
   }
 
@@ -953,36 +1111,17 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
             your Path when ready.
           </p>
           {showContextBadges ? (
-            <ul
-              aria-label="Selected preferences"
-              className="mt-2.5 flex flex-wrap items-center gap-1.5"
-            >
-              {parsedContext.experience ? (
-                <li className="border-rule bg-paper-2 inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-xs">
-                  <span className="text-pencil">Experience</span>
-                  <span className="text-ink font-medium">{parsedContext.experience}</span>
-                </li>
-              ) : null}
-              {parsedContext.pace ? (
-                <li className="border-rule bg-paper-2 inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-xs">
-                  <span className="text-pencil">Pace</span>
-                  <span className="text-ink font-mono font-medium tabular-nums">
-                    {parsedContext.pace}
-                  </span>
-                </li>
-              ) : null}
-              {parsedContext.focus ? (
-                <li className="border-rule bg-paper-2 inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-xs">
-                  <span className="text-pencil">Focus</span>
-                  <span className="text-ink font-medium">{parsedContext.focus}</span>
-                </li>
-              ) : null}
-            </ul>
+            <IntakePreferencesList
+              ariaLabel="Selected preferences"
+              className="mt-2.5"
+              context={parsedContext}
+            />
           ) : null}
         </div>
 
         <div className="flex shrink-0 flex-wrap items-center gap-2">
           <Button
+            disabled={!isReadOnly && isBusy}
             onClick={() => {
               setIsRefineChatOpen(true);
             }}
@@ -1007,7 +1146,7 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
             <Button
               busy={discardingId === intake.id}
               className="hover:text-alarm"
-              disabled={isBusy}
+              disabled={isActionBusy}
               onClick={() => {
                 void handleDiscardDraft(intake.id, true);
               }}
@@ -1030,6 +1169,26 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
         </div>
       ) : null}
 
+      {isUpdatingDraft && !isReadOnly && !isRefineChatOpen ? (
+        <DraftPathRefiningBanner
+          attempts={intake.generationAttempts}
+          className="mt-4"
+          startedAt={intake.generationStartedAt}
+        />
+      ) : null}
+
+      {intake.generationStatus === "failed" && !isReadOnly && !isRefineChatOpen ? (
+        <DraftGenerationFailedBanner
+          className="mt-4"
+          disabled={isBusy}
+          isRetrying={isGeneratingCurrentIntake}
+          message={intake.generationError || "Could not regenerate your Draft Path. Please retry."}
+          onRetry={handleGenerateNow}
+          retryVariant="line"
+          title="Draft Path regeneration failed"
+        />
+      ) : null}
+
       {errorMessage && !isRefineChatOpen ? (
         <div
           className="border-alarm bg-alarm-wash text-alarm mt-4 rounded-md border px-3.5 py-3 text-sm"
@@ -1042,7 +1201,7 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
       <div className="mt-6">
         <DraftPathPreview
           draftPath={draftPath}
-          isGenerating={isUpdatingDraft}
+          isGenerating={false}
           verificationSummary={verificationSummary}
         />
       </div>
@@ -1075,14 +1234,14 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
                 Refine with chat
               </Button>
               <Button
-                busy={generateDraft.isPending}
+                busy={isGeneratingCurrentIntake}
                 className="flex-1 sm:flex-none"
                 disabled={isBusy}
                 onClick={handleGenerateNow}
                 type="button"
                 variant="line"
               >
-                {generateDraft.isPending ? (
+                {isGeneratingCurrentIntake ? (
                   <>
                     <IntakeSpinner className="text-current" size="sm" />
                     <span>Regenerating…</span>
@@ -1092,14 +1251,14 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
                 )}
               </Button>
               <Button
-                busy={startPath.isPending}
+                busy={isStartingCurrentPath}
                 className="flex-1 sm:flex-none"
                 disabled={isBusy}
                 onClick={handleStartPath}
                 type="button"
                 variant="go"
               >
-                {startPath.isPending ? (
+                {isStartingCurrentPath ? (
                   <>
                     <IntakeSpinner className="text-current" size="sm" />
                     <span>Starting Path…</span>
@@ -1130,6 +1289,20 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
               </DialogDescription>
             </DialogHeader>
 
+            {intake.generationStatus === "failed" && !isReadOnly ? (
+              <DraftGenerationFailedBanner
+                className="mx-5 mt-3 md:mx-6"
+                disabled={isBusy}
+                isRetrying={isGeneratingCurrentIntake}
+                message={
+                  intake.generationError || "Could not regenerate your Draft Path. Please retry."
+                }
+                onRetry={handleGenerateNow}
+                retryVariant="line"
+                title="Draft Path regeneration failed"
+              />
+            ) : null}
+
             {errorMessage ? (
               <div
                 className="border-alarm bg-alarm-wash text-alarm mx-5 mt-3 shrink-0 rounded-md border px-3.5 py-2.5 text-sm md:mx-6"
@@ -1140,14 +1313,12 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
             ) : null}
 
             {isUpdatingDraft ? (
-              <div
-                aria-live="polite"
-                className="border-rule bg-accent-wash text-ink mx-5 mt-3 flex shrink-0 items-center gap-2 rounded-md border px-3 py-2 text-xs font-medium md:mx-6"
-                role="status"
-              >
-                <IntakeSpinner className="text-accent" size="sm" />
-                <span>Updating Draft Path…</span>
-              </div>
+              <DraftPathRefiningBanner
+                attempts={intake.generationAttempts}
+                className="mx-5 mt-3 shrink-0 md:mx-6"
+                compact
+                startedAt={intake.generationStartedAt}
+              />
             ) : null}
 
             <section
