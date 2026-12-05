@@ -6,6 +6,7 @@ import {
   streamChapterSummary,
   useChapterSummary,
 } from "@/features/progress/api/chapter-summary";
+import { isChapterReached } from "@/features/progress/model/selectors";
 import {
   getGetApiV1AiQuotasQueryKey,
   getGetApiV1ChaptersChapterIdSummaryQueryKey,
@@ -15,7 +16,10 @@ import type { ChapterView } from "@/shared/api/generated/models/chapterView";
 import { DEFAULT_TIME_ZONE, formatBadgeDate } from "@/shared/lib/format";
 import { cn } from "@/shared/lib/utils";
 import { Button } from "@/shared/ui/button";
+import { DisclosurePanel } from "@/shared/ui/disclosure";
+import { Spinner, ThinkingDots } from "@/shared/ui/loader";
 import { MarkdownContent } from "@/shared/ui/markdown-content";
+import { SkeletonBar, SkeletonRegion } from "@/shared/ui/skeleton";
 
 export interface ChapterSummaryPanelProps {
   pathId: string;
@@ -34,12 +38,28 @@ function extractStreamErrorMessage(err: unknown): string {
   return "Couldn’t generate Chapter Summary. Please try again.";
 }
 
+function StreamingIndicator() {
+  return (
+    <div
+      aria-live="polite"
+      className="text-graphite flex items-center gap-2 text-xs"
+      data-slot="summary-streaming-indicator"
+      role="status"
+    >
+      <Spinner size="sm" tone="accent" />
+      <span>Generating Chapter Summary…</span>
+      <ThinkingDots aria-hidden="true" size="sm" tone="accent" />
+    </div>
+  );
+}
+
 export function ChapterSummaryPanel({
   pathId,
   chapter,
   timeZone = DEFAULT_TIME_ZONE,
 }: ChapterSummaryPanelProps) {
   const queryClient = useQueryClient();
+  const panelId = React.useId();
   const [open, setOpen] = React.useState(false);
   const [queryEnabled, setQueryEnabled] = React.useState(false);
   const [isStreaming, setIsStreaming] = React.useState(false);
@@ -47,7 +67,8 @@ export function ChapterSummaryPanel({
   const [streamError, setStreamError] = React.useState<string | null>(null);
   const abortRef = React.useRef<AbortController | null>(null);
 
-  const summaryQuery = useChapterSummary(chapter.id, { enabled: queryEnabled });
+  const reached = isChapterReached(chapter);
+  const summaryQuery = useChapterSummary(chapter.id, { enabled: reached && queryEnabled });
 
   React.useEffect(() => {
     return () => {
@@ -119,6 +140,10 @@ export function ChapterSummaryPanel({
     [chapter.id, pathId, queryClient],
   );
 
+  if (!reached) {
+    return null;
+  }
+
   const displayMarkdown = isStreaming
     ? streamedMarkdown
     : (cachedData?.summaryMarkdown ??
@@ -127,7 +152,7 @@ export function ChapterSummaryPanel({
   return (
     <div className="border-rule border-b">
       {isChapterComplete && !open ? (
-        <div className="bg-accent-wash border-accent my-3 flex flex-wrap items-center justify-between gap-3 rounded-md border-l-2 px-3 py-2.5">
+        <div className="bg-accent-wash border-rule my-3 flex flex-wrap items-center justify-between gap-3 rounded-md border px-3.5 py-3">
           <p className="text-ink text-sm text-pretty">
             {hasCachedSummary
               ? "Chapter complete. Your Chapter Summary is ready to review."
@@ -164,8 +189,9 @@ export function ChapterSummaryPanel({
 
       <div className="flex flex-wrap items-center justify-between gap-2">
         <button
+          aria-controls={panelId}
           aria-expanded={open}
-          className="text-graphite hover:text-ink flex min-h-[var(--hit)] cursor-pointer items-center gap-2 border-0 bg-transparent p-0 text-left text-sm"
+          className="text-graphite hover:text-ink flex min-h-[var(--hit)] cursor-pointer items-center gap-2 border-0 bg-transparent p-0 text-left text-sm transition-colors duration-[var(--t-press)] ease-out motion-reduce:transition-none"
           onClick={() => {
             setOpen((prev) => {
               const next = !prev;
@@ -201,7 +227,7 @@ export function ChapterSummaryPanel({
         </button>
       </div>
 
-      {open ? (
+      <DisclosurePanel id={panelId} open={open}>
         <div className="border-rule border-t py-4">
           {streamError ? (
             <div
@@ -228,18 +254,24 @@ export function ChapterSummaryPanel({
               </Button>
             </div>
           ) : summaryQuery.isPending && queryEnabled && !isStreaming ? (
-            <div aria-busy="true" className="bg-rule h-16 w-full rounded-[2px]">
-              <span className="sr-only">Loading Chapter Summary</span>
-            </div>
+            <SkeletonRegion className="space-y-2.5" label="Loading Chapter Summary">
+              <SkeletonBar className="h-3.5 w-[44%]" />
+              <SkeletonBar className="h-3 w-[90%]" />
+              <SkeletonBar className="h-3 w-[72%]" />
+            </SkeletonRegion>
           ) : displayMarkdown !== null || isStreaming ? (
             <div className="space-y-4">
-              {isStreaming ? (
-                <p aria-live="polite" className="text-pencil text-xs">
-                  Generating Chapter Summary…
-                </p>
-              ) : null}
+              {isStreaming ? <StreamingIndicator /> : null}
 
-              {displayMarkdown ? <MarkdownContent content={displayMarkdown} /> : null}
+              {displayMarkdown ? (
+                <MarkdownContent content={displayMarkdown} />
+              ) : isStreaming ? (
+                <div aria-hidden="true" className="space-y-2.5">
+                  <SkeletonBar className="h-3.5 w-[42%]" />
+                  <SkeletonBar className="h-3 w-[88%]" />
+                  <SkeletonBar className="h-3 w-[68%]" />
+                </div>
+              ) : null}
 
               <div className="border-rule flex flex-wrap items-center justify-between gap-3 border-t pt-3">
                 <p className="text-pencil font-mono text-xs font-medium tracking-normal tabular-nums">
@@ -279,7 +311,7 @@ export function ChapterSummaryPanel({
             </div>
           )}
         </div>
-      ) : null}
+      </DisclosurePanel>
     </div>
   );
 }

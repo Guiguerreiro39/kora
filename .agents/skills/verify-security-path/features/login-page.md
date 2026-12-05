@@ -2,9 +2,9 @@
 
 ## Sub-features
 
-- Public SSR rendering of `/login` (`web/src/routes/login.tsx`) without requiring an active session.
-- `SignInForm` (`web/src/features/auth/ui/sign-in-form.tsx`) rendering the `"Sign in"` heading and controlled inputs with `name="email"` and `name="password"`.
-- Headless browser render verification (screenshot + hydrated DOM dump) when `google-chrome` or `chromium` is available on `PATH`.
+- Public SSR rendering of `/login` (`web/src/routes/login.tsx`) and `/signup` (`web/src/routes/signup.tsx`) without requiring an active session, including the inline `<head>` `kora:appearance` no-FOUC script from `__root.tsx`.
+- `SignInForm` (`web/src/features/auth/ui/sign-in-form.tsx`) rendering the `"Sign in"` heading, controlled inputs with `name="email"` and `name="password"`, and the `Show password` visibility toggle (`PasswordInput`).
+- Headless browser render verification (screenshot + hydrated DOM dump) when `google-chrome` or `chromium` is available on `PATH` (or `/Applications/Google Chrome.app` on macOS).
 
 ## How to get to it (user POV)
 
@@ -18,8 +18,8 @@
 ```
 
 Artifacts written to `$EVIDENCE_DIR/<UTC>-login-page/`:
-- `headers.txt` and `login.html` from `curl -sS -D headers.txt http://localhost:3001/login` (asserted to contain `Sign in`).
-- When Chrome/Chromium is present on `PATH`: `login.png` (`1280x900` headless screenshot) and `login.dom.html` (asserted to contain `name="email"` and `name="password"`).
+- `headers.txt` and `login.html` from `curl -sS -D headers.txt http://localhost:3001/login` (asserted to contain `Sign in` and `kora:appearance`), plus `signup.html` from `GET /signup` (asserted to contain `Create account`).
+- When Chrome/Chromium is present: `login.png` (`1280x900` headless screenshot) and `login.dom.html` (asserted to contain `name="email"`, `name="password"`, and `Show password`).
 
 ## Gotchas
 

@@ -1,11 +1,19 @@
 import { screen, waitFor, within } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { HttpResponse, http } from "msw";
+import { describe, expect, it, vi } from "vitest";
 import { installFakeProgressServer } from "@/test/fake-progress-server";
 import { completeProgressFixture, progressFixture } from "@/test/fixtures/progress.fixture";
+import { server } from "@/test/msw-server";
 import { renderAppRoutes } from "@/test/render";
 
 const learner = { id: "u-1", name: "Learner", email: "learner@example.com" };
 const PATH_ID = progressFixture.path.id;
+const PATH_DETAIL_URLS = [
+  `http://localhost:9999/api/v1/paths/${PATH_ID}`,
+  `http://localhost:3000/api/v1/paths/${PATH_ID}`,
+  `http://localhost:3001/api/v1/paths/${PATH_ID}`,
+  `/api/v1/paths/${PATH_ID}`,
+] as const;
 
 async function renderPathOutline() {
   return renderAppRoutes({
@@ -68,18 +76,97 @@ describe("Path outline view", () => {
 
     const show2 = screen.getByRole("button", { name: "Show 2 Steps" });
     expect(show2).toHaveAttribute("aria-expanded", "false");
-    expect(screen.queryByText("Pass the BSCP exam")).not.toBeInTheDocument();
+    const panelId = show2.getAttribute("aria-controls");
+    expect(panelId).toBeTruthy();
+    const panel = document.getElementById(panelId as string);
+    expect(panel).toHaveAttribute("data-state", "closed");
+    expect(panel).toHaveAttribute("aria-hidden", "true");
+    expect(screen.queryByRole("link", { name: "Pass the BSCP exam" })).not.toBeInTheDocument();
   });
 
-  it("expands a collapsed Chapter and toggles aria-expanded", async () => {
+  it("expands a collapsed Chapter smoothly, syncs ?open= in the URL, and collapses cleanly", async () => {
     const view = await renderPathOutline();
     const show2 = await screen.findByRole("button", { name: "Show 2 Steps" });
     expect(show2).toHaveAttribute("aria-expanded", "false");
+    const panelId = show2.getAttribute("aria-controls");
+    expect(panelId).toBeTruthy();
+    const panel = document.getElementById(panelId as string);
+    expect(panel).toHaveAttribute("data-state", "closed");
 
     await view.user.click(show2);
 
-    expect(show2).toHaveAttribute("aria-expanded", "true");
-    expect(await screen.findByText("Pass the BSCP exam")).toBeInTheDocument();
+    const hide2 = await screen.findByRole("button", { name: "Hide 2 Steps" });
+    expect(hide2).toHaveAttribute("aria-expanded", "true");
+    expect(panel).toHaveAttribute("data-state", "open");
+    expect(panel).toHaveAttribute("aria-hidden", "false");
+    expect(await screen.findByRole("link", { name: "Pass the BSCP exam" })).toBeInTheDocument();
+    await waitFor(() => {
+      expect(view.router.state.location.searchStr).toBe("?open=ch-prove-it");
+    });
+
+    await view.user.click(hide2);
+
+    expect(await screen.findByRole("button", { name: "Show 2 Steps" })).toHaveAttribute(
+      "aria-expanded",
+      "false",
+    );
+    expect(panel).toHaveAttribute("data-state", "closed");
+    expect(panel).toHaveAttribute("aria-hidden", "true");
+    await waitFor(() => {
+      expect(view.router.state.location.searchStr).toBe("");
+    });
+  });
+
+  it("preserves scroll position (passes resetScroll: false and avoids scrolling to top) when toggling Show/Hide Steps", async () => {
+    const view = await renderPathOutline();
+    const show2 = await screen.findByRole("button", { name: "Show 2 Steps" });
+
+    const navigateSpy = vi.spyOn(view.router, "navigate");
+    const scrollToSpy = vi.spyOn(window, "scrollTo").mockImplementation(() => {});
+
+    try {
+      await view.user.click(show2);
+      const hide2 = await screen.findByRole("button", { name: "Hide 2 Steps" });
+      await waitFor(() => {
+        expect(view.router.state.location.searchStr).toBe("?open=ch-prove-it");
+      });
+      expect(navigateSpy).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          replace: true,
+          resetScroll: false,
+        }),
+      );
+      expect(scrollToSpy).not.toHaveBeenCalled();
+
+      await view.user.click(hide2);
+      await screen.findByRole("button", { name: "Show 2 Steps" });
+      await waitFor(() => {
+        expect(view.router.state.location.searchStr).toBe("");
+      });
+      expect(navigateSpy).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          replace: true,
+          resetScroll: false,
+        }),
+      );
+      expect(scrollToSpy).not.toHaveBeenCalled();
+    } finally {
+      navigateSpy.mockRestore();
+      scrollToSpy.mockRestore();
+    }
+  });
+
+  it("restores expanded non-current Chapters from ?open= search params on initial load", async () => {
+    await renderAppRoutes({
+      initialEntries: [`/paths/${PATH_ID}/plan?open=ch-prove-it`],
+      user: learner,
+    });
+
+    const hide2 = await screen.findByRole("button", { name: "Hide 2 Steps" });
+    expect(hide2).toHaveAttribute("aria-expanded", "true");
+    const panelId = hide2.getAttribute("aria-controls");
+    expect(document.getElementById(panelId as string)).toHaveAttribute("data-state", "open");
+    expect(screen.getByRole("link", { name: "Pass the BSCP exam" })).toBeInTheDocument();
   });
 
   it("opens a locked future Step in the dedicated Step workspace for reading ahead", async () => {
@@ -110,5 +197,40 @@ describe("Path outline view", () => {
     expect(screen.getAllByRole("button", { name: /^Show \d+ Steps$/ })).toHaveLength(
       completeProgressFixture.chapters.length - 1,
     );
+  });
+
+  it("shows a layout-matched static skeleton on Path Plan only after 300ms while loading", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    server.use(
+      ...PATH_DETAIL_URLS.map((url) =>
+        http.get(url, async () => {
+          await gate;
+          return HttpResponse.json(progressFixture);
+        }),
+      ),
+    );
+
+    await renderPathOutline();
+
+    expect(screen.queryByText("Loading Path plan")).not.toBeInTheDocument();
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    expect(screen.queryByText("Loading Path plan")).not.toBeInTheDocument();
+
+    await waitFor(
+      () => {
+        expect(screen.getByText("Loading Path plan")).toBeInTheDocument();
+      },
+      { timeout: 200 },
+    );
+    expect(document.querySelector("[aria-busy='true']")).not.toBeNull();
+
+    release();
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Application Security" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Loading Path plan")).not.toBeInTheDocument();
   });
 });

@@ -264,6 +264,7 @@ drive_login_page() {
 
   curl -sS -D "${run_dir}/headers.txt" "${WEB_URL}/login" > "${run_dir}/login.html" || return 1
   grep -qi "sign in" "${run_dir}/login.html" || { echo "FAIL: login.html missing 'Sign in'" >&2; return 1; }
+  grep -q 'kora:appearance' "${run_dir}/login.html" || { echo "FAIL: login.html missing inline kora:appearance no-FOUC script" >&2; return 1; }
 
   curl -sS "${WEB_URL}/signup" > "${run_dir}/signup.html" || return 1
   grep -qi "create account" "${run_dir}/signup.html" || { echo "FAIL: signup.html missing 'Create account'" >&2; return 1; }
@@ -277,6 +278,7 @@ drive_login_page() {
       --virtual-time-budget=8000 --dump-dom "${WEB_URL}/login" > "${run_dir}/login.dom.html" 2>/dev/null || return 1
     grep -q 'name="email"' "${run_dir}/login.dom.html" || { echo 'FAIL: login.dom.html missing name="email"' >&2; return 1; }
     grep -q 'name="password"' "${run_dir}/login.dom.html" || { echo 'FAIL: login.dom.html missing name="password"' >&2; return 1; }
+    grep -q 'aria-label="Show password"' "${run_dir}/login.dom.html" || { echo 'FAIL: login.dom.html missing Show password toggle' >&2; return 1; }
   else
     echo "Note: Chrome/Chromium not found; skipped headless screenshot and DOM dump."
   fi
@@ -325,6 +327,8 @@ drive_auth_and_settings() {
   local settings_code=""
   settings_code="$(curl -sS -b "$FRESH_COOKIE_JAR" -o "${run_dir}/settings.html" -w '%{http_code}' "${WEB_URL}/settings")" || return 1
   [[ "$settings_code" == "200" ]] || { echo "FAIL: GET /settings returned ${settings_code}" >&2; return 1; }
+  grep -q 'Appearance' "${run_dir}/settings.html" || { echo "FAIL: settings.html missing Appearance section" >&2; return 1; }
+  grep -q 'role="combobox"' "${run_dir}/settings.html" || { echo "FAIL: settings.html missing searchable Timezone combobox" >&2; return 1; }
 
   local wrong_pw_code=""
   wrong_pw_code="$(curl -sS -H "Content-Type: application/json" -H "Origin: ${WEB_URL}" \
@@ -359,7 +363,7 @@ drive_intake_and_start() {
   local create_code=""
   create_code="$(curl -sS -b "$FRESH_COOKIE_JAR" -X POST \
     -H "Content-Type: application/json" \
-    -d '{"topic":"Distributed Consensus"}' \
+    -d '{"topic":"Distributed Consensus","experience":"Intermediate","pace":"5–8h","focus":"Balanced"}' \
     -o "${run_dir}/intake-create.json" \
     -w '%{http_code}' \
     "${API_URL}/api/v1/intakes")" || return 1
@@ -402,6 +406,10 @@ drive_intake_and_start() {
   path_code="$(curl -sS -b "$FRESH_COOKIE_JAR" -o "${run_dir}/path.json" -w '%{http_code}' "${API_URL}/api/v1/paths/${path_id}")" || return 1
   [[ "$path_code" == "200" ]] || { echo "FAIL: GET /api/v1/paths/:id returned ${path_code}" >&2; return 1; }
 
+  local new_topic_code=""
+  new_topic_code="$(curl -sS -b "$FRESH_COOKIE_JAR" -o /dev/null -w '%{http_code}' "${WEB_URL}/new?topic=Distributed%20Consensus")" || return 1
+  [[ "$new_topic_code" == "200" ]] || { echo "FAIL: GET /new?topic=... returned ${new_topic_code}" >&2; return 1; }
+
   for sub in "" "/plan" "/badges" "/notes" "/intake"; do
     local ssr_code=""
     ssr_code="$(curl -sS -b "$FRESH_COOKIE_JAR" -o /dev/null -w '%{http_code}' "${WEB_URL}/paths/${path_id}${sub}")" || return 1
@@ -413,6 +421,7 @@ import json, sys
 from pathlib import Path
 data = json.loads(Path(sys.argv[3]).read_text())
 ch1 = data["chapters"][0]
+ch2 = data["chapters"][1]
 step1 = ch1["steps"][0]
 step2 = ch1["steps"][1]
 assert data["path"]["title"] == "Distributed Consensus", data["path"]
@@ -421,10 +430,18 @@ Path(sys.argv[1]).write_text(json.dumps({
     "intakeId": sys.argv[2],
     "pathId": data["path"]["id"],
     "chapter1Id": ch1["id"],
+    "chapter2Id": ch2["id"],
     "step1Id": step1["id"],
     "step2Id": step2["id"],
 }, indent=2))
 PY
+
+  read -r chapter1_id step1_id < <(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d["chapter1Id"], d["step1Id"])' "$FLOW_STATE_FILE")
+  for sub in "/plan?open=${chapter1_id}" "/steps/${step1_id}" "/steps/${step1_id}?tab=notes" "/steps/${step1_id}?tab=quiz"; do
+    local param_code=""
+    param_code="$(curl -sS -b "$FRESH_COOKIE_JAR" -o /dev/null -w '%{http_code}' "${WEB_URL}/paths/${path_id}${sub}")" || return 1
+    [[ "$param_code" == "200" ]] || { echo "FAIL: GET /paths/${path_id}${sub} returned ${param_code}" >&2; return 1; }
+  done
 }
 
 drive_study_loop() {
@@ -510,8 +527,18 @@ drive_chapter_summary() {
   ensure_fresh_session
   [[ -f "$FLOW_STATE_FILE" ]] || drive_study_loop "$run_dir"
 
-  local chapter1_id=""
-  chapter1_id="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["chapter1Id"])' "$FLOW_STATE_FILE")"
+  local chapter1_id="" chapter2_id=""
+  read -r chapter1_id chapter2_id < <(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d["chapter1Id"], d["chapter2Id"])' "$FLOW_STATE_FILE")
+
+  local unreached_code=""
+  unreached_code="$(curl -sS -b "$FRESH_COOKIE_JAR" -X POST \
+    -H "Content-Type: application/json" \
+    -H "Accept: text/event-stream" \
+    -d '{"regenerate":false}' \
+    -o "${run_dir}/summary-unreached.json" \
+    -w '%{http_code}' \
+    "${API_URL}/api/v1/chapters/${chapter2_id}/summary")" || return 1
+  [[ "$unreached_code" == "409" ]] || { echo "FAIL: unreached Chapter 2 summary returned ${unreached_code} (expected 409)" >&2; return 1; }
 
   local sum_code=""
   sum_code="$(curl -sS -b "$FRESH_COOKIE_JAR" -X POST \

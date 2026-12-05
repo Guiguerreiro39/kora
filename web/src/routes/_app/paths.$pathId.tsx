@@ -1,4 +1,4 @@
-import { createFileRoute, Outlet } from "@tanstack/react-router";
+import { createFileRoute, Outlet, useMatch } from "@tanstack/react-router";
 import { PathTabs } from "@/features/progress/ui/path-tabs";
 import { getGetApiV1PathsPathIdQueryOptions } from "@/shared/api/generated/endpoints";
 
@@ -13,10 +13,13 @@ export const Route = createFileRoute("/_app/paths/$pathId")({
 
 function PathLayoutRoute() {
   const { pathId } = Route.useParams();
+  const isStepRoute = Boolean(
+    useMatch({ from: "/_app/paths/$pathId/steps/$stepId", shouldThrow: false }),
+  );
 
   return (
     <div className="min-w-0">
-      <PathTabs pathId={pathId} />
+      {isStepRoute ? null : <PathTabs pathId={pathId} />}
       <Outlet />
     </div>
   );

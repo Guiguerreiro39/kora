@@ -55,6 +55,6 @@ src/routes/
 
 - [Architecture Guide](docs/architecture.md): Runtime composition, FSD layers, Effect contracts, and telemetry.
 - [Development & Playbooks](docs/development.md): 3 dev modes, 4 onboarding playbooks, 7-step scaffolding, and env vars.
-- [Design System & Tokens](DESIGN.md): Semantic OKLCH tokens, tactile elevation, and typography.
+- [Design System & Tokens](../DESIGN.md): Hairline ledger tokens, surfaces, overlays, and motion rules.
 - [Domain Glossary](GLOSSARY.md): Ubiquitous language and domain definitions.
 - [Architecture Decision Records](docs/adr/): Accepted ADRs (`ADR-0001` through `ADR-0010`).

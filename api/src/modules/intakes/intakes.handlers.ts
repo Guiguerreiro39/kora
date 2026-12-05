@@ -38,7 +38,12 @@ export function createIntakesHandlers({ intakeService, aiQuota }: IntakesHandler
     const user = c.get("user");
     const rawBody = await c.req.text();
     const parsedBody = rawBody.trim().length > 0 ? c.req.valid("json") : {};
-    const intake = await intakeService.createIntake(user.id, parsedBody?.topic);
+    const intake = await intakeService.createIntake(user.id, {
+      topic: parsedBody?.topic,
+      experience: parsedBody?.experience,
+      pace: parsedBody?.pace,
+      focus: parsedBody?.focus,
+    });
     return c.json(intake, 201);
   };
 

@@ -2,10 +2,13 @@ import type { ChapterSummaryRecord, ChapterSummaryRepository } from "./summaries
 import type { ChapterSummaryViewDto } from "./summaries.schema";
 import type { AiQuotaService } from "@/core/ai-quota";
 import type { AiPort } from "@/core/ports/ai.port";
-import { NotFoundError, ServiceUnavailableError } from "@/core/errors";
+import type { PathRepository } from "@/modules/paths/paths.repository";
+import { ConflictError, NotFoundError, ServiceUnavailableError } from "@/core/errors";
+import { derivePathProgress } from "@/modules/paths/domain/derive";
 
 export interface ChapterSummaryServiceDeps {
   chapterSummaryRepository: ChapterSummaryRepository;
+  pathRepository?: PathRepository;
   ai: AiPort;
   aiQuota: AiQuotaService;
   clock?: () => Date;
@@ -65,6 +68,33 @@ export function createChapterSummaryService(deps: ChapterSummaryServiceDeps) {
             summaryGeneratedAt: source.summaryGeneratedAt ? source.summaryGeneratedAt.toISOString() : null,
           },
         };
+      }
+
+      if (!hasCachedSummary && deps.pathRepository) {
+        const [path, completions] = await Promise.all([
+          deps.pathRepository.findByIdForLearner(learnerId, source.pathId),
+          deps.pathRepository.listCompletionsByLearner(learnerId),
+        ]);
+        if (path) {
+          const view = derivePathProgress(path, [path], completions, now());
+          const targetChapter = view.chapters.find(chapter => chapter.id === chapterId);
+          const reached = targetChapter
+            ? (
+                targetChapter.isCurrent
+                || targetChapter.done > 0
+                || targetChapter.steps.some(
+                  step => step.lockState === "unlocked" || step.completedAt !== null,
+                )
+              )
+            : false;
+
+          if (!reached) {
+            throw new ConflictError(
+              "Reach this Chapter first by unlocking at least one Step before generating a Chapter Summary.",
+              { code: "CHAPTER_NOT_REACHED" },
+            );
+          }
+        }
       }
 
       // Atomically reserve per-Learner chapter_summary quota BEFORE starting SSE stream so callers

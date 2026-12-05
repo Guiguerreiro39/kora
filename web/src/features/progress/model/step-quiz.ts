@@ -23,6 +23,8 @@ export interface QuizError {
   resetAt?: string;
 }
 
+export type QuizTransitionDirection = 1 | -1;
+
 function readResetAt(error: FetchError): string | undefined {
   const details = error.details;
   if (details && typeof details === "object" && "resetAt" in details) {
@@ -56,17 +58,35 @@ export interface StepQuizState {
   answers: number[][];
   result: QuizAttemptResult | null;
   error: QuizError | null;
+  isOpen: boolean;
   isLoading: boolean;
   isSubmitting: boolean;
+  currentIndex: number;
+  direction: QuizTransitionDirection;
+  answeredCount: number;
+  totalQuestions: number;
+  hasCurrentAnswer: boolean;
+  isLastQuestion: boolean;
   canSubmit: boolean;
-  start: () => void;
+  open: () => void;
+  openReview: () => void;
+  close: () => void;
+  cancelLoad: () => void;
+  retryLoad: () => void;
   select: (questionIndex: number, optionIndex: number) => void;
+  goNext: () => void;
+  goBack: () => void;
   submit: () => void;
   retake: () => void;
   newQuestionSet: () => void;
 }
 
-/** Lazy Quiz flow for one Step: load, answer, grade on the server, and surface pass feedback. */
+interface LoadVariables {
+  fresh: boolean;
+  token: number;
+}
+
+/** Lazy Quiz flow for one Step: sheet lifecycle, stepped navigation, server grading, and pass feedback. */
 export function useStepQuiz(pathId: string, step: StepView): StepQuizState {
   const queryClient = useQueryClient();
   const feedback = useSessionFeedback();
@@ -74,31 +94,54 @@ export function useStepQuiz(pathId: string, step: StepView): StepQuizState {
   const [answers, setAnswers] = React.useState<number[][]>([]);
   const [result, setResult] = React.useState<QuizAttemptResult | null>(null);
   const [error, setError] = React.useState<QuizError | null>(null);
+  const [isOpen, setIsOpen] = React.useState(false);
+  const [currentIndex, setCurrentIndex] = React.useState(0);
+  const [direction, setDirection] = React.useState<QuizTransitionDirection>(1);
+  const [activeLoadToken, setActiveLoadToken] = React.useState<number | null>(null);
+
   const stepIdRef = React.useRef(step.id);
+  const loadTokenRef = React.useRef(0);
+  const lastLoadFreshRef = React.useRef(false);
 
   React.useEffect(() => {
     if (stepIdRef.current !== step.id) {
       stepIdRef.current = step.id;
+      loadTokenRef.current += 1;
+      lastLoadFreshRef.current = false;
       setQuiz(null);
       setAnswers([]);
       setResult(null);
       setError(null);
+      setIsOpen(false);
+      setCurrentIndex(0);
+      setDirection(1);
+      setActiveLoadToken(null);
     }
   }, [step.id]);
 
   const loadMutation = useMutation({
-    mutationFn: (fresh: boolean) =>
+    mutationFn: ({ fresh }: LoadVariables) =>
       fresh
         ? postApiV1PathsPathIdStepsStepIdQuiz(pathId, step.id, { fresh: true })
         : getApiV1PathsPathIdStepsStepIdQuiz(pathId, step.id),
-    onSuccess: (loaded) => {
+    onSuccess: (loaded, variables) => {
+      if (variables.token !== loadTokenRef.current) {
+        return;
+      }
+      setActiveLoadToken(null);
       setQuiz(loaded);
       setAnswers(loaded.questions.map(() => []));
       setResult(null);
       setError(null);
+      setCurrentIndex(0);
+      setDirection(1);
       void queryClient.invalidateQueries({ queryKey: getGetApiV1AiQuotasQueryKey() });
     },
-    onError: (failure) => {
+    onError: (failure, variables) => {
+      if (variables.token !== loadTokenRef.current) {
+        return;
+      }
+      setActiveLoadToken(null);
       setError(toQuizError(failure, "load"));
     },
   });
@@ -144,9 +187,28 @@ export function useStepQuiz(pathId: string, step: StepView): StepQuizState {
     },
   });
 
+  const startLoad = React.useCallback(
+    (fresh: boolean) => {
+      const token = loadTokenRef.current + 1;
+      loadTokenRef.current = token;
+      lastLoadFreshRef.current = fresh;
+      setError(null);
+      setActiveLoadToken(token);
+      loadMutation.mutate({ fresh, token });
+    },
+    [loadMutation],
+  );
+
+  const totalQuestions = quiz?.questions.length ?? 0;
+  const answeredCount = answers.filter((selected) => selected.length > 0).length;
+  const hasCurrentAnswer = (answers[currentIndex]?.length ?? 0) > 0;
+  const isLastQuestion = totalQuestions > 0 && currentIndex === totalQuestions - 1;
+  const isLoading = activeLoadToken !== null;
+
   const canSubmit =
     quiz !== null &&
     result === null &&
+    !isLoading &&
     answers.length === quiz.questions.length &&
     answers.every((selected) => selected.length > 0);
 
@@ -155,16 +217,59 @@ export function useStepQuiz(pathId: string, step: StepView): StepQuizState {
     answers,
     result,
     error,
-    isLoading: loadMutation.isPending,
+    isOpen,
+    isLoading,
     isSubmitting: submitMutation.isPending,
+    currentIndex,
+    direction,
+    answeredCount,
+    totalQuestions,
+    hasCurrentAnswer,
+    isLastQuestion,
     canSubmit,
-    start: () => {
+    open: () => {
+      setIsOpen(true);
       setError(null);
-      loadMutation.mutate(false);
+      if (isLoading) {
+        return;
+      }
+      if (!quiz) {
+        startLoad(false);
+        return;
+      }
+      if (result !== null) {
+        setAnswers(quiz.questions.map(() => []));
+        setResult(null);
+        setCurrentIndex(0);
+        setDirection(1);
+      }
+    },
+    openReview: () => {
+      if (!quiz || !result) {
+        return;
+      }
+      setError(null);
+      setIsOpen(true);
+    },
+    close: () => {
+      if (activeLoadToken !== null) {
+        loadTokenRef.current += 1;
+        setActiveLoadToken(null);
+      }
+      setIsOpen(false);
+    },
+    cancelLoad: () => {
+      loadTokenRef.current += 1;
+      setActiveLoadToken(null);
+      setError(null);
+      setIsOpen(false);
+    },
+    retryLoad: () => {
+      startLoad(lastLoadFreshRef.current);
     },
     select: (questionIndex, optionIndex) => {
       const question = quiz?.questions[questionIndex];
-      if (!question || result !== null) {
+      if (!question || result !== null || isLoading || submitMutation.isPending) {
         return;
       }
       setAnswers((current) =>
@@ -178,8 +283,28 @@ export function useStepQuiz(pathId: string, step: StepView): StepQuizState {
         }),
       );
     },
+    goNext: () => {
+      if (!quiz || result !== null || isLoading || submitMutation.isPending) {
+        return;
+      }
+      if (currentIndex >= quiz.questions.length - 1) {
+        return;
+      }
+      setDirection(1);
+      setCurrentIndex((index) => Math.min(quiz.questions.length - 1, index + 1));
+    },
+    goBack: () => {
+      if (!quiz || result !== null || isLoading || submitMutation.isPending) {
+        return;
+      }
+      if (currentIndex <= 0) {
+        return;
+      }
+      setDirection(-1);
+      setCurrentIndex((index) => Math.max(0, index - 1));
+    },
     submit: () => {
-      if (!quiz || !canSubmit) {
+      if (!quiz || !canSubmit || submitMutation.isPending) {
         return;
       }
       setError(null);
@@ -192,10 +317,11 @@ export function useStepQuiz(pathId: string, step: StepView): StepQuizState {
       setAnswers(quiz.questions.map(() => []));
       setResult(null);
       setError(null);
+      setDirection(-1);
+      setCurrentIndex(0);
     },
     newQuestionSet: () => {
-      setError(null);
-      loadMutation.mutate(true);
+      startLoad(true);
     },
   };
 }

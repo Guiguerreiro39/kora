@@ -15,7 +15,22 @@ import {
   useIntake,
   useStartPathFromIntake,
 } from "@/features/intakes/api/intakes";
+import {
+  EMPTY_CONTEXT_SELECTION,
+  EXPERIENCE_OPTIONS,
+  FOCUS_OPTIONS,
+  hasParsedContext,
+  type IntakeContextSelection,
+  PACE_OPTIONS,
+  parseContextFromMessages,
+  QUICK_REVISION_PROMPTS,
+  STARTER_TOPICS,
+} from "@/features/intakes/model/intake-presets";
 import { DraftPathPreview } from "@/features/intakes/ui/draft-path-preview";
+import { IntakeChatComposer } from "@/features/intakes/ui/intake-chat-composer";
+import { DraftPathGeneratingView, IntakeSpinner } from "@/features/intakes/ui/intake-loaders";
+import { IntakeMessageList } from "@/features/intakes/ui/intake-message-list";
+import { IntakeStepper } from "@/features/intakes/ui/intake-stepper";
 import { decodeApiError } from "@/shared/api/contracts";
 import {
   getGetApiV1AiQuotasQueryKey,
@@ -24,12 +39,19 @@ import {
 } from "@/shared/api/generated/endpoints";
 import { cn } from "@/shared/lib/utils";
 import { Button } from "@/shared/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/shared/ui/dialog";
 import { Input } from "@/shared/ui/input";
-
-type MobileTab = "chat" | "draft";
+import { SkeletonBar, SkeletonRegion, useDelayedPending } from "@/shared/ui/skeleton";
 
 export interface NewPathPageProps {
   intakeId?: string;
+  initialTopic?: string;
 }
 
 function formatErrorMessage(err: unknown, fallback: string): string {
@@ -49,19 +71,46 @@ function formatMessageCount(count: number): string {
   return `${count} ${count === 1 ? "message" : "messages"}`;
 }
 
-export function NewPathPage({ intakeId }: NewPathPageProps) {
+function ChatBubbleIcon({ className }: { className?: string }) {
+  return (
+    <svg
+      aria-hidden="true"
+      className={className}
+      fill="none"
+      stroke="currentColor"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      strokeWidth={1.6}
+      viewBox="0 0 24 24"
+    >
+      <path d="M21 12a8 8 0 0 1-8 8H5l-2 2v-6a8 8 0 1 1 18-4Z" />
+    </svg>
+  );
+}
+
+export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
 
   const activeIntakesQuery = useActiveIntakes({ enabled: !intakeId });
-  const loadedIntakeQuery = useIntake(intakeId, { enabled: Boolean(intakeId) });
   const createIntake = useCreateIntake();
   const generateDraft = useGenerateDraftPath();
   const discardIntake = useDiscardIntake();
   const startPath = useStartPathFromIntake();
 
-  const [topicInput, setTopicInput] = React.useState("");
+  const [topicInput, setTopicInput] = React.useState(initialTopic ?? "");
+  const [contextSelection, setContextSelection] =
+    React.useState<IntakeContextSelection>(EMPTY_CONTEXT_SELECTION);
   const [intake, setIntake] = React.useState<IntakeData | null>(null);
+  const intakeRef = React.useRef<IntakeData | null>(null);
+  intakeRef.current = intake;
+  const isWaitingForIntake = Boolean(intakeId && intake?.id !== intakeId);
+  const loadedIntakeQuery = useIntake(intakeId, {
+    enabled: isWaitingForIntake,
+  });
+  const showResumedIntakeSkeleton = useDelayedPending(
+    Boolean(isWaitingForIntake && !loadedIntakeQuery.isError),
+  );
   const [messages, setMessages] = React.useState<readonly IntakeMessageData[]>([]);
   const [draftPath, setDraftPath] = React.useState<DraftPathData | null>(null);
   const [verificationSummary, setVerificationSummary] =
@@ -71,7 +120,7 @@ export function NewPathPage({ intakeId }: NewPathPageProps) {
   const [isStreaming, setIsStreaming] = React.useState(false);
   const [discardingId, setDiscardingId] = React.useState<string | null>(null);
   const [errorMessage, setErrorMessage] = React.useState<string | null>(null);
-  const [mobileTab, setMobileTab] = React.useState<MobileTab>("chat");
+  const [isRefineChatOpen, setIsRefineChatOpen] = React.useState(false);
 
   const topicInputId = React.useId();
   const replyInputId = React.useId();
@@ -88,10 +137,13 @@ export function NewPathPage({ intakeId }: NewPathPageProps) {
     };
   }, []);
 
-  // Reset local workspace state when navigating back to /new (no intakeId)
+  // Reset local workspace state when returning to /new or switching directly to another ?intakeId=
   React.useEffect(() => {
-    if (!intakeId) {
+    if (!intakeId || (intakeRef.current && intakeRef.current.id !== intakeId)) {
       abortRef.current?.abort();
+      abortRef.current = null;
+      isStreamingRef.current = false;
+      intakeRef.current = null;
       setIntake(null);
       setMessages([]);
       setDraftPath(null);
@@ -100,9 +152,16 @@ export function NewPathPage({ intakeId }: NewPathPageProps) {
       setStreamingReply(null);
       setIsStreaming(false);
       setErrorMessage(null);
-      setMobileTab("chat");
+      setIsRefineChatOpen(false);
     }
   }, [intakeId]);
+
+  // Sync topic prefill from URL query param when arriving via /new?topic=...
+  React.useEffect(() => {
+    if (!intakeId && initialTopic !== undefined) {
+      setTopicInput(initialTopic);
+    }
+  }, [intakeId, initialTopic]);
 
   // Hydrate workspace from persisted server Intake when /new?intakeId=... loads
   React.useEffect(() => {
@@ -110,6 +169,10 @@ export function NewPathPage({ intakeId }: NewPathPageProps) {
       return;
     }
     const fetched = loadedIntakeQuery.data;
+    if (fetched.id !== intakeId) {
+      return;
+    }
+    intakeRef.current = fetched;
     setIntake(fetched);
     setMessages(fetched.messages);
     setDraftPath(fetched.draftPath);
@@ -118,18 +181,113 @@ export function NewPathPage({ intakeId }: NewPathPageProps) {
   const isBusy =
     isStreaming || generateDraft.isPending || discardIntake.isPending || startPath.isPending;
 
+  async function streamLearnerMessage(
+    targetIntakeId: string,
+    trimmed: string,
+    options: { baseMessageCount: number; restoreReplyOnFailure: boolean },
+  ) {
+    setErrorMessage(null);
+    void queryClient.cancelQueries({
+      queryKey: getGetApiV1IntakesIntakeIdQueryKey(targetIntakeId),
+    });
+
+    const optimisticUserMessage: IntakeMessageData = {
+      id: `local-${Date.now()}`,
+      role: "user",
+      content: trimmed,
+      orderIndex: options.baseMessageCount,
+      createdAt: new Date().toISOString(),
+    };
+    setMessages((prev) => [...prev, optimisticUserMessage]);
+    isStreamingRef.current = true;
+    setIsStreaming(true);
+    setStreamingReply("");
+
+    const controller = new AbortController();
+    abortRef.current = controller;
+    let completed = false;
+    let streamErrored = false;
+
+    try {
+      await streamIntakeMessage(targetIntakeId, trimmed, {
+        signal: controller.signal,
+        onChunk: (delta) => {
+          if (controller.signal.aborted) return;
+          setStreamingReply((prev) => (prev ?? "") + delta);
+        },
+        onDraft: (nextDraft, summary) => {
+          if (controller.signal.aborted) return;
+          setDraftPath(nextDraft);
+          setVerificationSummary(summary ?? null);
+        },
+        onDone: ({ intake: updatedIntake, verificationSummary: summary }) => {
+          if (controller.signal.aborted) return;
+          completed = true;
+          intakeRef.current = updatedIntake;
+          setIntake(updatedIntake);
+          setMessages(updatedIntake.messages);
+          setDraftPath(updatedIntake.draftPath);
+          if (summary) {
+            setVerificationSummary(summary);
+          }
+          queryClient.setQueryData(
+            getGetApiV1IntakesIntakeIdQueryKey(updatedIntake.id),
+            updatedIntake,
+          );
+          void queryClient.invalidateQueries({
+            queryKey: getGetApiV1IntakesQueryKey({ status: "in_progress" }),
+          });
+        },
+        onStreamError: (streamErr) => {
+          if (controller.signal.aborted) return;
+          streamErrored = true;
+          setErrorMessage(streamErr.message);
+        },
+      });
+      if (!controller.signal.aborted && streamErrored && !completed) {
+        setMessages((prev) => prev.filter((msg) => msg.id !== optimisticUserMessage.id));
+        if (options.restoreReplyOnFailure) {
+          setReplyInput(trimmed);
+        }
+      }
+      void queryClient.invalidateQueries({ queryKey: getGetApiV1AiQuotasQueryKey() });
+    } catch (err) {
+      if (!(err instanceof DOMException && err.name === "AbortError")) {
+        setErrorMessage(formatErrorMessage(err, "Could not send your reply. Please try again."));
+        setMessages((prev) => prev.filter((msg) => msg.id !== optimisticUserMessage.id));
+        if (options.restoreReplyOnFailure) {
+          setReplyInput(trimmed);
+        }
+      }
+    } finally {
+      if (abortRef.current === controller) {
+        abortRef.current = null;
+        isStreamingRef.current = false;
+        setIsStreaming(false);
+        setStreamingReply(null);
+      }
+    }
+  }
+
   async function handleStartIntake(e: React.FormEvent) {
     e.preventDefault();
     setErrorMessage(null);
 
     try {
-      const created = await createIntake.mutateAsync(topicInput.trim());
+      const created = await createIntake.mutateAsync({
+        topic: topicInput.trim(),
+        experience: contextSelection.experience,
+        pace: contextSelection.pace,
+        focus: contextSelection.focus,
+      });
       setTopicInput("");
+      setContextSelection(EMPTY_CONTEXT_SELECTION);
+      intakeRef.current = created;
       setIntake(created);
       setMessages(created.messages);
       setDraftPath(created.draftPath);
       setVerificationSummary(null);
-      setMobileTab("chat");
+      setIsRefineChatOpen(false);
       await navigate({
         to: "/new",
         search: { intakeId: created.id },
@@ -143,7 +301,7 @@ export function NewPathPage({ intakeId }: NewPathPageProps) {
   async function handleResumeDraft(targetIntakeId: string) {
     setErrorMessage(null);
     setVerificationSummary(null);
-    setMobileTab("chat");
+    setIsRefineChatOpen(false);
     await navigate({
       to: "/new",
       search: { intakeId: targetIntakeId },
@@ -160,6 +318,7 @@ export function NewPathPage({ intakeId }: NewPathPageProps) {
     try {
       await discardIntake.mutateAsync(targetIntakeId);
       if (returnToList) {
+        setIsRefineChatOpen(false);
         await navigate({
           to: "/new",
           search: {},
@@ -184,72 +343,21 @@ export function NewPathPage({ intakeId }: NewPathPageProps) {
       return;
     }
 
-    setErrorMessage(null);
     setReplyInput("");
+    await streamLearnerMessage(intake.id, trimmed, {
+      baseMessageCount: messages.length,
+      restoreReplyOnFailure: true,
+    });
+  }
 
-    const optimisticUserMessage: IntakeMessageData = {
-      id: `local-${Date.now()}`,
-      role: "user",
-      content: trimmed,
-      orderIndex: messages.length,
-      createdAt: new Date().toISOString(),
-    };
-    setMessages((prev) => [...prev, optimisticUserMessage]);
-    setIsStreaming(true);
-    setStreamingReply("");
-
-    const controller = new AbortController();
-    abortRef.current = controller;
-    let completed = false;
-    let streamErrored = false;
-
-    try {
-      await streamIntakeMessage(intake.id, trimmed, {
-        signal: controller.signal,
-        onChunk: (delta) => {
-          setStreamingReply((prev) => (prev ?? "") + delta);
-        },
-        onDraft: (nextDraft, summary) => {
-          setDraftPath(nextDraft);
-          setVerificationSummary(summary ?? null);
-        },
-        onDone: ({ intake: updatedIntake, verificationSummary: summary }) => {
-          completed = true;
-          setIntake(updatedIntake);
-          setMessages(updatedIntake.messages);
-          setDraftPath(updatedIntake.draftPath);
-          if (summary) {
-            setVerificationSummary(summary);
-          }
-          queryClient.setQueryData(
-            getGetApiV1IntakesIntakeIdQueryKey(updatedIntake.id),
-            updatedIntake,
-          );
-          void queryClient.invalidateQueries({
-            queryKey: getGetApiV1IntakesQueryKey({ status: "in_progress" }),
-          });
-        },
-        onStreamError: (streamErr) => {
-          streamErrored = true;
-          setErrorMessage(streamErr.message);
-        },
-      });
-      if (streamErrored && !completed) {
-        setMessages((prev) => prev.filter((msg) => msg.id !== optimisticUserMessage.id));
-        setReplyInput(trimmed);
-      }
-      void queryClient.invalidateQueries({ queryKey: getGetApiV1AiQuotasQueryKey() });
-    } catch (err) {
-      if (!(err instanceof DOMException && err.name === "AbortError")) {
-        setErrorMessage(formatErrorMessage(err, "Could not send your reply. Please try again."));
-        setMessages((prev) => prev.filter((msg) => msg.id !== optimisticUserMessage.id));
-        setReplyInput(trimmed);
-      }
-    } finally {
-      abortRef.current = null;
-      setIsStreaming(false);
-      setStreamingReply(null);
+  async function handleQuickRevision(prompt: string) {
+    if (intake?.status !== "in_progress" || !draftPath || isBusy) {
+      return;
     }
+    await streamLearnerMessage(intake.id, prompt, {
+      baseMessageCount: messages.length,
+      restoreReplyOnFailure: true,
+    });
   }
 
   async function handleGenerateNow() {
@@ -264,7 +372,6 @@ export function NewPathPage({ intakeId }: NewPathPageProps) {
       setMessages(result.intake.messages);
       setDraftPath(result.draftPath);
       setVerificationSummary(result.verificationSummary);
-      setMobileTab("draft");
     } catch (err) {
       setErrorMessage(
         formatErrorMessage(err, "Could not generate a Draft Path. Please try again."),
@@ -280,6 +387,7 @@ export function NewPathPage({ intakeId }: NewPathPageProps) {
 
     try {
       const started = await startPath.mutateAsync(intake.id);
+      setIsRefineChatOpen(false);
       await navigate({
         to: "/paths/$pathId",
         params: { pathId: started.pathId },
@@ -290,7 +398,7 @@ export function NewPathPage({ intakeId }: NewPathPageProps) {
   }
 
   // Loading or error state when resuming a specific Intake via URL
-  if (intakeId && !intake) {
+  if (isWaitingForIntake) {
     if (loadedIntakeQuery.isError) {
       return (
         <main className="max-w-[var(--column)] min-w-0 flex-1">
@@ -320,26 +428,58 @@ export function NewPathPage({ intakeId }: NewPathPageProps) {
       );
     }
 
+    if (!showResumedIntakeSkeleton) {
+      return <main className="max-w-[var(--column)] min-w-0 flex-1" />;
+    }
+
     return (
-      <main aria-busy="true" className="max-w-[var(--column)] min-w-0 flex-1">
-        <p className="text-graphite text-sm">Loading Intake…</p>
+      <main className="max-w-[var(--column)] min-w-0 flex-1">
+        <SkeletonRegion label="Loading Intake">
+          <div className="mb-5 flex items-center gap-3">
+            <IntakeSpinner className="text-accent" size="sm" />
+            <SkeletonBar className="h-3 w-20" />
+            <SkeletonBar className="h-px w-5" />
+            <SkeletonBar className="h-3 w-14" />
+            <SkeletonBar className="h-px w-5" />
+            <SkeletonBar className="h-3 w-28" />
+          </div>
+          <div className="border-rule space-y-2.5 border-b pb-5">
+            <SkeletonBar className="h-3 w-16" />
+            <SkeletonBar className="h-7 w-[52%]" />
+            <SkeletonBar className="h-3.5 w-[72%]" />
+          </div>
+          <div className="mt-6 space-y-5">
+            <div className="space-y-2">
+              <SkeletonBar className="h-3 w-10" />
+              <SkeletonBar className="h-4 w-[88%]" />
+              <SkeletonBar className="h-4 w-[64%]" />
+            </div>
+            <div className="border-rule bg-paper-2 space-y-2 rounded-md border p-3.5">
+              <SkeletonBar className="h-3 w-8" />
+              <SkeletonBar className="h-4 w-[76%]" />
+            </div>
+            <SkeletonBar className="h-[92px] w-full rounded-md" />
+          </div>
+        </SkeletonRegion>
       </main>
     );
   }
 
+  // Stage 1: Topic & goals
   if (!intake) {
     const activeIntakes = activeIntakesQuery.data?.intakes ?? [];
 
     return (
       <main className="max-w-[var(--column)] min-w-0 flex-1">
+        <IntakeStepper stage={1} />
         <header className="border-rule border-b pb-6">
           <h1 className="text-ink text-xl font-semibold tracking-[-0.02em] text-balance md:text-2xl">
             New Path
           </h1>
           <p className="text-graphite mt-2 max-w-[52ch] text-pretty">
-            Describe any topic you want to master. Kora asks a few focused clarifying questions,
-            builds a Search-grounded Draft Path with verified Resources, and lets you inspect and
-            refine the full plan before starting.
+            Describe any topic or goal you want to master. Kora asks a few focused clarifying
+            questions, builds a Search-grounded Draft Path with verified Resources, and lets you
+            inspect and refine the full plan before starting.
           </p>
         </header>
 
@@ -349,7 +489,7 @@ export function NewPathPage({ intakeId }: NewPathPageProps) {
               What do you want to learn?
             </label>
             <Input
-              autoFocus
+              autoComplete="off"
               disabled={createIntake.isPending}
               id={topicInputId}
               maxLength={300}
@@ -357,9 +497,141 @@ export function NewPathPage({ intakeId }: NewPathPageProps) {
               onChange={(e) => {
                 setTopicInput(e.target.value);
               }}
-              placeholder="e.g. PostgreSQL query tuning, Rust async internals, Kubernetes security"
+              placeholder="e.g. PostgreSQL query tuning, I want to improve my Japanese, Rust async…"
               value={topicInput}
             />
+          </div>
+
+          <div className="space-y-2">
+            <p className="text-graphite text-xs">Or start from a topic:</p>
+            <div className="flex flex-wrap gap-2">
+              {STARTER_TOPICS.map((starter) => {
+                const isSelected = topicInput.trim() === starter;
+                return (
+                  <button
+                    aria-pressed={isSelected}
+                    className={cn(
+                      "min-h-[var(--hit)] cursor-pointer rounded-md border px-3 text-sm transition-[color,background-color,border-color,transform] duration-[var(--t-press)] ease-out active:scale-[0.985] disabled:cursor-not-allowed disabled:opacity-45 motion-reduce:transition-none motion-reduce:active:scale-100 md:min-h-[36px]",
+                      isSelected
+                        ? "border-accent bg-accent-wash text-ink font-medium"
+                        : "border-rule bg-paper text-graphite hover:border-rule-strong hover:bg-paper-2 hover:text-ink",
+                    )}
+                    disabled={createIntake.isPending}
+                    key={starter}
+                    onClick={() => {
+                      setTopicInput(starter);
+                    }}
+                    type="button"
+                  >
+                    {starter}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="border-rule space-y-4 border-t pt-5">
+            <div>
+              <p className="text-ink text-sm font-medium">Optional context</p>
+              <p className="text-graphite mt-0.5 text-xs text-pretty">
+                Select any to tailor Kora’s first message right away, or skip straight to Intake.
+              </p>
+            </div>
+
+            <div className="grid gap-4 sm:grid-cols-3">
+              <fieldset className="min-w-0 space-y-2 border-0 p-0">
+                <legend className="text-graphite text-xs font-medium">Experience</legend>
+                <div className="flex flex-wrap gap-1.5">
+                  {EXPERIENCE_OPTIONS.map((option) => {
+                    const isSelected = contextSelection.experience === option;
+                    return (
+                      <button
+                        aria-pressed={isSelected}
+                        className={cn(
+                          "min-h-[var(--hit)] cursor-pointer rounded-md border px-2.5 text-xs transition-[color,background-color,border-color,transform] duration-[var(--t-press)] ease-out active:scale-[0.985] disabled:cursor-not-allowed disabled:opacity-45 motion-reduce:transition-none motion-reduce:active:scale-100 md:min-h-[34px]",
+                          isSelected
+                            ? "border-accent bg-accent-wash text-ink font-medium"
+                            : "border-rule bg-paper text-graphite hover:border-rule-strong hover:bg-paper-2 hover:text-ink",
+                        )}
+                        disabled={createIntake.isPending}
+                        key={option}
+                        onClick={() => {
+                          setContextSelection((prev) => ({
+                            ...prev,
+                            experience: prev.experience === option ? null : option,
+                          }));
+                        }}
+                        type="button"
+                      >
+                        {option}
+                      </button>
+                    );
+                  })}
+                </div>
+              </fieldset>
+
+              <fieldset className="min-w-0 space-y-2 border-0 p-0">
+                <legend className="text-graphite text-xs font-medium">Weekly pace</legend>
+                <div className="flex flex-wrap gap-1.5">
+                  {PACE_OPTIONS.map((option) => {
+                    const isSelected = contextSelection.pace === option;
+                    return (
+                      <button
+                        aria-pressed={isSelected}
+                        className={cn(
+                          "min-h-[var(--hit)] cursor-pointer rounded-md border px-2.5 text-xs transition-[color,background-color,border-color,transform] duration-[var(--t-press)] ease-out active:scale-[0.985] disabled:cursor-not-allowed disabled:opacity-45 motion-reduce:transition-none motion-reduce:active:scale-100 md:min-h-[34px]",
+                          isSelected
+                            ? "border-accent bg-accent-wash text-ink font-medium"
+                            : "border-rule bg-paper text-graphite hover:border-rule-strong hover:bg-paper-2 hover:text-ink",
+                        )}
+                        disabled={createIntake.isPending}
+                        key={option}
+                        onClick={() => {
+                          setContextSelection((prev) => ({
+                            ...prev,
+                            pace: prev.pace === option ? null : option,
+                          }));
+                        }}
+                        type="button"
+                      >
+                        {option}
+                      </button>
+                    );
+                  })}
+                </div>
+              </fieldset>
+
+              <fieldset className="min-w-0 space-y-2 border-0 p-0">
+                <legend className="text-graphite text-xs font-medium">Learning focus</legend>
+                <div className="flex flex-wrap gap-1.5">
+                  {FOCUS_OPTIONS.map((option) => {
+                    const isSelected = contextSelection.focus === option;
+                    return (
+                      <button
+                        aria-pressed={isSelected}
+                        className={cn(
+                          "min-h-[var(--hit)] cursor-pointer rounded-md border px-2.5 text-xs transition-[color,background-color,border-color,transform] duration-[var(--t-press)] ease-out active:scale-[0.985] disabled:cursor-not-allowed disabled:opacity-45 motion-reduce:transition-none motion-reduce:active:scale-100 md:min-h-[34px]",
+                          isSelected
+                            ? "border-accent bg-accent-wash text-ink font-medium"
+                            : "border-rule bg-paper text-graphite hover:border-rule-strong hover:bg-paper-2 hover:text-ink",
+                        )}
+                        disabled={createIntake.isPending}
+                        key={option}
+                        onClick={() => {
+                          setContextSelection((prev) => ({
+                            ...prev,
+                            focus: prev.focus === option ? null : option,
+                          }));
+                        }}
+                        type="button"
+                      >
+                        {option}
+                      </button>
+                    );
+                  })}
+                </div>
+              </fieldset>
+            </div>
           </div>
 
           {errorMessage ? (
@@ -378,7 +650,14 @@ export function NewPathPage({ intakeId }: NewPathPageProps) {
               type="submit"
               variant="go"
             >
-              Start Intake
+              {createIntake.isPending ? (
+                <>
+                  <IntakeSpinner className="text-current" size="sm" />
+                  <span>Starting Intake…</span>
+                </>
+              ) : (
+                "Start Intake"
+              )}
             </Button>
           </div>
         </form>
@@ -454,13 +733,203 @@ export function NewPathPage({ intakeId }: NewPathPageProps) {
   }
 
   const isReadOnly = intake.status !== "in_progress";
+  const parsedContext = parseContextFromMessages(messages);
+  const showContextBadges = hasParsedContext(parsedContext);
   const draftStepCount = draftPath
     ? draftPath.chapters.reduce((sum, ch) => sum + ch.steps.length, 0)
     : 0;
+  const hasUserReply = messages.some((m) => m.role === "user");
+  const isGeneratingInitialDraft = !draftPath && generateDraft.isPending;
   const isUpdatingDraft = generateDraft.isPending || (isStreaming && draftPath !== null);
 
+  // Stage 2 -> 3 transition: Dedicated animated Draft Path generating screen
+  if (isGeneratingInitialDraft) {
+    return (
+      <main className="flex h-[calc(100dvh-52px-var(--tabbar)-3.75rem-env(safe-area-inset-bottom))] min-h-[420px] max-w-[var(--column)] min-w-0 flex-1 flex-col md:h-[calc(100dvh-5.5rem)]">
+        <IntakeStepper className="mb-3 shrink-0" stage={2} />
+        <header className="border-rule shrink-0 border-b pb-4">
+          <div className="mb-1 flex items-center gap-3">
+            <Button
+              className="h-auto px-0 text-xs md:h-auto md:text-xs"
+              disabled
+              type="button"
+              variant="text"
+            >
+              All drafts
+            </Button>
+          </div>
+          <h1 className="text-ink text-xl font-semibold tracking-[-0.02em] text-balance md:text-2xl">
+            {intake.topic ? `Intake: ${intake.topic}` : "New Path Intake"}
+          </h1>
+        </header>
+
+        <DraftPathGeneratingView />
+      </main>
+    );
+  }
+
+  // Stage 2: Focused, viewport-bounded Clarify chat (no empty Draft Path column)
+  if (!draftPath) {
+    return (
+      <main className="flex h-[calc(100dvh-52px-var(--tabbar)-3.75rem-env(safe-area-inset-bottom))] min-h-[440px] max-w-[var(--column)] min-w-0 flex-1 flex-col md:h-[calc(100dvh-5.5rem)]">
+        <IntakeStepper className="mb-3 shrink-0" stage={2} />
+        <header className="border-rule flex shrink-0 flex-col gap-3 border-b pb-3.5 sm:flex-row sm:items-end sm:justify-between">
+          <div className="min-w-0">
+            <div className="mb-1 flex items-center gap-3">
+              <Button
+                className="h-auto px-0 text-xs md:h-auto md:text-xs"
+                disabled={isBusy}
+                onClick={() => {
+                  void navigate({ to: "/new", search: {} });
+                }}
+                type="button"
+                variant="text"
+              >
+                All drafts
+              </Button>
+            </div>
+            <h1 className="text-ink text-xl font-semibold tracking-[-0.02em] text-balance md:text-2xl">
+              {intake.topic ? `Intake: ${intake.topic}` : "New Path Intake"}
+            </h1>
+            {showContextBadges ? (
+              <ul
+                aria-label="Selected preferences"
+                className="mt-2 flex flex-wrap items-center gap-1.5"
+              >
+                {parsedContext.experience ? (
+                  <li className="border-rule bg-paper-2 inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-xs">
+                    <span className="text-pencil">Experience</span>
+                    <span className="text-ink font-medium">{parsedContext.experience}</span>
+                  </li>
+                ) : null}
+                {parsedContext.pace ? (
+                  <li className="border-rule bg-paper-2 inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-xs">
+                    <span className="text-pencil">Pace</span>
+                    <span className="text-ink font-mono font-medium tabular-nums">
+                      {parsedContext.pace}
+                    </span>
+                  </li>
+                ) : null}
+                {parsedContext.focus ? (
+                  <li className="border-rule bg-paper-2 inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-xs">
+                    <span className="text-pencil">Focus</span>
+                    <span className="text-ink font-medium">{parsedContext.focus}</span>
+                  </li>
+                ) : null}
+              </ul>
+            ) : (
+              <p className="text-graphite mt-1 text-sm text-pretty">
+                Answer Kora’s questions to tailor your Path, or generate a Draft Path anytime.
+              </p>
+            )}
+          </div>
+
+          {isReadOnly ? (
+            <div className="flex shrink-0 flex-wrap items-center gap-2">
+              <Button
+                onClick={() => {
+                  void navigate({ to: "/new", search: {}, replace: true });
+                }}
+                type="button"
+                variant="line"
+              >
+                Start a new Intake
+              </Button>
+            </div>
+          ) : (
+            <div className="flex shrink-0 flex-wrap items-center gap-2">
+              <Button
+                busy={discardingId === intake.id}
+                className="hover:text-alarm"
+                disabled={isBusy}
+                onClick={() => {
+                  void handleDiscardDraft(intake.id, true);
+                }}
+                type="button"
+                variant="text"
+              >
+                Discard draft
+              </Button>
+            </div>
+          )}
+        </header>
+
+        {isReadOnly ? (
+          <div
+            className="border-rule bg-paper-2 text-graphite mt-3 shrink-0 rounded-md border px-3.5 py-2.5 text-sm"
+            role="status"
+          >
+            This Intake is <span className="text-ink font-medium">{intake.status}</span> and
+            read-only.
+          </div>
+        ) : null}
+
+        {errorMessage ? (
+          <div
+            className="border-alarm bg-alarm-wash text-alarm mt-3 shrink-0 rounded-md border px-3.5 py-2.5 text-sm"
+            role="alert"
+          >
+            {errorMessage}
+          </div>
+        ) : null}
+
+        <section
+          aria-label="Intake conversation"
+          className="flex min-h-0 flex-1 flex-col"
+          data-slot="clarify-chat-container"
+        >
+          <IntakeMessageList
+            autoScroll={!isReadOnly}
+            className="py-4 pr-1"
+            contextMessageId={parsedContext.contextMessageId}
+            isStreaming={isStreaming}
+            messages={messages}
+            streamingReply={streamingReply}
+          />
+
+          {!isReadOnly ? (
+            <div className="border-rule shrink-0 space-y-3 border-t pt-3">
+              <IntakeChatComposer
+                disabled={isBusy}
+                id={replyInputId}
+                isSending={isStreaming}
+                onChange={setReplyInput}
+                onSubmit={handleSendReply}
+                placeholder="Share your background, goal, or weekly pace…"
+                value={replyInput}
+              />
+
+              <section
+                aria-label="Intake actions"
+                className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between"
+              >
+                <p className="text-graphite text-xs">
+                  {hasUserReply
+                    ? "Ready to see your structured plan? Generate your Draft Path anytime."
+                    : "Skip ahead or answer a couple of questions for a sharper Draft Path."}
+                </p>
+                <Button
+                  busy={generateDraft.isPending}
+                  className="w-full shrink-0 sm:w-auto"
+                  disabled={isBusy}
+                  onClick={handleGenerateNow}
+                  type="button"
+                  variant={hasUserReply ? "go" : "line"}
+                >
+                  Generate Draft Path
+                </Button>
+              </section>
+            </div>
+          ) : null}
+        </section>
+      </main>
+    );
+  }
+
+  // Stage 3: Prominent Draft Path Review + Refine with chat slide-over Sheet
   return (
-    <main className="min-w-0 flex-1">
+    <main className="max-w-[720px] min-w-0 flex-1">
+      <IntakeStepper stage={3} />
       <header className="border-rule flex flex-col gap-4 border-b pb-5 sm:flex-row sm:items-end sm:justify-between">
         <div className="min-w-0">
           <div className="mb-1 flex items-center gap-3">
@@ -477,17 +946,54 @@ export function NewPathPage({ intakeId }: NewPathPageProps) {
             </Button>
           </div>
           <h1 className="text-ink text-xl font-semibold tracking-[-0.02em] text-balance md:text-2xl">
-            {intake.topic ? `Intake: ${intake.topic}` : "New Path Intake"}
+            {intake.topic ? `Intake: ${intake.topic}` : "Review Draft Path"}
           </h1>
           <p className="text-graphite mt-1 text-sm text-pretty">
-            {draftPath
-              ? "Review your Draft Path, ask for revisions in chat, or confirm Start Path when ready."
-              : "Share your background, goal, time budget, and preferred resources—or generate a Draft Path right away."}
+            Review Chapters, Steps, and verified Resources below. Refine with chat anytime or start
+            your Path when ready.
           </p>
+          {showContextBadges ? (
+            <ul
+              aria-label="Selected preferences"
+              className="mt-2.5 flex flex-wrap items-center gap-1.5"
+            >
+              {parsedContext.experience ? (
+                <li className="border-rule bg-paper-2 inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-xs">
+                  <span className="text-pencil">Experience</span>
+                  <span className="text-ink font-medium">{parsedContext.experience}</span>
+                </li>
+              ) : null}
+              {parsedContext.pace ? (
+                <li className="border-rule bg-paper-2 inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-xs">
+                  <span className="text-pencil">Pace</span>
+                  <span className="text-ink font-mono font-medium tabular-nums">
+                    {parsedContext.pace}
+                  </span>
+                </li>
+              ) : null}
+              {parsedContext.focus ? (
+                <li className="border-rule bg-paper-2 inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-xs">
+                  <span className="text-pencil">Focus</span>
+                  <span className="text-ink font-medium">{parsedContext.focus}</span>
+                </li>
+              ) : null}
+            </ul>
+          ) : null}
         </div>
 
-        {isReadOnly ? (
-          <div className="flex flex-wrap items-center gap-2">
+        <div className="flex shrink-0 flex-wrap items-center gap-2">
+          <Button
+            onClick={() => {
+              setIsRefineChatOpen(true);
+            }}
+            type="button"
+            variant="line"
+          >
+            <ChatBubbleIcon className="size-3.5 shrink-0" />
+            <span>{isReadOnly ? "View conversation" : "Refine with chat"}</span>
+            <span className="text-pencil font-mono text-xs tabular-nums">{messages.length}</span>
+          </Button>
+          {isReadOnly ? (
             <Button
               onClick={() => {
                 void navigate({ to: "/new", search: {}, replace: true });
@@ -497,9 +1003,7 @@ export function NewPathPage({ intakeId }: NewPathPageProps) {
             >
               Start a new Intake
             </Button>
-          </div>
-        ) : (
-          <div className="flex flex-wrap items-center gap-2">
+          ) : (
             <Button
               busy={discardingId === intake.id}
               className="hover:text-alarm"
@@ -512,26 +1016,8 @@ export function NewPathPage({ intakeId }: NewPathPageProps) {
             >
               Discard draft
             </Button>
-            <Button
-              busy={generateDraft.isPending}
-              disabled={isBusy}
-              onClick={handleGenerateNow}
-              type="button"
-              variant="line"
-            >
-              {draftPath ? "Regenerate draft" : "Generate now"}
-            </Button>
-            <Button
-              busy={startPath.isPending}
-              disabled={!draftPath || isBusy}
-              onClick={handleStartPath}
-              type="button"
-              variant="go"
-            >
-              Start Path
-            </Button>
-          </div>
-        )}
+          )}
+        </div>
       </header>
 
       {isReadOnly ? (
@@ -544,7 +1030,7 @@ export function NewPathPage({ intakeId }: NewPathPageProps) {
         </div>
       ) : null}
 
-      {errorMessage ? (
+      {errorMessage && !isRefineChatOpen ? (
         <div
           className="border-alarm bg-alarm-wash text-alarm mt-4 rounded-md border px-3.5 py-3 text-sm"
           role="alert"
@@ -553,145 +1039,165 @@ export function NewPathPage({ intakeId }: NewPathPageProps) {
         </div>
       ) : null}
 
-      {/* Mobile split-view tabs */}
-      <div className="border-rule mt-4 flex border-b lg:hidden" role="tablist">
-        <button
-          aria-selected={mobileTab === "chat"}
-          className={cn(
-            "min-h-[var(--hit)] flex-1 cursor-pointer border-b-2 px-3 text-sm font-medium transition-colors",
-            mobileTab === "chat"
-              ? "border-accent text-ink"
-              : "text-graphite hover:text-ink border-transparent",
-          )}
-          onClick={() => {
-            setMobileTab("chat");
-          }}
-          role="tab"
-          type="button"
-        >
-          Chat
-        </button>
-        <button
-          aria-selected={mobileTab === "draft"}
-          className={cn(
-            "min-h-[var(--hit)] flex-1 cursor-pointer border-b-2 px-3 text-sm font-medium transition-colors",
-            mobileTab === "draft"
-              ? "border-accent text-ink"
-              : "text-graphite hover:text-ink border-transparent",
-          )}
-          onClick={() => {
-            setMobileTab("draft");
-          }}
-          role="tab"
-          type="button"
-        >
-          Draft Path
-          {draftStepCount > 0 ? (
-            <span className="text-pencil ml-1.5 font-mono text-xs tabular-nums">
-              {draftStepCount}
-            </span>
-          ) : null}
-        </button>
+      <div className="mt-6">
+        <DraftPathPreview
+          draftPath={draftPath}
+          isGenerating={isUpdatingDraft}
+          verificationSummary={verificationSummary}
+        />
       </div>
 
-      <div className="mt-6 grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)] lg:gap-10">
-        {/* Chat column */}
+      {!isReadOnly ? (
         <section
-          aria-label="Intake conversation"
-          className={cn("flex min-w-0 flex-col", mobileTab !== "chat" && "hidden lg:flex")}
+          aria-label="Intake actions"
+          className="border-rule bg-paper sticky bottom-[var(--tabbar)] z-10 -mx-4 mt-8 border-t px-4 py-3 md:bottom-0 md:mx-0 md:px-0"
         >
-          <ol
-            aria-live="polite"
-            className="border-rule divide-y divide-[var(--rule)] border-b pb-2"
-          >
-            {messages.map((msg) => (
-              <li className="py-3.5" key={msg.id}>
-                <div
-                  className={cn(
-                    "text-xs font-medium",
-                    msg.role === "assistant" ? "text-accent" : "text-pencil",
-                  )}
-                >
-                  {msg.role === "assistant" ? "Kora" : "You"}
-                </div>
-                <p className="text-ink mt-1 text-base text-pretty whitespace-pre-wrap">
-                  {msg.content}
-                </p>
-              </li>
-            ))}
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <p className="text-graphite text-xs">
+              Draft Path ready:{" "}
+              <span className="text-ink font-mono font-medium tabular-nums">
+                {draftPath.chapters.length}
+              </span>{" "}
+              {draftPath.chapters.length === 1 ? "Chapter" : "Chapters"},{" "}
+              <span className="text-ink font-mono font-medium tabular-nums">{draftStepCount}</span>{" "}
+              {draftStepCount === 1 ? "Step" : "Steps"}
+            </p>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                className="flex-1 sm:flex-none"
+                disabled={isBusy}
+                onClick={() => {
+                  setIsRefineChatOpen(true);
+                }}
+                type="button"
+                variant="line"
+              >
+                Refine with chat
+              </Button>
+              <Button
+                busy={generateDraft.isPending}
+                className="flex-1 sm:flex-none"
+                disabled={isBusy}
+                onClick={handleGenerateNow}
+                type="button"
+                variant="line"
+              >
+                {generateDraft.isPending ? (
+                  <>
+                    <IntakeSpinner className="text-current" size="sm" />
+                    <span>Regenerating…</span>
+                  </>
+                ) : (
+                  "Regenerate"
+                )}
+              </Button>
+              <Button
+                busy={startPath.isPending}
+                className="flex-1 sm:flex-none"
+                disabled={isBusy}
+                onClick={handleStartPath}
+                type="button"
+                variant="go"
+              >
+                {startPath.isPending ? (
+                  <>
+                    <IntakeSpinner className="text-current" size="sm" />
+                    <span>Starting Path…</span>
+                  </>
+                ) : (
+                  "Start Path"
+                )}
+              </Button>
+            </div>
+          </div>
+        </section>
+      ) : null}
 
-            {isStreaming ? (
-              <li className="py-3.5">
-                <div className="text-accent text-xs font-medium">Kora</div>
-                <p className="text-ink mt-1 text-base text-pretty whitespace-pre-wrap">
-                  {streamingReply || "Thinking…"}
-                </p>
-              </li>
+      {/* Refine with chat slide-over Sheet */}
+      <Dialog onOpenChange={setIsRefineChatOpen} open={isRefineChatOpen}>
+        <DialogContent
+          className="gap-0 overflow-hidden p-0 md:p-0"
+          closeLabel="Close refinement chat"
+          variant="sheet"
+        >
+          <div className="flex h-full min-h-0 flex-col">
+            <DialogHeader className="border-rule shrink-0 border-b px-5 pt-5 pb-4 md:px-6 md:pt-6">
+              <DialogTitle>{isReadOnly ? "Intake conversation" : "Refine Draft Path"}</DialogTitle>
+              <DialogDescription>
+                {isReadOnly
+                  ? "Read-only transcript of your Intake conversation."
+                  : "Ask Kora to add, drop, or reshape Chapters and Steps. Changes update your Draft Path automatically."}
+              </DialogDescription>
+            </DialogHeader>
+
+            {errorMessage ? (
+              <div
+                className="border-alarm bg-alarm-wash text-alarm mx-5 mt-3 shrink-0 rounded-md border px-3.5 py-2.5 text-sm md:mx-6"
+                role="alert"
+              >
+                {errorMessage}
+              </div>
             ) : null}
-          </ol>
 
-          {!isReadOnly ? (
-            <form className="mt-4 space-y-3" onSubmit={handleSendReply}>
-              <div className="grid gap-1.5">
-                <label className="text-ink text-sm font-medium" htmlFor={replyInputId}>
-                  Your reply
-                </label>
-                <textarea
-                  className="border-rule-strong bg-paper text-ink placeholder:text-pencil min-h-[84px] w-full resize-y rounded-md border px-3 py-2.5 text-[16px] leading-[22px] transition-colors disabled:cursor-not-allowed disabled:opacity-45"
+            {isUpdatingDraft ? (
+              <div
+                aria-live="polite"
+                className="border-rule bg-accent-wash text-ink mx-5 mt-3 flex shrink-0 items-center gap-2 rounded-md border px-3 py-2 text-xs font-medium md:mx-6"
+                role="status"
+              >
+                <IntakeSpinner className="text-accent" size="sm" />
+                <span>Updating Draft Path…</span>
+              </div>
+            ) : null}
+
+            <section
+              aria-label="Intake conversation"
+              className="flex min-h-0 flex-1 flex-col px-5 md:px-6"
+            >
+              <IntakeMessageList
+                className="py-4 pr-1"
+                contextMessageId={parsedContext.contextMessageId}
+                isStreaming={isStreaming}
+                messages={messages}
+                streamingReply={streamingReply}
+              />
+            </section>
+
+            {!isReadOnly ? (
+              <div className="border-rule shrink-0 space-y-3 border-t px-5 py-4 md:px-6">
+                <div className="space-y-1.5">
+                  <p className="text-graphite text-xs">Quick revisions</p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {QUICK_REVISION_PROMPTS.map((prompt) => (
+                      <button
+                        className="border-rule bg-paper text-graphite hover:border-rule-strong hover:bg-paper-2 hover:text-ink min-h-[var(--hit)] cursor-pointer rounded-md border px-2.5 text-xs transition-[color,background-color,border-color,transform] duration-[var(--t-press)] ease-out active:scale-[0.985] disabled:cursor-not-allowed disabled:opacity-45 motion-reduce:transition-none motion-reduce:active:scale-100 md:min-h-[34px]"
+                        disabled={isBusy}
+                        key={prompt}
+                        onClick={() => {
+                          void handleQuickRevision(prompt);
+                        }}
+                        type="button"
+                      >
+                        {prompt}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <IntakeChatComposer
                   disabled={isBusy}
                   id={replyInputId}
-                  maxLength={4000}
-                  name="reply"
-                  onChange={(e) => {
-                    setReplyInput(e.target.value);
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" && !e.shiftKey) {
-                      e.preventDefault();
-                      e.currentTarget.form?.requestSubmit();
-                    }
-                  }}
-                  placeholder={
-                    draftPath
-                      ? 'Ask to revise the Draft Path—e.g. "Drop Chapter 1" or "Add a hands-on project to Chapter 2"…'
-                      : "Share your experience level, target goal, or weekly time budget…"
-                  }
-                  rows={3}
+                  isSending={isStreaming}
+                  onChange={setReplyInput}
+                  onSubmit={handleSendReply}
+                  placeholder="Ask to revise the Draft Path—e.g. “Drop Chapter 1” or “Add a hands-on project”…"
                   value={replyInput}
                 />
               </div>
-
-              <div className="flex items-center justify-between gap-3">
-                <p className="text-pencil text-xs">
-                  Press Enter to send, Shift+Enter for a newline.
-                </p>
-                <Button
-                  busy={isStreaming}
-                  disabled={isBusy || replyInput.trim().length === 0}
-                  type="submit"
-                  variant="line"
-                >
-                  Send
-                </Button>
-              </div>
-            </form>
-          ) : null}
-        </section>
-
-        {/* Live Draft Path ledger preview column */}
-        <div
-          className={cn(
-            "min-w-0 lg:border-l lg:border-[var(--rule)] lg:pl-8",
-            mobileTab !== "draft" && "hidden lg:block",
-          )}
-        >
-          <DraftPathPreview
-            draftPath={draftPath}
-            isGenerating={isUpdatingDraft}
-            verificationSummary={verificationSummary}
-          />
-        </div>
-      </div>
+            ) : null}
+          </div>
+        </DialogContent>
+      </Dialog>
     </main>
   );
 }

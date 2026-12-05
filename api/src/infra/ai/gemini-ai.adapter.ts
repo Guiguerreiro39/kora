@@ -21,11 +21,13 @@ export interface GeminiAiAdapterConfig {
 const INTAKE_SYSTEM_PROMPT = `You are Kora's calm, concise learning architect conducting a short Intake conversation to design a private learning Path.
 
 Rules:
+- Read the Learner's topic or goal sentence naturally. If they wrote a full sentence (e.g. "I want to improve my japanese" or "How do I get better at system design?"), understand the underlying subject and respond conversationally—never awkwardly template or splice their raw sentence verbatim (never write "your I want to improve my japanese Path").
+- Inspect all prior messages carefully, including any Step 1 preferences already provided (Experience, Weekly pace, Learning focus). Acknowledge those preferences naturally once and NEVER re-ask a question the Learner has already answered.
 - Ask at most 1 focused clarifying question per turn.
-- Over 3 to 5 total turns, cover: (1) current background/experience, (2) concrete end goal, (3) weekly time budget & desired depth, and (4) preferred resource styles (docs, labs, articles, videos, books).
+- Over 2 to 4 total turns, fill only the missing gaps across: (1) current background/experience, (2) concrete end goal, (3) weekly time budget & desired depth/focus, and (4) preferred resource styles (docs, labs, articles, videos, books).
 - Keep replies under 3 sentences. No fluff, no emoji, no hype.
 - Use Kora domain vocabulary: Path, Chapter, Step, Study Brief, Resource, Draft Path, Quiz.
-- Once you have enough context (usually after 3–5 Learner replies), briefly confirm you are ready to generate their Draft Path.`;
+- Once you have enough context (usually after 2–4 Learner replies, or sooner if Step 1 preferences already covered background, pace, and focus), briefly confirm you are ready to generate their Draft Path.`;
 
 const DRAFT_PATH_SYSTEM_PROMPT = `You are Kora's curriculum architect. Use Google Search to ground real, authoritative, currently reachable HTTPS learning Resources (official documentation, interactive labs, reputable engineering guides, books, or videos). Never invent or guess URLs.
 
@@ -57,6 +59,7 @@ Return ONLY valid JSON (no markdown code fence, no prose before or after) matchi
 }
 
 Constraints:
+- Derive a clean, concise Path title for the subject (e.g. "Japanese Fluency" or "PostgreSQL Query Tuning") rather than copying a raw first-person prompt verbatim.
 - 2 to 6 ordered Chapters, each with 2 to 6 ordered Steps.
 - XP must be an integer between 25 and 250 (25 small action, 50 standard topic, 75-100 deep topic, 125-250 major hands-on milestone).
 - Use "quiz" for conceptual/knowledge Steps and "manual" for hands-on deliverables or projects.
@@ -158,7 +161,7 @@ export function createGeminiAiAdapter(config: GeminiAiAdapterConfig): AiPort {
 
       const result = streamText({
         model: google(config.model),
-        system: `${INTAKE_SYSTEM_PROMPT}\n\nLearner topic: "${input.topic || "not yet specified"}"${draftContext}`,
+        system: `${INTAKE_SYSTEM_PROMPT}\n\nLearner goal / topic: "${input.topic || "not yet specified"}"${draftContext}`,
         messages: input.messages.map(m => ({
           role: m.role,
           content: m.content,

@@ -90,4 +90,129 @@ describe("Original Intake on a started Path", () => {
     expect(within(pathViews).getByRole("link", { name: /badges/i })).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: /original intake/i })).not.toBeInTheDocument();
   });
+
+  it("renders a 300ms-delayed layout-matched static skeleton while Original Intake is loading", async () => {
+    let resolveFetch: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      resolveFetch = resolve;
+    });
+
+    installFakeProgressServer([
+      progressFixture,
+      { ...rustPathFixture, path: { ...rustPathFixture.path, intakeId: completedIntake.id } },
+    ]);
+    registerIntake(async () => {
+      await gate;
+      return HttpResponse.json(completedIntake);
+    });
+
+    const { container } = await renderAppRoutes({
+      initialEntries: ["/paths/path-rust/intake"],
+      user: learner,
+    });
+
+    // Under 300ms: no plain loading text and no skeleton flicker
+    expect(screen.queryByText(/loading original intake…/i)).not.toBeInTheDocument();
+    expect(container.querySelector('[data-slot="skeleton-region"]')).toBeNull();
+
+    // After 300ms: static skeleton region renders
+    const skeletonStatus = await screen.findByText(
+      "Loading Original Intake",
+      {},
+      { timeout: 1000 },
+    );
+    const region = skeletonStatus.closest('[data-slot="skeleton-region"]');
+    expect(region).not.toBeNull();
+    expect(region).toHaveAttribute("aria-busy", "true");
+    expect(container.querySelectorAll('[data-slot="skeleton-bar"]').length).toBeGreaterThan(0);
+
+    // Resolving swaps skeleton for read-only transcript
+    resolveFetch();
+    expect(
+      await screen.findByText("I ship Go services and want Rust for systems work, 4 hours weekly."),
+    ).toBeInTheDocument();
+    expect(container.querySelector('[data-slot="skeleton-region"]')).toBeNull();
+  });
+
+  it("renders a structured context summary with Step 1 options, stats, and a bounded scrollable transcript", async () => {
+    const intakeWithOptions = {
+      id: "intake-original-opts",
+      topic: "I want to improve my japanese",
+      status: "completed" as const,
+      draftPath: null,
+      messages: [
+        {
+          id: "msg-opt-0",
+          role: "assistant" as const,
+          content: "Got it—let's build a Path to help you improve your Japanese.",
+          orderIndex: 0,
+          createdAt: "2026-12-01T10:00:00.000Z",
+        },
+        {
+          id: "msg-opt-1",
+          role: "user" as const,
+          content: "Experience: Intermediate. Weekly pace: 5–8h. Learning focus: Hands-on.",
+          orderIndex: 1,
+          createdAt: "2026-12-01T10:01:00.000Z",
+        },
+        {
+          id: "msg-opt-2",
+          role: "assistant" as const,
+          content: "What concrete outcome do you want to reach by the end of this Path?",
+          orderIndex: 2,
+          createdAt: "2026-12-01T10:02:00.000Z",
+        },
+      ],
+      createdAt: "2026-12-01T10:00:00.000Z",
+      updatedAt: "2026-12-01T10:05:00.000Z",
+    };
+
+    installFakeProgressServer([
+      progressFixture,
+      { ...rustPathFixture, path: { ...rustPathFixture.path, intakeId: intakeWithOptions.id } },
+    ]);
+    registerIntake(async () => HttpResponse.json(intakeWithOptions));
+
+    const originalScrollHeight = Object.getOwnPropertyDescriptor(
+      HTMLElement.prototype,
+      "scrollHeight",
+    );
+    Object.defineProperty(HTMLElement.prototype, "scrollHeight", {
+      configurable: true,
+      get() {
+        return 960;
+      },
+    });
+
+    try {
+      const { container } = await renderAppRoutes({
+        initialEntries: ["/paths/path-rust/intake"],
+        user: learner,
+      });
+
+      const summary = await screen.findByLabelText(/intake context summary/i);
+      expect(within(summary).getByText("I want to improve my japanese")).toBeInTheDocument();
+      expect(within(summary).getByText("Dec 1, 2026")).toBeInTheDocument();
+      expect(within(summary).getByText("3")).toBeInTheDocument();
+      expect(within(summary).getByText("Intermediate")).toBeInTheDocument();
+      expect(within(summary).getByText("5–8h")).toBeInTheDocument();
+      expect(within(summary).getByText("Hands-on")).toBeInTheDocument();
+
+      const transcript = container.querySelector('[data-slot="original-intake-transcript"]');
+      expect(transcript).not.toBeNull();
+      expect(within(transcript as HTMLElement).getByText("3 messages")).toBeInTheDocument();
+      expect(within(transcript as HTMLElement).getByText("Step 1 preferences")).toBeInTheDocument();
+
+      // Read-only transcript must start at the top (scrollTop === 0) so Kora's first message isn't clipped
+      const scrollRegion = transcript?.querySelector('[data-slot="intake-message-scroll"]');
+      expect(scrollRegion).not.toBeNull();
+      expect((scrollRegion as HTMLElement).scrollTop).toBe(0);
+    } finally {
+      if (originalScrollHeight) {
+        Object.defineProperty(HTMLElement.prototype, "scrollHeight", originalScrollHeight);
+      } else {
+        delete (HTMLElement.prototype as { scrollHeight?: number }).scrollHeight;
+      }
+    }
+  });
 });

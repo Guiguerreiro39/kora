@@ -15,8 +15,15 @@ pre-commit:
 commit-msg:
   commands:
     commitlint:
-      root: "api/"
-      run: pnpm exec commitlint --cwd .. --edit {1}
+      run: |
+        if [ -x api/node_modules/.bin/commitlint ]; then
+          pnpm --dir api exec commitlint --cwd .. --edit {1}
+        elif [ -x web/node_modules/.bin/commitlint ]; then
+          pnpm --dir web exec commitlint --cwd .. --edit {1}
+        else
+          echo "commitlint not found in api/node_modules or web/node_modules; run pnpm install in api/ or web/." >&2
+          exit 1
+        fi
 
 pre-push:
   commands:

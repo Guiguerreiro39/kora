@@ -8,4 +8,10 @@
 export interface CreateIntakeBody {
   /** @maxLength 300 */
   topic?: string;
+  /** @maxLength 100 */
+  experience?: string;
+  /** @maxLength 100 */
+  pace?: string;
+  /** @maxLength 100 */
+  focus?: string;
 }

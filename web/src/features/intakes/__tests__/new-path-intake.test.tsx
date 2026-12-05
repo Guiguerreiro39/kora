@@ -1,8 +1,12 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import { HttpResponse, http } from "msw";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { streamIntakeMessage } from "@/features/intakes/api/intakes";
 import { DraftPathPreview } from "@/features/intakes/ui/draft-path-preview";
+import {
+  DRAFT_GENERATING_STEPS,
+  DraftPathGeneratingView,
+} from "@/features/intakes/ui/intake-loaders";
 import { honoErrorResponse, server } from "@/test/msw-server";
 import { renderAppRoutes } from "@/test/render";
 
@@ -297,8 +301,8 @@ describe("New Path Intake flow", () => {
       await screen.findByText(/great—what concrete async system do you want to build\?/i),
     ).toBeInTheDocument();
 
-    // Step 3: Click "Generate now" and inspect live Draft Path ledger preview
-    const generateBtn = screen.getByRole("button", { name: /generate now/i });
+    // Step 3: Click "Generate Draft Path" and inspect Draft Path ledger preview
+    const generateBtn = screen.getByRole("button", { name: /generate draft path/i });
     await user.click(generateBtn);
 
     expect(await screen.findByText("Rust Async Internals")).toBeInTheDocument();
@@ -382,7 +386,7 @@ describe("New Path Intake flow", () => {
     await user.click(screen.getByRole("button", { name: /start intake/i }));
     await screen.findByText(/background with distributed systems/i);
 
-    await user.click(screen.getByRole("button", { name: /generate now/i }));
+    await user.click(screen.getByRole("button", { name: /generate draft path/i }));
 
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent(/quota reached/i);
@@ -519,9 +523,14 @@ describe("New Path Intake flow", () => {
       });
     });
 
-    expect(await screen.findByText("Focus on Tokio and futures polling.")).toBeInTheDocument();
-    expect(screen.getByText("Rust Async Internals")).toBeInTheDocument();
+    expect(await screen.findByText("Rust Async Internals")).toBeInTheDocument();
     expect(screen.getByText("Futures & Polling")).toBeInTheDocument();
+
+    // Open Refine with chat sheet to verify persisted conversation history
+    const [firstRefineButton] = screen.getAllByRole("button", { name: /refine with chat/i });
+    expect(firstRefineButton).toBeDefined();
+    await firstRender.user.click(firstRefineButton as HTMLElement);
+    expect(await screen.findByText("Focus on Tokio and futures polling.")).toBeInTheDocument();
 
     // Unmount and mount fresh at /new?intakeId=intake-resume-a to prove persistence across browser reload
     firstRender.unmount();
@@ -531,9 +540,13 @@ describe("New Path Intake flow", () => {
       user: learner,
     });
 
-    expect(await screen.findByText("Focus on Tokio and futures polling.")).toBeInTheDocument();
-    expect(screen.getByText("Rust Async Internals")).toBeInTheDocument();
+    expect(await screen.findByText("Rust Async Internals")).toBeInTheDocument();
     expect(screen.getByText("Build a minimal single-threaded executor")).toBeInTheDocument();
+    const [reloadedRefineButton] = screen.getAllByRole("button", { name: /refine with chat/i });
+    expect(reloadedRefineButton).toBeDefined();
+    await reloaded.user.click(reloadedRefineButton as HTMLElement);
+    expect(await screen.findByText("Focus on Tokio and futures polling.")).toBeInTheDocument();
+    await reloaded.user.click(screen.getByRole("button", { name: /close refinement chat/i }));
 
     // Discard from inside the active Intake returns to /new
     await reloaded.user.click(screen.getByRole("button", { name: /discard draft/i }));
@@ -669,8 +682,13 @@ describe("New Path Intake flow", () => {
 
     expect(await screen.findByText("Build a minimal single-threaded executor")).toBeInTheDocument();
 
+    // Open Refine with chat sheet from Review stage
+    const [openRefineButton] = screen.getAllByRole("button", { name: /refine with chat/i });
+    expect(openRefineButton).toBeDefined();
+    await first.user.click(openRefineButton as HTMLElement);
+
     // Turn 1: drop a Step
-    await first.user.type(screen.getByLabelText(/your reply/i), "Drop the executor step");
+    await first.user.type(await screen.findByLabelText(/your reply/i), "Drop the executor step");
     await first.user.click(screen.getByRole("button", { name: /^send$/i }));
 
     expect(await screen.findByText("Dropped the executor step.")).toBeInTheDocument();
@@ -691,15 +709,18 @@ describe("New Path Intake flow", () => {
       "Add a hands-on project",
     ]);
 
-    // Reload keeps the revised draft
+    // Reload keeps the revised draft and conversation history
     first.unmount();
-    await renderAppRoutes({
+    const reloaded = await renderAppRoutes({
       initialEntries: [`/new?intakeId=${intakeId}`],
       user: learner,
     });
     expect(await screen.findByText("Hands-on: build a mini Tokio")).toBeInTheDocument();
-    expect(screen.getByText("Added a hands-on project.")).toBeInTheDocument();
     expect(screen.queryByText("Build a minimal single-threaded executor")).not.toBeInTheDocument();
+    const [reloadedRefineBtn] = screen.getAllByRole("button", { name: /refine with chat/i });
+    expect(reloadedRefineBtn).toBeDefined();
+    await reloaded.user.click(reloadedRefineBtn as HTMLElement);
+    expect(await screen.findByText("Added a hands-on project.")).toBeInTheDocument();
   });
 
   it("handles split CRLF (\\r\\n\\r + \\n) across SSE chunks in streamIntakeMessage", async () => {
@@ -789,7 +810,8 @@ describe("New Path Intake flow", () => {
 
     expect(await screen.findByRole("alert")).toHaveTextContent("Model failed mid-stream");
     expect(replyBox).toHaveValue("Build a Tokio runtime from scratch");
-    const messagesList = screen.getByRole("list");
+    const conversation = screen.getByRole("region", { name: /intake conversation/i });
+    const messagesList = within(conversation).getByRole("list");
     expect(
       within(messagesList).queryByText("Build a Tokio runtime from scratch"),
     ).not.toBeInTheDocument();
@@ -825,5 +847,866 @@ describe("New Path Intake flow", () => {
       expect(container.querySelector("a")).toBeNull();
       expect(container).toHaveTextContent("Untrusted Draft Link");
     }
+  });
+
+  it("advances the 3-stage Intake progress indicator across Topic & goals, Clarify, and Review Draft Path", async () => {
+    const intakeId = "intake-stages-1";
+    const initialIntake = {
+      id: intakeId,
+      topic: "PostgreSQL query tuning",
+      status: "in_progress" as const,
+      draftPath: null,
+      messages: [
+        {
+          id: "msg-s-0",
+          role: "assistant" as const,
+          content: "What PostgreSQL workloads do you run today?",
+          orderIndex: 0,
+          createdAt: "2026-12-03T19:00:00.000Z",
+        },
+      ],
+      createdAt: "2026-12-03T19:00:00.000Z",
+      updatedAt: "2026-12-03T19:00:00.000Z",
+    };
+
+    registerAllOrigins("get", "/api/v1/intakes", async () => HttpResponse.json({ intakes: [] }));
+    registerAllOrigins("get", `/api/v1/intakes/${intakeId}`, async () =>
+      HttpResponse.json(initialIntake),
+    );
+    registerAllOrigins("post", "/api/v1/intakes", async () =>
+      HttpResponse.json(initialIntake, { status: 201 }),
+    );
+    registerAllOrigins("post", `/api/v1/intakes/${intakeId}/generate`, async () =>
+      HttpResponse.json({
+        intake: { ...initialIntake, draftPath: sampleDraftPath },
+        draftPath: sampleDraftPath,
+        verificationSummary: { checked: 2, kept: 2, dropped: 0 },
+      }),
+    );
+
+    const { user } = await renderAppRoutes({
+      initialEntries: ["/new"],
+      user: learner,
+    });
+
+    // Stage 1: Topic & goals
+    const stepper = await screen.findByRole("navigation", { name: /intake progress/i });
+    const stage1 = within(stepper).getByText("Topic & goals").closest("li");
+    const stage2 = within(stepper).getByText("Clarify").closest("li");
+    const stage3 = within(stepper).getByText("Review Draft Path").closest("li");
+    expect(stage1).toHaveAttribute("aria-current", "step");
+    expect(stage2).not.toHaveAttribute("aria-current");
+    expect(stage3).not.toHaveAttribute("aria-current");
+
+    // Advance to Stage 2: Clarify
+    await user.type(screen.getByLabelText(/what do you want to learn/i), "PostgreSQL query tuning");
+    await user.click(screen.getByRole("button", { name: /start intake/i }));
+    await screen.findByText(/what postgresql workloads/i);
+
+    const stepper2 = screen.getByRole("navigation", { name: /intake progress/i });
+    expect(within(stepper2).getByText("Topic & goals").closest("li")).not.toHaveAttribute(
+      "aria-current",
+    );
+    expect(within(stepper2).getByText("Clarify").closest("li")).toHaveAttribute(
+      "aria-current",
+      "step",
+    );
+    expect(within(stepper2).getByText("Review Draft Path").closest("li")).not.toHaveAttribute(
+      "aria-current",
+    );
+
+    // Advance to Stage 3: Review Draft Path
+    await user.click(screen.getByRole("button", { name: /generate draft path/i }));
+    await screen.findByText("Rust Async Internals");
+
+    const stepper3 = screen.getByRole("navigation", { name: /intake progress/i });
+    expect(within(stepper3).getByText("Topic & goals").closest("li")).not.toHaveAttribute(
+      "aria-current",
+    );
+    expect(within(stepper3).getByText("Clarify").closest("li")).not.toHaveAttribute("aria-current");
+    expect(within(stepper3).getByText("Review Draft Path").closest("li")).toHaveAttribute(
+      "aria-current",
+      "step",
+    );
+  });
+
+  it("prefills Stage 1 from ?topic=, avoids forced autofocus, and lets starter topic chips fill the topic input", async () => {
+    registerAllOrigins("get", "/api/v1/intakes", async () => HttpResponse.json({ intakes: [] }));
+
+    // 1. Navigating with ?topic= prefills the input without forcing autofocus
+    const prefilled = await renderAppRoutes({
+      initialEntries: ["/new?topic=Kubernetes%20security"],
+      user: learner,
+    });
+
+    const prefilledInput = await screen.findByLabelText(/what do you want to learn/i);
+    expect(prefilledInput).toHaveValue("Kubernetes security");
+    expect(prefilledInput).not.toHaveFocus();
+    prefilled.unmount();
+
+    // 2. On clean /new, topic input is not autofocused and clicking a starter topic chip populates it
+    const fresh = await renderAppRoutes({
+      initialEntries: ["/new"],
+      user: learner,
+    });
+
+    const topicInput = await screen.findByLabelText(/what do you want to learn/i);
+    expect(topicInput).toHaveValue("");
+    expect(topicInput).not.toHaveFocus();
+
+    const starterChip = screen.getByRole("button", { name: "PostgreSQL query tuning" });
+    await fresh.user.click(starterChip);
+    expect(topicInput).toHaveValue("PostgreSQL query tuning");
+    expect(starterChip).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("sends selected Stage 1 context options directly on intake creation so Kora tailors its first message without an extra turn", async () => {
+    const intakeId = "intake-context-1";
+    const createBodies: Array<{
+      topic?: string;
+      experience?: string;
+      pace?: string;
+      focus?: string;
+    }> = [];
+    let messagePostCount = 0;
+
+    const createdIntake = {
+      id: intakeId,
+      topic: "Kubernetes security",
+      status: "in_progress" as const,
+      draftPath: null,
+      messages: [
+        {
+          id: "msg-c-0",
+          role: "assistant" as const,
+          content:
+            "Let's design your Kubernetes security Path, tailored for Intermediate experience, 5–8h per week, and a Hands-on focus. What concrete outcome or milestone do you want to reach by the end of this Path?",
+          orderIndex: 0,
+          createdAt: "2026-12-03T19:00:00.000Z",
+        },
+      ],
+      createdAt: "2026-12-03T19:00:00.000Z",
+      updatedAt: "2026-12-03T19:00:00.000Z",
+    };
+
+    registerAllOrigins("get", "/api/v1/intakes", async () => HttpResponse.json({ intakes: [] }));
+    registerAllOrigins("get", `/api/v1/intakes/${intakeId}`, async () =>
+      HttpResponse.json(createdIntake),
+    );
+    registerAllOrigins("post", "/api/v1/intakes", async ({ request }) => {
+      createBodies.push(
+        (await request.json()) as {
+          topic?: string;
+          experience?: string;
+          pace?: string;
+          focus?: string;
+        },
+      );
+      return HttpResponse.json(createdIntake, { status: 201 });
+    });
+    registerAllOrigins("post", `/api/v1/intakes/${intakeId}/messages`, async () => {
+      messagePostCount += 1;
+      return HttpResponse.json({}, { status: 500 });
+    });
+
+    const { user } = await renderAppRoutes({
+      initialEntries: ["/new"],
+      user: learner,
+    });
+
+    await user.click(await screen.findByRole("button", { name: "Kubernetes security" }));
+
+    const experienceGroup = screen.getByRole("group", { name: /experience/i });
+    const paceGroup = screen.getByRole("group", { name: /weekly pace/i });
+    const focusGroup = screen.getByRole("group", { name: /learning focus/i });
+
+    // Select & deselect toggle works cleanly
+    const beginnerBtn = within(experienceGroup).getByRole("button", { name: "Beginner" });
+    await user.click(beginnerBtn);
+    expect(beginnerBtn).toHaveAttribute("aria-pressed", "true");
+    await user.click(beginnerBtn);
+    expect(beginnerBtn).toHaveAttribute("aria-pressed", "false");
+
+    await user.click(within(experienceGroup).getByRole("button", { name: "Intermediate" }));
+    await user.click(within(paceGroup).getByRole("button", { name: "5–8h" }));
+    await user.click(within(focusGroup).getByRole("button", { name: "Hands-on" }));
+
+    await user.click(screen.getByRole("button", { name: /start intake/i }));
+
+    expect(
+      await screen.findByText(/tailored for intermediate experience, 5–8h per week/i),
+    ).toBeInTheDocument();
+
+    // Context preferences appear as hairline badges in the Clarify header
+    const preferences = screen.getByLabelText(/selected preferences/i);
+    expect(within(preferences).getByText("Intermediate")).toBeInTheDocument();
+    expect(within(preferences).getByText("5–8h")).toBeInTheDocument();
+    expect(within(preferences).getByText("Hands-on")).toBeInTheDocument();
+
+    expect(createBodies).toEqual([
+      {
+        topic: "Kubernetes security",
+        experience: "Intermediate",
+        pace: "5–8h",
+        focus: "Hands-on",
+      },
+    ]);
+    expect(messagePostCount).toBe(0);
+  });
+
+  it("does not auto-send an SSE reply when Stage 1 starts without context chips", async () => {
+    const intakeId = "intake-nocontext-1";
+    let messagePostCount = 0;
+
+    const createdIntake = {
+      id: intakeId,
+      topic: "Distributed consensus",
+      status: "in_progress" as const,
+      draftPath: null,
+      messages: [
+        {
+          id: "msg-nc-0",
+          role: "assistant" as const,
+          content: "What brings you to distributed consensus?",
+          orderIndex: 0,
+          createdAt: "2026-12-03T19:00:00.000Z",
+        },
+      ],
+      createdAt: "2026-12-03T19:00:00.000Z",
+      updatedAt: "2026-12-03T19:00:00.000Z",
+    };
+
+    registerAllOrigins("get", "/api/v1/intakes", async () => HttpResponse.json({ intakes: [] }));
+    registerAllOrigins("get", `/api/v1/intakes/${intakeId}`, async () =>
+      HttpResponse.json(createdIntake),
+    );
+    registerAllOrigins("post", "/api/v1/intakes", async () =>
+      HttpResponse.json(createdIntake, { status: 201 }),
+    );
+    registerAllOrigins("post", `/api/v1/intakes/${intakeId}/messages`, async () => {
+      messagePostCount += 1;
+      return HttpResponse.json({}, { status: 500 });
+    });
+
+    const { user } = await renderAppRoutes({
+      initialEntries: ["/new"],
+      user: learner,
+    });
+
+    await user.click(await screen.findByRole("button", { name: "Distributed consensus" }));
+    await user.click(screen.getByRole("button", { name: /start intake/i }));
+
+    expect(
+      await screen.findByText(/what brings you to distributed consensus\?/i),
+    ).toBeInTheDocument();
+    expect(messagePostCount).toBe(0);
+  });
+
+  it("renders Draft Path Preview Chapters as collapsible accordions (Chapter 1 open) with expandable Step rows", async () => {
+    const multiChapterDraft = {
+      title: "Rust Async Internals",
+      description: "Master futures, pinning, and runtime scheduling.",
+      chapters: [
+        ...sampleDraftPath.chapters,
+        {
+          title: "Pinning & Wakers",
+          description: "Understand self-referential futures and safe pinning.",
+          steps: [
+            {
+              title: "Why Unpin and Pin exist",
+              studyBriefMarkdown:
+                "Trace self-referential stack frames across yield points in generated Future state machines.",
+              xp: 75,
+              completionMode: "quiz" as const,
+              resources: [
+                {
+                  title: "std::pin documentation",
+                  url: "https://doc.rust-lang.org/std/pin/index.html",
+                  kind: "docs",
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    };
+
+    const userEventLib = (await import("@testing-library/user-event")).default.setup({
+      delay: null,
+    });
+    render(<DraftPathPreview draftPath={multiChapterDraft} isGenerating={false} />);
+
+    // Chapter 1 open by default, Chapter 2 collapsed
+    const ch1Toggle = screen.getByRole("button", { name: /futures & polling/i });
+    const ch2Toggle = screen.getByRole("button", { name: /pinning & wakers/i });
+    expect(ch1Toggle).toHaveAttribute("aria-expanded", "true");
+    expect(ch2Toggle).toHaveAttribute("aria-expanded", "false");
+
+    // Step 1 inside Chapter 1 is compact (collapsed) by default so its Resource link is inert/hidden
+    const step1Toggle = screen.getByRole("button", { name: /the future trait and poll/i });
+    expect(step1Toggle).toHaveAttribute("aria-expanded", "false");
+    expect(
+      screen.queryByRole("link", { name: /asynchronous programming in rust/i }),
+    ).not.toBeInTheDocument();
+
+    // Expand Step 1 -> reveals Study Brief & accessible Resource link
+    await userEventLib.click(step1Toggle);
+    expect(step1Toggle).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByRole("link", { name: /asynchronous programming in rust/i })).toHaveAttribute(
+      "href",
+      "https://rust-lang.github.io/async-book/",
+    );
+
+    // Collapse Chapter 1 and expand Chapter 2
+    await userEventLib.click(ch1Toggle);
+    expect(ch1Toggle).toHaveAttribute("aria-expanded", "false");
+
+    await userEventLib.click(ch2Toggle);
+    expect(ch2Toggle).toHaveAttribute("aria-expanded", "true");
+
+    // Expand Step inside Chapter 2
+    const ch2StepToggle = screen.getByRole("button", { name: /why unpin and pin exist/i });
+    expect(ch2StepToggle).toHaveAttribute("aria-expanded", "false");
+    await userEventLib.click(ch2StepToggle);
+    expect(ch2StepToggle).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByRole("link", { name: /std::pin documentation/i })).toHaveAttribute(
+      "href",
+      "https://doc.rust-lang.org/std/pin/index.html",
+    );
+  });
+
+  it("shows quick-revision prompt chips once a Draft Path exists and keeps Generate/Start Path in a sticky action bar", async () => {
+    const intakeId = "intake-revchips-1";
+    const sentPrompts: string[] = [];
+
+    const stage2Intake = {
+      id: intakeId,
+      topic: "Rust async internals",
+      status: "in_progress" as const,
+      draftPath: null,
+      messages: [
+        {
+          id: "msg-rc-0",
+          role: "assistant" as const,
+          content: "What async runtime concepts do you want to master?",
+          orderIndex: 0,
+          createdAt: "2026-12-03T19:00:00.000Z",
+        },
+      ],
+      createdAt: "2026-12-03T19:00:00.000Z",
+      updatedAt: "2026-12-03T19:00:00.000Z",
+    };
+
+    const revisedDraft = {
+      ...sampleDraftPath,
+      title: "Hands-On Rust Async Internals",
+    };
+
+    registerAllOrigins("get", "/api/v1/intakes", async () => HttpResponse.json({ intakes: [] }));
+    registerAllOrigins("get", `/api/v1/intakes/${intakeId}`, async () =>
+      HttpResponse.json(stage2Intake),
+    );
+    registerAllOrigins("post", `/api/v1/intakes/${intakeId}/generate`, async () =>
+      HttpResponse.json({
+        intake: { ...stage2Intake, draftPath: sampleDraftPath },
+        draftPath: sampleDraftPath,
+        verificationSummary: { checked: 2, kept: 2, dropped: 0 },
+      }),
+    );
+    registerAllOrigins("post", `/api/v1/intakes/${intakeId}/messages`, async ({ request }) => {
+      const body = (await request.json()) as { content: string };
+      sentPrompts.push(body.content);
+      const updatedIntake = {
+        ...stage2Intake,
+        draftPath: revisedDraft,
+        messages: [
+          ...stage2Intake.messages,
+          {
+            id: "msg-rc-1",
+            role: "user" as const,
+            content: body.content,
+            orderIndex: 1,
+            createdAt: "2026-12-03T19:02:00.000Z",
+          },
+          {
+            id: "msg-rc-2",
+            role: "assistant" as const,
+            content: "Updated the Draft Path to include more hands-on labs.",
+            orderIndex: 2,
+            createdAt: "2026-12-03T19:02:02.000Z",
+          },
+        ],
+      };
+      const encoder = new TextEncoder();
+      const stream = new ReadableStream({
+        start(controller) {
+          controller.enqueue(
+            encoder.encode(
+              `event: chunk\ndata: ${JSON.stringify({ delta: updatedIntake.messages[2].content })}\n\n`,
+            ),
+          );
+          controller.enqueue(
+            encoder.encode(
+              `event: draft\ndata: ${JSON.stringify({
+                draftPath: revisedDraft,
+                verificationSummary: { checked: 2, kept: 2, dropped: 0 },
+              })}\n\n`,
+            ),
+          );
+          controller.enqueue(
+            encoder.encode(
+              `event: done\ndata: ${JSON.stringify({
+                message: updatedIntake.messages[2],
+                intake: updatedIntake,
+              })}\n\n`,
+            ),
+          );
+          controller.close();
+        },
+      });
+      return new HttpResponse(stream, {
+        status: 200,
+        headers: { "content-type": "text/event-stream; charset=utf-8" },
+      });
+    });
+
+    const { user } = await renderAppRoutes({
+      initialEntries: [`/new?intakeId=${intakeId}`],
+      user: learner,
+    });
+
+    await screen.findByText(/what async runtime concepts/i);
+
+    // During Clarify: no empty Draft Path column and no quick-revision chips
+    expect(screen.queryByRole("region", { name: /draft path preview/i })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /make it more hands-on/i }),
+    ).not.toBeInTheDocument();
+
+    // Clarify action bar holds Generate Draft Path (no disabled Start Path clutter)
+    const actionBar = screen.getByRole("region", { name: /intake actions/i });
+    const generateBtn = within(actionBar).getByRole("button", { name: /generate draft path/i });
+    expect(
+      within(actionBar).queryByRole("button", { name: /start path/i }),
+    ).not.toBeInTheDocument();
+
+    // Generate Draft Path -> transitions to Stage 3 Review with Refine with chat, Regenerate, and Start Path
+    await user.click(generateBtn);
+    expect(await screen.findByText("Rust Async Internals")).toBeInTheDocument();
+    const reviewActionBar = screen.getByRole("region", { name: /intake actions/i });
+    expect(within(reviewActionBar).getByRole("button", { name: /regenerate/i })).toBeEnabled();
+    expect(within(reviewActionBar).getByRole("button", { name: /start path/i })).toBeEnabled();
+
+    // Open Refine with chat sheet -> reveals quick-revision chips and composer
+    await user.click(within(reviewActionBar).getByRole("button", { name: /refine with chat/i }));
+
+    const quickRevisionChip = await screen.findByRole("button", { name: "Make it more hands-on" });
+    expect(screen.getByRole("button", { name: "Shorten to 3 Chapters" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Add a capstone Step" })).toBeInTheDocument();
+
+    // Clicking a quick-revision chip sends the refinement request via SSE
+    await user.click(quickRevisionChip);
+
+    expect(
+      await screen.findByText(/updated the draft path to include more hands-on labs/i),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Hands-On Rust Async Internals")).toBeInTheDocument();
+    expect(sentPrompts).toEqual(["Make it more hands-on"]);
+  });
+
+  it("renders a 300ms-delayed layout-matched static skeleton instead of plain loading text when resuming an Intake", async () => {
+    const intakeId = "intake-slow-1";
+    let resolveFetch: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      resolveFetch = resolve;
+    });
+
+    const slowIntake = {
+      id: intakeId,
+      topic: "Rust async internals",
+      status: "in_progress" as const,
+      draftPath: null,
+      messages: [
+        {
+          id: "msg-slow-0",
+          role: "assistant" as const,
+          content: "Welcome back to your Rust async Intake.",
+          orderIndex: 0,
+          createdAt: "2026-12-03T19:00:00.000Z",
+        },
+      ],
+      createdAt: "2026-12-03T19:00:00.000Z",
+      updatedAt: "2026-12-03T19:00:00.000Z",
+    };
+
+    registerAllOrigins("get", "/api/v1/intakes", async () => HttpResponse.json({ intakes: [] }));
+    registerAllOrigins("get", `/api/v1/intakes/${intakeId}`, async () => {
+      await gate;
+      return HttpResponse.json(slowIntake);
+    });
+
+    const { container } = await renderAppRoutes({
+      initialEntries: [`/new?intakeId=${intakeId}`],
+      user: learner,
+    });
+
+    // Under 300ms: no plain loading text and no premature skeleton flicker
+    expect(screen.queryByText(/loading intake…/i)).not.toBeInTheDocument();
+    expect(container.querySelector('[data-slot="skeleton-region"]')).toBeNull();
+
+    // After 300ms while still pending: layout-matched static skeleton renders
+    const skeletonStatus = await screen.findByText("Loading Intake", {}, { timeout: 1000 });
+    const region = skeletonStatus.closest('[data-slot="skeleton-region"]');
+    expect(region).not.toBeNull();
+    expect(region).toHaveAttribute("aria-busy", "true");
+    expect(container.querySelectorAll('[data-slot="skeleton-bar"]').length).toBeGreaterThan(0);
+
+    // Resolving swaps skeleton for actual resumed Intake
+    resolveFetch();
+    expect(await screen.findByText("Welcome back to your Rust async Intake.")).toBeInTheDocument();
+    expect(container.querySelector('[data-slot="skeleton-region"]')).toBeNull();
+  });
+
+  it("clears stale Intake A on direct ?intakeId=A -> ?intakeId=B navigation, shows 404 errors, and targets Intake B on valid switch", async () => {
+    const intakeA = {
+      id: "intake-a",
+      topic: "Rust Async",
+      status: "in_progress" as const,
+      messages: [
+        {
+          id: "m-a1",
+          role: "assistant" as const,
+          content: "Tell me about your Rust Async goals.",
+          orderIndex: 0,
+          createdAt: "2026-12-01T10:00:00.000Z",
+        },
+      ],
+      draftPath: null,
+      startedPathId: null,
+      createdAt: "2026-12-01T10:00:00.000Z",
+      updatedAt: "2026-12-01T10:00:00.000Z",
+    };
+
+    const intakeC = {
+      id: "intake-c",
+      topic: "PostgreSQL Internals",
+      status: "in_progress" as const,
+      messages: [
+        {
+          id: "m-c1",
+          role: "assistant" as const,
+          content: "What PostgreSQL workloads do you run?",
+          orderIndex: 0,
+          createdAt: "2026-12-02T10:00:00.000Z",
+        },
+      ],
+      draftPath: null,
+      startedPathId: null,
+      createdAt: "2026-12-02T10:00:00.000Z",
+      updatedAt: "2026-12-02T10:00:00.000Z",
+    };
+
+    let releaseIntakeC: () => void = () => {};
+    const gateC = new Promise<void>((resolve) => {
+      releaseIntakeC = resolve;
+    });
+    const postedIntakeIds: string[] = [];
+
+    registerAllOrigins("get", "/api/v1/intakes", async () => HttpResponse.json({ intakes: [] }));
+    registerAllOrigins("get", "/api/v1/intakes/intake-a", async () => HttpResponse.json(intakeA));
+    registerAllOrigins("get", "/api/v1/intakes/intake-missing", async () =>
+      honoErrorResponse(404, "NOT_FOUND", "Intake not found"),
+    );
+    registerAllOrigins("get", "/api/v1/intakes/intake-c", async () => {
+      await gateC;
+      return HttpResponse.json(intakeC);
+    });
+    registerAllOrigins("post", "/api/v1/intakes/:intakeId/messages", async ({ params }) => {
+      const targetId = String(params.intakeId);
+      postedIntakeIds.push(targetId);
+      const encoder = new TextEncoder();
+      const updated = {
+        ...intakeC,
+        messages: [
+          ...intakeC.messages,
+          {
+            id: "m-c2",
+            role: "user" as const,
+            content: "OLTP analytics",
+            orderIndex: 1,
+            createdAt: "2026-12-02T10:01:00.000Z",
+          },
+          {
+            id: "m-c3",
+            role: "assistant" as const,
+            content: "Got it—focusing on OLTP query plans.",
+            orderIndex: 2,
+            createdAt: "2026-12-02T10:01:02.000Z",
+          },
+        ],
+      };
+      const stream = new ReadableStream({
+        start(controller) {
+          controller.enqueue(
+            encoder.encode(
+              `event: done\ndata: ${JSON.stringify({ message: updated.messages[2], intake: updated })}\n\n`,
+            ),
+          );
+          controller.close();
+        },
+      });
+      return new HttpResponse(stream, {
+        status: 200,
+        headers: { "content-type": "text/event-stream; charset=utf-8" },
+      });
+    });
+
+    const { router, user } = await renderAppRoutes({
+      initialEntries: ["/new?intakeId=intake-a"],
+      user: learner,
+    });
+
+    expect(await screen.findByRole("heading", { name: "Intake: Rust Async" })).toBeInTheDocument();
+
+    // Direct switch A -> 404 B immediately clears Intake A and shows the error state
+    await act(async () => {
+      await router.navigate({ to: "/new", search: { intakeId: "intake-missing" } });
+    });
+
+    expect(
+      await screen.findByRole("heading", { name: /could not load intake/i }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Intake: Rust Async" })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/your reply/i)).not.toBeInTheDocument();
+
+    // Switch back to A, then directly to slow-loading C -> clears A, shows delayed skeleton, then loads C
+    await act(async () => {
+      await router.navigate({ to: "/new", search: { intakeId: "intake-a" } });
+    });
+    expect(await screen.findByRole("heading", { name: "Intake: Rust Async" })).toBeInTheDocument();
+
+    await act(async () => {
+      await router.navigate({ to: "/new", search: { intakeId: "intake-c" } });
+    });
+    expect(screen.queryByRole("heading", { name: "Intake: Rust Async" })).not.toBeInTheDocument();
+    expect(await screen.findByText("Loading Intake", {}, { timeout: 1000 })).toBeInTheDocument();
+
+    releaseIntakeC();
+    expect(
+      await screen.findByRole("heading", { name: "Intake: PostgreSQL Internals" }),
+    ).toBeInTheDocument();
+
+    const replyBox = screen.getByLabelText(/your reply/i);
+    await user.type(replyBox, "OLTP analytics");
+    await user.click(screen.getByRole("button", { name: /^Send$/i }));
+
+    expect(await screen.findByText("Got it—focusing on OLTP query plans.")).toBeInTheDocument();
+    expect(postedIntakeIds).toEqual(["intake-c"]);
+  });
+
+  it("shows an animated 3-dot thinking indicator while streaming and a dedicated animated loading view while generating the Draft Path", async () => {
+    const intakeId = "intake-loaders-1";
+    let releaseStream: () => void = () => {};
+    const streamGate = new Promise<void>((resolve) => {
+      releaseStream = resolve;
+    });
+    let releaseGenerate: () => void = () => {};
+    const generateGate = new Promise<void>((resolve) => {
+      releaseGenerate = resolve;
+    });
+
+    const baseIntake = {
+      id: intakeId,
+      topic: "I want to improve my japanese",
+      status: "in_progress" as const,
+      draftPath: null,
+      messages: [
+        {
+          id: "msg-l-0",
+          role: "assistant" as const,
+          content:
+            "Got it—let's build a Path to help you improve your Japanese. Where are you starting from right now?",
+          orderIndex: 0,
+          createdAt: "2026-12-03T19:00:00.000Z",
+        },
+      ],
+      createdAt: "2026-12-03T19:00:00.000Z",
+      updatedAt: "2026-12-03T19:00:00.000Z",
+    };
+
+    registerAllOrigins("get", "/api/v1/intakes", async () => HttpResponse.json({ intakes: [] }));
+    registerAllOrigins("get", `/api/v1/intakes/${intakeId}`, async () =>
+      HttpResponse.json(baseIntake),
+    );
+    registerAllOrigins("post", `/api/v1/intakes/${intakeId}/messages`, async () => {
+      const encoder = new TextEncoder();
+      const updatedIntake = {
+        ...baseIntake,
+        messages: [
+          ...baseIntake.messages,
+          {
+            id: "msg-l-1",
+            role: "user" as const,
+            content: "Around JLPT N4 level.",
+            orderIndex: 1,
+            createdAt: "2026-12-03T19:01:00.000Z",
+          },
+          {
+            id: "msg-l-2",
+            role: "assistant" as const,
+            content: "Great—what concrete outcome do you want to reach?",
+            orderIndex: 2,
+            createdAt: "2026-12-03T19:01:02.000Z",
+          },
+        ],
+      };
+      const stream = new ReadableStream<Uint8Array>({
+        async start(controller) {
+          await streamGate;
+          controller.enqueue(
+            encoder.encode(
+              `event: chunk\ndata: ${JSON.stringify({ delta: updatedIntake.messages[2].content })}\n\n`,
+            ),
+          );
+          controller.enqueue(
+            encoder.encode(
+              `event: done\ndata: ${JSON.stringify({
+                message: updatedIntake.messages[2],
+                intake: updatedIntake,
+              })}\n\n`,
+            ),
+          );
+          controller.close();
+        },
+      });
+      return new HttpResponse(stream, {
+        status: 200,
+        headers: { "content-type": "text/event-stream; charset=utf-8" },
+      });
+    });
+
+    registerAllOrigins("post", `/api/v1/intakes/${intakeId}/generate`, async () => {
+      await generateGate;
+      return HttpResponse.json({
+        intake: { ...baseIntake, draftPath: sampleDraftPath },
+        draftPath: sampleDraftPath,
+        verificationSummary: { checked: 2, kept: 2, dropped: 0 },
+      });
+    });
+
+    const { container, user } = await renderAppRoutes({
+      initialEntries: [`/new?intakeId=${intakeId}`],
+      user: learner,
+    });
+
+    // Bounded clarify chat container with no empty Draft Path column
+    expect(await screen.findByText(/help you improve your japanese/i)).toBeInTheDocument();
+    expect(container.querySelector('[data-slot="clarify-chat-container"]')).not.toBeNull();
+    expect(screen.queryByRole("region", { name: /draft path preview/i })).not.toBeInTheDocument();
+
+    // Send via Enter in composer -> shows animated 3-dot thinking indicator (no static "Thinking…")
+    const replyBox = screen.getByLabelText(/your reply/i);
+    await user.type(replyBox, "Around JLPT N4 level.{Enter}");
+
+    await waitFor(() => {
+      expect(container.querySelector('[data-slot="intake-thinking-indicator"]')).not.toBeNull();
+    });
+    expect(screen.queryByText("Thinking…")).not.toBeInTheDocument();
+
+    releaseStream();
+    expect(
+      await screen.findByText("Great—what concrete outcome do you want to reach?"),
+    ).toBeInTheDocument();
+    expect(container.querySelector('[data-slot="intake-thinking-indicator"]')).toBeNull();
+
+    // Click Generate Draft Path -> dedicated centered animated loading card appears (no skeleton) until resolved
+    await user.click(screen.getByRole("button", { name: /generate draft path/i }));
+    await waitFor(() => {
+      expect(container.querySelector('[data-slot="draft-path-generating"]')).not.toBeNull();
+    });
+    const generatingSection = container.querySelector(
+      '[data-slot="draft-path-generating"]',
+    ) as HTMLElement;
+    expect(generatingSection).toHaveClass("flex", "flex-1", "items-center", "justify-center");
+    expect(generatingSection.querySelectorAll('[data-slot="skeleton-bar"]')).toHaveLength(0);
+    expect(screen.getByText(/building your draft path/i)).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "Turning your Intake conversation into ordered Chapters, Study Briefs, and verified Resources.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/this usually takes 10–20 seconds/i)).toBeInTheDocument();
+    expect(
+      within(generatingSection).getByText(DRAFT_GENERATING_STEPS[0].label, { selector: "li span" }),
+    ).toBeInTheDocument();
+
+    releaseGenerate();
+    expect(await screen.findByText("Rust Async Internals")).toBeInTheDocument();
+    expect(container.querySelector('[data-slot="draft-path-generating"]')).toBeNull();
+  });
+});
+
+describe("DraftPathGeneratingView realistic progression", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("centers the loading card without skeleton bars, paces steps for real Gemini latency, and cleans up timers on unmount", () => {
+    vi.useFakeTimers();
+
+    const { container, unmount } = render(<DraftPathGeneratingView />);
+    const section = container.querySelector('[data-slot="draft-path-generating"]') as HTMLElement;
+    const card = container.querySelector('[data-slot="draft-path-generating-card"]') as HTMLElement;
+    const elapsed = container.querySelector('[data-slot="draft-path-elapsed"]') as HTMLElement;
+
+    expect(section).toHaveClass("flex", "flex-1", "items-center", "justify-center");
+    expect(card).toHaveClass("border-rule", "bg-paper-2", "rounded-md", "border");
+    expect(section.querySelectorAll('[data-slot="skeleton-bar"]')).toHaveLength(0);
+    expect(elapsed).toHaveTextContent("0s");
+
+    const getStates = () =>
+      Array.from(section.querySelectorAll("ol > li")).map((li) =>
+        li.getAttribute("data-step-state"),
+      );
+
+    // 0s: Step 1 active
+    expect(getStates()).toEqual(["current", "pending", "pending"]);
+
+    // 4s: still on Step 1 (does not rush through in 1-2s)
+    act(() => {
+      vi.advanceTimersByTime(4000);
+    });
+    expect(getStates()).toEqual(["current", "pending", "pending"]);
+    expect(elapsed).toHaveTextContent("4s");
+
+    // 4.5s: advances to Step 2 ("Structuring Chapters & Study Briefs")
+    act(() => {
+      vi.advanceTimersByTime(500);
+    });
+    expect(getStates()).toEqual(["complete", "current", "pending"]);
+
+    // 14s: still on Step 2 during Gemini generation
+    act(() => {
+      vi.advanceTimersByTime(9500);
+    });
+    expect(getStates()).toEqual(["complete", "current", "pending"]);
+    expect(elapsed).toHaveTextContent("14s");
+
+    // 14.5s: advances to Step 3 ("Verifying Resource links & finalizing Draft Path")
+    act(() => {
+      vi.advanceTimersByTime(500);
+    });
+    expect(getStates()).toEqual(["complete", "complete", "current"]);
+
+    // 30s: Step 3 stays active until the actual request resolves (never prematurely checked off)
+    act(() => {
+      vi.advanceTimersByTime(15500);
+    });
+    expect(getStates()).toEqual(["complete", "complete", "current"]);
+    expect(elapsed).toHaveTextContent("30s");
+
+    // Unmount cleans up all scheduled timers
+    unmount();
+    expect(vi.getTimerCount()).toBe(0);
   });
 });

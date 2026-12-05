@@ -1030,4 +1030,69 @@ describe("intakes and AI Quotas API", () => {
       await t.cleanup();
     }
   });
+
+  it("crafts a natural first Kora message for goal sentences and incorporates Step 1 options without redundant questions", async () => {
+    const t = await createTestApp();
+    try {
+      const alice = await t.seedUser({ email: "alice-natural-intake@example.com" });
+
+      // 1. Natural goal sentence without options: should NOT splice raw sentence verbatim
+      const plainRes = await t.app.request("/api/v1/intakes", {
+        method: "POST",
+        headers: { ...alice.cookieHeaders, "content-type": "application/json" },
+        body: JSON.stringify({ topic: "I want to improve my japanese" }),
+      });
+      expect(plainRes.status).toBe(201);
+      const plainIntake = await plainRes.json() as {
+        messages: Array<{ role: string; content: string }>;
+      };
+      const plainFirst = plainIntake.messages[0]?.content ?? "";
+      expect(plainFirst).toContain("Japanese");
+      expect(plainFirst).not.toContain("your I want to improve my japanese");
+      expect(plainFirst).not.toContain("with I want to improve my japanese");
+
+      // 2. Natural goal sentence WITH Step 1 options: immediately tailors opening and skips redundant experience question
+      const ctxRes = await t.app.request("/api/v1/intakes", {
+        method: "POST",
+        headers: { ...alice.cookieHeaders, "content-type": "application/json" },
+        body: JSON.stringify({
+          topic: "I want to improve my japanese",
+          experience: "Intermediate",
+          pace: "5–8h",
+          focus: "Hands-on",
+        }),
+      });
+      expect(ctxRes.status).toBe(201);
+      const ctxIntake = await ctxRes.json() as {
+        id: string;
+        messages: Array<{ role: string; content: string }>;
+      };
+      const ctxFirst = ctxIntake.messages[0]?.content ?? "";
+      expect(ctxFirst).toContain("Japanese");
+      expect(ctxFirst).toContain("Intermediate experience");
+      expect(ctxFirst).toContain("5–8h per week");
+      expect(ctxFirst).toContain("Hands-on focus");
+      expect(ctxFirst).not.toMatch(/current background|experience level|starting from right now/i);
+      expect(ctxFirst).toMatch(/concrete outcome|milestone/i);
+
+      // 3. Answering the outcome question skips already-answered pace & focus
+      const msgRes = await t.app.request(`/api/v1/intakes/${ctxIntake.id}/messages`, {
+        method: "POST",
+        headers: { ...alice.cookieHeaders, "content-type": "application/json" },
+        body: JSON.stringify({ content: "I want to pass JLPT N3 and hold everyday conversations." }),
+      });
+      expect(msgRes.status).toBe(200);
+      const sseText = await msgRes.text();
+      const events = parseSseBody(sseText);
+      const replyText = events
+        .filter(e => e.event === "chunk")
+        .map(e => (e.data as { delta: string }).delta)
+        .join("");
+      expect(replyText).not.toMatch(/how many hours per week/i);
+      expect(replyText).toMatch(/resource styles/i);
+    }
+    finally {
+      await t.cleanup();
+    }
+  });
 });

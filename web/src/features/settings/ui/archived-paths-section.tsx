@@ -5,14 +5,34 @@ import {
   useUnarchivePath,
 } from "@/features/settings/api/archived-paths";
 import { decodeApiError } from "@/shared/api/contracts";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/shared/ui/alert-dialog";
 import { Button } from "@/shared/ui/button";
+import { SkeletonBar, SkeletonRegion, useDelayedPending } from "@/shared/ui/skeleton";
+
+const ARCHIVED_SKELETON_ROWS = [
+  { id: "row-1", titleWidth: "w-44", metaWidth: "w-28" },
+  { id: "row-2", titleWidth: "w-36", metaWidth: "w-24" },
+] as const;
 
 export function ArchivedPathsSection() {
   const archivedQuery = useArchivedPaths();
+  const showSkeleton = useDelayedPending(archivedQuery.isPending);
   const unarchivePath = useUnarchivePath();
   const deletePath = useDeleteArchivedPath();
 
-  const [confirmingDeleteId, setConfirmingDeleteId] = React.useState<string | null>(null);
+  const [pendingDeletePath, setPendingDeletePath] = React.useState<{
+    id: string;
+    title: string;
+  } | null>(null);
   const [busyPathId, setBusyPathId] = React.useState<string | null>(null);
   const [notice, setNotice] = React.useState<string | null>(null);
   const [errorMessage, setErrorMessage] = React.useState<string | null>(null);
@@ -22,7 +42,7 @@ export function ArchivedPathsSection() {
   async function handleUnarchive(pathId: string, title: string) {
     setNotice(null);
     setErrorMessage(null);
-    setConfirmingDeleteId(null);
+    setPendingDeletePath(null);
     setBusyPathId(pathId);
 
     try {
@@ -43,10 +63,11 @@ export function ArchivedPathsSection() {
 
     try {
       await deletePath.mutateAsync(pathId);
-      setConfirmingDeleteId(null);
+      setPendingDeletePath(null);
       setNotice(`“${title}” permanently deleted.`);
     } catch (err) {
       const decoded = decodeApiError(err);
+      setPendingDeletePath(null);
       setErrorMessage(decoded.message || "Could not delete Path.");
     } finally {
       setBusyPathId(null);
@@ -89,14 +110,31 @@ export function ArchivedPathsSection() {
           </Button>
         </div>
       ) : archivedQuery.isPending ? (
-        <p className="text-pencil mt-4 text-sm">Loading archived Paths…</p>
+        showSkeleton ? (
+          <SkeletonRegion
+            className="border-rule divide-rule mt-4 divide-y border-y"
+            label="Loading archived Paths…"
+          >
+            {ARCHIVED_SKELETON_ROWS.map((row) => (
+              <div className="flex flex-wrap items-center justify-between gap-3 py-3" key={row.id}>
+                <div className="space-y-2">
+                  <SkeletonBar className={`h-4 ${row.titleWidth}`} />
+                  <SkeletonBar className={`h-3 ${row.metaWidth}`} />
+                </div>
+                <div className="flex items-center gap-2">
+                  <SkeletonBar className="h-9 w-24 rounded-md" />
+                  <SkeletonBar className="h-9 w-16 rounded-md" />
+                </div>
+              </div>
+            ))}
+          </SkeletonRegion>
+        ) : null
       ) : archivedPaths.length === 0 ? (
         <p className="text-pencil mt-4 text-sm">No archived Paths.</p>
       ) : (
         <ul className="border-rule divide-rule mt-4 list-none divide-y border-y p-0">
           {archivedPaths.map((item) => {
             const isBusy = busyPathId === item.id;
-            const isConfirmingDelete = confirmingDeleteId === item.id;
 
             return (
               <li key={item.id} className="py-3">
@@ -129,7 +167,7 @@ export function ArchivedPathsSection() {
                       onClick={() => {
                         setNotice(null);
                         setErrorMessage(null);
-                        setConfirmingDeleteId(isConfirmingDelete ? null : item.id);
+                        setPendingDeletePath({ id: item.id, title: item.title });
                       }}
                       type="button"
                       variant="text"
@@ -138,51 +176,48 @@ export function ArchivedPathsSection() {
                     </Button>
                   </div>
                 </div>
-
-                {isConfirmingDelete ? (
-                  <section
-                    aria-label={`Confirm deletion of ${item.title}`}
-                    className="bg-alarm-wash border-alarm/30 mt-3 rounded-md border px-3 py-3"
-                  >
-                    <p className="text-ink text-sm font-medium">
-                      Delete “{item.title}” permanently?
-                    </p>
-                    <p className="text-graphite mt-1 text-sm text-pretty">
-                      Deleting permanently removes this Path, its Chapters, Steps, Resources,
-                      Completions, and earned XP, and recalculates your global XP and Streak. This
-                      cannot be undone.
-                    </p>
-                    <div className="mt-3 flex flex-wrap items-center gap-2">
-                      <Button
-                        busy={isBusy && deletePath.isPending}
-                        className="border-alarm text-alarm hover:bg-paper"
-                        disabled={busyPathId !== null}
-                        onClick={() => {
-                          void handleConfirmDelete(item.id, item.title);
-                        }}
-                        type="button"
-                        variant="line"
-                      >
-                        Delete permanently
-                      </Button>
-                      <Button
-                        disabled={busyPathId !== null}
-                        onClick={() => {
-                          setConfirmingDeleteId(null);
-                        }}
-                        type="button"
-                        variant="text"
-                      >
-                        Cancel
-                      </Button>
-                    </div>
-                  </section>
-                ) : null}
               </li>
             );
           })}
         </ul>
       )}
+
+      <AlertDialog
+        onOpenChange={(open) => {
+          if (!open && !deletePath.isPending) {
+            setPendingDeletePath(null);
+          }
+        }}
+        open={pendingDeletePath !== null}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              Delete “{pendingDeletePath?.title ?? ""}” permanently?
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              Deleting permanently removes this Path, its Chapters, Steps, Resources, Completions,
+              and earned XP, and recalculates your global XP and Streak. This cannot be undone.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={busyPathId !== null}>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              aria-busy={deletePath.isPending || undefined}
+              disabled={busyPathId !== null}
+              onClick={(event) => {
+                event.preventDefault();
+                if (pendingDeletePath) {
+                  void handleConfirmDelete(pendingDeletePath.id, pendingDeletePath.title);
+                }
+              }}
+              tone="alarm"
+            >
+              Delete permanently
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </section>
   );
 }

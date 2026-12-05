@@ -73,7 +73,7 @@
         }
       },
       "nursery": {
-        "useTailwindSortedClasses": "warn"
+        "useTailwindSortedClasses": "off"
       }
     }
   },

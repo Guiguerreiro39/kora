@@ -1,3 +1,4 @@
+import { m } from "motion/react";
 import * as React from "react";
 import {
   NOTE_AUTOSAVE_DEBOUNCE_MS,
@@ -5,28 +6,48 @@ import {
   useStepNoteAutosave,
 } from "@/features/progress/model/step-note-autosave";
 import { useGetApiV1StepsStepIdNote } from "@/shared/api/generated/endpoints";
+import { cn } from "@/shared/lib/utils";
 import { Button } from "@/shared/ui/button";
+import { Spinner } from "@/shared/ui/loader";
 import { MarkdownContent } from "@/shared/ui/markdown-content";
+import {
+  DEFAULT_SKELETON_DELAY_MS,
+  SkeletonBar,
+  SkeletonRegion,
+  useDelayedPending,
+} from "@/shared/ui/skeleton";
 
 type NoteMode = "write" | "preview";
+
+const KORA_EASE_OUT = [0.22, 1, 0.36, 1] as const;
 
 export interface StepNoteSectionProps {
   pathId: string;
   stepId: string;
   /** Idle time before a draft is saved; exposed so tests can run quickly. */
   debounceMs?: number;
+  /** Rail layout omits the top divider used when stacked inline below Resources. */
+  variant?: "inline" | "rail";
+  /** Optional ref populated with an imperative flush function for pre-navigation saves. */
+  flushRef?: React.MutableRefObject<(() => void) | null>;
 }
 
 export function StepNoteSection({
   pathId,
   stepId,
   debounceMs = NOTE_AUTOSAVE_DEBOUNCE_MS,
+  variant = "inline",
+  flushRef,
 }: StepNoteSectionProps) {
   const headingId = React.useId();
   const { data, isError, isPending, refetch } = useGetApiV1StepsStepIdNote(stepId);
+  const showSkeleton = useDelayedPending(isPending, DEFAULT_SKELETON_DELAY_MS);
 
   return (
-    <section aria-labelledby={headingId} className="border-rule mt-8 border-t pt-5">
+    <section
+      aria-labelledby={headingId}
+      className={cn(variant === "inline" && "border-rule mt-8 border-t pt-5")}
+    >
       <h2 className="text-ink text-base font-semibold tracking-[-0.01em]" id={headingId}>
         Notes
       </h2>
@@ -46,14 +67,24 @@ export function StepNoteSection({
           </Button>
         </div>
       ) : isPending ? (
-        <div aria-busy="true" className="bg-rule mt-3 h-24 w-full rounded-[2px]" />
+        showSkeleton ? (
+          <SkeletonRegion className="mt-3 space-y-3" label="Loading Note…">
+            <div className="flex items-center gap-4">
+              <SkeletonBar className="h-4 w-12" />
+              <SkeletonBar className="h-4 w-14" />
+            </div>
+            <SkeletonBar className={cn("w-full", variant === "rail" ? "h-48" : "h-32")} />
+          </SkeletonRegion>
+        ) : null
       ) : (
         <StepNoteEditor
           debounceMs={debounceMs}
+          flushRef={flushRef}
           initialContent={data.note?.contentMarkdown ?? ""}
           key={stepId}
           pathId={pathId}
           stepId={stepId}
+          variant={variant}
         />
       )}
     </section>
@@ -65,23 +96,46 @@ interface StepNoteEditorProps {
   stepId: string;
   initialContent: string;
   debounceMs: number;
+  variant: "inline" | "rail";
+  flushRef?: React.MutableRefObject<(() => void) | null>;
 }
 
-function StepNoteEditor({ pathId, stepId, initialContent, debounceMs }: StepNoteEditorProps) {
+function StepNoteEditor({
+  pathId,
+  stepId,
+  initialContent,
+  debounceMs,
+  variant,
+  flushRef,
+}: StepNoteEditorProps) {
+  const switcherId = React.useId();
   const [mode, setMode] = React.useState<NoteMode>("write");
-  const { draft, setDraft, status, retry } = useStepNoteAutosave({
+  const { draft, setDraft, status, retry, flush } = useStepNoteAutosave({
     pathId,
     stepId,
     initialContent,
     debounceMs,
   });
 
+  React.useEffect(() => {
+    if (!flushRef) {
+      return;
+    }
+    flushRef.current = flush;
+    return () => {
+      if (flushRef.current === flush) {
+        flushRef.current = null;
+      }
+    };
+  }, [flush, flushRef]);
+
   return (
     <div className="mt-3 space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-1">
+      <div className="border-rule flex flex-wrap items-center justify-between gap-3 border-b">
+        <div className="-mb-px flex items-center gap-4">
           <ModeButton
             active={mode === "write"}
+            layoutId={`step-note-mode-${switcherId}`}
             onSelect={() => {
               setMode("write");
             }}
@@ -90,6 +144,7 @@ function StepNoteEditor({ pathId, stepId, initialContent, debounceMs }: StepNote
           </ModeButton>
           <ModeButton
             active={mode === "preview"}
+            layoutId={`step-note-mode-${switcherId}`}
             onSelect={() => {
               setMode("preview");
             }}
@@ -97,13 +152,18 @@ function StepNoteEditor({ pathId, stepId, initialContent, debounceMs }: StepNote
             Preview
           </ModeButton>
         </div>
-        <NoteSaveIndicator onRetry={retry} status={status} />
+        <div className="pb-1.5">
+          <NoteSaveIndicator onRetry={retry} status={status} />
+        </div>
       </div>
 
       {mode === "write" ? (
         <textarea
           aria-label="Note"
-          className="border-rule-strong bg-paper text-ink placeholder:text-pencil min-h-32 w-full resize-y rounded-md border px-3 py-2 text-[16px] leading-6 transition-colors"
+          className={cn(
+            "border-rule-strong bg-paper text-ink placeholder:text-pencil w-full resize-y rounded-md border px-3 py-2 text-[16px] leading-6 transition-colors md:text-base",
+            variant === "rail" ? "wide:min-h-64 min-h-40" : "min-h-32",
+          )}
           onChange={(event) => {
             setDraft(event.target.value);
           }}
@@ -111,7 +171,12 @@ function StepNoteEditor({ pathId, stepId, initialContent, debounceMs }: StepNote
           value={draft}
         />
       ) : (
-        <div className="border-rule min-h-32 rounded-md border px-3 py-2">
+        <div
+          className={cn(
+            "border-rule bg-paper-2 [&_code]:bg-paper [&_pre]:bg-paper rounded-md border px-4 py-3",
+            variant === "rail" ? "wide:min-h-64 min-h-40" : "min-h-32",
+          )}
+        >
           {draft.trim().length > 0 ? (
             <MarkdownContent content={draft} />
           ) : (
@@ -125,21 +190,32 @@ function StepNoteEditor({ pathId, stepId, initialContent, debounceMs }: StepNote
 
 interface ModeButtonProps {
   active: boolean;
+  layoutId: string;
   onSelect: () => void;
   children: React.ReactNode;
 }
 
-function ModeButton({ active, onSelect, children }: ModeButtonProps) {
+function ModeButton({ active, layoutId, onSelect, children }: ModeButtonProps) {
   return (
-    <Button
+    <button
       aria-pressed={active}
-      className={active ? "bg-paper-2 text-ink" : undefined}
+      className={cn(
+        "relative inline-flex min-h-[var(--hit)] cursor-pointer items-center border-0 bg-transparent pb-2 text-sm font-medium transition-colors duration-[var(--t-press)] ease-out motion-reduce:transition-none md:min-h-[32px]",
+        active ? "text-ink" : "text-graphite hover:text-ink",
+      )}
       onClick={onSelect}
       type="button"
-      variant="text"
     >
-      {children}
-    </Button>
+      <span>{children}</span>
+      {active ? (
+        <m.span
+          aria-hidden="true"
+          className="border-accent pointer-events-none absolute inset-x-0 bottom-0 h-0 border-b-2"
+          layoutId={layoutId}
+          transition={{ duration: 0.2, ease: KORA_EASE_OUT }}
+        />
+      ) : null}
+    </button>
   );
 }
 
@@ -161,8 +237,15 @@ function NoteSaveIndicator({ status, onRetry }: NoteSaveIndicatorProps) {
   }
 
   return (
-    <p aria-live="polite" className="text-pencil text-sm">
-      {status === "saving" ? "Saving…" : status === "saved" ? "Saved" : null}
+    <p aria-live="polite" className="text-pencil inline-flex items-center gap-1.5 text-sm">
+      {status === "saving" ? (
+        <>
+          <Spinner data-slot="saving-spinner" size="sm" tone="accent" />
+          <span>Saving…</span>
+        </>
+      ) : status === "saved" ? (
+        "Saved"
+      ) : null}
     </p>
   );
 }

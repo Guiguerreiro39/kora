@@ -1,11 +1,32 @@
-import { act, renderHook } from "@testing-library/react";
+import { QueryClientProvider } from "@tanstack/react-query";
+import { act, fireEvent, render, renderHook, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   SessionFeedbackProvider,
   useSessionFeedback,
 } from "@/features/progress/model/session-feedback";
+import { CompletionHud } from "@/features/progress/ui/completion-hud";
+import { createTestQueryClient } from "@/test/render";
 
 const PATH_ID = "path-appsec";
+
+function NotifyTrigger({ onUndo, onCommit }: { onUndo: () => void; onCommit: () => void }) {
+  const { notify } = useSessionFeedback();
+  return (
+    <button
+      onClick={() => {
+        notify({
+          message: "Resource removed",
+          onUndo,
+          onCommit,
+        });
+      }}
+      type="button"
+    >
+      Remove
+    </button>
+  );
+}
 
 function setup() {
   return renderHook(() => useSessionFeedback(), { wrapper: SessionFeedbackProvider });
@@ -252,6 +273,131 @@ describe("session feedback", () => {
       close(result);
 
       expect(result.current.unlockedBadgeIds).toEqual([]);
+    });
+  });
+
+  describe("generalized notices (notify)", () => {
+    it("shows a transient confirmation notice without Undo", () => {
+      const { result } = setup();
+
+      act(() => {
+        result.current.notify({ message: "Timezone saved" });
+      });
+
+      expect(result.current.hud).toMatchObject({
+        message: "Timezone saved",
+      });
+      expect(result.current.hud?.undo).toBeUndefined();
+    });
+
+    it("supports reversible notice with custom onUndo that skips onCommit", () => {
+      const onUndo = vi.fn();
+      const onCommit = vi.fn();
+      const { result } = setup();
+
+      act(() => {
+        result.current.notify({
+          message: "Resource removed",
+          onUndo,
+          onCommit,
+        });
+      });
+
+      expect(result.current.hud?.message).toBe("Resource removed");
+      expect(result.current.hud?.undo?.action).toBe("custom");
+
+      act(() => {
+        result.current.undoHud();
+      });
+
+      expect(onUndo).toHaveBeenCalledTimes(1);
+      expect(onCommit).not.toHaveBeenCalled();
+      expect(result.current.hud).toBeNull();
+    });
+
+    it("fires onCommit once when dismissed without Undo", () => {
+      const onUndo = vi.fn();
+      const onCommit = vi.fn();
+      const { result } = setup();
+
+      act(() => {
+        result.current.notify({
+          message: "Resource removed",
+          onUndo,
+          onCommit,
+        });
+      });
+
+      act(() => {
+        result.current.dismissHud();
+      });
+
+      expect(onCommit).toHaveBeenCalledTimes(1);
+      expect(onUndo).not.toHaveBeenCalled();
+      expect(result.current.hud).toBeNull();
+
+      // Calling dismissHud again is a no-op
+      act(() => {
+        result.current.dismissHud();
+      });
+      expect(onCommit).toHaveBeenCalledTimes(1);
+    });
+
+    it("flushes pending onCommit when replaced by another notice or on unmount", () => {
+      const firstCommit = vi.fn();
+      const secondCommit = vi.fn();
+      const { result, unmount } = setup();
+
+      act(() => {
+        result.current.notify({
+          message: "Resource 1 removed",
+          onUndo: vi.fn(),
+          onCommit: firstCommit,
+        });
+      });
+
+      act(() => {
+        result.current.notify({
+          message: "Resource 2 removed",
+          onUndo: vi.fn(),
+          onCommit: secondCommit,
+        });
+      });
+
+      expect(firstCommit).toHaveBeenCalledTimes(1);
+      expect(secondCommit).not.toHaveBeenCalled();
+
+      unmount();
+      expect(secondCommit).toHaveBeenCalledTimes(1);
+    });
+
+    it("wires custom Undo and 5s commit expiry through CompletionHud", () => {
+      const onUndo = vi.fn();
+      const onCommit = vi.fn();
+      const queryClient = createTestQueryClient();
+
+      render(
+        <QueryClientProvider client={queryClient}>
+          <SessionFeedbackProvider>
+            <NotifyTrigger onCommit={onCommit} onUndo={onUndo} />
+            <CompletionHud />
+          </SessionFeedbackProvider>
+        </QueryClientProvider>,
+      );
+
+      fireEvent.click(screen.getByRole("button", { name: "Remove" }));
+      expect(screen.getByRole("status")).toHaveTextContent("Resource removed");
+      fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+      expect(onUndo).toHaveBeenCalledTimes(1);
+      expect(onCommit).not.toHaveBeenCalled();
+      expect(screen.queryByRole("status")).not.toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole("button", { name: "Remove" }));
+      act(() => {
+        vi.advanceTimersByTime(5000);
+      });
+      expect(onCommit).toHaveBeenCalledTimes(1);
+      expect(screen.queryByRole("status")).not.toBeInTheDocument();
     });
   });
 });

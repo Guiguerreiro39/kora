@@ -1202,10 +1202,19 @@ export const GetApiV1Intakes422Response = S.Struct({
 
 export const postApiV1IntakesBodyTopicMax = 300;
 
+export const postApiV1IntakesBodyExperienceMax = 100;
+
+export const postApiV1IntakesBodyPaceMax = 100;
+
+export const postApiV1IntakesBodyFocusMax = 100;
+
 
 
 export const PostApiV1IntakesBody = S.Struct({
-  "topic": S.optional(S.String.pipe(S.maxLength(postApiV1IntakesBodyTopicMax)))
+  "topic": S.optional(S.String.pipe(S.maxLength(postApiV1IntakesBodyTopicMax))),
+  "experience": S.optional(S.String.pipe(S.maxLength(postApiV1IntakesBodyExperienceMax))),
+  "pace": S.optional(S.String.pipe(S.maxLength(postApiV1IntakesBodyPaceMax))),
+  "focus": S.optional(S.String.pipe(S.maxLength(postApiV1IntakesBodyFocusMax)))
 })
 
 export const postApiV1Intakes201ResponseDraftPathTitleMax = 160;

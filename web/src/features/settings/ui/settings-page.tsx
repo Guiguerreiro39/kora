@@ -3,13 +3,23 @@ import { useNavigate, useRouter } from "@tanstack/react-router";
 import * as React from "react";
 import { authClient } from "@/features/auth/api/client";
 import { authSessionQueryOptions } from "@/features/auth/api/session";
+import { useSessionFeedback } from "@/features/progress/model/session-feedback";
 import { useLearnerProfile, useUpdateLearnerTimezone } from "@/features/settings/api/me";
 import { AiQuotasSection } from "@/features/settings/ui/ai-quotas-section";
 import { ArchivedPathsSection } from "@/features/settings/ui/archived-paths-section";
+import { TimezoneCombobox } from "@/features/settings/ui/timezone-combobox";
 import { decodeApiError } from "@/shared/api/contracts";
+import { type Appearance, useAppearance } from "@/shared/lib/appearance";
 import { DEFAULT_TIME_ZONE } from "@/shared/lib/format";
-import { getSupportedTimeZones } from "@/shared/lib/timezone";
+import { detectBrowserTimeZone, getSupportedTimeZones } from "@/shared/lib/timezone";
+import { cn } from "@/shared/lib/utils";
 import { Button } from "@/shared/ui/button";
+
+const APPEARANCE_OPTIONS: ReadonlyArray<{ value: Appearance; label: string }> = [
+  { value: "system", label: "System" },
+  { value: "light", label: "Light" },
+  { value: "dark", label: "Dark" },
+];
 
 export function SettingsPage() {
   const queryClient = useQueryClient();
@@ -18,16 +28,24 @@ export function SettingsPage() {
 
   const profileQuery = useLearnerProfile();
   const updateTimezone = useUpdateLearnerTimezone();
+  const { notify } = useSessionFeedback();
+  const { appearance, systemTheme, setAppearance } = useAppearance();
+  const appearanceGroupName = React.useId();
 
   const storedTimezone = profileQuery.data?.timezone ?? DEFAULT_TIME_ZONE;
   const [selectedTimezone, setSelectedTimezone] = React.useState<string>(storedTimezone);
-  const [savedNotice, setSavedNotice] = React.useState<string | null>(null);
+  const [browserTimezone, setBrowserTimezone] = React.useState<string | null>(null);
+  const [savingSource, setSavingSource] = React.useState<"form" | "browser" | null>(null);
   const [errorMessage, setErrorMessage] = React.useState<string | null>(null);
   const [isSigningOut, setIsSigningOut] = React.useState(false);
 
   const timezoneSelectId = React.useId();
   const timezoneHelpId = `${timezoneSelectId}-help`;
   const timezoneErrorId = `${timezoneSelectId}-error`;
+
+  React.useEffect(() => {
+    setBrowserTimezone(detectBrowserTimeZone());
+  }, []);
 
   React.useEffect(() => {
     if (profileQuery.data?.timezone) {
@@ -37,26 +55,49 @@ export function SettingsPage() {
 
   const timeZones = React.useMemo(() => {
     const supported = getSupportedTimeZones();
+    const extras: string[] = [];
     if (storedTimezone && !supported.includes(storedTimezone)) {
-      return [storedTimezone, ...supported];
+      extras.push(storedTimezone);
     }
-    return supported;
-  }, [storedTimezone]);
+    if (
+      browserTimezone &&
+      !supported.includes(browserTimezone) &&
+      !extras.includes(browserTimezone)
+    ) {
+      extras.push(browserTimezone);
+    }
+    return extras.length > 0 ? [...extras, ...supported] : supported;
+  }, [storedTimezone, browserTimezone]);
 
   const isDirty = selectedTimezone !== storedTimezone;
+  const showBrowserShortcut =
+    !profileQuery.isPending && browserTimezone !== null && browserTimezone !== storedTimezone;
 
-  async function handleSaveTimezone(e: React.FormEvent) {
-    e.preventDefault();
-    setSavedNotice(null);
+  async function saveTimezone(zone: string, source: "form" | "browser") {
     setErrorMessage(null);
+    setSavingSource(source);
 
     try {
-      await updateTimezone.mutateAsync(selectedTimezone);
-      setSavedNotice("Timezone saved.");
+      await updateTimezone.mutateAsync(zone);
+      setSelectedTimezone(zone);
+      notify({ message: "Timezone saved" });
     } catch (err) {
       const decoded = decodeApiError(err);
       setErrorMessage(decoded.message || "Could not update timezone.");
+    } finally {
+      setSavingSource(null);
     }
+  }
+
+  async function handleSaveTimezone(e: React.FormEvent) {
+    e.preventDefault();
+    await saveTimezone(selectedTimezone, "form");
+  }
+
+  async function handleUseBrowserTimezone() {
+    if (!browserTimezone) return;
+    setSelectedTimezone(browserTimezone);
+    await saveTimezone(browserTimezone, "browser");
   }
 
   async function handleSignOut() {
@@ -96,6 +137,48 @@ export function SettingsPage() {
       </section>
 
       <section className="border-rule border-t pt-6">
+        <h2 className="text-ink text-base font-semibold tracking-[-0.01em]">Appearance</h2>
+        <p className="text-graphite mt-1 text-sm text-pretty">
+          Choose how Kora looks on this browser.{" "}
+          {appearance === "system"
+            ? `Currently following your device (${systemTheme}).`
+            : `Pinned to ${appearance} mode.`}
+        </p>
+
+        <fieldset className="mt-4 max-w-sm border-0 p-0">
+          <legend className="sr-only">Appearance mode</legend>
+          <div className="border-rule-strong divide-rule grid grid-cols-3 divide-x rounded-md border">
+            {APPEARANCE_OPTIONS.map((option) => {
+              const checked = appearance === option.value;
+              return (
+                <label
+                  key={option.value}
+                  className={cn(
+                    "has-[:focus-visible]:outline-accent relative flex min-h-[var(--hit)] cursor-pointer items-center justify-center px-3 text-sm font-medium transition-colors duration-[var(--t-press)] ease-out select-none first:rounded-l-[5px] last:rounded-r-[5px] has-[:focus-visible]:z-10 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 motion-reduce:transition-none md:min-h-9",
+                    checked
+                      ? "bg-accent-wash text-accent"
+                      : "bg-paper text-graphite hover:bg-paper-2 hover:text-ink",
+                  )}
+                >
+                  <input
+                    checked={checked}
+                    className="sr-only"
+                    name={appearanceGroupName}
+                    onChange={() => {
+                      setAppearance(option.value);
+                    }}
+                    type="radio"
+                    value={option.value}
+                  />
+                  <span>{option.label}</span>
+                </label>
+              );
+            })}
+          </div>
+        </fieldset>
+      </section>
+
+      <section className="border-rule border-t pt-6">
         <h2 className="text-ink text-base font-semibold tracking-[-0.01em]">Timezone</h2>
         <p className="text-graphite mt-1 text-sm text-pretty" id={timezoneHelpId}>
           Weekly Streaks follow Monday through Sunday in your selected timezone.
@@ -106,26 +189,22 @@ export function SettingsPage() {
             <label className="text-ink text-sm font-medium" htmlFor={timezoneSelectId}>
               Timezone
             </label>
-            <select
+            <TimezoneCombobox
               aria-describedby={errorMessage ? timezoneErrorId : timezoneHelpId}
               aria-invalid={Boolean(errorMessage)}
-              className="border-rule-strong bg-paper text-ink aria-invalid:border-alarm flex h-[var(--hit)] w-full rounded-md border px-3 text-[16px] transition-colors disabled:cursor-not-allowed disabled:opacity-45"
               disabled={profileQuery.isPending || updateTimezone.isPending}
               id={timezoneSelectId}
               name="timezone"
-              onChange={(e) => {
-                setSavedNotice(null);
+              onChange={(zone) => {
                 setErrorMessage(null);
-                setSelectedTimezone(e.target.value);
+                setSelectedTimezone(zone);
               }}
+              timeZones={timeZones}
               value={selectedTimezone}
-            >
-              {timeZones.map((zone) => (
-                <option key={zone} value={zone}>
-                  {zone}
-                </option>
-              ))}
-            </select>
+            />
+            {showBrowserShortcut ? (
+              <p className="text-pencil text-xs">Browser detected: {browserTimezone}</p>
+            ) : null}
           </div>
 
           {errorMessage ? (
@@ -134,21 +213,32 @@ export function SettingsPage() {
             </p>
           ) : null}
 
-          {savedNotice ? (
-            <p aria-live="polite" className="text-graphite text-sm" role="status">
-              {savedNotice}
-            </p>
-          ) : null}
+          <div className="flex flex-col gap-2 md:flex-row md:items-center md:gap-3">
+            <Button
+              busy={updateTimezone.isPending && savingSource === "form"}
+              className="w-full md:w-auto"
+              disabled={!isDirty || profileQuery.isPending || updateTimezone.isPending}
+              type="submit"
+              variant="go"
+            >
+              Save timezone
+            </Button>
 
-          <Button
-            busy={updateTimezone.isPending}
-            className="w-full md:w-auto"
-            disabled={!isDirty || profileQuery.isPending}
-            type="submit"
-            variant="go"
-          >
-            Save timezone
-          </Button>
+            {showBrowserShortcut ? (
+              <Button
+                busy={updateTimezone.isPending && savingSource === "browser"}
+                className="w-full md:w-auto"
+                disabled={profileQuery.isPending || updateTimezone.isPending}
+                onClick={() => {
+                  void handleUseBrowserTimezone();
+                }}
+                type="button"
+                variant="line"
+              >
+                Use browser timezone
+              </Button>
+            ) : null}
+          </div>
         </form>
       </section>
 

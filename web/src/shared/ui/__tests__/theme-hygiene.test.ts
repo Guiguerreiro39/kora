@@ -34,6 +34,53 @@ describe("Theme Hygiene & Single-Source Tokens", () => {
     expect(existsSync(themeCssPath)).toBe(true);
   });
 
+  it("pins Tailwind CSS scanning to src/ so SSR and client Docker builds emit matching CSS hashes", () => {
+    const indexCss = readFileSync(join(process.cwd(), "src/styles/index.css"), "utf8");
+    expect(indexCss).toContain('source("../")');
+  });
+
+  it("consolidates DESIGN.md at repo root and removes stale web/DESIGN.md", () => {
+    const staleWebDesignPath = join(process.cwd(), "DESIGN.md");
+    const canonicalRootDesignPath = join(process.cwd(), "..", "DESIGN.md");
+    expect(existsSync(staleWebDesignPath)).toBe(false);
+    expect(existsSync(canonicalRootDesignPath)).toBe(true);
+
+    const rootDesign = readFileSync(canonicalRootDesignPath, "utf8");
+    expect(rootDesign).toContain("Path");
+    expect(rootDesign).toContain("Chapter");
+    expect(rootDesign).not.toContain("--burp");
+    expect(rootDesign).not.toContain("bg-burp");
+
+    const webAgents = readFileSync(join(process.cwd(), "AGENTS.md"), "utf8");
+    expect(webAgents).toContain("../DESIGN.md");
+    expect(webAgents).not.toMatch(/(?<!\.)\.\/DESIGN\.md/);
+  });
+
+  it("supports explicit light/dark/system theme overrides, touch-action, reduced-motion disclosures, and calm loader animations", () => {
+    const content = readFileSync(themeCssPath, "utf8");
+    expect(content).toContain('[data-theme="dark"]');
+    expect(content).toContain('[data-theme="light"]');
+    expect(content).toContain("touch-action: manipulation");
+    expect(content).toContain("grid-template-rows");
+    expect(content).toContain("prefers-reduced-motion: reduce");
+    expect(content).toContain(".kora-spinner");
+    expect(content).toContain(".kora-thinking-dot");
+    expect(content).toContain(".kora-skeleton-pulse");
+
+    const reducedMotionBlock = content.slice(content.indexOf("prefers-reduced-motion: reduce"));
+    expect(reducedMotionBlock).toContain(".kora-spinner");
+    expect(reducedMotionBlock).toContain(".kora-thinking-dot");
+    expect(reducedMotionBlock).toContain(".kora-skeleton-pulse");
+
+    // Collapsed disclosure panels must establish a positioning containing block so sr-only
+    // descendants stay clipped inside the 0fr track instead of inflating document scrollHeight.
+    const disclosureInnerMatch = content.match(/\.disclosure-panel-inner\s*\{([^}]*)\}/);
+    expect(disclosureInnerMatch).not.toBeNull();
+    expect(disclosureInnerMatch?.[1]).toContain("position: relative");
+    expect(disclosureInnerMatch?.[1]).toContain("overflow: hidden");
+    expect(content).toContain('.disclosure-panel[data-state="closed"] > .disclosure-panel-inner');
+  });
+
   it("pastes DESIGN.md tokens, maps them in @theme, and self-hosts fonts", () => {
     expect(existsSync(themeCssPath)).toBe(true);
     const content = readFileSync(themeCssPath, "utf8");

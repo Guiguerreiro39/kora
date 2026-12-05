@@ -1,6 +1,7 @@
 import { QueryClient } from "@tanstack/react-query";
-import { render, screen, waitFor, within } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { HttpResponse, http } from "msw";
+import { describe, expect, it, vi } from "vitest";
 import { ResourceLine } from "@/features/progress/ui/resource-line";
 import { StepResourcesSection } from "@/features/progress/ui/step-resources-section";
 import { installFakeProgressServer } from "@/test/fake-progress-server";
@@ -9,6 +10,7 @@ import {
   progressFixture,
   rustPathFixture,
 } from "@/test/fixtures/progress.fixture";
+import { server as mswServer } from "@/test/msw-server";
 import { createTestQueryClient, renderAppRoutes, renderWithProviders } from "@/test/render";
 
 const learner = { id: "u-1", name: "Learner", email: "learner@example.com" };
@@ -36,8 +38,9 @@ describe("Step workspace", () => {
     expect(
       await screen.findByRole("heading", { level: 1, name: "Apprentice labs: SSRF" }),
     ).toBeInTheDocument();
-    expect(screen.getByText(/Chapter 1 of 2/)).toBeInTheDocument();
-    expect(screen.getByText(/Step 3 of 5/)).toBeInTheDocument();
+    expect(screen.getByText("Chapter 1, Step 3")).toBeInTheDocument();
+    expect(screen.queryByText(/Chapter 1 of 2/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Step 3 of 5/i)).not.toBeInTheDocument();
     expect(screen.getByText("50 XP")).toBeInTheDocument();
     expect(
       screen.getByText(/server-side request forgery coerces backends into calling internal/i),
@@ -63,7 +66,184 @@ describe("Step workspace", () => {
     );
   });
 
-  it("lets the Learner skip quiz & mark complete on an unlocked quiz Step, then undo via HUD", async () => {
+  it("hides Path-level tabs and Archive/Delete controls on Step routes in favor of a compact sticky breadcrumb header", async () => {
+    installFakeProgressServer([progressFixture]);
+    const view = await renderAppRoutes({
+      initialEntries: [`/paths/${PATH_ID}/plan`],
+      user: learner,
+    });
+
+    // On Path Plan, Path-level tabs and Path actions menu are shown
+    expect(await screen.findByRole("navigation", { name: "Path views" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Path actions" })).toBeInTheDocument();
+
+    // Open a Step -> Path tabs and Path actions menu disappear
+    await view.user.click(screen.getByRole("link", { name: "Apprentice labs: SSRF" }));
+    await waitFor(() =>
+      expect(view.router.state.location.pathname).toBe(`/paths/${PATH_ID}/steps/apprentice-ssrf`),
+    );
+
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Apprentice labs: SSRF" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("navigation", { name: "Path views" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Path actions" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Archive$/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Delete$/i })).not.toBeInTheDocument();
+
+    // Compact sticky breadcrumb header shows Path back-link, position, status/XP, and Prev/Next links
+    const breadcrumb = screen.getByRole("navigation", { name: "Breadcrumb" });
+    const backLink = within(breadcrumb).getByRole("link", {
+      name: /Back to Path: Application Security/i,
+    });
+    expect(backLink).toHaveAttribute("href", `/paths/${PATH_ID}/plan`);
+    expect(breadcrumb).toHaveTextContent("Chapter 1, Step 3");
+    expect(breadcrumb).not.toHaveTextContent(/of 2/i);
+    expect(breadcrumb).not.toHaveTextContent(/of 5/i);
+    expect(screen.getByText("50 XP")).toBeInTheDocument();
+    expect(
+      screen.getByRole("link", { name: /Previous Step: Apprentice labs: Authentication/i }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("link", { name: /Next Step: Apprentice labs: XXE injection/i }),
+    ).toBeInTheDocument();
+  });
+
+  it("navigates with [ and ] shortcuts when focus is outside inputs and ignores them inside editable elements", async () => {
+    installFakeProgressServer([progressFixture]);
+    const view = await renderAppRoutes({
+      initialEntries: [`/paths/${PATH_ID}/steps/apprentice-ssrf`],
+      user: learner,
+    });
+
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Apprentice labs: SSRF" }),
+    ).toBeInTheDocument();
+
+    // Typing [ or ] inside the Note textarea does NOT navigate
+    const noteEditor = await screen.findByRole("textbox", { name: "Note" });
+    await view.user.click(noteEditor);
+    await view.user.keyboard("[[");
+    await view.user.keyboard("]");
+    expect(view.router.state.location.pathname).toBe(`/paths/${PATH_ID}/steps/apprentice-ssrf`);
+    expect(noteEditor).toHaveValue("[]");
+
+    // Typing [ or ] inside an Add Resource input does NOT navigate
+    await view.user.click(screen.getByRole("button", { name: "Add Resource" }));
+    const titleInput = screen.getByLabelText("Title");
+    await view.user.click(titleInput);
+    await view.user.keyboard("[[");
+    await view.user.keyboard("]");
+    expect(view.router.state.location.pathname).toBe(`/paths/${PATH_ID}/steps/apprentice-ssrf`);
+    expect(titleInput).toHaveValue("[]");
+
+    // Move focus out of form controls
+    await view.user.click(screen.getByRole("heading", { level: 1, name: "Apprentice labs: SSRF" }));
+
+    // Modifier chords (Ctrl+], Meta+]) are ignored
+    await view.user.keyboard("{Control>}]{/Control}");
+    await view.user.keyboard("{Meta>}]{/Meta}");
+    expect(view.router.state.location.pathname).toBe(`/paths/${PATH_ID}/steps/apprentice-ssrf`);
+
+    // Pressing ] navigates to Next Step
+    await view.user.keyboard("]");
+    await waitFor(() =>
+      expect(view.router.state.location.pathname).toBe(`/paths/${PATH_ID}/steps/apprentice-xxe`),
+    );
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Apprentice labs: XXE injection" }),
+    ).toBeInTheDocument();
+
+    // Pressing [ navigates back to Previous Step
+    await view.user.keyboard("[[");
+    await waitFor(() =>
+      expect(view.router.state.location.pathname).toBe(`/paths/${PATH_ID}/steps/apprentice-ssrf`),
+    );
+  });
+
+  it("renders a sticky Notes companion rail alongside Study and syncs Study, Notes, and Quiz sub-tabs with ?tab=", async () => {
+    installFakeProgressServer([progressFixture]);
+    const view = await renderAppRoutes({
+      initialEntries: [`/paths/${PATH_ID}/steps/apprentice-ssrf`],
+      user: learner,
+    });
+
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Apprentice labs: SSRF" }),
+    ).toBeInTheDocument();
+
+    // Notes companion rail renders as a complementary aside landmark containing the Notes editor
+    const notesRail = screen.getByRole("complementary", { name: "Step Notes" });
+    expect(within(notesRail).getByRole("heading", { level: 2, name: "Notes" })).toBeInTheDocument();
+    expect(await within(notesRail).findByRole("textbox", { name: "Note" })).toBeInTheDocument();
+
+    // Sub-tabs render with Study selected by default
+    const tablist = screen.getByRole("tablist", { name: "Step sections" });
+    const studyTab = within(tablist).getByRole("tab", { name: "Study" });
+    const notesTab = within(tablist).getByRole("tab", { name: "Notes" });
+    const quizTab = within(tablist).getByRole("tab", { name: "Quiz" });
+
+    expect(studyTab).toHaveAttribute("aria-selected", "true");
+    expect(notesTab).toHaveAttribute("aria-selected", "false");
+    expect(quizTab).toHaveAttribute("aria-selected", "false");
+    expect(notesRail).toHaveAttribute("data-state", "inactive");
+
+    // Clicking Notes updates ?tab=notes and activates the Notes panel
+    await view.user.click(notesTab);
+    await waitFor(() => {
+      expect(view.router.state.location.search).toEqual({ tab: "notes" });
+    });
+    expect(notesTab).toHaveAttribute("aria-selected", "true");
+    expect(studyTab).toHaveAttribute("aria-selected", "false");
+    expect(notesRail).toHaveAttribute("data-state", "active");
+
+    // ArrowRight moves to Quiz and updates ?tab=quiz
+    await view.user.keyboard("{ArrowRight}");
+    await waitFor(() => {
+      expect(view.router.state.location.search).toEqual({ tab: "quiz" });
+    });
+    expect(quizTab).toHaveAttribute("aria-selected", "true");
+    expect(document.activeElement).toBe(quizTab);
+
+    // Home jumps back to Study and updates ?tab=study
+    await view.user.keyboard("{Home}");
+    await waitFor(() => {
+      expect(view.router.state.location.search).toEqual({ tab: "study" });
+    });
+    expect(studyTab).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("deep-links directly to ?tab=notes and falls back to study for unknown tab params", async () => {
+    installFakeProgressServer([progressFixture]);
+    await renderAppRoutes({
+      initialEntries: [`/paths/${PATH_ID}/steps/apprentice-ssrf?tab=notes`],
+      user: learner,
+    });
+
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Apprentice labs: SSRF" }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Notes" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("complementary", { name: "Step Notes" })).toHaveAttribute(
+      "data-state",
+      "active",
+    );
+  });
+
+  it("falls back to Study tab when ?tab= has an unrecognized value", async () => {
+    installFakeProgressServer([progressFixture]);
+    await renderAppRoutes({
+      initialEntries: [`/paths/${PATH_ID}/steps/apprentice-ssrf?tab=invalid`],
+      user: learner,
+    });
+
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Apprentice labs: SSRF" }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Study" })).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("merges Quiz and Completion into one section and confirms Skip via modal before marking complete, then supports HUD Undo", async () => {
     const server = installFakeProgressServer([progressFixture]);
     const queryClient = createTestQueryClient();
     const view = await renderAppRoutes({
@@ -72,8 +252,25 @@ describe("Step workspace", () => {
       queryClient,
     });
 
-    const skipButton = await screen.findByRole("button", { name: "Skip quiz & mark complete" });
+    // Only one unified Quiz section exists (no separate "Quiz & Completion" section)
+    expect(await screen.findByRole("heading", { level: 2, name: "Quiz" })).toBeInTheDocument();
+    expect(
+      screen.queryByRole("heading", { level: 2, name: "Quiz & Completion" }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Take Quiz" })).toBeInTheDocument();
+
+    // Clicking Skip opens a confirmation AlertDialog; cancelling does not complete the Step
+    const skipButton = screen.getByRole("button", { name: "Skip" });
     await view.user.click(skipButton);
+    const skipModal = await screen.findByRole("alertdialog", { name: "Skip this Quiz?" });
+    await view.user.click(within(skipModal).getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(server.calls).toHaveLength(0);
+
+    // Confirming Skip & complete sends override completion
+    await view.user.click(screen.getByRole("button", { name: "Skip" }));
+    const confirmModal = await screen.findByRole("alertdialog", { name: "Skip this Quiz?" });
+    await view.user.click(within(confirmModal).getByRole("button", { name: "Skip & complete" }));
     await settled(queryClient);
 
     expect(server.calls).toContainEqual({
@@ -82,9 +279,11 @@ describe("Step workspace", () => {
       body: { override: true },
     });
     expect(await screen.findByText(/Completed \(skipped quiz\)/i)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Untick Step" })).toBeInTheDocument();
+    expect(screen.getByText("Quiz skipped")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Practice Quiz" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Undo completion" })).toBeInTheDocument();
 
-    // HUD offers Undo, which sends DELETE and reverts back to Skip quiz button
+    // HUD offers Undo, which sends DELETE and reverts back to Take Quiz + Skip
     const hud = screen.getByRole("status");
     expect(hud).toHaveTextContent("Step 3 done");
     await view.user.click(within(hud).getByRole("button", { name: "Undo" }));
@@ -94,9 +293,7 @@ describe("Step workspace", () => {
       "PUT apprentice-ssrf",
       "DELETE apprentice-ssrf",
     ]);
-    expect(
-      await screen.findByRole("button", { name: "Skip quiz & mark complete" }),
-    ).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Skip" })).toBeInTheDocument();
   });
 
   it("supports manual tick, untick, and HUD Undo on an unlocked manual Step", async () => {
@@ -117,7 +314,7 @@ describe("Step workspace", () => {
       stepId: "rust-echo-server",
       body: {},
     });
-    const untickButton = await screen.findByRole("button", { name: "Untick Step" });
+    const untickButton = await screen.findByRole("button", { name: "Undo completion" });
     await view.user.click(untickButton);
     await settled(queryClient);
 
@@ -134,7 +331,7 @@ describe("Step workspace", () => {
       queryClient,
     });
 
-    const untickButton = await screen.findByRole("button", { name: "Untick Step" });
+    const untickButton = await screen.findByRole("button", { name: "Undo completion" });
     await view.user.click(untickButton);
     await settled(queryClient);
 
@@ -154,7 +351,7 @@ describe("Step workspace", () => {
     expect(lastCall?.body?.override).toBe(true);
   });
 
-  it("shows sticky completion status with no untick button on a Quiz-passed Step", async () => {
+  it("shows sticky completion status with no undo button on a Quiz-passed Step", async () => {
     installFakeProgressServer([progressFixture]);
     await renderAppRoutes({
       initialEntries: [`/paths/${PATH_ID}/steps/apprentice-sql-injection`],
@@ -167,10 +364,9 @@ describe("Step workspace", () => {
     // Markdown bold and list from Study Brief rendered cleanly
     expect(screen.getByText("parameterized queries")).toBeInTheDocument();
     expect(screen.getByText(/Completed via Quiz/i)).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Untick Step" })).not.toBeInTheDocument();
-    expect(
-      screen.queryByRole("button", { name: "Skip quiz & mark complete" }),
-    ).not.toBeInTheDocument();
+    expect(screen.getByText("Quiz passed")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Undo completion" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Skip" })).not.toBeInTheDocument();
   });
 
   it("keeps locked future Steps readable ahead of time while blocking completion controls", async () => {
@@ -190,9 +386,7 @@ describe("Step workspace", () => {
       screen.getByRole("link", { name: /XML external entity \(XXE\) injection/i }),
     ).toBeInTheDocument();
     // No completion trigger available on locked Step
-    expect(
-      screen.queryByRole("button", { name: "Skip quiz & mark complete" }),
-    ).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Skip" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Mark complete" })).not.toBeInTheDocument();
   });
 
@@ -205,13 +399,17 @@ describe("Step workspace", () => {
 
     await screen.findByRole("heading", { level: 1, name: "Apprentice labs: SSRF" });
 
-    // Open inline Add Resource form
+    // Open progressive-disclosure Add Resource form
     await view.user.click(screen.getByRole("button", { name: "Add Resource" }));
+    expect(screen.getByLabelText("URL")).toHaveAttribute(
+      "placeholder",
+      "https://cheatsheetseries.owasp.org/…",
+    );
 
     // Submit invalid http:// URL -> shows validation error and does not add
     await view.user.type(screen.getByLabelText("Title"), "Insecure Link");
     await view.user.type(screen.getByLabelText("URL"), "http://insecure.example.com/ssrf");
-    await view.user.click(screen.getByRole("button", { name: "Save Resource" }));
+    await view.user.click(screen.getByRole("button", { name: "Add Resource" }));
 
     expect(await screen.findByText(/valid https:\/\//i)).toBeInTheDocument();
     expect(server.calls.filter((c) => c.method === "POST")).toHaveLength(0);
@@ -223,7 +421,7 @@ describe("Step workspace", () => {
     const titleInput = screen.getByLabelText("Title");
     await view.user.clear(titleInput);
     await view.user.type(titleInput, "OWASP SSRF Cheat Sheet");
-    await view.user.click(screen.getByRole("button", { name: "Save Resource" }));
+    await view.user.click(screen.getByRole("button", { name: "Add Resource" }));
 
     const addedLink = await screen.findByRole("link", {
       name: /OWASP SSRF Cheat Sheet.*\(opens in a new tab\)/i,
@@ -234,7 +432,7 @@ describe("Step workspace", () => {
     );
     expect(addedLink).toHaveTextContent("cheatsheetseries.owasp.org");
 
-    // Remove the newly added Resource inline
+    // Remove the newly added Resource optimistically -> shows 5s Undo HUD without sending DELETE yet
     await view.user.click(screen.getByRole("button", { name: "Remove “OWASP SSRF Cheat Sheet”" }));
 
     await waitFor(() =>
@@ -242,6 +440,95 @@ describe("Step workspace", () => {
         screen.queryByRole("link", { name: /OWASP SSRF Cheat Sheet/i }),
       ).not.toBeInTheDocument(),
     );
+    const hud = await screen.findByRole("status");
+    expect(hud).toHaveTextContent("Resource removed");
+    expect(server.calls.filter((c) => c.method === "DELETE")).toHaveLength(0);
+
+    // Clicking Undo restores the Resource without permanent deletion
+    await view.user.click(within(hud).getByRole("button", { name: "Undo" }));
+    expect(
+      await screen.findByRole("link", { name: /OWASP SSRF Cheat Sheet/i }),
+    ).toBeInTheDocument();
+    expect(server.calls.filter((c) => c.method === "DELETE")).toHaveLength(0);
+  });
+
+  it("commits custom Resource deletion after the 5-second Undo HUD dismisses", async () => {
+    const server = installFakeProgressServer([progressFixture]);
+    const view = await renderAppRoutes({
+      initialEntries: [`/paths/${PATH_ID}/steps/apprentice-ssrf`],
+      user: learner,
+    });
+
+    await screen.findByRole("heading", { level: 1, name: "Apprentice labs: SSRF" });
+
+    // Add a custom Resource first
+    await view.user.click(screen.getByRole("button", { name: "Add Resource" }));
+    await view.user.type(screen.getByLabelText("Title"), "Deferred Delete Link");
+    await view.user.type(screen.getByLabelText("URL"), "https://example.com/deferred");
+    await view.user.click(screen.getByRole("button", { name: "Add Resource" }));
+    await screen.findByRole("link", { name: /Deferred Delete Link/i });
+
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      fireEvent.click(screen.getByRole("button", { name: "Remove “Deferred Delete Link”" }));
+      expect(screen.queryByRole("link", { name: /Deferred Delete Link/i })).not.toBeInTheDocument();
+      expect(screen.getByRole("status")).toHaveTextContent("Resource removed");
+      expect(server.calls.filter((c) => c.method === "DELETE")).toHaveLength(0);
+
+      // Advance past the 5s HUD window -> DELETE commits cleanly
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5000);
+      });
+
+      await waitFor(() => {
+        expect(server.calls.filter((c) => c.method === "DELETE")).toHaveLength(1);
+      });
+      expect(screen.queryByRole("link", { name: /Deferred Delete Link/i })).not.toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("restores an optimistically removed Resource and shows an alert if the committed DELETE fails", async () => {
+    installFakeProgressServer([progressFixture]);
+    mswServer.use(
+      http.delete("*/api/v1/steps/:stepId/resources/:resourceId", () =>
+        HttpResponse.json(
+          { error: { code: "INTERNAL", message: "Could not delete resource" } },
+          { status: 500 },
+        ),
+      ),
+    );
+
+    await renderAppRoutes({
+      initialEntries: [`/paths/${PATH_ID}/steps/apprentice-ssrf`],
+      user: learner,
+    });
+
+    await screen.findByRole("heading", { level: 1, name: "Apprentice labs: SSRF" });
+
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      fireEvent.click(
+        screen.getByRole("button", {
+          name: /Remove “Server-side request forgery \(SSRF\)/i,
+        }),
+      );
+      expect(
+        screen.queryByRole("link", { name: /Server-side request forgery \(SSRF\)/i }),
+      ).not.toBeInTheDocument();
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5000);
+      });
+
+      expect(await screen.findByRole("alert")).toHaveTextContent(/could not delete resource/i);
+      expect(
+        await screen.findByRole("link", { name: /Server-side request forgery \(SSRF\)/i }),
+      ).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("resets open Add Resource form and draft inputs when navigating between cached Steps", async () => {
@@ -309,5 +596,152 @@ describe("Step workspace", () => {
       expect(sectionContainer.querySelector("a")).toBeNull();
       expect(sectionContainer).toHaveTextContent("Untrusted Resource");
     }
+  });
+
+  it("delays the static layout-matched Step skeleton by 300ms and clears it once loaded", async () => {
+    const fakeServer = installFakeProgressServer([progressFixture]);
+    const detailPayload = fakeServer.stepDetail(PATH_ID, "apprentice-ssrf");
+    let releaseDetail!: () => void;
+    const detailGate = new Promise<void>((resolve) => {
+      releaseDetail = resolve;
+    });
+
+    mswServer.use(
+      http.get("*/api/v1/paths/:pathId/steps/:stepId", async () => {
+        await detailGate;
+        return HttpResponse.json(detailPayload);
+      }),
+    );
+
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      await renderAppRoutes({
+        initialEntries: [`/paths/${PATH_ID}/steps/apprentice-ssrf`],
+        user: learner,
+      });
+
+      // Before 300ms: no skeleton flash
+      expect(screen.queryByText("Loading Step…")).not.toBeInTheDocument();
+      expect(document.querySelector('[data-slot="skeleton-region"]')).toBeNull();
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(250);
+      });
+      expect(screen.queryByText("Loading Step…")).not.toBeInTheDocument();
+
+      // At 300ms+: layout-matched skeleton with calm reduced-motion-safe animation appears
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(60);
+      });
+      expect(screen.getByText("Loading Step…")).toBeInTheDocument();
+      const skeleton = document.querySelector('[data-slot="skeleton-region"]');
+      expect(skeleton).not.toBeNull();
+      expect(skeleton).toHaveAttribute("aria-busy", "true");
+      expect(skeleton?.querySelectorAll('[data-slot="skeleton-bar"]').length).toBeGreaterThan(3);
+      const spinner = skeleton?.querySelector('[data-slot="loading-spinner"]');
+      expect(spinner).not.toBeNull();
+      expect(spinner?.querySelector("svg.kora-spinner")).not.toBeNull();
+
+      // Resolving the request clears the skeleton and renders the Step
+      releaseDetail();
+      expect(
+        await screen.findByRole("heading", { level: 1, name: "Apprentice labs: SSRF" }),
+      ).toBeInTheDocument();
+      expect(document.querySelector('[data-slot="skeleton-region"]')).toBeNull();
+    } finally {
+      releaseDetail();
+      vi.useRealTimers();
+    }
+  });
+
+  it("animates the Step sub-tab layoutId indicator via __root.tsx LazyMotion when switching tabs", async () => {
+    installFakeProgressServer([progressFixture]);
+
+    const origRect = HTMLElement.prototype.getBoundingClientRect;
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      const parentTab = this.closest('[role="tab"]');
+      if (parentTab?.textContent?.includes("Study")) return new DOMRect(0, 40, 50, 2);
+      if (parentTab?.textContent?.includes("Notes")) return new DOMRect(100, 40, 60, 2);
+      return origRect.call(this);
+    });
+
+    try {
+      const { user } = await renderAppRoutes({
+        initialEntries: [`/paths/${PATH_ID}/steps/apprentice-ssrf`],
+        user: learner,
+      });
+
+      const notesTab = await screen.findByRole("tab", { name: "Notes" });
+      await user.click(notesTab);
+      await new Promise((resolve) => setTimeout(resolve, 40));
+
+      const indicator = notesTab.querySelector("span.border-accent") as HTMLElement | null;
+      expect(indicator).not.toBeNull();
+      expect(indicator?.style.transform ?? "").not.toBe("");
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
+
+  it("keeps an optimistically removed Resource hidden across refetches and round-trip Step navigation during the 5s Undo window", async () => {
+    const fake = installFakeProgressServer([progressFixture]);
+    const chapter1 = progressFixture.chapters[0];
+    const step1 = chapter1?.steps[0];
+    const step2 = chapter1?.steps[1];
+    const firstResource = step1?.resources[0];
+    if (!step1 || !step2 || !firstResource) {
+      throw new Error("Expected progressFixture chapter 1 to have two steps with a resource");
+    }
+
+    const { user, router } = await renderAppRoutes({
+      initialEntries: [`/paths/${PATH_ID}/steps/${step1.id}`],
+      user: learner,
+    });
+
+    expect(await screen.findByRole("heading", { level: 1, name: step1.title })).toBeInTheDocument();
+
+    await user.click(
+      screen.getByRole("button", {
+        name: new RegExp(`Remove.*${firstResource.title}`, "i"),
+      }),
+    );
+
+    expect(screen.queryByRole("link", { name: new RegExp(firstResource.title, "i") })).toBeNull();
+    expect(await screen.findByText(/Resource removed/i)).toBeInTheDocument();
+
+    // Trigger a refetch of Step 1 while DELETE is still deferred during the 5s Undo window
+    await user.click(screen.getByRole("button", { name: /Add Resource/i }));
+    await user.type(screen.getByLabelText(/^Title$/i), "Extra Guide");
+    await user.type(screen.getByLabelText(/^URL$/i), "https://example.com/guide");
+    await user.click(screen.getByRole("button", { name: /Add Resource/i }));
+    expect(await screen.findByRole("link", { name: /Extra Guide/i })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: new RegExp(firstResource.title, "i") })).toBeNull();
+
+    // Navigate away to Step 2 and back to Step 1 while Undo HUD is still open
+    fireEvent.keyDown(window, { key: "]" });
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe(`/paths/${PATH_ID}/steps/${step2.id}`);
+    });
+    expect(await screen.findByRole("heading", { level: 1, name: step2.title })).toBeInTheDocument();
+
+    fireEvent.keyDown(window, { key: "[" });
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe(`/paths/${PATH_ID}/steps/${step1.id}`);
+    });
+    expect(await screen.findByRole("heading", { level: 1, name: step1.title })).toBeInTheDocument();
+
+    // Removed Resource must stay hidden across remount + refetch while Undo window is active
+    expect(screen.queryByRole("link", { name: new RegExp(firstResource.title, "i") })).toBeNull();
+    expect(screen.getByText(/Resource removed/i)).toBeInTheDocument();
+    expect(fake.calls.filter((call) => call.method === "DELETE")).toHaveLength(0);
+
+    // Clicking Undo restores the Resource immediately without ever firing DELETE
+    await user.click(screen.getByRole("button", { name: /^Undo$/i }));
+    expect(
+      await screen.findByRole("link", { name: new RegExp(firstResource.title, "i") }),
+    ).toBeInTheDocument();
+    expect(fake.calls.filter((call) => call.method === "DELETE")).toHaveLength(0);
   });
 });

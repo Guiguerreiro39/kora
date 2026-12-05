@@ -469,4 +469,99 @@ describe("chapter Summaries API", () => {
       await t.cleanup();
     }
   });
+
+  it("rejects generating a Chapter Summary with 409 for an unreached future Chapter without consuming quota, then succeeds once the Chapter is reached", async () => {
+    let aiCallCount = 0;
+    const defaultFake = createFakeAiAdapter();
+    const spyAi = createFakeAiAdapter({
+      async* streamChapterSummary(input) {
+        aiCallCount += 1;
+        yield* defaultFake.streamChapterSummary(input);
+      },
+    });
+
+    const t = await createTestApp(undefined, { ai: spyAi });
+    try {
+      const alice = await t.seedUser({ email: "alice-unreached@example.com" });
+      const path = await t.container.pathRepository.create({
+        learnerId: alice.user.id,
+        title: "Application Security",
+        description: "Two-chapter security Path.",
+        chapters: [
+          {
+            orderIndex: 0,
+            title: "Foundations",
+            description: "First chapter.",
+            steps: [
+              {
+                orderIndex: 0,
+                title: "SQL injection basics",
+                studyBriefMarkdown: "Learn parameterized queries.",
+                xp: 50,
+                completionMode: "manual",
+                resources: [],
+              },
+            ],
+          },
+          {
+            orderIndex: 1,
+            title: "Advanced Defense",
+            description: "Second chapter, locked until Chapter 1 finishes.",
+            steps: [
+              {
+                orderIndex: 0,
+                title: "Zero trust controls",
+                studyBriefMarkdown: "Enforce service-to-service auth.",
+                xp: 100,
+                completionMode: "manual",
+                resources: [],
+              },
+            ],
+          },
+        ],
+      });
+
+      const chapter1Step1 = path.chapters[0].steps[0];
+      const chapter2 = path.chapters[1];
+
+      // Chapter 2 is unreached -> 409 Conflict, zero AI calls, zero quota used
+      const blockedRes = await t.app.request(`/api/v1/chapters/${chapter2.id}/summary`, {
+        method: "POST",
+        headers: alice.cookieHeaders,
+      });
+      expect(blockedRes.status).toBe(409);
+      const blockedBody = await blockedRes.json();
+      expect(blockedBody.error.code).toBe("CHAPTER_NOT_REACHED");
+      expect(aiCallCount).toBe(0);
+
+      const quotaBefore = await (await t.app.request("/api/v1/ai/quotas", {
+        headers: alice.cookieHeaders,
+      })).json() as { quotas: Array<{ operation: string; used: number }> };
+      expect(quotaBefore.quotas.find(q => q.operation === "chapter_summary")?.used).toBe(0);
+
+      // Complete Chapter 1's only Step -> Chapter 2 Step 1 unlocks (Chapter 2 is now reached)
+      const completeRes = await t.app.request(`/api/v1/completions/${chapter1Step1.id}`, {
+        method: "PUT",
+        headers: {
+          ...alice.cookieHeaders,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({}),
+      });
+      expect(completeRes.status).toBe(200);
+
+      // Chapter 2 summary generation now succeeds
+      const allowedRes = await t.app.request(`/api/v1/chapters/${chapter2.id}/summary`, {
+        method: "POST",
+        headers: alice.cookieHeaders,
+      });
+      expect(allowedRes.status).toBe(200);
+      const events = parseSseBody(await allowedRes.text());
+      expect(events.some(e => e.event === "done")).toBe(true);
+      expect(aiCallCount).toBe(1);
+    }
+    finally {
+      await t.cleanup();
+    }
+  });
 });

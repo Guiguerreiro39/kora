@@ -52,6 +52,9 @@ export const IntakeViewSchema = z.object({
 
 export const CreateIntakeBodySchema = z.object({
   topic: z.string().trim().max(300).optional(),
+  experience: z.string().trim().max(100).optional(),
+  pace: z.string().trim().max(100).optional(),
+  focus: z.string().trim().max(100).optional(),
 }).openapi("CreateIntakeBody");
 
 export const PostIntakeMessageBodySchema = z.object({

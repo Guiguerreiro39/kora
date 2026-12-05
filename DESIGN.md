@@ -1,14 +1,15 @@
-# Kora design system (v2)
+# Kora design system (v3)
 
-Design for the MVP in `docs/prd.md`. The vocabulary follows `GLOSSARY.md`: Roadmap, Phase, Step, Resource, Completion, XP, Badge, Streak. Mockup source is in `design/mockups/src/` and the PNGs sit next to it in `design/mockups/`. Everything below matches `design/mockups/src/tokens.css` exactly.
+Canonical visual and interaction specification for Kora, a multi-user learning tracker. All vocabulary follows `GLOSSARY.md`: **Path**, **Chapter**, **Step**, **Study Brief**, **Resource**, **Intake**, **Draft Path**, **Note**, **Quiz**, **Quiz Attempt**, **Chapter Summary**, **Completion**, **Learner**, **XP**, **Badge**, and **Streak**.
 
-v2 replaces v1 completely: indigo, Geist, zinc, green XP, a bottom sheet and rounded cards everywhere are all gone. The Linear/Vercel look (dense, calm, neutral, 1px rules, near-black dark mode) is intentional and stays.
+The design preserves Kora's calm, Linear/Things-inspired hairline ledger aesthetic: dense, neutral, 1px rules, self-hosted `Switzer` + `JetBrains Mono`, a single burnt-orange accent, 6px control radius, and near-black dark mode. Soft drop-shadows on cards, rounded-xl tiles, bright gradient shimmers, and celebration modals stay permanently banned.
 
 ## Principles
 
-1. **A ledger, not a game board.** Every number is real, aligned and set in mono. Gamification shows up as filled segments, filled weeks and closed rings, never as mascots, confetti or big-number heroes.
-2. **One accent, one meaning.** Burp orange marks progress and the next action, and nothing else. Errors have their own red, and nothing else gets colour.
-3. **Rules, not boxes.** Hairlines, alignment and type weight group content. Surfaces have no cards and no shadows. The only exceptions are the HUD and the Badge-unlock band.
+1. **A ledger, not a game board.** Every number is real, aligned, and set in tabular mono. Progress shows up as filled Chapter segments, filled Streak weeks, and closed Badge rings—never as mascots, confetti, or big-number hero rows.
+2. **One accent, one meaning.** Burnt orange (`--accent`) marks progress, the active selection, focus, and the single primary action per view. Errors have their own red (`--alarm`), and nothing else gets colour.
+3. **Rules, not boxes.** Hairlines, alignment, and type weight group content. Page surfaces have no cards and no shadows. The only elevated shadow is the bottom HUD pill (`--hud-shadow`); the only tinted surfaces are `--accent-wash` (current Step, selected Quiz option, Badge-unlock band) and `--alarm-wash` (inline errors).
+4. **Progressive disclosure over walls of text.** Secondary controls, Path lifecycle actions, and long study details open on demand via smooth hairline disclosures, menus, or focused sheets so every screen stays calm and scannable.
 
 ## Tokens
 
@@ -16,89 +17,99 @@ v2 replaces v1 completely: indigo, Geist, zinc, green XP, a bottom sheet and rou
 
 | Token | Light | Dark | Use |
 |---|---|---|---|
-| `--paper` | `#FFFFFF` | `#0A0A0A` | Page |
-| `--paper-2` | `#FAFAFA` | `#121212` | Sidebar, hover |
-| `--ink` | `#171717` | `#EDEDED` | Text, the strong rule above the Next Step |
+| `--paper` | `#FFFFFF` | `#0A0A0A` | Page background, dialog/sheet surface |
+| `--paper-2` | `#FAFAFA` | `#121212` | Sidebar, subtle row/button hover |
+| `--ink` | `#171717` | `#EDEDED` | Primary text, strong rules |
 | `--graphite` | `#5E5E5E` | `#A0A0A0` | Secondary text |
-| `--pencil` | `#6B6B6B` | `#8F8F8F` | Meta, Step numbers, XP values in lists |
-| `--rule` | `#E8E8E8` | `#262626` | Hairlines, empty segments, empty weeks |
-| `--rule-strong` | `#8A8A8A` | `#737373` | Checkbox and input borders (3:1 or better) |
-| `--accent` | `#C4460F` | `#E8825A` | The accent: filled segments and weeks, checked boxes, the primary button, XP just gained, focus |
+| `--pencil` | `#6B6B6B` | `#8F8F8F` | Meta, Step numbers, XP values in lists, Resource domains |
+| `--rule` | `#E8E8E8` | `#262626` | Hairlines, empty Chapter segments, empty Streak weeks, skeleton bars, spinner tracks |
+| `--rule-strong` | `#8A8A8A` | `#737373` | Checkbox, input, button outline, and overlay borders (3:1 or better) |
+| `--accent` | `#C4460F` | `#E8825A` | The accent: filled segments and weeks, checked boxes, primary button, XP just gained, active indicators, focus |
 | `--accent-hover` | `#A83B0B` | `#F0956E` | Primary button hover |
 | `--on-accent` | `#FFFFFF` | `#0A0A0A` | Text on the accent |
-| `--accent-wash` | `#FFF4EE` | `#24130B` | Current Step row, Badge-unlock band |
-| `--alarm` | `#B42318` | `#F97066` | Errors only |
+| `--accent-wash` | `#FFF4EE` | `#24130B` | Current Step row, selected Quiz option, Badge-unlock band, text selection |
+| `--alarm` | `#B42318` | `#F97066` | Errors and permanent destructive confirmations only |
 | `--alarm-wash` | `#FEF3F2` | `#2A1210` | Error background |
-| `--hud` / `--on-hud` | `#171717` / `#FFFFFF` | `#EDEDED` / `#0A0A0A` | The HUD is inverted in each theme |
-| `--hud-accent` | `#FF8F5E` | `#A83B0B` | XP figure inside the HUD |
+| `--hud` / `--on-hud` | `#171717` / `#FFFFFF` | `#EDEDED` / `#0A0A0A` | The bottom HUD pill is inverted in each theme |
+| `--hud-accent` | `#FF8F5E` | `#A83B0B` | XP figure or highlight inside the HUD |
 
-Why orange: the plan is lived in Burp Suite and the PortSwigger Academy, and Burp's orange is the colour of that work. It's darkened to `#C4460F` so it passes AA as text and as a button fill. It isn't the brand `#FF6633` and it isn't the terracotta `#D97757`. In dark mode it's desaturated to `#E8825A`, so it doesn't read as an acid accent on near-black.
+Why burnt orange: `#C4460F` passes WCAG AA both as text on `#FFFFFF` and as a fill behind `#FFFFFF`. In dark mode it desaturates to `#E8825A` so it reads warm and restrained rather than acid on `#0A0A0A`.
+
+### Appearance & Dark Mode
+
+Kora supports three persisted Appearance modes in Settings and the Quick Switcher: **System** (default), **Light**, and **Dark**.
+
+- Preference is persisted in `localStorage` under `kora:appearance` (`"light"` or `"dark"`; removed when returning to `"system"`).
+- A synchronous inline script in the root document `<head>` applies `data-theme="light"` or `data-theme="dark"` on `<html>` and syncs `<meta name="color-scheme">` and `<meta name="theme-color">` (`#ffffff` in light, `#0a0a0a` in dark) before first paint to prevent a theme flash on reload.
+- CSS defaults to `color-scheme: light dark` and follows `@media (prefers-color-scheme: dark)` via `:root:not([data-theme="light"])` so no-JS renders still honor the OS preference while an explicit `Light` override cleanly beats a dark OS setting.
+- Switching Appearance updates `data-theme`, `<meta name="color-scheme">`, and `<meta name="theme-color">` live and listens to both `matchMedia("(prefers-color-scheme: dark)")` and `window` `storage` events across tabs.
 
 ### Type
 
-- **Switzer** (Fontshare, Indian Type Foundry) is the UI and heading face, at 400, 500 and 600. It's a Swiss neo-grotesk, tighter and with more character than Inter or Geist. Headings are 600 with -0.02em tracking (-0.01em at 15–19px).
-- **JetBrains Mono** 500 is for numbers only: XP, counts (`8/28`), Step numbers (`09`), dates, and the Streak count. Units and words next to a number stay in Switzer ("**4** weeks").
-- Load them from `https://api.fontshare.com/v2/css?f[]=switzer@400,500,600&display=swap` and Google Fonts `JetBrains+Mono:wght@500`. Self-host both in the app; the Switzer ITF Free Font License allows it.
+- **Switzer** (Indian Type Foundry, self-hosted at `/fonts/switzer-{400,500,600}.woff2`) is the UI and heading face. Headings use 600 weight with `-0.02em` tracking (`-0.01em` at 15–19px).
+- **JetBrains Mono** 500 (self-hosted at `/fonts/jetbrains-mono-500.woff2`) is strictly for measurement numbers: XP, counts (`8/28`), Step numbers (`09`), dates, quota ratios, and Streak counts. Units and words beside a number stay in Switzer ("**4** weeks").
 
 | Token | Size / line height | Use |
 |---|---|---|
-| `--fs-12` | 12 / 16 | Step numbers, XP in lists, tab labels, week legend (smallest size anywhere) |
-| `--fs-13` | 13 / 18 | Meta, Resource domains, ledger, notes, desktop buttons |
-| `--fs-15` | 15 / 22 | Body, Step titles, section headings (600) |
-| `--fs-18` | 19 / 26 | Next Step title, Phase names, unlock title |
+| `--fs-12` | 12 / 16 | Step numbers, XP in lists, tab labels, week legend, keyboard hints (smallest size anywhere) |
+| `--fs-13` | 13 / 18 | Meta, Resource domains, ledger, Note metadata, desktop buttons, menu items |
+| `--fs-15` | 15 / 22 | Body, Study Brief prose, Step titles, section headings (600) |
+| `--fs-18` | 19 / 26 | Next Step title, Chapter names, unlock title, dialog titles |
 | `--fs-22` | 24 / 30 | Page title on mobile |
 | `--fs-28` | 30 / 36 | Page title from 768px |
 
-The ratio is about 1.25 between heading steps. Paragraphs use `text-wrap: pretty` and headings use `balance`. There's no uppercase, and no label sits above a heading.
+Paragraphs use `text-wrap: pretty` and headings use `text-wrap: balance`. There are no small all-caps kickers or eyebrows above headings.
 
 ### Spacing, radius, elevation
 
-- Spacing (4px base): `--s-1` 4, `--s-2` 8, `--s-3` 12, `--s-4` 16, `--s-5` 20, `--s-6` 24, `--s-8` 32, `--s-10` 40, `--s-12` 48, `--s-16` 64. Mobile gutters are 16; desktop uses 32 page padding and a 48 gap between the column and the ledger. Sections are 32 apart.
-- Radius: `--radius` 6px, for buttons, inputs, the current-Step row and the desktop unlock band. Checkboxes are 4px. Segments and weeks are 1–2px, so they read as marks, not pills. The HUD is fully rounded. Page surfaces have no radius.
-- Elevation: none on surfaces. `--hud-shadow` (`0 8px 24px -6px rgb(0 0 0 / .28)`, or `.7` in dark) applies to the HUD only.
+- **Spacing (4px base):** `--s-1` 4, `--s-2` 8, `--s-3` 12, `--s-4` 16, `--s-5` 20, `--s-6` 24, `--s-8` 32, `--s-10` 40, `--s-12` 48, `--s-16` 64. Mobile gutters are 16px; desktop uses 32px page padding and a 48px gap between the main column and side rail/ledger.
+- **Radius:** `--radius` 6px (`rounded-md`) for buttons, inputs, dialogs, dropdown menus, current-Step rows, and desktop unlock bands. Checkboxes are `4px`. Chapter segments and Streak weeks are `1–2px`. The HUD pill is `rounded-full`. Page sections have no radius. `rounded-xl` is forbidden.
+- **Elevation:** None on surfaces, dialogs, or menus (framed with 1px `--rule-strong` borders on `--paper`). `--hud-shadow` (`0 8px 24px -6px rgb(0 0 0 / 0.28)`, or `0.7` in dark) applies to the bottom HUD pill only. Tailwind default `shadow-sm`/`md`/`lg`/`xl`/`2xl` are forbidden.
 
-### Motion
+### Motion & Interaction
 
 | Token | Value | Use |
 |---|---|---|
-| `--ease-out` | `cubic-bezier(0.22, 1, 0.36, 1)` | Everything |
-| `--t-press` | 120ms | Checkbox fill, button background |
-| `--t-ui` | 200ms | HUD in and out |
-| `--t-fill` | 360ms | New segment and week fill |
-| `--t-ring` | 700ms | Badge ring closing |
+| `--ease-out` | `cubic-bezier(0.22, 1, 0.36, 1)` | All CSS and `motion` transitions |
+| `--t-press` | `120ms` | Button hover/press, checkbox fill, row hover, Resource arrow nudge |
+| `--t-ui` | `200ms` | Disclosures, overlays, tab indicator slides, HUD enter/exit, Quiz step transitions |
+| `--t-fill` | `360ms` | New Chapter segment and Streak week fill |
+| `--t-ring` | `700ms` | Badge ring closing |
 
-**Completion sequence** (it answers the tap and never blocks input):
-1. 0ms: the box fills with burp (`--t-press`).
-2. 60ms: the matching Phase segment fills, growing from 25% height (`--t-fill`). If this is the week's first Completion, this week's square fills at the same time.
-3. 60ms: the ledger XP value swaps to the new total with a burp `+50` beside it for 3s. There's no count-up.
-4. 120ms: the HUD rises 6px and fades in (`--t-ui`), stays 5s, and pauses while it's hovered or focused. Undo reverses all of the above (PRD story 7).
+**Motion architecture:**
+- **Pure CSS transitions** handle micro-interactions: button color/border/scale (`active:scale-[0.985]`), interactive row hover tint (`--paper-2`), Resource external-link micro-nudge (`translate(1px, -1px)`), and smooth `grid-template-rows` disclosures (`0fr` ↔ `1fr` over `--t-ui`). Always list transitioned properties explicitly—never `transition: all`.
+- **Selective `motion`** (`LazyMotion` with `domMax` + `<MotionConfig reducedMotion="user">` mounted at `__root.tsx`) handles layout-aware and presence transitions only: `AnimatePresence` on the bottom HUD pill, sliding `layoutId` active underlines on Path tabs / Step sub-tabs / Note Write-Preview, and directional Question slide/fade inside the Quiz Runner.
+- **Touch & browser chrome:** Global `touch-action: manipulation` and `-webkit-tap-highlight-color: transparent` on interactive controls; `caret-color: var(--accent)` and themed `::selection` (`--accent-wash`). On fine pointers (`@media (pointer: fine)`), `overscroll-behavior: none` on `html`.
+- **Completion sequence** (non-blocking):
+  1. `0ms`: checkbox fills with `--accent` (`--t-press`).
+  2. `60ms`: matching Chapter segment fills from 25% height (`--t-fill`); first weekly Completion fills this week's square.
+  3. `60ms`: ledger XP swaps to the new total with an `--accent` `+50` indicator for 3s (no count-up).
+  4. `120ms`: HUD rises 6px and fades in (`--t-ui`), stays 5s, pauses on hover/focus, and exits cleanly. Undo reverses the Completion.
+- **Badge unlock:** inline unlock band opens smoothly at the top of Today (`--t-ui`) while the 64px Badge ring closes (`--t-ring`). No confetti, no modal, no sound.
+- **Reduced motion:** `<MotionConfig reducedMotion="user">` plus `@media (prefers-reduced-motion: reduce)` collapse transforms, slides, disclosures, and ring sweeps to instant swaps or `120ms` opacity fades. Active loading indicators (`Spinner`, `ThinkingDots`, and opacity-pulsing `SkeletonBar` blocks) stay subtle using compositor-only `transform`/`opacity` and stop animating into static states under reduced motion (bright gradient shimmers remain banned).
 
-**Badge unlock**: after step 2, the unlock band slides open at the top of Home (height 0 to auto over 200ms) while the ring's last 7% closes (`--t-ring`). That's all: no confetti, no modal, no sound.
-
-**Reduced motion**: no transforms and no ring sweep. Segment, week, ring and HUD appear in their final state with a 120ms opacity fade. Skeletons are always static, with no shimmer in either mode.
-
-### CSS variables (paste-ready)
+### CSS variables (source of truth: `web/src/styles/theme.css`)
 
 ```css
 /* Kora design tokens. Source of truth: DESIGN.md. */
 :root {
-  color-scheme: light;
-  --paper: #FFFFFF;
-  --paper-2: #FAFAFA;      /* sidebar, hover */
+  color-scheme: light dark;
+  --paper: #ffffff;
+  --paper-2: #fafafa;      /* sidebar, hover */
   --ink: #171717;
-  --graphite: #5E5E5E;     /* secondary text */
-  --pencil: #6B6B6B;       /* tertiary text, meta */
-  --rule: #E8E8E8;         /* hairlines, empty segments */
-  --rule-strong: #8A8A8A;  /* checkbox and input borders (3:1) */
-  --accent: #C4460F;       /* the one accent */
-  --accent-hover: #A83B0B;
-  --on-accent: #FFFFFF;
-  --accent-wash: #FFF4EE;  /* current Step row, unlock band */
-  --alarm: #B42318;
-  --alarm-wash: #FEF3F2;
+  --graphite: #5e5e5e;     /* secondary text */
+  --pencil: #6b6b6b;       /* tertiary text, meta */
+  --rule: #e8e8e8;         /* hairlines, empty segments, skeletons */
+  --rule-strong: #8a8a8a;  /* checkbox, input, and overlay borders (3:1) */
+  --accent: #c4460f;       /* the one accent */
+  --accent-hover: #a83b0b;
+  --on-accent: #ffffff;
+  --accent-wash: #fff4ee;  /* current Step row, selected Quiz option, unlock band */
+  --alarm: #b42318;
+  --alarm-wash: #fef3f2;
   --hud: #171717;
-  --on-hud: #FFFFFF;
-  --hud-accent: #FF8F5E;
+  --on-hud: #ffffff;
+  --hud-accent: #ff8f5e;
 
   --font-ui: "Switzer", "Helvetica Neue", Arial, sans-serif;
   --font-num: "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
@@ -116,130 +127,118 @@ The ratio is about 1.25 between heading steps. Paragraphs use `text-wrap: pretty
   --t-press: 120ms; --t-ui: 200ms; --t-fill: 360ms; --t-ring: 700ms;
   --hit: 44px; --sidebar: 220px; --column: 640px; --ledger: 240px; --tabbar: 60px;
 }
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --paper: #0a0a0a;
+    --paper-2: #121212;
+    --ink: #ededed;
+    --graphite: #a0a0a0;
+    --pencil: #8f8f8f;
+    --rule: #262626;
+    --rule-strong: #737373;
+    --accent: #e8825a;
+    --accent-hover: #f0956e;
+    --on-accent: #0a0a0a;
+    --accent-wash: #24130b;
+    --alarm: #f97066;
+    --alarm-wash: #2a1210;
+    --hud: #ededed;
+    --on-hud: #0a0a0a;
+    --hud-accent: #a83b0b;
+    --hud-shadow: 0 8px 24px -6px rgb(0 0 0 / 0.7);
+  }
+}
+
+[data-theme="light"] {
+  color-scheme: light;
+}
+
 [data-theme="dark"] {
   color-scheme: dark;
-  --paper: #0A0A0A;
+  --paper: #0a0a0a;
   --paper-2: #121212;
-  --ink: #EDEDED;
-  --graphite: #A0A0A0;
-  --pencil: #8F8F8F;
+  --ink: #ededed;
+  --graphite: #a0a0a0;
+  --pencil: #8f8f8f;
   --rule: #262626;
   --rule-strong: #737373;
-  --accent: #E8825A;
-  --accent-hover: #F0956E;
-  --on-accent: #0A0A0A;
-  --accent-wash: #24130B;
-  --alarm: #F97066;
-  --alarm-wash: #2A1210;
-  --hud: #EDEDED;
-  --on-hud: #0A0A0A;
-  --hud-accent: #A83B0B;
+  --accent: #e8825a;
+  --accent-hover: #f0956e;
+  --on-accent: #0a0a0a;
+  --accent-wash: #24130b;
+  --alarm: #f97066;
+  --alarm-wash: #2a1210;
+  --hud: #ededed;
+  --on-hud: #0a0a0a;
+  --hud-accent: #a83b0b;
   --hud-shadow: 0 8px 24px -6px rgb(0 0 0 / 0.7);
 }
 ```
 
-Dark mode follows `prefers-color-scheme` by default. Set `data-theme` on `<html>` only if a toggle is ever added. The MVP has no toggle, because settings are out of scope.
-
 ### Tailwind theme (v4)
 
-```css
-@import "tailwindcss";
-@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+All tokens map in `@theme inline` inside `web/src/styles/theme.css` (`bg-paper`, `bg-paper-2`, `text-ink`, `text-graphite`, `text-pencil`, `border-rule`, `border-rule-strong`, `bg-accent`, `text-on-accent`, `bg-accent-wash`, `text-alarm`, `bg-alarm-wash`, `bg-hud`, `text-on-hud`, `text-hud-accent`, `shadow-hud`, `font-sans`, `font-mono`, `rounded-md`). Never use arbitrary hex utilities (`bg-[#...]`), default Tailwind `shadow-*`, or `rounded-xl`.
 
-@theme inline {
-  --color-paper: var(--paper);
-  --color-paper-2: var(--paper-2);
-  --color-ink: var(--ink);
-  --color-graphite: var(--graphite);
-  --color-pencil: var(--pencil);
-  --color-rule: var(--rule);
-  --color-rule-strong: var(--rule-strong);
-  --color-accent: var(--accent);
-  --color-accent-hover: var(--accent-hover);
-  --color-on-accent: var(--on-accent);
-  --color-accent-wash: var(--accent-wash);
-  --color-alarm: var(--alarm);
-  --color-alarm-wash: var(--alarm-wash);
-  --color-hud: var(--hud);
-  --color-on-hud: var(--on-hud);
-  --color-hud-accent: var(--hud-accent);
+## Components & Primitives
 
-  --font-sans: var(--font-ui);
-  --font-mono: var(--font-num);
-  --text-xs: 12px;   --text-xs--line-height: 16px;
-  --text-sm: 13px;   --text-sm--line-height: 18px;
-  --text-base: 15px; --text-base--line-height: 22px;
-  --text-lg: 19px;   --text-lg--line-height: 26px;
-  --text-xl: 24px;   --text-xl--line-height: 30px;
-  --text-2xl: 30px;  --text-2xl--line-height: 36px;
+Focus is always `outline: 2px solid var(--accent); outline-offset: 2px` via `:focus-visible` only. All icons are inline hairline SVGs (`strokeWidth={1.6}`, `aria-hidden="true"`).
 
-  --spacing: 4px;
-  --radius-md: 6px;
-  --shadow-hud: var(--hud-shadow);
-  --ease-out: var(--ease-out);
-  --breakpoint-md: 768px;
-  --breakpoint-wide: 1120px;
-}
-```
+**Button (`src/shared/ui/button.tsx`).** Variants: `go` (`--accent` fill, single primary action per view), `line` (1px `--rule-strong` outline), `text` (`--graphite`, underlined on hover). Height is 44px (`--hit`) on mobile and 36px from 768px. Restrained hover & `active:scale-[0.985]` press feedback (`--t-press`, disabled under reduced motion), disabled at 45% opacity, `busy` preserves label with `aria-busy`. Action-first labels with no tacked-on arrow glyphs.
 
-These read as `bg-paper`, `text-graphite`, `border-rule`, `bg-burp text-on-burp` and `font-mono tabular-nums`. Don't add Tailwind's default `shadow-*` or `rounded-xl` to surfaces.
+**Input / select / combobox.** 44px high, 16px text on mobile (prevents iOS zoom), 1px `--rule-strong`, radius 6px. Errors show `--alarm` text linked via `aria-describedby`. Auth and identifier fields disable spellcheck (`spellCheck={false}`).
 
-## Components
+**Overlays (`src/shared/ui/{dialog,alert-dialog,dropdown-menu}.tsx`).** Built on unified `radix-ui` primitives. Hairline framing only (`bg-paper text-ink border border-rule-strong rounded-md`, zero drop shadows). Backdrops use a calm translucent scrim (`bg-ink/35`) with `overflow-hidden overscroll-contain`; scrollable dialog/sheet bodies use `overscroll-contain`.
+- **Dialog:** centered modal (`max-w-lg`) for focused utility tasks such as the `⌘K` Quick Switcher.
+- **Sheet (`DialogContent variant="sheet"`):** distraction-free full-height panel (full-viewport on mobile, bounded right/center sheet on desktop) for sustained tasks like the Step Quiz Runner and the Intake **Refine with chat** drawer.
+- **AlertDialog:** permanent destructive confirmations (permanently deleting a Path or archived Path) and explicit high-impact confirmations (such as skipping a Step Quiz before marking it complete), with keyboard-safe Cancel default and `--alarm` styling reserved for destructive actions.
+- **DropdownMenu:** compact hairline action menus (`⋯` Path actions menu) with keyboard arrow navigation and `tone="alarm"` support for destructive items.
 
-The reference implementation is `design/mockups/src/ui.css`. Focus is always `outline: 2px solid var(--burp); outline-offset: 2px`, shown with `:focus-visible` only. Selection, the caret and scrollbars are themed from the palette.
+**Disclosure (`src/shared/ui/disclosure.tsx`).** Smooth CSS `grid-template-rows: 0fr` ↔ `1fr` container (`--t-ui`, `--ease-out`, instant under reduced motion) with `overflow-hidden` inner track, `aria-expanded` on triggers, and `inert` / `aria-hidden` when collapsed so hidden controls are excluded from Tab order.
 
-**Button.** Variants: `go` (burp fill, the one primary action per view: Mark complete), `line` (1px rule-strong outline: See Badges, Reload), `text` (graphite, underlined on hover: Try again, Undo). Height is 44px on mobile (full width for the main action) and 36px from 768px. States: hover (darker fill or paper-2), focus-visible outline, disabled (45% opacity, `not-allowed`), busy (the label stays, `aria-busy`, no spinner under 300ms). Labels name the action. There are no arrow glyphs.
+**Delayed skeleton & loaders (`src/shared/ui/skeleton.tsx`, `src/shared/ui/loader.tsx`).** `useDelayedPending(isPending, 300)` suppresses loading flicker under 300ms; `SkeletonRegion` (`aria-busy="true"` + `sr-only` status) and `SkeletonBar` (`bg-rule rounded-[2px]` with a subtle opacity pulse disabled under reduced motion) mirror the target screen layout. Active async states use `Spinner` (hairline SVG arc), `ThinkingDots` (3-dot staggered wave), and `LoadingPanel` (hairline-framed centered status panel) in `--accent` / `--graphite` / `--rule` tokens.
 
-**Input / select.** 44px high, 16px text, 1px `rule-strong`, radius 6. Focus uses the burp outline. Errors show alarm text under the field, linked by `aria-describedby`. The MVP has no forms; this is here only for consistency.
+**List row (Step) (`src/features/progress/ui/step-row.tsx`).** Grid of `44px | 28px | 1fr | auto`: checkbox/status mark, mono Step number, title + meta line, mono XP right-aligned. Divided by 1px `--rule`. Non-current rows gain a subtle `--paper-2` hover tint; current row uses `--accent-wash` (`rounded-md`, bleeding 12px past the column). Checkbox has 44px hit target, `aria-label` (`Tick off “<Step>”` / `Untick “<Step>”`), and restrained press feedback.
 
-**List row (Step).** A grid of `44px | 28px | 1fr | auto`: checkbox, mono Step number, title with an optional 13px meta line, then mono XP right-aligned. Rows are divided by a 1px rule. States:
-- `todo`: empty box.
-- `cur`: burp-wash row (radius 6, bleeding 12px past the column), burp box border, burp number and XP, "Next Step, 1 Resource" meta, and Resources open inline.
-- `done`: burp box, title in graphite at 400 weight, and "Done 19 Nov" in mono.
-- `just`: the done style with `+50 XP` in burp. It stays above the Next Step until the page is left.
-- `error`: the box reverts and an alarm strip sits under the row (see States).
-The checkbox is `role="checkbox"` with `aria-checked` and the label `Tick off “<Step>”` or `Untick “<Step>”`. Unticking doesn't ask for confirmation; the HUD offers Undo instead.
+**Resource line (`src/features/progress/ui/resource-line.tsx`).** 44px minimum height between hairlines. Title (`15/500`), domain (`13` `--pencil`), and `14px` external-arrow SVG on the right that subtly nudges `(+1px, -1px)` on hover alongside a `--paper-2` row wash. Opens in a new tab (`target="_blank" rel="noopener noreferrer"`, screen-reader ` (opens in a new tab)`).
 
-**Resource line.** 44px minimum height between hairlines. The title is 15/500 and the domain is 13 pencil underneath, with a 14px arrow-out icon on the right. It always opens a new tab (`target="_blank" rel="noopener"`, plus the screen-reader text "(opens in a new tab)"). A Step with none shows "No Resources for this Step." in pencil.
+**Segmented progress (Chapter).** One segment per Step (`8px` tall, `3px` gap; `4px` / `2px` when collapsed), `--rule` or `--accent`, paired with mono `done/total` and `role="progressbar"`. Overall Path progress uses a 4px bar.
 
-**Segmented progress (Phase).** One segment per Step with a 3px gap and 8px height (4px and 2px gap in collapsed Phases). Segments are `rule` or `burp`. The count (`8/28`, mono) always sits beside it. `role="progressbar"` with `aria-valuenow` and `aria-valuemax` set to the Step count. The overall Roadmap uses a plain 4px bar instead, because 48 segments would be noise.
+**Week strip (Streak) & Ledger.** 12 squares (`radius 2px`, `3px` gap), outlined in `--accent` for the current uncounted week, paired with `role="img"` summary and week-cutoff note in the Learner's timezone. Desktop (`1120px+`) renders a sticky 240px key/value Ledger beside the 640px column.
 
-**Week strip (Streak).** 12 squares from oldest to this week, 3px gap, radius 2. A filled square is a week with a Completion. This week is outlined in burp until it counts, then fills. The legend underneath reads "12 weeks ago" and "This week". It has `role="img"` with a sentence label ("Last 12 weeks; 4 in a row, this week not yet"). A note below says when the week closes (Sunday 23:59, Lisbon time).
+**Badge ring & Badge-unlock band.** 40px SVG ring (3px stroke, 64px in unlock band), `--accent` when earned, `--rule` + `--accent` progress arc when locked. Unlock band sits inline at the top of Today (`--accent-wash`, zero modal/confetti).
 
-**Ledger (desktop totals).** A 240px key/value list from 1120px: XP, Streak, Longest Streak, Roadmap `8/48`, Badges `1/8`. Each pair is split by a hairline, with the value right-aligned. The week strip sits underneath. Below 1120px the same facts appear in the column as a Streak section and a Roadmap section, and XP moves into the top bar. There's never a two-up big-number row.
+**Unified HUD (`src/shared/ui/hud.tsx`, `src/features/progress/model/session-feedback.tsx`).** One-line inverted pill (`--hud` / `--on-hud`), bottom center, `role="status"` inside an always-mounted `aria-live="polite"` region, `shadow-hud`. Animates enter/exit/swap via `AnimatePresence` (opacity-only under reduced motion), auto-dismisses after 5s (pausing on hover or focus), and supports:
+- **Step Completions** (`Step N done`, `+XP` in `--hud-accent`, optional Streak change, `Undo` for manual/override Steps).
+- **Reversible destructive actions** (`Path archived` with `Undo` calling unarchive; `Resource removed` with 5s deferred delete and `Undo` cancellation).
+- **Transient confirmations** (`Timezone saved`, no `Undo` button).
 
-**Badge ring.** A 40px SVG ring with a 3px stroke and a numeral (Phase Badges) or line glyph (milestones) inside.
-- `earned`: closed burp ring with a burp glyph.
-- `locked`: rule ring plus a burp arc at real progress (8/28 draws 29%), with the glyph in graphite.
-The 64px version is used in the unlock band. In the list, each row has the name (600), the unlock rule ("Unlocks when you complete…"), and on the right either the mono progress or date, or "Phase 2".
+## Multi-User Surfaces
 
-**HUD.** A one-line inverted pill, bottom centre: check icon, "Step 7 done", `+50 XP` in hud-accent, "Streak 5 weeks" if the Streak changed, and an **Undo** button (44px). It's `role="status"` inside an `aria-live="polite"` region, shows one at a time, and is the only shadowed element.
-
-**Badge-unlock band.** Inline at the top of Home, not a modal: burp-wash, a 64px ring, the title "Badge earned: <name>", one sentence, and one `line` button (See Badges). It's full-bleed on mobile and radius 6 inside the column on desktop. It's dismissed when the Learner leaves Home or ticks another Step, and it's announced politely.
-
-**Navigation.** Three destinations: Home, Roadmap, Badges.
-- Mobile (under 768px): a 52px top bar with the wordmark and mono XP, and a 60px bottom tab bar (icon plus 12px label, burp icon when active, `aria-current="page"`, safe-area inset).
-- Desktop: a 220px paper-2 sidebar with the wordmark and text items (34px). The active item has an ink label and burp icon, and Roadmap and Badges carry mono counts (`8/48`, `1/8`).
-
-**Phase section (Roadmap).** A 1px ink rule on top, then the mono Phase number with the Phase name (19/600), the mono count on the right, months and XP total underneath, and the segmented bar. The current Phase is open. Later Phases are collapsed, with a "Show 9 Steps" disclosure (`aria-expanded`, 44px).
-
-**States** (`06-states-*.png`):
-- Loading: static skeleton bars in the shapes of the real layout (title, sub-line, segments, rows). They appear only after 300ms, with `aria-busy` and the screen-reader text "Loading your Roadmap". No shimmer.
-- Empty Home: "Start with Step 1: Apprentice labs: SQL injection", one line on what the first Completion earns, and its Resource as the `go` button.
-- Empty Badges: "No Badges yet". The locked list still renders.
-- Load error: "Couldn’t load your Roadmap", "Your Completions are saved", and a Reload button.
-- Tick error: the row reverts, then an alarm strip reads "**Completion not saved.** The Step is unticked again." with Try again.
-- No Resources: one pencil line.
+| Surface | Route | Layout & Interaction Contract |
+|---|---|---|
+| **App Shell** | `/_app` | Skip-to-main-content link; desktop 220px `--paper-2` sidebar (Wordmark, `⌘K` Quick Switcher trigger, active Path list with 2px progress bars, `+ New Path`, global XP/Streak, `Settings`); mobile 52px sticky header (Wordmark, 44px Path switcher trigger + slide-down sheet with `overscroll-behavior: contain` and `Esc`/backdrop dismiss, mono XP) and 60px bottom tab bar. |
+| **Auth** | `/login`, `/signup` | Single centered column (`max-w-sm`), Wordmark, hairline form fields with `onBlur` validation, focus-first-invalid on failed submit, show/hide password toggle, `spellCheck={false}` on email & invite code. |
+| **Empty Paths** | `/` (0 active Paths) | Direct onboarding headline, starter topic chips prefilling `/new?topic=…`, and `New Path` `go` CTA. |
+| **New Path Intake** | `/new` | 3-stage progression (`Topic & goals` → `Clarify` → `Review Draft Path`). Stage 1 removes unconditional `autoFocus`, offers starter topic chips + optional Experience/Pace/Focus context chips sent directly on Intake creation. Clarify presents a focused bounded chat viewport with an auto-resizing composer and sticky `Generate Draft Path` action; generation transitions to a dedicated animated loading view (`DraftPathGeneratingView`); Review presents the collapsible Draft Path prominently with sticky `Refine with chat` (Radix Sheet with quick-revision chips), `Regenerate`, and `Start Path` actions. |
+| **Path Today** | `/paths/$pathId` | Path header with horizontally scrollable `PathTabs` (sliding `layoutId` underline) + `⋯` Radix DropdownMenu (Archive with 5s Undo HUD; Delete via `AlertDialog`), unified zero-completion and active Today layout with current Chapter progress, focal `--accent-wash` Next Step surface + inline Resources, `Up next` queue, and sticky Ledger (`1120px+`). Path Complete state shows recap + `Start new Path` & `Review Chapter Summaries` actions. |
+| **Path Plan** | `/paths/$pathId/plan` | Ordered Chapters with smooth `grid-template-rows` disclosures, scroll-preserving URL-synced expanded Chapters (`?open=`, `resetScroll: false`), and inline `ChapterSummaryPanel` using hairline/wash framing (hidden on unreached future Chapters, enforced by API `409`). |
+| **Step Workspace** | `/paths/$pathId/steps/$stepId` | Suppresses `PathTabs` and Path lifecycle actions in favor of a compact sticky breadcrumb (`← Path / Chapter X, Step Y`, XP/status, Prev/Next + `[` / `]` shortcuts). Desktop (`1120px+`) splits `640px` reading column (Study Brief, Resources with progressive-disclosure `+ Add Resource` panel and 5s Undo removal, unified Quiz & Completion section with `Skip` `AlertDialog`) and `300–360px` sticky Notes companion rail; `<1120px` uses URL-synced `?tab=study|notes|quiz` sub-tabs with `layoutId` underline. Note Write/Preview uses a sliding `layoutId` indicator, distinct `bg-paper-2` Markdown preview surface, debounced autosave, imperative flush, and conditional `beforeunload` warning. |
+| **Step Quiz Runner** | Sheet on Step route | Opens Radix Sheet immediately on Take/Practice Quiz (calm in-sheet loading skeleton + hairline `Spinner` + Cancel during generation). One question per screen, segmented progress bar, hairline option cards (`--accent-wash` selected), directional `AnimatePresence` transitions, keyboard shortcuts (`1–4`, `Enter`, `←`, `Esc`), preserved mid-attempt state (`Resume Quiz (k/n)`), and graded Results & Review with `Continue to Next Step` on pass. |
+| **Path Notes & Badges** | `/paths/$pathId/{notes,badges}` | Hairline lists with 300ms delayed skeletons and actionable empty states linking directly into the current Step (`?tab=notes` or Step 1). Notes roll-up uses collapsible accordions (most recently updated Note expanded by default, `Expand all`/`Collapse all` toggle) with inset `bg-paper-2` Markdown bodies. |
+| **Settings** | `/settings` | Hairline sections: Account, 3-way Appearance (`System` / `Light` / `Dark`), searchable keyboard-accessible Timezone combobox + `Use browser timezone` shortcut + HUD confirmation, AI Quotas, Archived Paths (one-click Unarchive; Delete via `AlertDialog`), and Session sign-out. |
+| **Quick Switcher** | Global `⌘K` / `Ctrl+K` | Centered Radix Dialog filtering active Paths, current Path Chapters & Steps, global destinations, and Appearance switching. Global keyboard listeners strictly ignore events while focus is inside form controls. |
 
 ## Layout and breakpoints
 
 | Range | Layout |
 |---|---|
-| under 768px | One column, 16px gutters, top bar plus bottom tabs, 40px clear above the tabs. Main actions are full width |
-| 768px and up | 220px sidebar plus a column of at most 640px, 32px padding. The Streak and Roadmap sections stay in the column |
-| 1120px and up | Column (640) plus a 240px sticky ledger, 48px gap. The Streak and Roadmap sections move into the ledger |
+| `< 768px` | One column, 16px gutters, 52px top bar + 60px bottom tab bar, safe-area inset padding. Main actions are full width. |
+| `768px – 1119px` | 220px sidebar + main column (`max-w-[640px]`), 32px padding. Streak/Path totals and Step sub-tabs stay in the column. |
+| `>= 1120px` (`wide:`) | Sidebar + 640px main column + 48px gap + sticky side rail (240px Ledger on Today; 300–360px Notes companion rail on Step Workspace). |
 
-Everything is left-aligned. Numbers are right-aligned in mono columns. The Roadmap column is the same 640px, so long Step titles wrap rather than stretch.
+Everything is left-aligned; numbers are right-aligned in tabular mono columns.
 
 ## Accessibility
 
@@ -247,95 +246,45 @@ Contrast, measured with WCAG 2.x relative luminance:
 
 | Pair | Light | Dark | Needed |
 |---|---|---|---|
-| ink on paper | 17.93 | 16.91 | 4.5 |
-| ink on paper-2 (sidebar) | 17.18 | 16.00 | 4.5 |
-| graphite on paper | 6.48 | 7.57 | 4.5 |
-| pencil on paper / paper-2 | 5.33 / 5.11 | 6.12 / 5.79 | 4.5 |
-| graphite on burp-wash | 6.00 | 6.85 | 4.5 |
-| burp text on paper | 4.96 | 7.33 | 4.5 |
-| burp text on burp-wash | 4.59 | 6.63 | 4.5 |
-| on-burp on burp (button) | 4.96 | 7.33 | 4.5 |
-| on-hud on hud | 17.93 | 16.91 | 4.5 |
-| hud-accent on hud | 7.98 | 5.44 | 4.5 |
-| alarm on alarm-wash | 6.05 | 6.32 | 4.5 |
+| `ink` on `paper` | 17.93 | 16.91 | 4.5 |
+| `ink` on `paper-2` (sidebar) | 17.18 | 16.00 | 4.5 |
+| `graphite` on `paper` | 6.48 | 7.57 | 4.5 |
+| `pencil` on `paper` / `paper-2` | 5.33 / 5.11 | 6.12 / 5.79 | 4.5 |
+| `graphite` on `accent-wash` | 6.00 | 6.85 | 4.5 |
+| `accent` text on `paper` | 4.96 | 7.33 | 4.5 |
+| `accent` text on `accent-wash` | 4.59 | 6.63 | 4.5 |
+| `on-accent` on `accent` (button) | 4.96 | 7.33 | 4.5 |
+| `on-hud` on `hud` | 17.93 | 16.91 | 4.5 |
+| `hud-accent` on `hud` | 7.98 | 5.44 | 4.5 |
+| `alarm` on `alarm-wash` | 6.05 | 6.32 | 4.5 |
 | filled segment vs empty segment | 4.05 | 5.60 | 3 (non-text) |
-| rule-strong (checkbox) on paper | 3.45 | 4.18 | 3 (non-text) |
-| focus outline on paper | 4.96 | 7.33 | 3 (non-text) |
+| `rule-strong` (checkbox/borders) on `paper` | 3.45 | 4.18 | 3 (non-text) |
+| focus outline on `paper` | 4.96 | 7.33 | 3 (non-text) |
 
-Progress is never shown by colour alone: every segment bar and week strip has a mono count or a sentence next to it.
-
-- Hit targets are at least 44×44 for checkboxes, tabs, Resource lines, Phase disclosures, mobile buttons and HUD Undo. Desktop buttons are 36px high inside rows of 44px or more.
-- No text is under 12px, including the tab labels.
-- Live regions: the HUD and unlock band are `polite`. Focus doesn't move on a Completion; it stays on the ticked box.
-- `prefers-reduced-motion` is honoured as described in Motion. There are no infinite animations anywhere.
-- Headings run page title (h1), then Next Step, sections and Phases (h2). The ledger is an `aside` labelled "Totals".
-
-## Screens
-
-| # | Screen | Mockups | PRD flow / stories |
-|---|---|---|---|
-| 01 | Home | `01-home-{mobile,desktop}.png`, `01-home-dark-{mobile,desktop}.png` | "Open the app, see the current Phase and the next Step, open its Resource". Stories 3, 4, 5, 10–13, 15 |
-| 02 | Roadmap | `02-roadmap-{mobile,desktop}.png` | Ordered Phases and Steps with Resources, done, current and upcoming. Stories 1, 2, 4–8, 11, 12 |
-| 03 | Step complete | `03-step-complete-{mobile,desktop}.png` | "Tick it off, see XP, progress, streak". Stories 6, 7, 9, 13, 14 |
-| 04 | Badge unlocked | `04-badge-unlocked-{mobile,desktop}.png` | "...and any new badge" (the last Phase 1 Step ticked). Stories 17, 19 |
-| 05 | Badges | `05-badges-{mobile,desktop}.png` | Earned and locked, with the unlock rule and progress. Stories 16–18, 20, 21 |
-| 06 | States | `06-states-{mobile,desktop}.png` | Loading, empty and error for the screens above |
-
-Mockup data is the real plan from the security path Page, split into 48 Steps: 28 in Phase 1, 9 in Phase 2, 8 in Phase 3 and 3 in Phase 4. Phase 1 has 14 Apprentice lab Steps (one per Web Security Academy topic: SQL injection, Authentication, Path traversal, OS command injection, Business logic vulnerabilities, Information disclosure, Access control, File upload vulnerabilities, SSRF, XXE injection, XSS, CSRF, Clickjacking, CORS), then 9 Practitioner lab Steps and 5 other Steps. Phase XP totals are 1,400, 900, 600 and 350, so 3,250 in all. The mockups show 8 Steps done, 400 XP and a 4-week Streak. Past dates and the Streak in screen 04 are illustrative. XP values follow the agreed seed scale, and Guilherme sets the real ones in the Roadmap file.
-
-Not designed, on purpose (PRD non-goals): leaderboards, sharing, settings, a Roadmap editor, reminders, notes and time logging.
+- Progress is never conveyed by colour alone: every segmented bar and Streak strip pairs with a mono count or text label.
+- Hit targets are at least `44×44px` (`--hit`) on mobile and for checkboxes, tabs, Resource lines, disclosures, and HUD Undo. Desktop buttons are `36px` tall.
+- Minimum text size is `12px` everywhere.
+- Live regions (`HUD`, `Badge-unlock band`, `Note autosave status`) are `aria-live="polite"`. Focus never moves unexpectedly on a Step Completion.
+- Overlays trap focus while open, dismiss on `Esc`, and return focus to their trigger on close.
+- `prefers-reduced-motion` is honoured across every CSS transition, keyframe, and `motion` component; active loading indicators (`Spinner`, `ThinkingDots`, pulsing `SkeletonBar`) stop animating and hold a static state under reduced motion.
 
 ## Banned patterns
 
-Don't use these unless a brief explicitly asks for one. They read as default AI UI.
-
-- Inter as the only or default font
-- Purple-to-blue gradients
-- Gradient text on headlines
-- Cards nested inside cards
-- The same radius and soft shadow on every surface
-- A small all-caps label above a heading (kicker or eyebrow)
-- A rounded icon tile above a heading (this includes initials tiles for Resources and numerals in rounded squares for Badges)
-- A big-number stats row as the default hero (XP / Streak side by side)
-- A "→" tacked onto buttons or links
-- Glassmorphism
-- The landing-page formula of hero, three cards and a call-to-action
-- For this product specifically: yellow callout banners, centred celebration modals with icon, title, chips and two stacked buttons, uniform pill chips, meta strings joined with middle dots, and looping shimmer
+- Inter as the sole or default font
+- Purple-to-blue gradients or gradient text on headlines
+- Cards nested inside cards, or soft drop-shadows (`shadow-sm`–`2xl`) and `rounded-xl` on surfaces
+- Small all-caps eyebrow/kicker labels above headings
+- Rounded icon tiles above headings
+- Big-number stats hero rows
+- `"→"` tacked onto buttons or links
+- Glassmorphism / decorative backdrop blur
+- Left-accent stripe bars (`border-l-2` side-tabs) on rounded containers
+- Yellow callout banners, celebration modals, confetti, uniform pill chips, middle-dot meta strings, or bright gradient skeleton shimmers
 
 ### Intentional exceptions (this product)
 
-- **Monospace for numbers** (JetBrains Mono for XP, counts, Step numbers, dates). It's measurement data, never labels or prose.
-- **Tabular numbers** on every count.
-- **The Linear/Vercel near-neutral palette with a near-black dark page** (`#0A0A0A`). It's Guilherme's chosen look, and it overrides frontend-design's near-black warning. The dark accent is desaturated so the result isn't the "near-black plus acid accent" default.
-- **Hairline rules as the main structure**. They're intentional by brief, offset by a sans face, rounded controls and no newspaper columns.
-- **One tinted band** (the Badge unlock) and **one shadow** (the HUD). Both mark the only two moments that should stand out.
-
-`npx impeccable detect` passes on every mockup with no ignores, so none are recorded.
-
-## References
-
-The Linear/Vercel look is intentional. References were used for one idea each. No screen copies a whole layout.
-
-| Screen | Reference | Borrowed | Not borrowed |
-|---|---|---|---|
-| Home | Things, https://culturedcode.com/things/ | A calm single list, items that stay in place when checked, generous line spacing | Its blue, its app icons, its heading-with-icon pattern |
-| Home | Linear, https://linear.app/ and https://linear.app/now/how-we-redesigned-the-linear-ui | Row density, a quiet sidebar with counts, a properties ledger on the right | The dark marketing surfaces and gradient hero |
-| Roadmap | Exercism Python track, https://exercism.org/tracks/python | An ordered track with discrete progress (one segment per Step) | Its purple, illustrated exercise icons, and cards with chevrons |
-| Roadmap | Linear project view (same Linear links) | Section header with count on the right, collapsed groups | Status icons and the issue-ID column |
-| Step complete | Apple Close Your Rings, https://www.apple.com/watch/close-your-rings/ | Progress that closes towards a goal, used for the Phase segments and Badge rings | Three neon rings, black stage, fitness colours |
-| Step complete | Raycast, https://www.raycast.com/ | A compact one-line HUD confirmation with a single action | Its gradients and glow |
-| Step complete | Duolingo streak research, https://blog.duolingo.com/how-duolingo-streak-builds-habit/ | The streak logic: a visible run, a clear cut-off, one session is enough | The flame mascot, yellow and cartoon checkmarks |
-| Badges | GitHub contributions, https://docs.github.com/en/account-and-profile/concepts/contributions-on-your-profile | Square-per-period history, used for the 12-week Streak strip | The green scale and a year-long grid |
-| Badges | Vercel Geist, https://vercel.com/geist/colors and https://vercel.com/font | A neutral gray ramp discipline and tabular mono numerals | Geist itself (v1 used it everywhere) |
-
-The reference screenshots are kept off-repo.
-
-## Resolved with PO
-
-Answered on PR #2, 30 Nov 2026:
-
-1. **XP per Step** is set per Step in the Roadmap file, by hand. The seed scale is 25 for a small action, 50 for a lab topic, 100 for a big deliverable, and 250 for BSCP and CWES.
-2. **Badge names** stay as in the mockups: First Step, Learned the attacks, Proved it, Got the title, Kept going, BSCP passed, First report and First write-up.
-3. **Phase 4** counts toward overall progress and has a Badge. If it isn't needed, it's deleted from the Roadmap file.
-4. **Unticking** silently revokes a Badge whose condition no longer holds. Undo is the safety net, and there's no confirm dialog.
-5. **Apprentice labs** are split by topic: one Step per Web Security Academy topic, each one or two sessions.
+- **Monospace for numbers** (`JetBrains Mono` for XP, counts, Step numbers, dates, quotas) — measurement data only, never prose or labels.
+- **Tabular numbers** (`tabular-nums`) on every count.
+- **Linear/Vercel near-neutral palette with near-black dark page (`#0A0A0A`)** paired with desaturated dark accent (`#E8825A`).
+- **Hairline rules as primary structure**, offset by Switzer sans, 6px controls, and generous breathing room.
+- **One tinted band** (Badge unlock / `--accent-wash`) and **one shadow** (`--hud-shadow` on the bottom HUD pill).
