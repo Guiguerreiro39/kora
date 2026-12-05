@@ -1,29 +1,33 @@
 import { Schema } from "effect";
 
+export const AuthNameSchema = Schema.Trim.pipe(
+  Schema.minLength(1, { message: () => "Please enter your name" }),
+  Schema.maxLength(200, { message: () => "Name must be 200 characters or fewer" }),
+);
+
+export const AuthEmailSchema = Schema.Trim.pipe(
+  Schema.pattern(/^[^\s@]+@[^\s@]+\.[^\s@]+$/, {
+    message: () => "Please enter a valid email address",
+  }),
+);
+
+export const SignInPasswordSchema = Schema.Trim.pipe(
+  Schema.minLength(6, { message: () => "Password must be at least 6 characters" }),
+);
+
+export const SignUpPasswordSchema = Schema.Trim.pipe(
+  Schema.minLength(8, { message: () => "Password must be at least 8 characters" }),
+);
+
 export const SignInSchema = Schema.Struct({
-  email: Schema.NonEmptyTrimmedString.pipe(
-    Schema.pattern(/^[^\s@]+@[^\s@]+\.[^\s@]+$/, {
-      message: () => "Please enter a valid email address",
-    }),
-  ),
-  password: Schema.NonEmptyTrimmedString.pipe(
-    Schema.minLength(6, { message: () => "Password must be at least 6 characters" }),
-  ),
+  email: AuthEmailSchema,
+  password: SignInPasswordSchema,
 });
 
 export const SignUpSchema = Schema.Struct({
-  name: Schema.NonEmptyTrimmedString.pipe(
-    Schema.minLength(1, { message: () => "Please enter your name" }),
-    Schema.maxLength(200, { message: () => "Name must be 200 characters or fewer" }),
-  ),
-  email: Schema.NonEmptyTrimmedString.pipe(
-    Schema.pattern(/^[^\s@]+@[^\s@]+\.[^\s@]+$/, {
-      message: () => "Please enter a valid email address",
-    }),
-  ),
-  password: Schema.NonEmptyTrimmedString.pipe(
-    Schema.minLength(8, { message: () => "Password must be at least 8 characters" }),
-  ),
+  name: AuthNameSchema,
+  email: AuthEmailSchema,
+  password: SignUpPasswordSchema,
   inviteCode: Schema.String,
 });
 

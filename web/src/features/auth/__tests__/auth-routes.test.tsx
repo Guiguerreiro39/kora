@@ -91,7 +91,7 @@ describe("Auth Routes & Guards", () => {
     expect(screen.getByRole("heading", { name: /sign in/i })).toBeInTheDocument();
 
     const emailInput = screen.getByLabelText(/email/i);
-    const passwordInput = screen.getByLabelText(/password/i);
+    const passwordInput = screen.getByLabelText(/^password$/i);
     const submitButton = screen.getByRole("button", { name: /sign in/i });
 
     fireEvent.change(emailInput, { target: { value: "test@example.com" } });
@@ -120,6 +120,62 @@ describe("Auth Routes & Guards", () => {
 
     await waitFor(() => {
       expect(router.state.location.pathname).toBe("/");
+    });
+  });
+
+  it("validates Sign In fields inline on blur, focuses first invalid field on failed submit, toggles password visibility, and disables email spellcheck", async () => {
+    mockAuthSession(null);
+
+    const { user } = await renderAppRoutes({
+      initialEntries: ["/login"],
+      user: null,
+    });
+
+    const emailInput = screen.getByLabelText(/^email$/i);
+    const passwordInput = screen.getByLabelText(/^password$/i);
+
+    // Email disables spellcheck
+    expect(emailInput).toHaveAttribute("spellcheck", "false");
+
+    // Password toggle starts hidden with accessible aria-label & aria-pressed
+    const toggleButton = screen.getByRole("button", { name: /^show password$/i });
+    expect(toggleButton).toHaveAttribute("aria-pressed", "false");
+    expect(passwordInput).toHaveAttribute("type", "password");
+
+    await user.click(toggleButton);
+    expect(passwordInput).toHaveAttribute("type", "text");
+    expect(toggleButton).toHaveAttribute("aria-pressed", "true");
+    expect(toggleButton).toHaveAccessibleName(/^hide password$/i);
+
+    await user.click(toggleButton);
+    expect(passwordInput).toHaveAttribute("type", "password");
+    expect(toggleButton).toHaveAttribute("aria-pressed", "false");
+    expect(toggleButton).toHaveAccessibleName(/^show password$/i);
+
+    // Inline onBlur validation on Email does not flag untouched Password
+    await user.type(emailInput, "not-an-email");
+    await user.tab();
+
+    expect(await screen.findByText(/please enter a valid email address/i)).toBeInTheDocument();
+    expect(emailInput).toHaveAttribute("aria-invalid", "true");
+    expect(screen.queryByText(/at least 6 characters/i)).toBeNull();
+    expect(passwordInput).toHaveAttribute("aria-invalid", "false");
+
+    // Failed submit focuses the first invalid field (Email)
+    await user.click(screen.getByRole("button", { name: /^sign in$/i }));
+    await waitFor(() => {
+      expect(emailInput).toHaveFocus();
+    });
+
+    // Fixing email and submitting with invalid password focuses Password
+    await user.clear(emailInput);
+    await user.type(emailInput, "learner@example.com");
+    await user.type(passwordInput, "123");
+    await user.click(screen.getByRole("button", { name: /^sign in$/i }));
+
+    expect(await screen.findByText(/at least 6 characters/i)).toBeInTheDocument();
+    await waitFor(() => {
+      expect(passwordInput).toHaveFocus();
     });
   });
 });

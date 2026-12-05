@@ -104,7 +104,7 @@ describe("Sign Up route & Invite Code gate", () => {
 
     fireEvent.change(screen.getByLabelText(/name/i), { target: { value: "New Learner" } });
     fireEvent.change(screen.getByLabelText(/email/i), { target: { value: "new@example.com" } });
-    fireEvent.change(screen.getByLabelText(/password/i), {
+    fireEvent.change(screen.getByLabelText(/^password$/i), {
       target: { value: "Password123!" },
     });
 
@@ -184,7 +184,7 @@ describe("Sign Up route & Invite Code gate", () => {
     fireEvent.change(screen.getByLabelText(/email/i), {
       target: { value: "invited@example.com" },
     });
-    fireEvent.change(screen.getByLabelText(/password/i), {
+    fireEvent.change(screen.getByLabelText(/^password$/i), {
       target: { value: "Password123!" },
     });
     fireEvent.change(inviteInput, { target: { value: "wrong-code" } });
@@ -235,7 +235,7 @@ describe("Sign Up route & Invite Code gate", () => {
 
     fireEvent.change(screen.getByLabelText(/name/i), { target: { value: "Jane" } });
     fireEvent.change(screen.getByLabelText(/email/i), { target: { value: "jane@example.com" } });
-    fireEvent.change(screen.getByLabelText(/password/i), { target: { value: "Password123!" } });
+    fireEvent.change(screen.getByLabelText(/^password$/i), { target: { value: "Password123!" } });
     const form = screen.getByRole("button", { name: /create account/i }).closest("form");
     if (form) {
       fireEvent.submit(form);
@@ -245,5 +245,80 @@ describe("Sign Up route & Invite Code gate", () => {
       /a valid invite code is required to sign up/i,
     );
     expect(screen.getByLabelText(/invite code/i)).toBeInTheDocument();
+  });
+
+  it("validates Sign Up fields inline on blur, focuses first invalid field on failed submit, toggles password visibility, and disables spellcheck on email & invite code", async () => {
+    mockAuthSession(null);
+    mockAuthConfig(true);
+
+    const { user } = await renderAppRoutes({
+      initialEntries: ["/signup"],
+      user: null,
+    });
+
+    const nameInput = screen.getByLabelText(/^name$/i);
+    const emailInput = screen.getByLabelText(/^email$/i);
+    const passwordInput = screen.getByLabelText(/^password$/i);
+    const inviteInput = await screen.findByLabelText(/^invite code$/i);
+
+    // Email and invite code disable spellcheck
+    expect(emailInput).toHaveAttribute("spellcheck", "false");
+    expect(inviteInput).toHaveAttribute("spellcheck", "false");
+
+    // Password toggle works with accessible aria-label & aria-pressed
+    const toggleButton = screen.getByRole("button", { name: /^show password$/i });
+    expect(toggleButton).toHaveAttribute("aria-pressed", "false");
+    expect(passwordInput).toHaveAttribute("type", "password");
+
+    await user.click(toggleButton);
+    expect(passwordInput).toHaveAttribute("type", "text");
+    expect(toggleButton).toHaveAttribute("aria-pressed", "true");
+    expect(toggleButton).toHaveAccessibleName(/^hide password$/i);
+
+    await user.click(toggleButton);
+    expect(passwordInput).toHaveAttribute("type", "password");
+    expect(toggleButton).toHaveAttribute("aria-pressed", "false");
+
+    // Inline onBlur validation on Email does not flag untouched fields
+    await user.type(emailInput, "bad-email");
+    await user.tab();
+
+    expect(await screen.findByText(/please enter a valid email address/i)).toBeInTheDocument();
+    expect(emailInput).toHaveAttribute("aria-invalid", "true");
+    expect(screen.queryByText(/please enter your name/i)).toBeNull();
+    expect(screen.queryByText(/at least 8 characters/i)).toBeNull();
+
+    // Failed submit focuses Name (first invalid field in DOM order)
+    const submitButton = screen.getByRole("button", { name: /^create account$/i });
+    await user.click(submitButton);
+    await waitFor(() => {
+      expect(nameInput).toHaveFocus();
+    });
+
+    // Fixing Name then submitting focuses Email
+    await user.type(nameInput, "Alice Learner");
+    await user.click(submitButton);
+    await waitFor(() => {
+      expect(emailInput).toHaveFocus();
+    });
+
+    // Fixing Email then submitting with short Password focuses Password
+    await user.clear(emailInput);
+    await user.type(emailInput, "alice@example.com");
+    await user.type(passwordInput, "short");
+    await user.click(submitButton);
+    expect(await screen.findByText(/at least 8 characters/i)).toBeInTheDocument();
+    await waitFor(() => {
+      expect(passwordInput).toHaveFocus();
+    });
+
+    // Fixing Password then submitting with empty required Invite code focuses Invite code
+    await user.clear(passwordInput);
+    await user.type(passwordInput, "Password123!");
+    await user.click(submitButton);
+    expect(await screen.findByText(/please enter your invite code/i)).toBeInTheDocument();
+    await waitFor(() => {
+      expect(inviteInput).toHaveFocus();
+    });
   });
 });
