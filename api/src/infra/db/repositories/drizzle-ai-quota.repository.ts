@@ -51,21 +51,28 @@ export function createDrizzleAiQuotaRepository(db: AppDatabase): AiQuotaReposito
       const eventId = crypto.randomUUID();
       const createdAtIso = (input.createdAt ?? new Date()).toISOString();
       const sinceIso = input.since.toISOString();
+      const lockKey = `${input.learnerId}:${input.operation}`;
 
-      const result = await db.execute<{ id: string }>(sql`
-        INSERT INTO ai_usage_event (id, learner_id, operation, created_at)
-        SELECT ${eventId}::text, ${input.learnerId}::text, ${input.operation}::text, ${createdAtIso}::timestamptz
-        WHERE (
-          SELECT COUNT(*)
-          FROM ai_usage_event
-          WHERE learner_id = ${input.learnerId}::text
-            AND operation = ${input.operation}::text
-            AND created_at >= ${sinceIso}::timestamptz
-        ) < ${input.limit}::integer
-        RETURNING id
-      `);
+      return db.transaction(async (tx) => {
+        await tx.execute(
+          sql`SELECT pg_advisory_xact_lock(hashtextextended(${lockKey}::text, 0))`,
+        );
 
-      return result.rows.length > 0 ? eventId : null;
+        const result = await tx.execute<{ id: string }>(sql`
+          INSERT INTO ai_usage_event (id, learner_id, operation, created_at)
+          SELECT ${eventId}::text, ${input.learnerId}::text, ${input.operation}::text, ${createdAtIso}::timestamptz
+          WHERE (
+            SELECT COUNT(*)
+            FROM ai_usage_event
+            WHERE learner_id = ${input.learnerId}::text
+              AND operation = ${input.operation}::text
+              AND created_at >= ${sinceIso}::timestamptz
+          ) < ${input.limit}::integer
+          RETURNING id
+        `);
+
+        return result.rows.length > 0 ? eventId : null;
+      });
     },
 
     async deleteEvent(eventId: string): Promise<void> {

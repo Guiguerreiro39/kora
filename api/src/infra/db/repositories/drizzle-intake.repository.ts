@@ -187,54 +187,50 @@ export function createDrizzleIntakeRepository(db: AppDatabase): IntakeRepository
       const nowIso = now.toISOString();
       const messageId = crypto.randomUUID();
 
-      const insertResult = await db.execute<{ order_index: number }>(sql`
-        INSERT INTO intake_message (id, intake_id, role, content, order_index, created_at)
-        SELECT
-          ${messageId}::text,
-          id,
-          ${role}::text,
-          ${content}::text,
-          COALESCE((SELECT MAX(order_index) FROM intake_message WHERE intake_id = ${intakeId}::text), -1) + 1,
-          ${nowIso}::timestamptz
-        FROM intake
-        WHERE id = ${intakeId}::text AND status = 'in_progress'
-        RETURNING order_index
-      `);
+      return db.transaction(async (tx) => {
+        const lockResult = await tx.execute<{ status: IntakeStatus }>(
+          sql`SELECT status FROM intake WHERE id = ${intakeId}::text FOR UPDATE`,
+        );
 
-      const insertedRow = insertResult.rows[0];
-      if (!insertedRow) {
-        const [existing] = await db
-          .select({ status: intakeTable.status })
-          .from(intakeTable)
-          .where(eq(intakeTable.id, intakeId))
-          .limit(1);
-
-        if (!existing) {
+        const locked = lockResult.rows[0];
+        if (!locked) {
           throw new NotFoundError("Intake not found");
         }
-        throw new ConflictError(`Intake is already ${existing.status} and cannot be modified`, {
-          code: "INTAKE_NOT_ACTIVE",
-        });
-      }
+        if (locked.status !== "in_progress") {
+          throw new ConflictError(`Intake is already ${locked.status} and cannot be modified`, {
+            code: "INTAKE_NOT_ACTIVE",
+          });
+        }
 
-      const nextOrderIndex = Number(insertedRow.order_index);
+        const insertResult = await tx.execute<{ order_index: number }>(sql`
+          INSERT INTO intake_message (id, intake_id, role, content, order_index, created_at)
+          VALUES (
+            ${messageId}::text,
+            ${intakeId}::text,
+            ${role}::text,
+            ${content}::text,
+            COALESCE((SELECT MAX(order_index) FROM intake_message WHERE intake_id = ${intakeId}::text), -1) + 1,
+            ${nowIso}::timestamptz
+          )
+          RETURNING order_index
+        `);
 
-      await db
-        .update(intakeTable)
-        .set({ updatedAt: now })
-        .where(and(
-          eq(intakeTable.id, intakeId),
-          eq(intakeTable.status, "in_progress"),
-        ));
+        const nextOrderIndex = Number(insertResult.rows[0].order_index);
 
-      return {
-        id: messageId,
-        intakeId,
-        role,
-        content,
-        orderIndex: nextOrderIndex,
-        createdAt: now,
-      };
+        await tx
+          .update(intakeTable)
+          .set({ updatedAt: now })
+          .where(eq(intakeTable.id, intakeId));
+
+        return {
+          id: messageId,
+          intakeId,
+          role,
+          content,
+          orderIndex: nextOrderIndex,
+          createdAt: now,
+        };
+      });
     },
 
     async saveDraftPath(

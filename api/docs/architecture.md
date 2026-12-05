@@ -7,7 +7,7 @@ This document maps the runtime structure of `hono-open-api-starter` to its sourc
 Source code under `src/` obeys `src/modules/ -> src/core/ <- src/infra/` ([ADR-0001](./adr/0001-feature-module-and-ports-architecture.md)).
 
 - **`Core` (`src/core/`).** Driver-agnostic HTTP kernel (`createRouter`, `AppBindings`, `PlatformDeps`), env-agnostic helpers, `AppError` taxonomy (`src/core/errors.ts`), Pino logger (`src/core/logger.ts`), OpenAPI security config (`src/core/openapi.ts`), rate-limit policies (`src/core/rate-limit.ts`), auth middleware (`src/core/auth/`), W3C trace context (`src/core/observability/`), process lifecycle (`src/core/lifecycle.ts`), and `Port` interfaces (`src/core/ports/`). `Core` never imports from `src/infra/` or `src/modules/`.
-- **`Infra` (`src/infra/`).** Concrete `Adapter` implementations for auth (`src/infra/auth/`), Drizzle SQLite/libSQL database, migrations, and seed (`src/infra/db/`), in-memory rate limiting (`src/infra/rate-limit/`), and `createContainer(env)` (`src/infra/container.ts`).
+- **`Infra` (`src/infra/`).** Concrete `Adapter` implementations for auth (`src/infra/auth/`), Drizzle PostgreSQL 17 (`pg`) and `:memory:` PGlite database, migrations, and seed (`src/infra/db/`), in-memory rate limiting (`src/infra/rate-limit/`), and `createContainer(env)` (`src/infra/container.ts`).
 - **`Feature Module`s (`src/modules/`).** Isolated vertical slices (`system`, `auth`) owning `<feature>.routes.ts`, `<feature>.handlers.ts`, `<feature>.schema.ts`, optional `<feature>.service.ts`, `<feature>.repository.ts`, and `<feature>.test.ts`. Modules depend only on `src/core/`, `@/env` types, and their own files. They accept narrowed `Deps` subsets of `PlatformDeps` and never import `src/infra/` drivers or internals of sibling modules.
 
 ## Composition root, startup, and sequential drain
@@ -57,7 +57,7 @@ Conventions enforced by `src/core/errors.ts`:
 | `AuthPort` (`src/core/ports/auth.ts`)              | `createAuthAdapter` (`src/infra/auth/`)                            | `createAuthAdapter`        | `createAuthAdapter`        |
 | `RateLimiterPort` (`src/core/ports/rate-limit.ts`) | `MemoryRateLimiterAdapter` (`RATE_LIMIT_ENABLED=false` by default) | `MemoryRateLimiterAdapter` | `MemoryRateLimiterAdapter` |
 
-Database clients (`src/infra/db/client.ts`, [ADR-0003](./adr/0003-database-portability-and-migrations.md)) enable `PRAGMA journal_mode = WAL` and `PRAGMA busy_timeout = 5000` on local `file:` URLs, enable `PRAGMA foreign_keys = ON`, use `casing: "snake_case"` with UUIDv4 `text` primary keys and `timestamp_ms` columns, and normalize SQLite/PostgreSQL constraint failures through `normalizeDbError` (`src/infra/db/errors.ts`).
+Database clients (`src/infra/db/client.ts`, [ADR-0003](./adr/0003-database-portability-and-migrations.md)) connect to PostgreSQL 17 via `pg.Pool` (`postgresql://` / `postgres://`) or `:memory:` PGlite (test/dev), use `casing: "snake_case"` with UUIDv4 `text` primary keys and `timestamptz` columns, and normalize PostgreSQL constraint failures through `normalizeDbError` (`src/infra/db/errors.ts`).
 
 ## Auth
 

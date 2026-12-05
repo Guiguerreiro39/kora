@@ -25,7 +25,7 @@ services:
       start_period: 5s
 
   migrate:
-    image: security-path-api:local
+    image: security-path-api-migrate:local
     build: .
     command: [sh, -c, "node dist/src/infra/db/migrate.js && node dist/src/infra/db/seed.js --if-configured"]
     restart: no

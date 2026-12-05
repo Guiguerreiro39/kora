@@ -87,7 +87,7 @@ cmd_launch() {
   ensure_deps "$API_DIR"
   ensure_deps "$WEB_DIR"
 
-  rm -f "${STATE_DIR}"/verify.db* "$FRESH_COOKIE_JAR" "$FOUNDER_COOKIE_JAR" "$FLOW_STATE_FILE" "$PG_CONTAINER_FILE"
+  rm -f "$FRESH_COOKIE_JAR" "$FOUNDER_COOKIE_JAR" "$FLOW_STATE_FILE" "$PG_CONTAINER_FILE"
 
   local db_url="$VERIFY_DATABASE_URL"
   if [[ -z "$db_url" ]]; then
@@ -97,14 +97,18 @@ cmd_launch() {
     fi
     docker rm -f "$VERIFY_PG_CONTAINER" >/dev/null 2>&1 || true
     echo "Starting ephemeral PostgreSQL 17 container (${VERIFY_PG_CONTAINER} on 127.0.0.1:${VERIFY_PG_PORT})..."
-    docker run -d \
+    printf '%s\n' "$VERIFY_PG_CONTAINER" >"$PG_CONTAINER_FILE"
+    if ! docker run -d \
       --name "$VERIFY_PG_CONTAINER" \
       -e POSTGRES_USER=kora \
       -e POSTGRES_PASSWORD=kora \
       -e POSTGRES_DB=kora_verify \
       -p "127.0.0.1:${VERIFY_PG_PORT}:5432" \
-      postgres:17-alpine >/dev/null
-    printf '%s\n' "$VERIFY_PG_CONTAINER" >"$PG_CONTAINER_FILE"
+      postgres:17-alpine >/dev/null; then
+      docker rm -f "$VERIFY_PG_CONTAINER" >/dev/null 2>&1 || true
+      rm -f "$PG_CONTAINER_FILE"
+      exit 1
+    fi
 
     local pg_ready=0
     local pg_deadline=$((SECONDS + 30))
@@ -753,7 +757,7 @@ cmd_cleanup() {
     fi
     rm -f "$PG_CONTAINER_FILE"
   fi
-  rm -f "${STATE_DIR}"/verify.db* "$FRESH_COOKIE_JAR" "$FOUNDER_COOKIE_JAR" "$FLOW_STATE_FILE" \
+  rm -f "$FRESH_COOKIE_JAR" "$FOUNDER_COOKIE_JAR" "$FLOW_STATE_FILE" \
     "${STATE_DIR}/founder-sign-in.raw.json" "${STATE_DIR}/fresh-sign-up.raw.json"
   echo "Cleanup complete (evidence preserved at ${EVIDENCE_DIR})."
 }

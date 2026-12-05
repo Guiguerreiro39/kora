@@ -45,6 +45,56 @@ function extractServiceBlock(composeYaml: string, serviceName: string): string {
   return block.join("\n");
 }
 
+function assertUniqueBuildImages(composeYaml: string): void {
+  const lines = composeYaml.split(/\r?\n/);
+  let inServices = false;
+  let currentService: string | null = null;
+  let currentBlock: string[] = [];
+  const serviceBlocks: Array<{ name: string; block: string }> = [];
+
+  for (const line of lines) {
+    if (!inServices) {
+      if (line === "services:") {
+        inServices = true;
+      }
+      continue;
+    }
+    if (/^\S/.test(line)) {
+      break;
+    }
+    const serviceHeader = line.match(/^ {2}([\w-]+):$/);
+    if (serviceHeader) {
+      if (currentService) {
+        serviceBlocks.push({ name: currentService, block: currentBlock.join("\n") });
+      }
+      currentService = serviceHeader[1];
+      currentBlock = [line];
+      continue;
+    }
+    if (currentService) {
+      currentBlock.push(line);
+    }
+  }
+  if (currentService) {
+    serviceBlocks.push({ name: currentService, block: currentBlock.join("\n") });
+  }
+
+  const seenBuildImages = new Map<string, string>();
+  for (const { name, block } of serviceBlocks) {
+    if (!/^ {4}build:/m.test(block)) {
+      continue;
+    }
+    const imageMatch = block.match(/^ {4}image:\s*(\S+)/m);
+    if (!imageMatch) {
+      continue;
+    }
+    const image = imageMatch[1];
+    const prior = seenBuildImages.get(image);
+    expect(prior, `Duplicate build image "${image}" shared by "${prior}" and "${name}"`).toBeUndefined();
+    seenBuildImages.set(image, name);
+  }
+}
+
 describe("compose infra scaffold", () => {
   it("defines postgres 17, migrate, and api in api/docker-compose.yml with pg_data and optional seeding", () => {
     const composeYaml = readFileSync(path.join(REPO_ROOT, "docker-compose.yml"), "utf8");
@@ -80,6 +130,7 @@ describe("compose infra scaffold", () => {
     expect(postgresBlock).toContain("pg_isready");
 
     const migrateBlock = extractServiceBlock(composeYaml, "migrate");
+    expect(migrateBlock).toContain("image: security-path-api-migrate:local");
     expect(migrateBlock).toContain("node dist/src/infra/db/migrate.js && node dist/src/infra/db/seed.js --if-configured");
     expect(migrateBlock).toContain("LEARNER_EMAIL");
     expect(migrateBlock).toContain("LEARNER_PASSWORD");
@@ -89,6 +140,7 @@ describe("compose infra scaffold", () => {
     expect(migrateBlock).not.toContain("/data");
 
     const apiBlock = extractServiceBlock(composeYaml, "api");
+    expect(apiBlock).toContain("image: security-path-api:local");
     expect(apiBlock).not.toContain("LEARNER_PASSWORD");
     expect(apiBlock).toContain("9999:9999");
     expect(apiBlock).not.toContain("/data");
@@ -100,6 +152,7 @@ describe("compose infra scaffold", () => {
     expect(apiBlock).toContain("service_completed_successfully");
 
     expect(composeYaml).toMatch(/^ {2}pg_data:$/m);
+    assertUniqueBuildImages(composeYaml);
   });
 
   it("configures docker-compose.e2e.yml with Postgres 17 and deterministic fake-AI mode outside production", () => {
@@ -150,6 +203,7 @@ describe("compose infra scaffold", () => {
     expect(postgresBlock).toContain("pg_isready");
 
     const migrateBlock = extractServiceBlock(composeYaml, "migrate");
+    expect(migrateBlock).toContain("image: security-path-api-migrate:e2e");
     expect(migrateBlock).toContain("node dist/src/infra/db/migrate.js && node dist/src/infra/db/seed.js\"");
     expect(migrateBlock).not.toContain("--if-configured");
     expect(migrateBlock).toContain("E2E_LEARNER_EMAIL");
@@ -159,6 +213,7 @@ describe("compose infra scaffold", () => {
     expect(migrateBlock).not.toContain("/data");
 
     const apiBlock = extractServiceBlock(composeYaml, "api");
+    expect(apiBlock).toContain("image: security-path-api:e2e");
     expect(apiBlock).not.toContain("LEARNER_PASSWORD");
     expect(apiBlock).not.toContain("/data");
     expect(apiBlock).toContain("http://127.0.0.1:9999/health");
@@ -172,6 +227,7 @@ describe("compose infra scaffold", () => {
     expect(webBlock).toContain("service_healthy");
 
     expect(composeYaml).toMatch(/^ {2}e2e_pg_data:$/m);
+    assertUniqueBuildImages(composeYaml);
   });
 
   it("configures docker-compose.coolify.yml for Coolify production deployment", () => {
