@@ -21,6 +21,6 @@ export const Route = createFileRoute("/_app/new")({
 });
 
 function NewPathRoute() {
-  const { intakeId } = Route.useSearch();
-  return <NewPathPage intakeId={intakeId} />;
+  const { intakeId, topic } = Route.useSearch();
+  return <NewPathPage initialTopic={topic} intakeId={intakeId} />;
 }

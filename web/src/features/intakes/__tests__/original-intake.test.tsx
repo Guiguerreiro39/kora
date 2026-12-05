@@ -90,4 +90,47 @@ describe("Original Intake on a started Path", () => {
     expect(within(pathViews).getByRole("link", { name: /badges/i })).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: /original intake/i })).not.toBeInTheDocument();
   });
+
+  it("renders a 300ms-delayed layout-matched static skeleton while Original Intake is loading", async () => {
+    let resolveFetch: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      resolveFetch = resolve;
+    });
+
+    installFakeProgressServer([
+      progressFixture,
+      { ...rustPathFixture, path: { ...rustPathFixture.path, intakeId: completedIntake.id } },
+    ]);
+    registerIntake(async () => {
+      await gate;
+      return HttpResponse.json(completedIntake);
+    });
+
+    const { container } = await renderAppRoutes({
+      initialEntries: ["/paths/path-rust/intake"],
+      user: learner,
+    });
+
+    // Under 300ms: no plain loading text and no skeleton flicker
+    expect(screen.queryByText(/loading original intake…/i)).not.toBeInTheDocument();
+    expect(container.querySelector('[data-slot="skeleton-region"]')).toBeNull();
+
+    // After 300ms: static skeleton region renders
+    const skeletonStatus = await screen.findByText(
+      "Loading Original Intake",
+      {},
+      { timeout: 1000 },
+    );
+    const region = skeletonStatus.closest('[data-slot="skeleton-region"]');
+    expect(region).not.toBeNull();
+    expect(region).toHaveAttribute("aria-busy", "true");
+    expect(container.querySelectorAll('[data-slot="skeleton-bar"]').length).toBeGreaterThan(0);
+
+    // Resolving swaps skeleton for read-only transcript
+    resolveFetch();
+    expect(
+      await screen.findByText("I ship Go services and want Rust for systems work, 4 hours weekly."),
+    ).toBeInTheDocument();
+    expect(container.querySelector('[data-slot="skeleton-region"]')).toBeNull();
+  });
 });

@@ -789,7 +789,8 @@ describe("New Path Intake flow", () => {
 
     expect(await screen.findByRole("alert")).toHaveTextContent("Model failed mid-stream");
     expect(replyBox).toHaveValue("Build a Tokio runtime from scratch");
-    const messagesList = screen.getByRole("list");
+    const conversation = screen.getByRole("region", { name: /intake conversation/i });
+    const messagesList = within(conversation).getByRole("list");
     expect(
       within(messagesList).queryByText("Build a Tokio runtime from scratch"),
     ).not.toBeInTheDocument();
@@ -825,5 +826,538 @@ describe("New Path Intake flow", () => {
       expect(container.querySelector("a")).toBeNull();
       expect(container).toHaveTextContent("Untrusted Draft Link");
     }
+  });
+
+  it("advances the 3-stage Intake progress indicator across Topic & goals, Clarify, and Review Draft Path", async () => {
+    const intakeId = "intake-stages-1";
+    const initialIntake = {
+      id: intakeId,
+      topic: "PostgreSQL query tuning",
+      status: "in_progress" as const,
+      draftPath: null,
+      messages: [
+        {
+          id: "msg-s-0",
+          role: "assistant" as const,
+          content: "What PostgreSQL workloads do you run today?",
+          orderIndex: 0,
+          createdAt: "2026-12-03T19:00:00.000Z",
+        },
+      ],
+      createdAt: "2026-12-03T19:00:00.000Z",
+      updatedAt: "2026-12-03T19:00:00.000Z",
+    };
+
+    registerAllOrigins("get", "/api/v1/intakes", async () => HttpResponse.json({ intakes: [] }));
+    registerAllOrigins("get", `/api/v1/intakes/${intakeId}`, async () =>
+      HttpResponse.json(initialIntake),
+    );
+    registerAllOrigins("post", "/api/v1/intakes", async () =>
+      HttpResponse.json(initialIntake, { status: 201 }),
+    );
+    registerAllOrigins("post", `/api/v1/intakes/${intakeId}/generate`, async () =>
+      HttpResponse.json({
+        intake: { ...initialIntake, draftPath: sampleDraftPath },
+        draftPath: sampleDraftPath,
+        verificationSummary: { checked: 2, kept: 2, dropped: 0 },
+      }),
+    );
+
+    const { user } = await renderAppRoutes({
+      initialEntries: ["/new"],
+      user: learner,
+    });
+
+    // Stage 1: Topic & goals
+    const stepper = await screen.findByRole("navigation", { name: /intake progress/i });
+    const stage1 = within(stepper).getByText("Topic & goals").closest("li");
+    const stage2 = within(stepper).getByText("Clarify").closest("li");
+    const stage3 = within(stepper).getByText("Review Draft Path").closest("li");
+    expect(stage1).toHaveAttribute("aria-current", "step");
+    expect(stage2).not.toHaveAttribute("aria-current");
+    expect(stage3).not.toHaveAttribute("aria-current");
+
+    // Advance to Stage 2: Clarify
+    await user.type(screen.getByLabelText(/what do you want to learn/i), "PostgreSQL query tuning");
+    await user.click(screen.getByRole("button", { name: /start intake/i }));
+    await screen.findByText(/what postgresql workloads/i);
+
+    const stepper2 = screen.getByRole("navigation", { name: /intake progress/i });
+    expect(within(stepper2).getByText("Topic & goals").closest("li")).not.toHaveAttribute(
+      "aria-current",
+    );
+    expect(within(stepper2).getByText("Clarify").closest("li")).toHaveAttribute(
+      "aria-current",
+      "step",
+    );
+    expect(within(stepper2).getByText("Review Draft Path").closest("li")).not.toHaveAttribute(
+      "aria-current",
+    );
+
+    // Advance to Stage 3: Review Draft Path
+    await user.click(screen.getByRole("button", { name: /generate now/i }));
+    await screen.findByText("Rust Async Internals");
+
+    const stepper3 = screen.getByRole("navigation", { name: /intake progress/i });
+    expect(within(stepper3).getByText("Topic & goals").closest("li")).not.toHaveAttribute(
+      "aria-current",
+    );
+    expect(within(stepper3).getByText("Clarify").closest("li")).not.toHaveAttribute("aria-current");
+    expect(within(stepper3).getByText("Review Draft Path").closest("li")).toHaveAttribute(
+      "aria-current",
+      "step",
+    );
+  });
+
+  it("prefills Stage 1 from ?topic=, avoids forced autofocus, and lets starter topic chips fill the topic input", async () => {
+    registerAllOrigins("get", "/api/v1/intakes", async () => HttpResponse.json({ intakes: [] }));
+
+    // 1. Navigating with ?topic= prefills the input without forcing autofocus
+    const prefilled = await renderAppRoutes({
+      initialEntries: ["/new?topic=Kubernetes%20security"],
+      user: learner,
+    });
+
+    const prefilledInput = await screen.findByLabelText(/what do you want to learn/i);
+    expect(prefilledInput).toHaveValue("Kubernetes security");
+    expect(prefilledInput).not.toHaveFocus();
+    prefilled.unmount();
+
+    // 2. On clean /new, topic input is not autofocused and clicking a starter topic chip populates it
+    const fresh = await renderAppRoutes({
+      initialEntries: ["/new"],
+      user: learner,
+    });
+
+    const topicInput = await screen.findByLabelText(/what do you want to learn/i);
+    expect(topicInput).toHaveValue("");
+    expect(topicInput).not.toHaveFocus();
+
+    const starterChip = screen.getByRole("button", { name: "PostgreSQL query tuning" });
+    await fresh.user.click(starterChip);
+    expect(topicInput).toHaveValue("PostgreSQL query tuning");
+    expect(starterChip).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("sends the clean topic and auto-streams selected Stage 1 context chips as the first Learner reply", async () => {
+    const intakeId = "intake-context-1";
+    const createBodies: Array<{ topic?: string }> = [];
+    const streamedBodies: Array<{ content?: string }> = [];
+
+    const createdIntake = {
+      id: intakeId,
+      topic: "Kubernetes security",
+      status: "in_progress" as const,
+      draftPath: null,
+      messages: [
+        {
+          id: "msg-c-0",
+          role: "assistant" as const,
+          content: "Let's design your Kubernetes security Path. What is your background?",
+          orderIndex: 0,
+          createdAt: "2026-12-03T19:00:00.000Z",
+        },
+      ],
+      createdAt: "2026-12-03T19:00:00.000Z",
+      updatedAt: "2026-12-03T19:00:00.000Z",
+    };
+
+    registerAllOrigins("get", "/api/v1/intakes", async () => HttpResponse.json({ intakes: [] }));
+    registerAllOrigins("get", `/api/v1/intakes/${intakeId}`, async () =>
+      HttpResponse.json(createdIntake),
+    );
+    registerAllOrigins("post", "/api/v1/intakes", async ({ request }) => {
+      createBodies.push((await request.json()) as { topic?: string });
+      return HttpResponse.json(createdIntake, { status: 201 });
+    });
+    registerAllOrigins("post", `/api/v1/intakes/${intakeId}/messages`, async ({ request }) => {
+      const body = (await request.json()) as { content: string };
+      streamedBodies.push(body);
+      const updatedIntake = {
+        ...createdIntake,
+        messages: [
+          ...createdIntake.messages,
+          {
+            id: "msg-c-1",
+            role: "user" as const,
+            content: body.content,
+            orderIndex: 1,
+            createdAt: "2026-12-03T19:00:02.000Z",
+          },
+          {
+            id: "msg-c-2",
+            role: "assistant" as const,
+            content:
+              "Got it—intermediate pace at 5–8h/week with hands-on labs. Which cluster threat area matters most?",
+            orderIndex: 2,
+            createdAt: "2026-12-03T19:00:04.000Z",
+          },
+        ],
+      };
+      const encoder = new TextEncoder();
+      const stream = new ReadableStream({
+        start(controller) {
+          controller.enqueue(
+            encoder.encode(
+              `event: chunk\ndata: ${JSON.stringify({ delta: updatedIntake.messages[2].content })}\n\n`,
+            ),
+          );
+          controller.enqueue(
+            encoder.encode(
+              `event: done\ndata: ${JSON.stringify({
+                message: updatedIntake.messages[2],
+                intake: updatedIntake,
+              })}\n\n`,
+            ),
+          );
+          controller.close();
+        },
+      });
+      return new HttpResponse(stream, {
+        status: 200,
+        headers: { "content-type": "text/event-stream; charset=utf-8" },
+      });
+    });
+
+    const { user } = await renderAppRoutes({
+      initialEntries: ["/new"],
+      user: learner,
+    });
+
+    await user.click(await screen.findByRole("button", { name: "Kubernetes security" }));
+
+    const experienceGroup = screen.getByRole("group", { name: /experience/i });
+    const paceGroup = screen.getByRole("group", { name: /weekly pace/i });
+    const focusGroup = screen.getByRole("group", { name: /learning focus/i });
+
+    // Select & deselect toggle works cleanly
+    const beginnerBtn = within(experienceGroup).getByRole("button", { name: "Beginner" });
+    await user.click(beginnerBtn);
+    expect(beginnerBtn).toHaveAttribute("aria-pressed", "true");
+    await user.click(beginnerBtn);
+    expect(beginnerBtn).toHaveAttribute("aria-pressed", "false");
+
+    await user.click(within(experienceGroup).getByRole("button", { name: "Intermediate" }));
+    await user.click(within(paceGroup).getByRole("button", { name: "5–8h" }));
+    await user.click(within(focusGroup).getByRole("button", { name: "Hands-on" }));
+
+    await user.click(screen.getByRole("button", { name: /start intake/i }));
+
+    expect(
+      await screen.findByText(/which cluster threat area matters most\?/i),
+    ).toBeInTheDocument();
+
+    expect(createBodies).toEqual([{ topic: "Kubernetes security" }]);
+    expect(streamedBodies).toHaveLength(1);
+    expect(streamedBodies[0]?.content).toMatch(/intermediate/i);
+    expect(streamedBodies[0]?.content).toMatch(/5–8h/i);
+    expect(streamedBodies[0]?.content).toMatch(/hands-on/i);
+  });
+
+  it("does not auto-send an SSE reply when Stage 1 starts without context chips", async () => {
+    const intakeId = "intake-nocontext-1";
+    let messagePostCount = 0;
+
+    const createdIntake = {
+      id: intakeId,
+      topic: "Distributed consensus",
+      status: "in_progress" as const,
+      draftPath: null,
+      messages: [
+        {
+          id: "msg-nc-0",
+          role: "assistant" as const,
+          content: "What brings you to distributed consensus?",
+          orderIndex: 0,
+          createdAt: "2026-12-03T19:00:00.000Z",
+        },
+      ],
+      createdAt: "2026-12-03T19:00:00.000Z",
+      updatedAt: "2026-12-03T19:00:00.000Z",
+    };
+
+    registerAllOrigins("get", "/api/v1/intakes", async () => HttpResponse.json({ intakes: [] }));
+    registerAllOrigins("get", `/api/v1/intakes/${intakeId}`, async () =>
+      HttpResponse.json(createdIntake),
+    );
+    registerAllOrigins("post", "/api/v1/intakes", async () =>
+      HttpResponse.json(createdIntake, { status: 201 }),
+    );
+    registerAllOrigins("post", `/api/v1/intakes/${intakeId}/messages`, async () => {
+      messagePostCount += 1;
+      return HttpResponse.json({}, { status: 500 });
+    });
+
+    const { user } = await renderAppRoutes({
+      initialEntries: ["/new"],
+      user: learner,
+    });
+
+    await user.click(await screen.findByRole("button", { name: "Distributed consensus" }));
+    await user.click(screen.getByRole("button", { name: /start intake/i }));
+
+    expect(
+      await screen.findByText(/what brings you to distributed consensus\?/i),
+    ).toBeInTheDocument();
+    expect(messagePostCount).toBe(0);
+  });
+
+  it("renders Draft Path Preview Chapters as collapsible accordions (Chapter 1 open) with expandable Step rows", async () => {
+    const multiChapterDraft = {
+      title: "Rust Async Internals",
+      description: "Master futures, pinning, and runtime scheduling.",
+      chapters: [
+        ...sampleDraftPath.chapters,
+        {
+          title: "Pinning & Wakers",
+          description: "Understand self-referential futures and safe pinning.",
+          steps: [
+            {
+              title: "Why Unpin and Pin exist",
+              studyBriefMarkdown:
+                "Trace self-referential stack frames across yield points in generated Future state machines.",
+              xp: 75,
+              completionMode: "quiz" as const,
+              resources: [
+                {
+                  title: "std::pin documentation",
+                  url: "https://doc.rust-lang.org/std/pin/index.html",
+                  kind: "docs",
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    };
+
+    const userEventLib = (await import("@testing-library/user-event")).default.setup({
+      delay: null,
+    });
+    render(<DraftPathPreview draftPath={multiChapterDraft} isGenerating={false} />);
+
+    // Chapter 1 open by default, Chapter 2 collapsed
+    const ch1Toggle = screen.getByRole("button", { name: /futures & polling/i });
+    const ch2Toggle = screen.getByRole("button", { name: /pinning & wakers/i });
+    expect(ch1Toggle).toHaveAttribute("aria-expanded", "true");
+    expect(ch2Toggle).toHaveAttribute("aria-expanded", "false");
+
+    // Step 1 inside Chapter 1 is compact (collapsed) by default so its Resource link is inert/hidden
+    const step1Toggle = screen.getByRole("button", { name: /the future trait and poll/i });
+    expect(step1Toggle).toHaveAttribute("aria-expanded", "false");
+    expect(
+      screen.queryByRole("link", { name: /asynchronous programming in rust/i }),
+    ).not.toBeInTheDocument();
+
+    // Expand Step 1 -> reveals Study Brief & accessible Resource link
+    await userEventLib.click(step1Toggle);
+    expect(step1Toggle).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByRole("link", { name: /asynchronous programming in rust/i })).toHaveAttribute(
+      "href",
+      "https://rust-lang.github.io/async-book/",
+    );
+
+    // Collapse Chapter 1 and expand Chapter 2
+    await userEventLib.click(ch1Toggle);
+    expect(ch1Toggle).toHaveAttribute("aria-expanded", "false");
+
+    await userEventLib.click(ch2Toggle);
+    expect(ch2Toggle).toHaveAttribute("aria-expanded", "true");
+
+    // Expand Step inside Chapter 2
+    const ch2StepToggle = screen.getByRole("button", { name: /why unpin and pin exist/i });
+    expect(ch2StepToggle).toHaveAttribute("aria-expanded", "false");
+    await userEventLib.click(ch2StepToggle);
+    expect(ch2StepToggle).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByRole("link", { name: /std::pin documentation/i })).toHaveAttribute(
+      "href",
+      "https://doc.rust-lang.org/std/pin/index.html",
+    );
+  });
+
+  it("shows quick-revision prompt chips once a Draft Path exists and keeps Generate/Start Path in a sticky action bar", async () => {
+    const intakeId = "intake-revchips-1";
+    const sentPrompts: string[] = [];
+
+    const stage2Intake = {
+      id: intakeId,
+      topic: "Rust async internals",
+      status: "in_progress" as const,
+      draftPath: null,
+      messages: [
+        {
+          id: "msg-rc-0",
+          role: "assistant" as const,
+          content: "What async runtime concepts do you want to master?",
+          orderIndex: 0,
+          createdAt: "2026-12-03T19:00:00.000Z",
+        },
+      ],
+      createdAt: "2026-12-03T19:00:00.000Z",
+      updatedAt: "2026-12-03T19:00:00.000Z",
+    };
+
+    const revisedDraft = {
+      ...sampleDraftPath,
+      title: "Hands-On Rust Async Internals",
+    };
+
+    registerAllOrigins("get", "/api/v1/intakes", async () => HttpResponse.json({ intakes: [] }));
+    registerAllOrigins("get", `/api/v1/intakes/${intakeId}`, async () =>
+      HttpResponse.json(stage2Intake),
+    );
+    registerAllOrigins("post", `/api/v1/intakes/${intakeId}/generate`, async () =>
+      HttpResponse.json({
+        intake: { ...stage2Intake, draftPath: sampleDraftPath },
+        draftPath: sampleDraftPath,
+        verificationSummary: { checked: 2, kept: 2, dropped: 0 },
+      }),
+    );
+    registerAllOrigins("post", `/api/v1/intakes/${intakeId}/messages`, async ({ request }) => {
+      const body = (await request.json()) as { content: string };
+      sentPrompts.push(body.content);
+      const updatedIntake = {
+        ...stage2Intake,
+        draftPath: revisedDraft,
+        messages: [
+          ...stage2Intake.messages,
+          {
+            id: "msg-rc-1",
+            role: "user" as const,
+            content: body.content,
+            orderIndex: 1,
+            createdAt: "2026-12-03T19:02:00.000Z",
+          },
+          {
+            id: "msg-rc-2",
+            role: "assistant" as const,
+            content: "Updated the Draft Path to include more hands-on labs.",
+            orderIndex: 2,
+            createdAt: "2026-12-03T19:02:02.000Z",
+          },
+        ],
+      };
+      const encoder = new TextEncoder();
+      const stream = new ReadableStream({
+        start(controller) {
+          controller.enqueue(
+            encoder.encode(
+              `event: chunk\ndata: ${JSON.stringify({ delta: updatedIntake.messages[2].content })}\n\n`,
+            ),
+          );
+          controller.enqueue(
+            encoder.encode(
+              `event: draft\ndata: ${JSON.stringify({
+                draftPath: revisedDraft,
+                verificationSummary: { checked: 2, kept: 2, dropped: 0 },
+              })}\n\n`,
+            ),
+          );
+          controller.enqueue(
+            encoder.encode(
+              `event: done\ndata: ${JSON.stringify({
+                message: updatedIntake.messages[2],
+                intake: updatedIntake,
+              })}\n\n`,
+            ),
+          );
+          controller.close();
+        },
+      });
+      return new HttpResponse(stream, {
+        status: 200,
+        headers: { "content-type": "text/event-stream; charset=utf-8" },
+      });
+    });
+
+    const { user } = await renderAppRoutes({
+      initialEntries: [`/new?intakeId=${intakeId}`],
+      user: learner,
+    });
+
+    await screen.findByText(/what async runtime concepts/i);
+
+    // Quick-revision chips are hidden before a Draft Path exists
+    expect(
+      screen.queryByRole("button", { name: /make it more hands-on/i }),
+    ).not.toBeInTheDocument();
+
+    // Sticky action bar holds Generate now + Start Path (disabled)
+    const actionBar = screen.getByRole("region", { name: /intake actions/i });
+    const generateBtn = within(actionBar).getByRole("button", { name: /generate now/i });
+    const startBtn = within(actionBar).getByRole("button", { name: /start path/i });
+    expect(startBtn).toBeDisabled();
+
+    // Generate Draft Path -> reveals quick-revision chips and enables Start Path
+    await user.click(generateBtn);
+    expect(await screen.findByText("Rust Async Internals")).toBeInTheDocument();
+    expect(within(actionBar).getByRole("button", { name: /regenerate draft/i })).toBeEnabled();
+    expect(within(actionBar).getByRole("button", { name: /start path/i })).toBeEnabled();
+
+    const quickRevisionChip = screen.getByRole("button", { name: "Make it more hands-on" });
+    expect(screen.getByRole("button", { name: "Shorten to 3 Chapters" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Add a capstone Step" })).toBeInTheDocument();
+
+    // Clicking a quick-revision chip sends the refinement request via SSE
+    await user.click(quickRevisionChip);
+
+    expect(
+      await screen.findByText(/updated the draft path to include more hands-on labs/i),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Hands-On Rust Async Internals")).toBeInTheDocument();
+    expect(sentPrompts).toEqual(["Make it more hands-on"]);
+  });
+
+  it("renders a 300ms-delayed layout-matched static skeleton instead of plain loading text when resuming an Intake", async () => {
+    const intakeId = "intake-slow-1";
+    let resolveFetch: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      resolveFetch = resolve;
+    });
+
+    const slowIntake = {
+      id: intakeId,
+      topic: "Rust async internals",
+      status: "in_progress" as const,
+      draftPath: null,
+      messages: [
+        {
+          id: "msg-slow-0",
+          role: "assistant" as const,
+          content: "Welcome back to your Rust async Intake.",
+          orderIndex: 0,
+          createdAt: "2026-12-03T19:00:00.000Z",
+        },
+      ],
+      createdAt: "2026-12-03T19:00:00.000Z",
+      updatedAt: "2026-12-03T19:00:00.000Z",
+    };
+
+    registerAllOrigins("get", "/api/v1/intakes", async () => HttpResponse.json({ intakes: [] }));
+    registerAllOrigins("get", `/api/v1/intakes/${intakeId}`, async () => {
+      await gate;
+      return HttpResponse.json(slowIntake);
+    });
+
+    const { container } = await renderAppRoutes({
+      initialEntries: [`/new?intakeId=${intakeId}`],
+      user: learner,
+    });
+
+    // Under 300ms: no plain loading text and no premature skeleton flicker
+    expect(screen.queryByText(/loading intake…/i)).not.toBeInTheDocument();
+    expect(container.querySelector('[data-slot="skeleton-region"]')).toBeNull();
+
+    // After 300ms while still pending: layout-matched static skeleton renders
+    const skeletonStatus = await screen.findByText("Loading Intake", {}, { timeout: 1000 });
+    const region = skeletonStatus.closest('[data-slot="skeleton-region"]');
+    expect(region).not.toBeNull();
+    expect(region).toHaveAttribute("aria-busy", "true");
+    expect(container.querySelectorAll('[data-slot="skeleton-bar"]').length).toBeGreaterThan(0);
+
+    // Resolving swaps skeleton for actual resumed Intake
+    resolveFetch();
+    expect(await screen.findByText("Welcome back to your Rust async Intake.")).toBeInTheDocument();
+    expect(container.querySelector('[data-slot="skeleton-region"]')).toBeNull();
   });
 });
