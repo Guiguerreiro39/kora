@@ -4,6 +4,8 @@ status: accepted
 
 # Database portability, schema isolation, and migration workflow
 
+> **Amended by [docs/adr/0005-coolify-docker-compose-and-postgres.md](../../../docs/adr/0005-coolify-docker-compose-and-postgres.md)** (tracked in #82): executes the one-time cutover inside `src/infra/db/` from SQLite/libSQL (`@libsql/client`) to PostgreSQL 17 (`pg` / `drizzle-orm/node-postgres` for development, E2E, and production; dev-only `@electric-sql/pglite` / `drizzle-orm/pglite` for isolated `:memory:` unit tests), idiomatic PG columns (`timestamptz`, native `boolean`, UUIDv4 `text` PKs, `text({ enum })`), `db.transaction()` instead of SQLite `db.batch()`, a fresh `0000` PG baseline migration, and retires `DATABASE_AUTH_TOKEN`.
+
 We keep a single SQLite/libSQL Drizzle schema inside `src/infra/db/` (with dialect-free repository `Port` interfaces and pure `@hono/zod-openapi` DTOs inside `src/modules/`), standardize all entities on app-generated UUIDv4 `text` primary keys, millisecond timestamps (`timestamp_ms`), and `text({ enum })` columns, commit SQL migrations everywhere via `drizzle-kit generate` + explicit `pnpm db:migrate` CLI, and run isolated `:memory:` libSQL databases initialized via programmatic `migrate()` in tests.
 
 ## Considered Options
