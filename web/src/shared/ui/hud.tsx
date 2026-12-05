@@ -12,12 +12,16 @@ export interface HudItem {
   accent?: string;
   streakCurrent?: number;
   undoLabel?: string;
+  actionLabel?: string;
+  tone?: "default" | "alarm";
 }
 
 export interface HudProps {
   item: HudItem | null;
   /** Omit for feedback that cannot be undone, such as a sticky Quiz Completion or save notice. */
   onUndo?: () => void;
+  /** Optional non-undo follow-up action (e.g. "Review" or "View"). */
+  onAction?: () => void;
   onDismiss: () => void;
   className?: string;
 }
@@ -25,11 +29,12 @@ export interface HudProps {
 interface HudPillProps {
   item: HudItem;
   onUndo?: () => void;
+  onAction?: () => void;
   onDismiss: () => void;
   ref?: React.Ref<HTMLElement>;
 }
 
-function HudPill({ item, onUndo, onDismiss, ref }: HudPillProps) {
+function HudPill({ item, onUndo, onAction, onDismiss, ref }: HudPillProps) {
   const isPresent = useIsPresent();
   const shouldReduceMotion = useReducedMotion();
   const [hovered, setHovered] = React.useState(false);
@@ -77,26 +82,47 @@ function HudPill({ item, onUndo, onDismiss, ref }: HudPillProps) {
         transition: { duration: 0.2, ease: KORA_EASE_OUT },
       };
 
+  const buttonHandler = onUndo ?? onAction;
+  const buttonLabel = onUndo ? (item.undoLabel ?? "Undo") : (item.actionLabel ?? "View");
+  const isAlarm = item.tone === "alarm";
+
   const pillClassName = cn(
     "bg-hud text-on-hud shadow-hud flex max-w-full items-center gap-3 rounded-full py-1 pl-4 text-sm whitespace-nowrap",
     isPresent ? "pointer-events-auto" : "pointer-events-none",
-    onUndo ? "pr-1" : "py-2 pr-4",
+    buttonHandler ? "pr-1" : "py-2 pr-4",
   );
 
   const innerContent = (
     <>
-      <svg
-        aria-hidden="true"
-        className="size-[14px] shrink-0"
-        fill="none"
-        stroke="currentColor"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        strokeWidth={1.6}
-        viewBox="0 0 24 24"
-      >
-        <path d="m5 12.5 4.5 4.5L19 7.5" />
-      </svg>
+      {isAlarm ? (
+        <svg
+          aria-hidden="true"
+          className="text-hud-accent size-[14px] shrink-0"
+          data-tone="alarm"
+          fill="none"
+          stroke="currentColor"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          strokeWidth={1.6}
+          viewBox="0 0 24 24"
+        >
+          <circle cx="12" cy="12" r="9" />
+          <path d="M12 8v4.5M12 16h.01" />
+        </svg>
+      ) : (
+        <svg
+          aria-hidden="true"
+          className="size-[14px] shrink-0"
+          fill="none"
+          stroke="currentColor"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          strokeWidth={1.6}
+          viewBox="0 0 24 24"
+        >
+          <path d="m5 12.5 4.5 4.5L19 7.5" />
+        </svg>
+      )}
       <span className="shrink-0">{item.message}</span>
       {item.accent ? (
         <span className="text-hud-accent shrink-0 font-mono font-medium tracking-normal tabular-nums">
@@ -112,15 +138,15 @@ function HudPill({ item, onUndo, onDismiss, ref }: HudPillProps) {
           {formatWeekUnit(item.streakCurrent)}
         </span>
       ) : null}
-      {onUndo ? (
+      {buttonHandler ? (
         <button
           className="text-on-hud h-[var(--hit)] shrink-0 cursor-pointer rounded-full border-0 bg-transparent px-4 font-semibold transition-opacity duration-[var(--t-press)] ease-out hover:opacity-85 active:opacity-70 motion-reduce:transition-none"
           disabled={!isPresent}
-          onClick={onUndo}
+          onClick={buttonHandler}
           tabIndex={isPresent ? 0 : -1}
           type="button"
         >
-          {item.undoLabel ?? "Undo"}
+          {buttonLabel}
         </button>
       ) : null}
     </>
@@ -170,7 +196,7 @@ function HudPill({ item, onUndo, onDismiss, ref }: HudPillProps) {
   );
 }
 
-export function Hud({ item, onUndo, onDismiss, className }: HudProps) {
+export function Hud({ item, onUndo, onAction, onDismiss, className }: HudProps) {
   return (
     <div
       aria-live="polite"
@@ -180,7 +206,15 @@ export function Hud({ item, onUndo, onDismiss, className }: HudProps) {
       )}
     >
       <AnimatePresence initial={false} mode="popLayout">
-        {item ? <HudPill key={item.id} item={item} onDismiss={onDismiss} onUndo={onUndo} /> : null}
+        {item ? (
+          <HudPill
+            key={item.id}
+            item={item}
+            onAction={onAction}
+            onDismiss={onDismiss}
+            onUndo={onUndo}
+          />
+        ) : null}
       </AnimatePresence>
     </div>
   );

@@ -28,6 +28,24 @@ function NotifyTrigger({ onUndo, onCommit }: { onUndo: () => void; onCommit: () 
   );
 }
 
+function ActionTrigger({ onAction }: { onAction: () => void }) {
+  const { notify } = useSessionFeedback();
+  return (
+    <button
+      onClick={() => {
+        notify({
+          message: "Draft Path ready: Kubernetes",
+          actionLabel: "Review",
+          onAction,
+        });
+      }}
+      type="button"
+    >
+      Trigger ready
+    </button>
+  );
+}
+
 function setup() {
   return renderHook(() => useSessionFeedback(), { wrapper: SessionFeedbackProvider });
 }
@@ -397,6 +415,26 @@ describe("session feedback", () => {
         vi.advanceTimersByTime(5000);
       });
       expect(onCommit).toHaveBeenCalledTimes(1);
+      expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    });
+
+    it("wires notify actionLabel/onAction through CompletionHud and dismisses on click", () => {
+      const onAction = vi.fn();
+      const queryClient = createTestQueryClient();
+
+      render(
+        <QueryClientProvider client={queryClient}>
+          <SessionFeedbackProvider>
+            <ActionTrigger onAction={onAction} />
+            <CompletionHud />
+          </SessionFeedbackProvider>
+        </QueryClientProvider>,
+      );
+
+      fireEvent.click(screen.getByRole("button", { name: "Trigger ready" }));
+      expect(screen.getByRole("status")).toHaveTextContent("Draft Path ready: Kubernetes");
+      fireEvent.click(screen.getByRole("button", { name: "Review" }));
+      expect(onAction).toHaveBeenCalledTimes(1);
       expect(screen.queryByRole("status")).not.toBeInTheDocument();
     });
   });

@@ -1,8 +1,10 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { HttpResponse, http } from "msw";
 import { afterEach, describe, expect, it } from "vitest";
 import { APPEARANCE_STORAGE_KEY, resetAppearanceMemoryState } from "@/shared/lib/appearance";
 import { installFakeProgressServer } from "@/test/fake-progress-server";
 import { progressFixture, rustPathFixture } from "@/test/fixtures/progress.fixture";
+import { server } from "@/test/msw-server";
 import { renderAppRoutes } from "@/test/render";
 
 const learner = { id: "u-qs-1", name: "Learner", email: "learner@example.com" };
@@ -225,5 +227,151 @@ describe("Quick Switcher (⌘K / Ctrl+K) and keyboard shortcut guards", () => {
     fireEvent.keyDown(window, { key: "k", ctrlKey: true });
     expect(screen.queryByRole("dialog", { name: /quick switcher/i })).not.toBeInTheDocument();
     expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+  });
+
+  it("lists started Draft Paths under a Draft Paths group with status badges and navigates to /new?intakeId=<id> on selection", async () => {
+    installFakeProgressServer([progressFixture]);
+    const intakesPayload = {
+      intakes: [
+        {
+          id: "draft-qs-gen",
+          topic: "Distributed Consensus",
+          status: "in_progress",
+          messageCount: 3,
+          hasDraftPath: false,
+          draftPathTitle: null,
+          generationStatus: "generating",
+          generationAttempts: 1,
+          generationError: null,
+          generationStartedAt: "2026-12-05T12:00:00.000Z",
+          createdAt: "2026-12-05T11:55:00.000Z",
+          updatedAt: "2026-12-05T12:00:00.000Z",
+        },
+        {
+          id: "draft-qs-ready",
+          topic: "TLS Internals",
+          status: "in_progress",
+          messageCount: 4,
+          hasDraftPath: true,
+          draftPathTitle: "TLS Internals",
+          generationStatus: "idle",
+          generationAttempts: 1,
+          generationError: null,
+          generationStartedAt: null,
+          createdAt: "2026-12-05T11:40:00.000Z",
+          updatedAt: "2026-12-05T11:45:00.000Z",
+        },
+        {
+          id: "draft-qs-failed",
+          topic: "eBPF Tracing",
+          status: "in_progress",
+          messageCount: 2,
+          hasDraftPath: false,
+          draftPathTitle: null,
+          generationStatus: "failed",
+          generationAttempts: 3,
+          generationError: "Timed out",
+          generationStartedAt: null,
+          createdAt: "2026-12-05T11:30:00.000Z",
+          updatedAt: "2026-12-05T11:35:00.000Z",
+        },
+        {
+          id: "draft-qs-clarify",
+          topic: "Pre-gen Clarify Only",
+          status: "in_progress",
+          messageCount: 1,
+          hasDraftPath: false,
+          draftPathTitle: null,
+          generationStatus: "idle",
+          generationAttempts: 0,
+          generationError: null,
+          generationStartedAt: null,
+          createdAt: "2026-12-05T11:20:00.000Z",
+          updatedAt: "2026-12-05T11:20:00.000Z",
+        },
+      ],
+    };
+
+    server.use(
+      http.get("http://localhost:9999/api/v1/intakes", () => HttpResponse.json(intakesPayload)),
+      http.get("http://localhost:3000/api/v1/intakes", () => HttpResponse.json(intakesPayload)),
+      http.get("http://localhost:3001/api/v1/intakes", () => HttpResponse.json(intakesPayload)),
+      http.get("/api/v1/intakes", () => HttpResponse.json(intakesPayload)),
+      http.get("*/api/v1/intakes/draft-qs-ready", () =>
+        HttpResponse.json({
+          id: "draft-qs-ready",
+          topic: "TLS Internals",
+          status: "in_progress",
+          messages: [],
+          draftPath: {
+            title: "TLS Internals",
+            description: "Learn TLS",
+            chapters: [
+              {
+                title: "Handshake",
+                description: "Handshake",
+                steps: [
+                  {
+                    title: "TLS 1.3",
+                    studyBriefMarkdown: "Study TLS 1.3",
+                    completionMode: "manual",
+                    resources: [
+                      {
+                        title: "RFC 8446",
+                        url: "https://datatracker.ietf.org/doc/html/rfc8446",
+                        kind: "article",
+                        ogImageUrl: null,
+                      },
+                    ],
+                  },
+                ],
+              },
+            ],
+          },
+          generationStatus: "idle",
+          generationAttempts: 1,
+          generationError: null,
+          generationStartedAt: null,
+          startedPathId: null,
+          createdAt: "2026-12-05T11:40:00.000Z",
+          updatedAt: "2026-12-05T11:45:00.000Z",
+        }),
+      ),
+    );
+
+    const { user, router } = await renderAppRoutes({
+      initialEntries: ["/paths/path-appsec"],
+      user: learner,
+    });
+
+    await screen.findByRole("heading", { name: "Learn the attacks" });
+    fireEvent.keyDown(window, { key: "k", metaKey: true });
+
+    const dialog = await screen.findByRole("dialog", { name: /quick switcher/i });
+    const listbox = within(dialog).getByRole("listbox");
+
+    expect(within(listbox).getByText("Draft Paths")).toBeInTheDocument();
+    expect(
+      within(listbox).getByRole("option", { name: /Distributed Consensus.*Generating/i }),
+    ).toBeInTheDocument();
+    expect(
+      within(listbox).getByRole("option", { name: /TLS Internals.*Ready/i }),
+    ).toBeInTheDocument();
+    expect(
+      within(listbox).getByRole("option", { name: /eBPF Tracing.*Failed/i }),
+    ).toBeInTheDocument();
+    expect(
+      within(listbox).queryByRole("option", { name: /Pre-gen Clarify Only/i }),
+    ).not.toBeInTheDocument();
+
+    const input = within(dialog).getByRole("combobox", { name: /jump to/i });
+    await user.type(input, "TLS Internals");
+    await user.keyboard("{Enter}");
+
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe("/new");
+      expect(router.state.location.search).toEqual({ intakeId: "draft-qs-ready" });
+      expect(screen.queryByRole("dialog", { name: /quick switcher/i })).not.toBeInTheDocument();
+    });
   });
 });

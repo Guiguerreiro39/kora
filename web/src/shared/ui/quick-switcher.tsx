@@ -5,12 +5,20 @@ import { type Appearance, useAppearance } from "@/shared/lib/appearance";
 import { cn } from "@/shared/lib/utils";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/shared/ui/dialog";
 
+export interface DraftPathNavItem {
+  id: string;
+  title: string;
+  generationStatus: "idle" | "generating" | "failed";
+  hasDraftPath: boolean;
+}
+
 export interface QuickSwitcherProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  draftPaths?: readonly DraftPathNavItem[];
 }
 
-type ItemGroup = "Paths" | "Chapters & Steps" | "Destinations" | "Appearance";
+type ItemGroup = "Paths" | "Draft Paths" | "Chapters & Steps" | "Destinations" | "Appearance";
 
 interface QuickSwitcherItem {
   id: string;
@@ -31,6 +39,7 @@ const APPEARANCE_OPTIONS: readonly { mode: Appearance; label: string; keywords: 
 
 const GROUP_ORDER: readonly ItemGroup[] = [
   "Paths",
+  "Draft Paths",
   "Chapters & Steps",
   "Destinations",
   "Appearance",
@@ -64,7 +73,7 @@ function matchesQuery(item: QuickSwitcherItem, query: string): boolean {
   return trimmed.split(/\s+/).every((token) => haystack.includes(token));
 }
 
-export function QuickSwitcher({ open, onOpenChange }: QuickSwitcherProps) {
+export function QuickSwitcher({ open, onOpenChange, draftPaths = [] }: QuickSwitcherProps) {
   const navigate = useNavigate();
   const params = useParams({ strict: false }) as { pathId?: string };
   const routePathId = params.pathId;
@@ -111,6 +120,27 @@ export function QuickSwitcher({ open, onOpenChange }: QuickSwitcherProps) {
         onSelect: () => {
           close();
           void navigate({ params: { pathId: item.id }, to: "/paths/$pathId" });
+        },
+      });
+    }
+
+    for (const draft of draftPaths) {
+      const statusLabel =
+        draft.generationStatus === "generating"
+          ? "Generating"
+          : draft.generationStatus === "failed"
+            ? "Failed"
+            : "Ready";
+      list.push({
+        id: `draft-path:${draft.id}`,
+        group: "Draft Paths",
+        label: draft.title,
+        meta: "Draft Path",
+        badge: statusLabel,
+        keywords: `draft path intake ${statusLabel}`,
+        onSelect: () => {
+          close();
+          void navigate({ search: { intakeId: draft.id }, to: "/new" });
         },
       });
     }
@@ -248,6 +278,7 @@ export function QuickSwitcher({ open, onOpenChange }: QuickSwitcherProps) {
     appearance,
     close,
     currentPath,
+    draftPaths,
     navigate,
     routePathId,
     setAppearance,
@@ -336,7 +367,8 @@ export function QuickSwitcher({ open, onOpenChange }: QuickSwitcherProps) {
       >
         <DialogTitle className="sr-only">Quick Switcher</DialogTitle>
         <DialogDescription className="sr-only">
-          Filter active Paths, Chapters, Steps, global destinations, or switch Appearance.
+          Filter active Paths, Draft Paths, Chapters, Steps, global destinations, or switch
+          Appearance.
         </DialogDescription>
 
         <div className="group border-rule focus-within:border-rule-strong flex items-center gap-2.5 border-b px-4 py-2 transition-colors duration-[var(--t-press)] ease-out motion-reduce:transition-none">
@@ -428,7 +460,9 @@ export function QuickSwitcher({ open, onOpenChange }: QuickSwitcherProps) {
                               "shrink-0 text-xs",
                               item.badge === "Current" || item.badge === "Active"
                                 ? "text-accent font-medium"
-                                : "text-pencil",
+                                : item.badge === "Failed"
+                                  ? "text-alarm font-medium"
+                                  : "text-pencil",
                               item.monoBadge && "font-mono font-medium tabular-nums",
                             )}
                           >
