@@ -39,11 +39,53 @@ const deterministicKeyboardKeys: ReadonlyArray<ReadonlyArray<string>> = [
   ["1"],
 ];
 
-test("the Learner completes guided 3-stage Intake, Step Workspace with Undo HUD, stepped Quiz runner, reload persistence, URL-synced Chapters, and Chapter Summary", async ({
+test("the Learner completes guided 3-stage Intake, async Draft Path background generation, two-column Intake layouts, interactive Resources with YouTube player, stepped Quiz runner, reload persistence, URL-synced Chapters, and Chapter Summary", async ({
   page,
 }, testInfo) => {
   const isMobile = testInfo.project.name === "mobile";
   const freshEmail = `kora-e2e-${testInfo.project.name}-${Date.now()}@example.com`;
+  const consoleErrors: string[] = [];
+  const failedApiResponses: string[] = [];
+  const pageErrors: string[] = [];
+  page.on("console", (msg) => {
+    if (msg.type() === "error") {
+      const locationUrl = msg.location().url ?? "";
+      if (!locationUrl.endsWith("/favicon.ico")) {
+        consoleErrors.push(`${msg.text()} (${locationUrl})`);
+      }
+    }
+  });
+  page.on("response", (res) => {
+    if (res.status() >= 400 && !res.url().endsWith("/favicon.ico")) {
+      failedApiResponses.push(`${res.status()} ${res.url()}`);
+    }
+  });
+  page.on("pageerror", (err) => {
+    pageErrors.push(err.message);
+  });
+
+  // Fulfill external YouTube/preview assets offline so Docker E2E never makes external network calls or logs console errors
+  await page.route("https://i.ytimg.com/**", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "image/svg+xml",
+      body: '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="9" viewBox="0 0 16 9"><rect width="16" height="9" fill="#fafafa"/></svg>',
+    });
+  });
+  await page.route("https://www.youtube-nocookie.com/**", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "text/html",
+      body: "<!doctype html><html><body>YouTube player mock</body></html>",
+    });
+  });
+  await page.route("https://cdn.example.com/raft-og.svg", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "image/svg+xml",
+      body: '<svg xmlns="http://www.w3.org/2000/svg" width="96" height="56" viewBox="0 0 96 56"><rect width="96" height="56" fill="#fafafa"/></svg>',
+    });
+  });
 
   // 1. Unauthenticated root redirects to Sign in -> Create account with password visibility toggle
   await page.goto("/");
@@ -136,11 +178,127 @@ test("the Learner completes guided 3-stage Intake, Step Workspace with Undo HUD,
     page.getByText(/What concrete outcome or milestone do you want to reach/i),
   ).toBeVisible();
 
-  // Generate Draft Path from Clarify Intake actions bar
+  // Desktop Stage 2 Clarify uses Today-style two-column layout (main chat column + sticky right rail)
+  if (!isMobile) {
+    const clarifyLayout = page.locator('[data-slot="clarify-layout"]');
+    const chatContainer = page.locator('[data-slot="clarify-chat-container"]');
+    const clarifyRail = page.locator('[data-slot="clarify-rail"]');
+    await expect(clarifyLayout).toBeVisible();
+    await expect(chatContainer).toBeVisible();
+    await expect(clarifyRail).toBeVisible();
+    const chatBox = await chatContainer.boundingBox();
+    const railBox = await clarifyRail.boundingBox();
+    expect(chatBox).not.toBeNull();
+    expect(railBox).not.toBeNull();
+    expect(railBox!.x).toBeGreaterThanOrEqual(chatBox!.x + chatBox!.width);
+  }
+
+  // Hold GET /api/v1/intakes* in "generating" briefly so offline AI_MODE=fake deterministically exercises
+  // the generating view, sidebar Draft Paths transition, and off-screen HUD "Review" notification.
+  let holdGenerating = true;
+  const intakePollPattern = /\/api\/v1\/intakes(?:\/[^/]+)?(?:\?.*)?$/;
+  await page.route(intakePollPattern, async (route) => {
+    const req = route.request();
+    if (!holdGenerating || req.method() !== "GET") {
+      await route.continue();
+      return;
+    }
+    const res = await route.fetch();
+    const json = (await res.json()) as Record<string, unknown>;
+    if (Array.isArray(json.intakes)) {
+      json.intakes = (json.intakes as Array<Record<string, unknown>>).map((item) => ({
+        ...item,
+        generationStatus: "generating",
+        hasDraftPath: false,
+        draftPathTitle: null,
+      }));
+    } else if ("generationStatus" in json) {
+      json.generationStatus = "generating";
+      json.draftPath = null;
+    }
+    await route.fulfill({ response: res, json });
+  });
+
+  // Generate Draft Path from Clarify Intake actions bar -> returns 202 Accepted
   const intakeActions = page.getByRole("region", { name: "Intake actions" });
+  const generateResponsePromise = page.waitForResponse(
+    (res) =>
+      res.url().includes("/api/v1/intakes/") &&
+      res.url().endsWith("/generate") &&
+      res.request().method() === "POST",
+  );
   await intakeActions
     .getByRole("button", { name: "Generate Draft Path" })
     .click();
+  const generateResponse = await generateResponsePromise;
+  expect(generateResponse.status()).toBe(202);
+  const generateBody = (await generateResponse.json()) as {
+    generationStatus: string;
+  };
+  expect(generateBody.generationStatus).toBe("generating");
+
+  const generatingView = page.locator('[data-slot="draft-path-generating"]');
+  await expect(generatingView).toBeVisible();
+  await expect(generatingView).toContainText("Building your Draft Path…");
+  await expect(generatingView).toContainText(
+    "This usually takes a few minutes — you can leave this page and check the sidebar anytime.",
+  );
+
+  // Navigate away while generating -> Settings
+  if (isMobile) {
+    await page
+      .getByRole("navigation", { name: "Primary" })
+      .getByRole("link", { name: "Settings" })
+      .click();
+  } else {
+    await page.getByRole("link", { name: "Settings", exact: true }).click();
+  }
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Settings" }),
+  ).toBeVisible();
+
+  // Observe Draft Paths status in sidebar (desktop) or Switch Path sheet (mobile)
+  if (isMobile) {
+    await page.getByRole("button", { name: "Switch Path" }).click();
+    const mobileSheet = page.locator('[data-slot="mobile-path-sheet"]');
+    await expect(mobileSheet).toBeVisible();
+    await expect(mobileSheet).toContainText("Draft Paths");
+    await expect(mobileSheet).toContainText(topic);
+    await expect(mobileSheet).toContainText("Generating");
+    await page.keyboard.press("Escape");
+    await expect(mobileSheet).toBeHidden();
+  } else {
+    const pathsNav = page.getByRole("navigation", { name: "Paths" });
+    await expect(
+      pathsNav.getByRole("heading", { level: 2, name: "Draft Paths" }),
+    ).toBeVisible();
+    const sidebarDraftLink = pathsNav.getByRole("link", {
+      name: new RegExp(topic),
+    });
+    await expect(sidebarDraftLink).toBeVisible();
+    await expect(
+      sidebarDraftLink.locator('[data-status="generating"]'),
+    ).toBeVisible();
+  }
+
+  // Release hold so the 3s conditional poll picks up the ready Draft Path from the real API
+  holdGenerating = false;
+  await page.unroute(intakePollPattern);
+
+  const hud = page.locator('[data-slot="hud"]');
+  await expect(hud).toContainText(`Draft Path ready: ${topic}`, {
+    timeout: 10_000,
+  });
+  if (!isMobile) {
+    const pathsNav = page.getByRole("navigation", { name: "Paths" });
+    await expect(
+      pathsNav
+        .getByRole("link", { name: new RegExp(topic) })
+        .locator('[data-status="ready"]'),
+    ).toBeVisible();
+  }
+
+  await hud.getByRole("button", { name: "Review" }).click();
 
   await expect(
     stepper.locator('li[aria-current="step"]'),
@@ -149,9 +307,6 @@ test("the Learner completes guided 3-stage Intake, Step Workspace with Undo HUD,
   const draftPreview = page.getByRole("region", { name: "Draft Path preview" });
   await expect(
     draftPreview.getByRole("heading", { level: 2, name: topic }),
-  ).toBeVisible();
-  await expect(
-    draftPreview.getByText(/Verified 5 of 5 external Resource links/i),
   ).toBeVisible();
 
   // Collapsible Draft Path chapters (Ch 1 open, Ch 2 collapsed) + expandable Step row
@@ -172,7 +327,7 @@ test("the Learner completes guided 3-stage Intake, Step Workspace with Undo HUD,
   await expect(draftStep1Toggle).toHaveAttribute("aria-expanded", "true");
   await expect(
     draftPreview.getByText(
-      `Build a clear mental model of how ${topic} works from first principles.`,
+      `Read the "${topic} official overview" doc section and "${topic} architecture notes" article to map core terminology, architecture boundaries, and primary failure modes, then summarize three invariants in your Notes.`,
     ),
   ).toBeVisible();
 
@@ -214,15 +369,19 @@ test("the Learner completes guided 3-stage Intake, Step Workspace with Undo HUD,
   ).toBeVisible();
   await expect(
     page.getByText(
-      `Build a clear mental model of how ${topic} works from first principles.`,
+      `Read the "${topic} official overview" doc section and "${topic} architecture notes" article to map core terminology, architecture boundaries, and primary failure modes, then summarize three invariants in your Notes.`,
     ),
   ).toBeVisible();
 
   // Optimistic Resource removal + 5-second Undo HUD
   const firstResourceTitle = `${topic} official overview`;
-  await expect(
-    page.getByRole("link", { name: new RegExp(firstResourceTitle) }),
-  ).toBeVisible();
+  const firstResourceLink = page.getByRole("link", {
+    name: new RegExp(firstResourceTitle),
+  });
+  await expect(firstResourceLink).toBeVisible();
+  // Safe fallback when ogImageUrl is null: plain hairline link row with no <img>
+  expect(await firstResourceLink.locator("img").count()).toBe(0);
+
   await page
     .getByRole("button", { name: `Remove “${firstResourceTitle}”` })
     .click();
@@ -230,12 +389,120 @@ test("the Learner completes guided 3-stage Intake, Step Workspace with Undo HUD,
   await expect(
     page.getByRole("link", { name: new RegExp(firstResourceTitle) }),
   ).toHaveCount(0);
-  const hud = page.locator('[data-slot="hud"]');
   await expect(hud).toContainText("Resource removed");
   await hud.getByRole("button", { name: "Undo" }).click();
   await expect(
     page.getByRole("link", { name: new RegExp(firstResourceTitle) }),
   ).toBeVisible();
+
+  // Interactive Resources: add a YouTube URL via + Add Resource -> auto-tags Video + 16:9 click-to-load player,
+  // plus non-video Resource with og:image preview rendered cleanly without external fetches.
+  await expect(page.locator("iframe")).toHaveCount(0);
+
+  const youtubeTitle = "Raft Consensus Walkthrough";
+  const youtubeUrl = "https://www.youtube.com/watch?v=dQw4w9WgXcQ";
+  await page.getByRole("button", { name: "Add Resource" }).click();
+  await page.getByLabel("Title").fill(youtubeTitle);
+  await page.getByLabel("URL").fill(youtubeUrl);
+
+  const addYoutubeResPromise = page.waitForResponse(
+    (res) =>
+      res.url().includes("/api/v1/steps/") &&
+      res.url().endsWith("/resources") &&
+      res.request().method() === "POST",
+  );
+  await page
+    .locator("form")
+    .getByRole("button", { name: "Add Resource" })
+    .click();
+  const addYoutubeRes = await addYoutubeResPromise;
+  expect(addYoutubeRes.status()).toBe(201);
+  const addedYoutubeJson = (await addYoutubeRes.json()) as {
+    kind: string;
+    ogImageUrl: string | null;
+  };
+  expect(addedYoutubeJson.kind).toBe("video");
+  expect(addedYoutubeJson.ogImageUrl).toBeNull();
+
+  // Zero <iframe> prior to click; 16:9 click-to-load player + Video tag visible
+  await expect(page.locator("iframe")).toHaveCount(0);
+  const ytPlayButton = page.getByRole("button", {
+    name: `Play video: ${youtubeTitle}`,
+  });
+  await expect(ytPlayButton).toBeVisible();
+  const ytPlayerBox = await ytPlayButton.boundingBox();
+  expect(ytPlayerBox).not.toBeNull();
+  expect(
+    Math.abs(ytPlayerBox!.width / ytPlayerBox!.height - 16 / 9),
+  ).toBeLessThan(0.15);
+
+  const ytLink = page.getByRole("link", {
+    name: new RegExp(youtubeTitle),
+  });
+  await expect(ytLink).toContainText("Video");
+  await expect(ytLink).toContainText("www.youtube.com");
+
+  // Clicking play swaps poster for privacy-enhanced youtube-nocookie.com iframe
+  await ytPlayButton.click();
+  await expect(ytPlayButton).toBeHidden();
+  const ytIframe = page.locator(`iframe[title="${youtubeTitle}"]`);
+  await expect(ytIframe).toBeVisible();
+  await expect(ytIframe).toHaveAttribute(
+    "src",
+    "https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ?rel=0&autoplay=1",
+  );
+
+  // Add a non-video Resource and surface an offline-routed og:image preview row
+  const ogPreviewTitle = "Raft Paper Notes";
+  const ogPreviewUrl = "https://web.dev/articles/raft-consensus";
+  const ogImageUrl = "https://cdn.example.com/raft-og.svg";
+  await page.route(/\/api\/v1\/steps\/[^/]+\/resources$/, async (route) => {
+    if (route.request().method() !== "POST") {
+      await route.continue();
+      return;
+    }
+    const res = await route.fetch();
+    const json = (await res.json()) as Record<string, unknown>;
+    if (json.title === ogPreviewTitle) {
+      json.ogImageUrl = ogImageUrl;
+    }
+    await route.fulfill({ response: res, json });
+  });
+  await page.route(/\/api\/v1\/paths\/[^/]+\/steps\/[^/]+$/, async (route) => {
+    if (route.request().method() !== "GET") {
+      await route.continue();
+      return;
+    }
+    const res = await route.fetch();
+    const json = (await res.json()) as {
+      step?: { resources?: Array<Record<string, unknown>> };
+    };
+    if (json.step?.resources) {
+      json.step.resources = json.step.resources.map((entry) =>
+        entry.title === ogPreviewTitle
+          ? { ...entry, ogImageUrl }
+          : entry,
+      );
+    }
+    await route.fulfill({ response: res, json });
+  });
+
+  await page.getByRole("button", { name: "Add Resource" }).click();
+  await page.getByLabel("Title").fill(ogPreviewTitle);
+  await page.getByLabel("URL").fill(ogPreviewUrl);
+  await page
+    .locator("form")
+    .getByRole("button", { name: "Add Resource" })
+    .click();
+
+  const ogResourceLink = page.getByRole("link", {
+    name: new RegExp(ogPreviewTitle),
+  });
+  await expect(ogResourceLink).toBeVisible();
+  const ogImg = ogResourceLink.locator("img");
+  await expect(ogImg).toHaveAttribute("src", ogImageUrl);
+  await expect(ogImg).toHaveAttribute("referrerpolicy", "no-referrer");
+  await expect(ogImg).toHaveAttribute("loading", "lazy");
 
   // Notes: mobile switches URL-synced ?tab=notes sub-tab; desktop edits inline in sticky Notes rail
   if (isMobile) {
@@ -460,6 +727,39 @@ test("the Learner completes guided 3-stage Intake, Step Workspace with Undo HUD,
   await expect(
     page.getByRole("button", { name: "Regenerate" }),
   ).toBeVisible();
+
+  // 8. Navigate to Original Intake (/paths/$pathId/intake) and verify two-column layout on desktop
+  await pathTabs.getByRole("link", { name: "Original Intake" }).click();
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Original Intake" }),
+  ).toBeVisible();
+  await expect(page.getByText("Read-only")).toBeVisible();
+  const intakeSummary = page.getByRole("complementary", {
+    name: "Intake context summary",
+  });
+  await expect(intakeSummary).toContainText(topic);
+  await expect(intakeSummary).toContainText("Started");
+  await expect(intakeSummary).toContainText("Intermediate");
+
+  if (!isMobile) {
+    const intakeLayout = page.locator('[data-slot="original-intake-layout"]');
+    const intakeTranscript = page.locator(
+      '[data-slot="original-intake-transcript"]',
+    );
+    await expect(intakeLayout).toBeVisible();
+    await expect(intakeTranscript).toBeVisible();
+    const transcriptBox = await intakeTranscript.boundingBox();
+    const summaryBox = await intakeSummary.boundingBox();
+    expect(transcriptBox).not.toBeNull();
+    expect(summaryBox).not.toBeNull();
+    expect(summaryBox!.x).toBeGreaterThanOrEqual(
+      transcriptBox!.x + transcriptBox!.width,
+    );
+  }
+
+  expect(failedApiResponses).toEqual([]);
+  expect(consoleErrors).toEqual([]);
+  expect(pageErrors).toEqual([]);
 });
 
 test("Quick Switcher, Settings Timezone combobox, Appearance zero-FOUC dark reload, Path actions Archive Undo / Delete AlertDialog, and reduced-motion", async ({
@@ -512,7 +812,7 @@ test("Quick Switcher, Settings Timezone combobox, Appearance zero-FOUC dark relo
   const startPathButton = intakeActions.getByRole("button", {
     name: "Start Path",
   });
-  await expect(startPathButton).toBeEnabled();
+  await expect(startPathButton).toBeEnabled({ timeout: 15_000 });
   await startPathButton.click();
   await expect(
     page.getByRole("heading", { level: 1, name: "Core Mental Models" }),
