@@ -367,7 +367,7 @@ export function useCompletionActions(pathId?: string): CompletionActions {
 
   const undo = React.useCallback(() => {
     const pendingUndo = feedbackRef.current.hud?.undo;
-    if (!pendingUndo) {
+    if (!pendingUndo || pendingUndo.action === "custom") {
       return;
     }
     feedbackRef.current.dismissHud();

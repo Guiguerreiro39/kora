@@ -23,30 +23,9 @@ import { StepRow } from "@/features/progress/ui/step-row";
 import { ThenList } from "@/features/progress/ui/then-list";
 import { StreakSection } from "@/features/streak/ui/streak-section";
 import { useGetApiV1PathsPathId } from "@/shared/api/generated/endpoints";
+import { DEFAULT_SKELETON_DELAY_MS, useDelayedPending } from "@/shared/ui/skeleton";
 
-const SKELETON_DELAY_MS = 300;
 const MAIN_COLUMN_CLASS = "max-w-[var(--column)] min-w-0 flex-1";
-
-function useDelayedPending(isPending: boolean, delayMs: number): boolean {
-  const [visible, setVisible] = React.useState(false);
-
-  React.useEffect(() => {
-    if (!isPending) {
-      setVisible(false);
-      return;
-    }
-
-    const timer = setTimeout(() => {
-      setVisible(true);
-    }, delayMs);
-
-    return () => {
-      clearTimeout(timer);
-    };
-  }, [isPending, delayMs]);
-
-  return isPending && visible;
-}
 
 export interface HomePageProps {
   pathId: string;
@@ -57,7 +36,7 @@ export function HomePage({ pathId }: HomePageProps) {
   const timeZone = user?.timezone ?? "UTC";
   const { data: progress, isError, isPending, refetch } = useGetApiV1PathsPathId(pathId);
   const { justId, clearJust, unlockedBadgeIds } = useSessionFeedback();
-  const showSkeleton = useDelayedPending(isPending, SKELETON_DELAY_MS);
+  const showSkeleton = useDelayedPending(isPending, DEFAULT_SKELETON_DELAY_MS);
 
   React.useEffect(() => {
     void pathId;
