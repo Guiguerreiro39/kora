@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.6](https://github.com/Guiguerreiro39/security-path/compare/web-v0.1.5...web-v0.1.6) (2026-12-05)
+
+
+### Features
+
+* migrate Kora from Fly.io and Turso to Coolify and PostgreSQL 17 ([89966d4](https://github.com/Guiguerreiro39/security-path/commit/89966d44e7926134a7963661c549b521b12cdc93))
+
 ## [0.1.5](https://github.com/Guiguerreiro39/security-path/compare/web-v0.1.4...web-v0.1.5) (2026-12-05)
 
 

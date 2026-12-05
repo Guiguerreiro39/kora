@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.6.0](https://github.com/Guiguerreiro39/security-path/compare/api-v1.5.0...api-v1.6.0) (2026-12-05)
+
+
+### Features
+
+* migrate Kora from Fly.io and Turso to Coolify and PostgreSQL 17 ([89966d4](https://github.com/Guiguerreiro39/security-path/commit/89966d44e7926134a7963661c549b521b12cdc93))
+
 ## [1.5.0](https://github.com/Guiguerreiro39/security-path/compare/api-v1.4.1...api-v1.5.0) (2026-12-05)
 
 
