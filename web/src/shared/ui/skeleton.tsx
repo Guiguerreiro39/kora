@@ -35,7 +35,7 @@ export interface SkeletonRegionProps extends React.ComponentProps<"div"> {
   label: string;
 }
 
-/** Accessible static loading container (`aria-busy="true"` + screen-reader status). */
+/** Accessible loading container (`aria-busy="true"` + screen-reader status). */
 export function SkeletonRegion({ label, className, children, ...props }: SkeletonRegionProps) {
   return (
     <div aria-busy="true" className={className} data-slot="skeleton-region" {...props}>
@@ -47,12 +47,12 @@ export function SkeletonRegion({ label, className, children, ...props }: Skeleto
 
 export interface SkeletonBarProps extends React.ComponentProps<"span"> {}
 
-/** Static hairline-ledger skeleton block. Never shimmers or loops. */
+/** Hairline-ledger skeleton block with a subtle opacity pulse (static under reduced motion). */
 export function SkeletonBar({ className, ...props }: SkeletonBarProps) {
   return (
     <span
       aria-hidden="true"
-      className={cn("bg-rule block rounded-[2px]", className)}
+      className={cn("kora-skeleton-pulse bg-rule block rounded-[2px]", className)}
       data-slot="skeleton-bar"
       {...props}
     />

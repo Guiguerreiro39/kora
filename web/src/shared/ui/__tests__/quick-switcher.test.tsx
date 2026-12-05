@@ -37,6 +37,13 @@ describe("Quick Switcher (⌘K / Ctrl+K) and keyboard shortcut guards", () => {
     const dialog = await screen.findByRole("dialog", { name: /quick switcher/i });
     const searchInput = within(dialog).getByRole("combobox", { name: /jump to/i });
     expect(searchInput).toBeInTheDocument();
+    expect(searchInput).toHaveClass(
+      "outline-none",
+      "focus:outline-none",
+      "focus-visible:outline-none",
+      "ring-0",
+      "focus:ring-0",
+    );
 
     // Lists active Paths with progress counts
     const listbox = within(dialog).getByRole("listbox");

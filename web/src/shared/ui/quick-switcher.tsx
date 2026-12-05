@@ -339,8 +339,8 @@ export function QuickSwitcher({ open, onOpenChange }: QuickSwitcherProps) {
           Filter active Paths, Chapters, Steps, global destinations, or switch Appearance.
         </DialogDescription>
 
-        <div className="border-rule flex items-center gap-2.5 border-b px-4 py-2">
-          <SearchIcon className="text-pencil size-4 shrink-0" />
+        <div className="group border-rule focus-within:border-rule-strong flex items-center gap-2.5 border-b px-4 py-2 transition-colors duration-[var(--t-press)] ease-out motion-reduce:transition-none">
+          <SearchIcon className="text-pencil group-focus-within:text-ink size-4 shrink-0 transition-colors duration-[var(--t-press)] ease-out motion-reduce:transition-none" />
           <label className="sr-only" htmlFor={inputId}>
             Jump to Path, Chapter, Step, destination, or Appearance
           </label>
@@ -351,7 +351,7 @@ export function QuickSwitcher({ open, onOpenChange }: QuickSwitcherProps) {
             aria-controls={listboxId}
             aria-expanded="true"
             autoComplete="off"
-            className="text-ink placeholder:text-pencil h-[var(--hit)] min-w-0 flex-1 rounded-[4px] border-0 bg-transparent px-1 text-base md:h-10 md:text-sm"
+            className="text-ink placeholder:text-pencil h-[var(--hit)] min-w-0 flex-1 rounded-[4px] border-0 bg-transparent px-1 text-base ring-0 outline-none focus:ring-0 focus:outline-none focus-visible:ring-0 focus-visible:outline-none md:h-10 md:text-sm"
             id={inputId}
             onChange={(event) => {
               setQuery(event.target.value);

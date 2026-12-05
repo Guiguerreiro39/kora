@@ -381,6 +381,35 @@
   }
 }
 
+@keyframes kora-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes kora-dot-wave {
+  0%,
+  80%,
+  100% {
+    opacity: 0.28;
+    transform: translateY(0) scale(0.88);
+  }
+  40% {
+    opacity: 1;
+    transform: translateY(-2px) scale(1);
+  }
+}
+
+@keyframes kora-skeleton-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.45;
+  }
+}
+
 .hud-pill {
   animation: hud-in var(--t-ui) var(--ease-out) 120ms both;
 }
@@ -458,6 +487,26 @@
 
 .top-sheet-surface[data-state="closed"] {
   animation: top-sheet-exit var(--t-press) var(--ease-out) both;
+}
+
+.kora-spinner {
+  animation: kora-spin 850ms linear infinite;
+}
+
+.kora-thinking-dot {
+  animation: kora-dot-wave 1.2s var(--ease-out) infinite;
+}
+
+.kora-thinking-dot:nth-child(2) {
+  animation-delay: 160ms;
+}
+
+.kora-thinking-dot:nth-child(3) {
+  animation-delay: 320ms;
+}
+
+.kora-skeleton-pulse {
+  animation: kora-skeleton-pulse 1.8s ease-in-out infinite;
 }
 
 @property --fade-start {
@@ -580,5 +629,16 @@
   .sheet-surface[data-state="closed"],
   .top-sheet-surface[data-state="closed"] {
     animation: overlay-fade-out 120ms linear both;
+  }
+
+  .kora-spinner,
+  .kora-skeleton-pulse {
+    animation: none;
+  }
+
+  .kora-thinking-dot {
+    animation: none;
+    opacity: 0.72;
+    transform: none;
   }
 }

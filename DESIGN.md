@@ -2,7 +2,7 @@
 
 Canonical visual and interaction specification for Kora, a multi-user learning tracker. All vocabulary follows `GLOSSARY.md`: **Path**, **Chapter**, **Step**, **Study Brief**, **Resource**, **Intake**, **Draft Path**, **Note**, **Quiz**, **Quiz Attempt**, **Chapter Summary**, **Completion**, **Learner**, **XP**, **Badge**, and **Streak**.
 
-The design preserves Kora's calm, Linear/Things-inspired hairline ledger aesthetic: dense, neutral, 1px rules, self-hosted `Switzer` + `JetBrains Mono`, a single burnt-orange accent, 6px control radius, and near-black dark mode. Soft drop-shadows on cards, rounded-xl tiles, looping shimmers, and celebration modals stay permanently banned.
+The design preserves Kora's calm, Linear/Things-inspired hairline ledger aesthetic: dense, neutral, 1px rules, self-hosted `Switzer` + `JetBrains Mono`, a single burnt-orange accent, 6px control radius, and near-black dark mode. Soft drop-shadows on cards, rounded-xl tiles, bright gradient shimmers, and celebration modals stay permanently banned.
 
 ## Principles
 
@@ -22,7 +22,7 @@ The design preserves Kora's calm, Linear/Things-inspired hairline ledger aesthet
 | `--ink` | `#171717` | `#EDEDED` | Primary text, strong rules |
 | `--graphite` | `#5E5E5E` | `#A0A0A0` | Secondary text |
 | `--pencil` | `#6B6B6B` | `#8F8F8F` | Meta, Step numbers, XP values in lists, Resource domains |
-| `--rule` | `#E8E8E8` | `#262626` | Hairlines, empty Chapter segments, empty Streak weeks, static skeletons |
+| `--rule` | `#E8E8E8` | `#262626` | Hairlines, empty Chapter segments, empty Streak weeks, skeleton bars, spinner tracks |
 | `--rule-strong` | `#8A8A8A` | `#737373` | Checkbox, input, button outline, and overlay borders (3:1 or better) |
 | `--accent` | `#C4460F` | `#E8825A` | The accent: filled segments and weeks, checked boxes, primary button, XP just gained, active indicators, focus |
 | `--accent-hover` | `#A83B0B` | `#F0956E` | Primary button hover |
@@ -86,7 +86,7 @@ Paragraphs use `text-wrap: pretty` and headings use `text-wrap: balance`. There 
   3. `60ms`: ledger XP swaps to the new total with an `--accent` `+50` indicator for 3s (no count-up).
   4. `120ms`: HUD rises 6px and fades in (`--t-ui`), stays 5s, pauses on hover/focus, and exits cleanly. Undo reverses the Completion.
 - **Badge unlock:** inline unlock band opens smoothly at the top of Today (`--t-ui`) while the 64px Badge ring closes (`--t-ring`). No confetti, no modal, no sound.
-- **Reduced motion:** `<MotionConfig reducedMotion="user">` plus `@media (prefers-reduced-motion: reduce)` collapse transforms, slides, disclosures, and ring sweeps to instant swaps or `120ms` opacity fades. Skeletons are always static (zero shimmer in any mode).
+- **Reduced motion:** `<MotionConfig reducedMotion="user">` plus `@media (prefers-reduced-motion: reduce)` collapse transforms, slides, disclosures, and ring sweeps to instant swaps or `120ms` opacity fades. Active loading indicators (`Spinner`, `ThinkingDots`, and opacity-pulsing `SkeletonBar` blocks) stay subtle using compositor-only `transform`/`opacity` and stop animating into static states under reduced motion (bright gradient shimmers remain banned).
 
 ### CSS variables (source of truth: `web/src/styles/theme.css`)
 
@@ -197,7 +197,7 @@ Focus is always `outline: 2px solid var(--accent); outline-offset: 2px` via `:fo
 
 **Disclosure (`src/shared/ui/disclosure.tsx`).** Smooth CSS `grid-template-rows: 0fr` ↔ `1fr` container (`--t-ui`, `--ease-out`, instant under reduced motion) with `overflow-hidden` inner track, `aria-expanded` on triggers, and `inert` / `aria-hidden` when collapsed so hidden controls are excluded from Tab order.
 
-**Delayed static skeleton (`src/shared/ui/skeleton.tsx`).** `useDelayedPending(isPending, 300)` suppresses loading flicker under 300ms; `SkeletonRegion` (`aria-busy="true"` + `sr-only` status) and `SkeletonBar` (`bg-rule rounded-[2px]`) mirror the target screen layout statically with zero shimmer.
+**Delayed skeleton & loaders (`src/shared/ui/skeleton.tsx`, `src/shared/ui/loader.tsx`).** `useDelayedPending(isPending, 300)` suppresses loading flicker under 300ms; `SkeletonRegion` (`aria-busy="true"` + `sr-only` status) and `SkeletonBar` (`bg-rule rounded-[2px]` with a subtle opacity pulse disabled under reduced motion) mirror the target screen layout. Active async states use `Spinner` (hairline SVG arc), `ThinkingDots` (3-dot staggered wave), and `LoadingPanel` (hairline-framed centered status panel) in `--accent` / `--graphite` / `--rule` tokens.
 
 **List row (Step) (`src/features/progress/ui/step-row.tsx`).** Grid of `44px | 28px | 1fr | auto`: checkbox/status mark, mono Step number, title + meta line, mono XP right-aligned. Divided by 1px `--rule`. Non-current rows gain a subtle `--paper-2` hover tint; current row uses `--accent-wash` (`rounded-md`, bleeding 12px past the column). Checkbox has 44px hit target, `aria-label` (`Tick off “<Step>”` / `Untick “<Step>”`), and restrained press feedback.
 
@@ -266,7 +266,7 @@ Contrast, measured with WCAG 2.x relative luminance:
 - Minimum text size is `12px` everywhere.
 - Live regions (`HUD`, `Badge-unlock band`, `Note autosave status`) are `aria-live="polite"`. Focus never moves unexpectedly on a Step Completion.
 - Overlays trap focus while open, dismiss on `Esc`, and return focus to their trigger on close.
-- `prefers-reduced-motion` is honoured across every CSS transition, keyframe, and `motion` component. No infinite animations or shimmers exist anywhere.
+- `prefers-reduced-motion` is honoured across every CSS transition, keyframe, and `motion` component; active loading indicators (`Spinner`, `ThinkingDots`, pulsing `SkeletonBar`) stop animating and hold a static state under reduced motion.
 
 ## Banned patterns
 
@@ -279,7 +279,7 @@ Contrast, measured with WCAG 2.x relative luminance:
 - `"→"` tacked onto buttons or links
 - Glassmorphism / decorative backdrop blur
 - Left-accent stripe bars (`border-l-2` side-tabs) on rounded containers
-- Yellow callout banners, celebration modals, confetti, uniform pill chips, middle-dot meta strings, or looping skeleton shimmers
+- Yellow callout banners, celebration modals, confetti, uniform pill chips, middle-dot meta strings, or bright gradient skeleton shimmers
 
 ### Intentional exceptions (this product)
 

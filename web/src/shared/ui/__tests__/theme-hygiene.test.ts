@@ -56,13 +56,21 @@ describe("Theme Hygiene & Single-Source Tokens", () => {
     expect(webAgents).not.toMatch(/(?<!\.)\.\/DESIGN\.md/);
   });
 
-  it("supports explicit light/dark/system theme overrides, touch-action, and reduced-motion disclosures", () => {
+  it("supports explicit light/dark/system theme overrides, touch-action, reduced-motion disclosures, and calm loader animations", () => {
     const content = readFileSync(themeCssPath, "utf8");
     expect(content).toContain('[data-theme="dark"]');
     expect(content).toContain('[data-theme="light"]');
     expect(content).toContain("touch-action: manipulation");
     expect(content).toContain("grid-template-rows");
     expect(content).toContain("prefers-reduced-motion: reduce");
+    expect(content).toContain(".kora-spinner");
+    expect(content).toContain(".kora-thinking-dot");
+    expect(content).toContain(".kora-skeleton-pulse");
+
+    const reducedMotionBlock = content.slice(content.indexOf("prefers-reduced-motion: reduce"));
+    expect(reducedMotionBlock).toContain(".kora-spinner");
+    expect(reducedMotionBlock).toContain(".kora-thinking-dot");
+    expect(reducedMotionBlock).toContain(".kora-skeleton-pulse");
   });
 
   it("pastes DESIGN.md tokens, maps them in @theme, and self-hosts fonts", () => {

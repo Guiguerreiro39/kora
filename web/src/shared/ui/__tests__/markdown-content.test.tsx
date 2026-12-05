@@ -65,4 +65,86 @@ describe("MarkdownContent", () => {
     expect(container.querySelector("script")).toBeNull();
     expect(container.querySelector("img")).toBeNull();
   });
+
+  it("renders distinct heading levels, nested mixed lists, task items, horizontal rules, and code language labels", () => {
+    const markdown = [
+      "# Threat Modeling",
+      "",
+      "## Scope",
+      "",
+      "### Assets",
+      "",
+      "- Primary services",
+      "  - Auth gateway",
+      "    1. Token issuer",
+      "    2. Session store",
+      "  * API workers",
+      "- [x] Document trust boundaries",
+      "- [ ] Review rate limits",
+      "",
+      "---",
+      "",
+      "~~~typescript",
+      "const query = db.select().from(users);",
+      "~~~",
+    ].join("\n");
+
+    const { container } = render(<MarkdownContent content={markdown} />);
+
+    const h1Rendered = screen.getByRole("heading", { name: "Threat Modeling" });
+    const h2Rendered = screen.getByRole("heading", { name: "Scope" });
+    const h3Rendered = screen.getByRole("heading", { level: 4, name: "Assets" });
+    expect(h1Rendered).toHaveClass("text-lg", "border-b");
+    expect(h2Rendered).toHaveClass("text-base");
+    expect(h3Rendered).toHaveClass("text-sm");
+
+    // Nested ul inside top-level ul, and ol nested inside child ul
+    expect(container.querySelectorAll("ul > li ul > li")).toHaveLength(2);
+    expect(container.querySelectorAll("ul > li ul > li ol > li")).toHaveLength(2);
+    expect(screen.getByText("Completed:")).toBeInTheDocument();
+    expect(screen.getByText("Incomplete:")).toBeInTheDocument();
+    expect(container.querySelector("hr")).toHaveClass("border-rule");
+    expect(screen.getByText("typescript")).toBeInTheDocument();
+    expect(container.querySelector("pre code")).toHaveTextContent(
+      "const query = db.select().from(users);",
+    );
+  });
+
+  it("handles line breaks, multi-paragraph blockquotes, snake_case identifiers, nested emphasis, escapes, and balanced link URLs", () => {
+    const markdown = [
+      "First line of note",
+      "Second line of note",
+      "",
+      "Check user_id and created_at with _italic_, **bold with *nested* italic**, ***both***, ~~old~~, and \\*literal\\*.",
+      "",
+      "Use ``code with `tick` inside`` and [Wiki (**SQL**)](https://en.wikipedia.org/wiki/SQL_(lang)) or <https://owasp.org>.",
+      "",
+      "> First quote paragraph.",
+      ">",
+      "> - Quoted list item",
+    ].join("\n");
+
+    const { container } = render(<MarkdownContent content={markdown} />);
+
+    expect(container.querySelectorAll("p br")).toHaveLength(1);
+    expect(screen.getByText(/user_id and created_at/)).toBeInTheDocument();
+
+    const emTexts = Array.from(container.querySelectorAll("em")).map((el) => el.textContent);
+    expect(emTexts).toEqual(["italic", "nested", "both"]);
+    expect(container.querySelector("del")).toHaveTextContent("old");
+    expect(screen.getByText(/\*literal\*/)).toBeInTheDocument();
+    expect(container.querySelector("code")).toHaveTextContent("code with `tick` inside");
+
+    const wikiLink = screen.getByRole("link", { name: /Wiki.*SQL/ });
+    expect(wikiLink).toHaveTextContent("Wiki (SQL)");
+    expect(wikiLink).toHaveAttribute("href", "https://en.wikipedia.org/wiki/SQL_(lang)");
+    expect(wikiLink.querySelector("strong")).toHaveTextContent("SQL");
+
+    const autoLink = screen.getByRole("link", { name: "https://owasp.org" });
+    expect(autoLink).toHaveAttribute("href", "https://owasp.org");
+
+    const blockquote = container.querySelector("blockquote");
+    expect(blockquote?.querySelector("p")).toHaveTextContent("First quote paragraph.");
+    expect(blockquote?.querySelector("ul li")).toHaveTextContent("Quoted list item");
+  });
 });
