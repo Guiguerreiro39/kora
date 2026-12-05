@@ -101,4 +101,74 @@ describe("app shell multi-Path navigation and switcher", () => {
     });
     expect(await screen.findByRole("heading", { level: 1, name: "New Path" })).toBeInTheDocument();
   });
+
+  it("provides a visible-on-focus skip-to-main-content link that moves focus to the main landmark", async () => {
+    installFakeProgressServer([progressFixture]);
+
+    const { user } = await renderAppRoutes({
+      initialEntries: ["/paths/path-appsec"],
+      user: learner,
+    });
+
+    expect(await screen.findByRole("heading", { name: "Learn the attacks" })).toBeInTheDocument();
+
+    const skipLink = screen.getByRole("link", { name: /skip to main content/i });
+    expect(skipLink).toHaveAttribute("href", "#main-content");
+    expect(skipLink).toHaveClass("sr-only", "focus:not-sr-only");
+    expect(document.getElementById("main-content")).not.toBeNull();
+
+    await user.click(skipLink);
+    expect(document.activeElement).toBe(screen.getByRole("main"));
+  });
+
+  it("opens a 44px-triggered dismissible slide-down mobile Path switcher sheet with overscroll containment", async () => {
+    installFakeProgressServer([progressFixture, rustPathFixture]);
+
+    const { user, router } = await renderAppRoutes({
+      initialEntries: ["/paths/path-appsec"],
+      user: learner,
+    });
+
+    expect(await screen.findByRole("heading", { name: "Learn the attacks" })).toBeInTheDocument();
+
+    const trigger = screen.getByRole("button", { name: "Switch Path" });
+    expect(trigger).toHaveClass("min-h-[var(--hit)]");
+    expect(trigger).toHaveAttribute("aria-expanded", "false");
+
+    // Opens dismissible slide-down sheet with overscroll-contain
+    await user.click(trigger);
+    expect(trigger).toHaveAttribute("aria-expanded", "true");
+
+    const sheet = await screen.findByRole("dialog", { name: /switch path/i });
+    expect(sheet).toHaveClass("overscroll-contain");
+    expect(within(sheet).getByRole("link", { name: /application security/i })).toBeInTheDocument();
+    expect(within(sheet).getByRole("link", { name: /rust systems/i })).toBeInTheDocument();
+
+    // Esc dismisses the sheet
+    await user.keyboard("{Escape}");
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog", { name: /switch path/i })).not.toBeInTheDocument();
+    });
+    expect(trigger).toHaveAttribute("aria-expanded", "false");
+
+    // Reopen and dismiss by clicking the backdrop overlay
+    await user.click(trigger);
+    await screen.findByRole("dialog", { name: /switch path/i });
+    const overlay = document.querySelector('[data-slot="dialog-overlay"]');
+    expect(overlay).not.toBeNull();
+    await user.click(overlay as Element);
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog", { name: /switch path/i })).not.toBeInTheDocument();
+    });
+
+    // Reopen and switch Path via sheet
+    await user.click(trigger);
+    const reopenedSheet = await screen.findByRole("dialog", { name: /switch path/i });
+    await user.click(within(reopenedSheet).getByRole("link", { name: /rust systems/i }));
+
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe("/paths/path-rust");
+      expect(screen.queryByRole("dialog", { name: /switch path/i })).not.toBeInTheDocument();
+    });
+  });
 });

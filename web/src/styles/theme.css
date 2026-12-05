@@ -359,6 +359,28 @@
   }
 }
 
+@keyframes top-sheet-enter {
+  from {
+    opacity: 0;
+    transform: translateY(-10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes top-sheet-exit {
+  from {
+    opacity: 1;
+    transform: translateY(0);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(-8px);
+  }
+}
+
 .hud-pill {
   animation: hud-in var(--t-ui) var(--ease-out) 120ms both;
 }
@@ -430,6 +452,92 @@
   animation: sheet-exit var(--t-press) var(--ease-out) both;
 }
 
+.top-sheet-surface[data-state="open"] {
+  animation: top-sheet-enter var(--t-ui) var(--ease-out) both;
+}
+
+.top-sheet-surface[data-state="closed"] {
+  animation: top-sheet-exit var(--t-press) var(--ease-out) both;
+}
+
+@property --fade-start {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+@property --fade-end {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+@keyframes reveal-fade-start {
+  to {
+    --fade-start: var(--fade-size);
+  }
+}
+
+@keyframes hide-fade-end {
+  from {
+    --fade-end: var(--fade-size);
+  }
+}
+
+.scroll-fade-x {
+  --fade-size: 2rem;
+  --fade-dir: right;
+  --fade-start-pos: 0;
+  --fade-end-pos: 100%;
+  scroll-padding-inline: var(--fade-size);
+  scrollbar-width: thin;
+  scrollbar-color: var(--rule) transparent;
+  mask-image:
+    linear-gradient(black, black), linear-gradient(to var(--fade-dir), black, transparent),
+    linear-gradient(to var(--fade-dir), transparent, black);
+  mask-position:
+    0 0,
+    var(--fade-start-pos) 0,
+    var(--fade-end-pos) 0;
+  mask-size:
+    100% 100%,
+    var(--fade-start) 100%,
+    var(--fade-end) 100%;
+  mask-repeat: no-repeat;
+  mask-clip: no-clip;
+  mask-composite: subtract, add;
+  transition:
+    --fade-start var(--t-ui) var(--ease-out),
+    --fade-end var(--t-ui) var(--ease-out);
+}
+
+.scroll-fade-x:dir(rtl) {
+  --fade-dir: left;
+  --fade-start-pos: 100%;
+  --fade-end-pos: 0;
+}
+
+.scroll-fade-x.more-start {
+  --fade-start: var(--fade-size);
+}
+
+.scroll-fade-x.more-end {
+  --fade-end: var(--fade-size);
+}
+
+@supports (animation-timeline: scroll()) {
+  .scroll-fade-x {
+    transition: none;
+    animation:
+      reveal-fade-start linear both,
+      hide-fade-end linear both;
+    animation-timeline: scroll(self inline);
+    animation-range:
+      0 var(--fade-size),
+      calc(100% - var(--fade-size)) 100%;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .hud-pill {
     animation: hud-fade 120ms linear both;
@@ -451,7 +559,8 @@
     animation: hud-fade 120ms linear both;
   }
 
-  .disclosure-panel {
+  .disclosure-panel,
+  .scroll-fade-x {
     transition: none;
   }
 
@@ -461,13 +570,15 @@
 
   .overlay-backdrop[data-state="open"],
   .overlay-surface[data-state="open"],
-  .sheet-surface[data-state="open"] {
+  .sheet-surface[data-state="open"],
+  .top-sheet-surface[data-state="open"] {
     animation: hud-fade 120ms linear both;
   }
 
   .overlay-backdrop[data-state="closed"],
   .overlay-surface[data-state="closed"],
-  .sheet-surface[data-state="closed"] {
+  .sheet-surface[data-state="closed"],
+  .top-sheet-surface[data-state="closed"] {
     animation: overlay-fade-out 120ms linear both;
   }
 }

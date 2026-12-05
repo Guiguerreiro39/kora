@@ -72,12 +72,11 @@ describe("Step workspace", () => {
       user: learner,
     });
 
-    // On Path Plan, Path-level tabs and Archive/Delete controls are shown
+    // On Path Plan, Path-level tabs and Path actions menu are shown
     expect(await screen.findByRole("navigation", { name: "Path views" })).toBeInTheDocument();
-    expect(await screen.findByRole("button", { name: /^Archive$/i })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /^Delete$/i })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Path actions" })).toBeInTheDocument();
 
-    // Open a Step -> Path tabs and Archive/Delete controls disappear
+    // Open a Step -> Path tabs and Path actions menu disappear
     await view.user.click(screen.getByRole("link", { name: "Apprentice labs: SSRF" }));
     await waitFor(() =>
       expect(view.router.state.location.pathname).toBe(`/paths/${PATH_ID}/steps/apprentice-ssrf`),
@@ -87,6 +86,7 @@ describe("Step workspace", () => {
       await screen.findByRole("heading", { level: 1, name: "Apprentice labs: SSRF" }),
     ).toBeInTheDocument();
     expect(screen.queryByRole("navigation", { name: "Path views" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Path actions" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /^Archive$/i })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /^Delete$/i })).not.toBeInTheDocument();
 

@@ -11,8 +11,8 @@ const learner = {
   timezone: "Europe/Lisbon",
 };
 
-describe("Path lifecycle actions on active Path views", () => {
-  it("archives an active Path with clear copy, preserves global XP, and navigates to the next active Path", async () => {
+describe("Path lifecycle actions menu (Archive with Undo HUD and Delete AlertDialog)", () => {
+  it("moves Archive and Delete behind a ⋯ menu, archives immediately with 5s Undo HUD, and restores via Undo", async () => {
     const fake = installFakeProgressServer([progressFixture, rustPathFixture]);
 
     const { router, user } = await renderAppRoutes({
@@ -20,42 +20,60 @@ describe("Path lifecycle actions on active Path views", () => {
       user: learner,
     });
 
-    // Wait for Path header & totals
     expect(await screen.findByRole("heading", { name: "Learn the attacks" })).toBeInTheDocument();
     const totals = await screen.findByLabelText("Global totals");
     expect(within(totals).getByText("150 XP")).toBeInTheDocument();
 
-    // Open Archive confirmation panel
-    await user.click(screen.getByRole("button", { name: /^archive$/i }));
-    expect(fake.lifecycleCalls).toEqual([]);
-    expect(
-      screen.getByText(/keeping all of its completions, xp, streak history, and notes/i),
-    ).toBeInTheDocument();
+    // Permanently exposed Archive / Delete buttons are gone
+    expect(screen.queryByRole("button", { name: /^archive$/i })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^delete$/i })).toBeNull();
 
-    // Confirm archive
-    await user.click(screen.getByRole("button", { name: /archive path/i }));
+    // Open ⋯ Path actions menu and click Archive Path
+    await user.click(screen.getByRole("button", { name: "Path actions" }));
+    await user.click(await screen.findByRole("menuitem", { name: /archive path/i }));
 
+    // Executes immediately without an inline confirmation banner
     await waitFor(() => {
       expect(fake.lifecycleCalls).toEqual([
         { method: "PATCH", pathId: "path-appsec", body: { status: "archived" } },
       ]);
     });
 
-    // Navigates cleanly to the remaining active Path
+    // Navigates cleanly to the remaining active Path and preserves 150 XP
     await waitFor(() => {
       expect(router.state.location.pathname).toBe("/paths/path-rust");
     });
 
-    // Archived Path removed from active sidebar, global XP remains 150 XP
     const sidebarNav = screen.getByRole("navigation", { name: "Paths" });
     await waitFor(() => {
       expect(within(sidebarNav).queryByRole("link", { name: /application security/i })).toBeNull();
     });
     expect(within(sidebarNav).getByRole("link", { name: /rust systems/i })).toBeInTheDocument();
     expect(within(totals).getByText("150 XP")).toBeInTheDocument();
+
+    // Undo HUD pill appears and clicking Undo restores the Path via unarchive
+    const hud = await screen.findByRole("status");
+    expect(hud).toHaveTextContent(/path archived/i);
+    await user.click(within(hud).getByRole("button", { name: /undo/i }));
+
+    await waitFor(() => {
+      expect(fake.lifecycleCalls).toEqual([
+        { method: "PATCH", pathId: "path-appsec", body: { status: "archived" } },
+        { method: "PATCH", pathId: "path-appsec", body: { status: "active" } },
+      ]);
+    });
+
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe("/paths/path-appsec");
+    });
+    await waitFor(() => {
+      expect(
+        within(sidebarNav).getByRole("link", { name: /application security/i }),
+      ).toBeInTheDocument();
+    });
   });
 
-  it("navigates to / and offers a link to Settings when archiving the last active Path", async () => {
+  it("navigates to / when archiving the last active Path and still supports Undo from the HUD", async () => {
     const fake = installFakeProgressServer([progressFixture]);
 
     const { router, user } = await renderAppRoutes({
@@ -65,8 +83,8 @@ describe("Path lifecycle actions on active Path views", () => {
 
     expect(await screen.findByRole("heading", { name: "Learn the attacks" })).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: /^archive$/i }));
-    await user.click(screen.getByRole("button", { name: /archive path/i }));
+    await user.click(screen.getByRole("button", { name: "Path actions" }));
+    await user.click(await screen.findByRole("menuitem", { name: /archive path/i }));
 
     await waitFor(() => {
       expect(fake.lifecycleCalls).toEqual([
@@ -84,9 +102,24 @@ describe("Path lifecycle actions on active Path views", () => {
       "href",
       "/settings",
     );
+
+    // Undo still works even though PathLifecycleActions unmounted on navigation to /
+    const hud = await screen.findByRole("status");
+    expect(hud).toHaveTextContent(/path archived/i);
+    await user.click(within(hud).getByRole("button", { name: /undo/i }));
+
+    await waitFor(() => {
+      expect(fake.lifecycleCalls).toEqual([
+        { method: "PATCH", pathId: "path-appsec", body: { status: "archived" } },
+        { method: "PATCH", pathId: "path-appsec", body: { status: "active" } },
+      ]);
+    });
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe("/paths/path-appsec");
+    });
   });
 
-  it("requires confirmation before permanently deleting an active Path, removes XP, and navigates to next active Path", async () => {
+  it("confirms permanent deletion inside a Radix AlertDialog, removes XP, and navigates to the next active Path", async () => {
     const fake = installFakeProgressServer([progressFixture, rustPathFixture]);
 
     const { router, user } = await renderAppRoutes({
@@ -98,19 +131,26 @@ describe("Path lifecycle actions on active Path views", () => {
     const totals = await screen.findByLabelText("Global totals");
     expect(within(totals).getByText("150 XP")).toBeInTheDocument();
 
-    // Open Delete confirmation panel
-    await user.click(screen.getByRole("button", { name: /^delete$/i }));
+    // Open Delete AlertDialog from ⋯ menu
+    await user.click(screen.getByRole("button", { name: "Path actions" }));
+    await user.click(await screen.findByRole("menuitem", { name: /delete path/i }));
     expect(fake.lifecycleCalls).toEqual([]);
-    expect(screen.getByText(/permanently removes.*completions.*earned xp/i)).toBeInTheDocument();
+
+    const alertDialog = await screen.findByRole("alertdialog");
+    expect(alertDialog).toHaveTextContent(/permanently removes.*completions.*earned xp/i);
 
     // Cancel keeps Path active
-    await user.click(screen.getByRole("button", { name: /cancel/i }));
-    expect(screen.queryByRole("button", { name: /delete permanently/i })).toBeNull();
+    await user.click(within(alertDialog).getByRole("button", { name: /cancel/i }));
+    await waitFor(() => {
+      expect(screen.queryByRole("alertdialog")).toBeNull();
+    });
     expect(router.state.location.pathname).toBe("/paths/path-appsec");
 
     // Reopen and confirm delete
-    await user.click(screen.getByRole("button", { name: /^delete$/i }));
-    await user.click(screen.getByRole("button", { name: /delete permanently/i }));
+    await user.click(screen.getByRole("button", { name: "Path actions" }));
+    await user.click(await screen.findByRole("menuitem", { name: /delete path/i }));
+    const confirmDialog = await screen.findByRole("alertdialog");
+    await user.click(within(confirmDialog).getByRole("button", { name: /delete permanently/i }));
 
     await waitFor(() => {
       expect(fake.lifecycleCalls).toEqual([
@@ -122,7 +162,6 @@ describe("Path lifecycle actions on active Path views", () => {
       expect(router.state.location.pathname).toBe("/paths/path-rust");
     });
 
-    // Global XP recalculated down to 50 XP (Rust only)
     await waitFor(() => {
       expect(within(totals).getByText("50 XP")).toBeInTheDocument();
     });
@@ -140,8 +179,10 @@ describe("Path lifecycle actions on active Path views", () => {
     const totals = await screen.findByLabelText("Global totals");
     expect(within(totals).getByText("100 XP")).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: /^delete$/i }));
-    await user.click(screen.getByRole("button", { name: /delete permanently/i }));
+    await user.click(screen.getByRole("button", { name: "Path actions" }));
+    await user.click(await screen.findByRole("menuitem", { name: /delete path/i }));
+    const confirmDialog = await screen.findByRole("alertdialog");
+    await user.click(within(confirmDialog).getByRole("button", { name: /delete permanently/i }));
 
     await waitFor(() => {
       expect(router.state.location.pathname).toBe("/");
@@ -167,8 +208,10 @@ describe("Path lifecycle actions on active Path views", () => {
 
     expect(await screen.findByRole("heading", { name: "Learn the attacks" })).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: /^delete$/i }));
-    await user.click(screen.getByRole("button", { name: /delete permanently/i }));
+    await user.click(screen.getByRole("button", { name: "Path actions" }));
+    await user.click(await screen.findByRole("menuitem", { name: /delete path/i }));
+    const confirmDialog = await screen.findByRole("alertdialog");
+    await user.click(within(confirmDialog).getByRole("button", { name: /delete permanently/i }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent(/could not delete path/i);
     expect(router.state.location.pathname).toBe("/paths/path-appsec");
