@@ -74,16 +74,20 @@ describe("Path Today view", () => {
     expect(resource).toHaveAttribute("rel", "noopener noreferrer");
     expect(resource).toHaveTextContent("portswigger.net");
 
-    expect(screen.getByRole("link", { name: "Open Step" })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: "Study Step" })).toHaveAttribute(
       "href",
       `/paths/${PATH_ID}/steps/apprentice-ssrf`,
     );
     expect(screen.getByRole("button", { name: "Skip quiz & mark complete" })).toBeEnabled();
 
-    expect(screen.getByRole("heading", { name: /Then/i })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Up next" })).toBeInTheDocument();
     expect(screen.getByText("2 left in Chapter 1")).toBeInTheDocument();
     expect(screen.getByText("Apprentice labs: XXE injection")).toBeInTheDocument();
     expect(screen.getByText("Run OWASP Juice Shop")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "View full Path" })).toHaveAttribute(
+      "href",
+      `/paths/${PATH_ID}/plan`,
+    );
 
     const totals = screen.getByRole("complementary", { name: "Totals" });
     expect(within(totals).getByText("Path XP")).toBeInTheDocument();
@@ -126,23 +130,38 @@ describe("Path Today view", () => {
     expect(screen.getByText("No Resources for this Step.")).toBeInTheDocument();
   });
 
-  it("renders the empty Path Home for a Path with zero Completions", async () => {
+  it("renders the unified Today layout for a fresh Path with zero Completions and clean non-wrapping actions", async () => {
     installFakeProgressServer([emptyProgressFixture]);
     await renderToday();
 
     expect(
-      await screen.findByText("Start with Step 1: Apprentice labs: SQL injection"),
+      await screen.findByRole("heading", { level: 1, name: "Learn the attacks" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { level: 2, name: "Apprentice labs: SQL injection" }),
     ).toBeInTheDocument();
     expect(
       screen.getByText(
-        "Your first Completion earns 50 XP and the First Step Badge, and starts your Streak.",
+        (_, element) =>
+          element?.tagName === "P" &&
+          element.textContent ===
+            "Your first Completion earns 50 XP and the First Step Badge, and starts your Streak.",
       ),
     ).toBeInTheDocument();
 
-    const go = screen.getByRole("link", {
-      name: /Open SQL injection.*\(opens in a new tab\)/i,
+    expect(screen.getByRole("link", { name: "Start Step 1" })).toHaveAttribute(
+      "href",
+      `/paths/${PATH_ID}/steps/apprentice-sql-injection`,
+    );
+    expect(screen.getByRole("button", { name: "Skip quiz & mark complete" })).toHaveTextContent(
+      "Skip quiz",
+    );
+
+    const resource = screen.getByRole("link", {
+      name: /SQL injection.*\(opens in a new tab\)/i,
     });
-    expect(go).toHaveAttribute("href", "https://portswigger.net/web-security/sql-injection");
+    expect(resource).toHaveAttribute("href", "https://portswigger.net/web-security/sql-injection");
+    expect(screen.getByRole("heading", { name: "Up next" })).toBeInTheDocument();
     expect(screen.getByRole("complementary", { name: "Totals" })).toBeInTheDocument();
   });
 
@@ -229,6 +248,9 @@ describe("Path Today view", () => {
       { timeout: 200 },
     );
     expect(document.querySelector("[aria-busy='true']")).not.toBeNull();
+    expect(
+      document.querySelector('[data-slot="home-skeleton"] .motion-safe\\:animate-pulse'),
+    ).not.toBeNull();
 
     release();
     expect(

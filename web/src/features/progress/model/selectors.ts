@@ -10,6 +10,17 @@ export function isPathComplete(progress: PathProgressView): boolean {
   return progress.current === null;
 }
 
+export function isChapterReached(chapter: ChapterView): boolean {
+  if (chapter.summaryGeneratedAt !== null || chapter.isCurrent || chapter.done > 0) {
+    return true;
+  }
+  return chapter.steps.some((step) => step.lockState === "unlocked" || step.completedAt !== null);
+}
+
+export function selectRemainingChapterXp(chapter: ChapterView): number {
+  return chapter.steps.reduce((sum, step) => sum + (step.completedAt === null ? step.xp : 0), 0);
+}
+
 function allSteps(progress: PathProgressView): StepView[] {
   return progress.chapters.flatMap((chapter) => chapter.steps);
 }

@@ -1,11 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
+  isChapterReached,
   isEmptyHome,
   isPathComplete,
   selectChapterLede,
   selectCurrentChapter,
   selectCurrentStep,
   selectFirstStep,
+  selectRemainingChapterXp,
   selectRemainingInChapterLabel,
   selectThenSteps,
 } from "@/features/progress/model/selectors";
@@ -112,5 +114,39 @@ describe("progress selectors", () => {
       ),
     };
     expect(selectRemainingInChapterLabel(view)).toBe("last Step in Chapter 1");
+  });
+
+  it("reports chapter reachability based on unlocked, completed, or already-summarized steps", () => {
+    const ch1 = progressFixture.chapters[0];
+    const ch2 = progressFixture.chapters[1];
+    expect(isChapterReached(ch1)).toBe(true);
+    expect(isChapterReached(ch2)).toBe(false);
+
+    // Chapter 2 becomes reached once its first Step unlocks
+    expect(
+      isChapterReached({
+        ...ch2,
+        steps: ch2.steps.map((step, index) =>
+          index === 0 ? { ...step, lockState: "unlocked" } : step,
+        ),
+      }),
+    ).toBe(true);
+
+    // A chapter with an existing generated summary remains accessible
+    expect(
+      isChapterReached({
+        ...ch2,
+        summaryGeneratedAt: "2026-12-01T00:00:00.000Z",
+      }),
+    ).toBe(true);
+
+    // Fresh Path: Chapter 1 is reached (Step 1 unlocked), Chapter 2 is unreached
+    expect(isChapterReached(emptyProgressFixture.chapters[0])).toBe(true);
+    expect(isChapterReached(emptyProgressFixture.chapters[1])).toBe(false);
+  });
+
+  it("sums remaining XP for uncompleted Steps in a Chapter", () => {
+    expect(selectRemainingChapterXp(progressFixture.chapters[0])).toBe(150);
+    expect(selectRemainingChapterXp(progressFixture.chapters[1])).toBe(350);
   });
 });

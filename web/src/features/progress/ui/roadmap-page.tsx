@@ -22,24 +22,24 @@ function RoadmapSkeleton() {
     <SkeletonRegion label="Loading Path plan">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div className="min-w-0 flex-1 space-y-2">
-          <SkeletonBar className="h-7 w-[48%]" />
-          <SkeletonBar className="h-4 w-[70%]" />
+          <SkeletonBar className="h-7 w-[48%] motion-safe:animate-pulse" />
+          <SkeletonBar className="h-4 w-[70%] motion-safe:animate-pulse" />
         </div>
         <div className="w-32 space-y-2">
-          <SkeletonBar className="ml-auto h-3 w-20" />
-          <SkeletonBar className="h-1 w-full" />
+          <SkeletonBar className="ml-auto h-3 w-20 motion-safe:animate-pulse" />
+          <SkeletonBar className="h-1 w-full motion-safe:animate-pulse" />
         </div>
       </div>
 
       <div className="border-rule mt-6 border-t pt-3">
         <div className="flex items-baseline justify-between gap-4">
-          <SkeletonBar className="h-5 w-[42%]" />
-          <SkeletonBar className="h-4 w-10" />
+          <SkeletonBar className="h-5 w-[42%] motion-safe:animate-pulse" />
+          <SkeletonBar className="h-4 w-10 motion-safe:animate-pulse" />
         </div>
-        <SkeletonBar className="mt-2 h-3.5 w-[64%]" />
+        <SkeletonBar className="mt-2 h-3.5 w-[64%] motion-safe:animate-pulse" />
         <div aria-hidden="true" className="mt-2 grid h-2 auto-cols-fr grid-flow-col gap-[3px]">
           {SKELETON_SEGMENTS.map((segment) => (
-            <SkeletonBar key={segment} className="h-full rounded-[1px]" />
+            <SkeletonBar key={segment} className="h-full rounded-[1px] motion-safe:animate-pulse" />
           ))}
         </div>
         <ul className="mt-3 list-none p-0">
@@ -49,11 +49,11 @@ function RoadmapSkeleton() {
               className="border-rule grid min-h-12 grid-cols-[var(--hit)_28px_1fr_48px] items-center border-b"
             >
               <span className="grid place-items-center">
-                <SkeletonBar className="size-[18px]" />
+                <SkeletonBar className="size-[18px] motion-safe:animate-pulse" />
               </span>
-              <SkeletonBar className="h-[10px] w-4" />
-              <SkeletonBar className={`h-[10px] ${row.width}`} />
-              <SkeletonBar className="h-[10px] w-10" />
+              <SkeletonBar className="h-[10px] w-4 motion-safe:animate-pulse" />
+              <SkeletonBar className={`h-[10px] motion-safe:animate-pulse ${row.width}`} />
+              <SkeletonBar className="h-[10px] w-10 motion-safe:animate-pulse" />
             </li>
           ))}
         </ul>
@@ -61,13 +61,16 @@ function RoadmapSkeleton() {
 
       <div className="border-rule mt-8 border-t pt-3">
         <div className="flex items-baseline justify-between gap-4">
-          <SkeletonBar className="h-5 w-[36%]" />
-          <SkeletonBar className="h-4 w-10" />
+          <SkeletonBar className="h-5 w-[36%] motion-safe:animate-pulse" />
+          <SkeletonBar className="h-4 w-10 motion-safe:animate-pulse" />
         </div>
-        <SkeletonBar className="mt-2 h-3.5 w-[52%]" />
+        <SkeletonBar className="mt-2 h-3.5 w-[52%] motion-safe:animate-pulse" />
         <div aria-hidden="true" className="mt-2 grid h-1 auto-cols-fr grid-flow-col gap-[2px]">
           {SKELETON_SEGMENTS.map((segment) => (
-            <SkeletonBar key={`collapsed-${segment}`} className="h-full rounded-[1px]" />
+            <SkeletonBar
+              key={`collapsed-${segment}`}
+              className="h-full rounded-[1px] motion-safe:animate-pulse"
+            />
           ))}
         </div>
       </div>

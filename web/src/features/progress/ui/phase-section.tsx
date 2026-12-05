@@ -1,4 +1,5 @@
 import * as React from "react";
+import { isChapterReached } from "@/features/progress/model/selectors";
 import { ChapterSummaryPanel } from "@/features/progress/ui/chapter-summary-panel";
 import { SegmentedProgress } from "@/features/progress/ui/segmented-progress";
 import { StepRow, type StepRowState } from "@/features/progress/ui/step-row";
@@ -42,6 +43,7 @@ export function PhaseSection({
   const isControlled = controlledOpen !== undefined;
   const expanded = isControlled ? controlledOpen : uncontrolledOpen;
   const isOpen = chapter.isCurrent || forceOpen || expanded;
+  const reached = isChapterReached(chapter);
   const stepCountLabel = `${chapter.steps.length} ${chapter.steps.length === 1 ? "Step" : "Steps"}`;
 
   const toggleExpanded = () => {
@@ -60,7 +62,7 @@ export function PhaseSection({
       <div
         className={cn(
           "grid grid-cols-[1fr_auto] items-baseline gap-x-4 gap-y-1",
-          isOpen ? "py-3" : "pt-3 pb-0",
+          isOpen ? "py-3" : reached ? "pt-3 pb-0" : "pt-3 pb-2",
         )}
       >
         <h2

@@ -9,11 +9,11 @@ import {
   selectCurrentChapter,
   selectCurrentStep,
   selectFirstStep,
+  selectRemainingChapterXp,
   selectRemainingInChapterLabel,
   selectThenSteps,
 } from "@/features/progress/model/selectors";
 import { useSessionFeedback } from "@/features/progress/model/session-feedback";
-import { EmptyHome } from "@/features/progress/ui/empty-home";
 import { HomeSkeleton } from "@/features/progress/ui/home-skeleton";
 import { Ledger } from "@/features/progress/ui/ledger";
 import { LoadError } from "@/features/progress/ui/load-error";
@@ -126,33 +126,18 @@ export function HomePage({ pathId }: HomePageProps) {
     );
   }
 
-  if (isEmptyHome(progress)) {
-    return (
-      <div className="flex gap-12">
-        <main className={MAIN_COLUMN_CLASS}>
-          <EmptyHome firstStep={selectFirstStep(progress)} pathId={pathId} />
-        </main>
-        <Ledger
-          badges={progress.badges}
-          learnerTotals={progress.learnerTotals}
-          streak={progress.streak}
-          timeZone={timeZone}
-          totals={progress.totals}
-        />
-      </div>
-    );
-  }
-
-  const chapter = selectCurrentChapter(progress);
-  const currentStep = selectCurrentStep(progress);
+  const chapter = selectCurrentChapter(progress) ?? progress.chapters[0] ?? null;
+  const currentStep = selectCurrentStep(progress) ?? selectFirstStep(progress);
   const lede = selectChapterLede(progress);
   const thenSteps = selectThenSteps(progress);
   const remainingLabel = selectRemainingInChapterLabel(progress);
+  const firstStep = isEmptyHome(progress);
 
   if (!chapter || !currentStep) {
     return null;
   }
 
+  const remainingChapterXp = selectRemainingChapterXp(chapter);
   const justStep = justId
     ? chapter.steps.find((step) => step.id === justId && step.completedAt !== null)
     : undefined;
@@ -161,16 +146,29 @@ export function HomePage({ pathId }: HomePageProps) {
     <div className="flex gap-12">
       <main className={MAIN_COLUMN_CLASS}>
         <UnlockBand badges={unlockedBadges} chapters={progress.chapters} pathId={pathId} />
-        <h1 className="text-ink text-xl font-semibold tracking-[-0.02em] text-balance md:text-2xl">
-          {chapter.title}
-        </h1>
-        {lede ? <p className="text-graphite mt-1 text-pretty">{lede}</p> : null}
-        <SegmentedProgress
-          done={chapter.done}
-          growIndex={justStep ? chapter.done - 1 : undefined}
-          label={`Chapter ${chapter.number} progress`}
-          total={chapter.total}
-        />
+        <header>
+          <h1 className="text-ink text-xl font-semibold tracking-[-0.02em] text-balance md:text-2xl">
+            {chapter.title}
+          </h1>
+          {lede ? <p className="text-graphite mt-1 text-pretty">{lede}</p> : null}
+          <SegmentedProgress
+            done={chapter.done}
+            growIndex={justStep ? chapter.done - 1 : undefined}
+            label={`Chapter ${chapter.number} progress`}
+            total={chapter.total}
+          />
+          {remainingChapterXp > 0 ? (
+            <p className="text-pencil mt-1.5 text-xs">
+              <span className="font-mono font-medium tracking-normal tabular-nums">
+                {remainingChapterXp}
+              </span>{" "}
+              XP remaining in Chapter{" "}
+              <span className="font-mono font-medium tracking-normal tabular-nums">
+                {chapter.number}
+              </span>
+            </p>
+          ) : null}
+        </header>
         {justStep ? (
           <ul className="mt-4 list-none p-0">
             <StepRow
@@ -182,7 +180,13 @@ export function HomePage({ pathId }: HomePageProps) {
             />
           </ul>
         ) : null}
-        <NextStep chapterTotal={chapter.total} pathId={pathId} step={currentStep} />
+        <NextStep
+          chapterNumber={chapter.number}
+          chapterTotal={chapter.total}
+          isFirstStep={firstStep}
+          pathId={pathId}
+          step={currentStep}
+        />
         <ThenList pathId={pathId} remainingLabel={remainingLabel} steps={thenSteps} />
         <StreakSection streak={progress.streak} timeZone={timeZone} />
         <RoadmapSummary totals={progress.totals} />

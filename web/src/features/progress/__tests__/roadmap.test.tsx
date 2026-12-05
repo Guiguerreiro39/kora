@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import { HttpResponse, http } from "msw";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { installFakeProgressServer } from "@/test/fake-progress-server";
 import { completeProgressFixture, progressFixture } from "@/test/fixtures/progress.fixture";
 import { server } from "@/test/msw-server";
@@ -115,6 +115,45 @@ describe("Path outline view", () => {
     await waitFor(() => {
       expect(view.router.state.location.searchStr).toBe("");
     });
+  });
+
+  it("preserves scroll position (passes resetScroll: false and avoids scrolling to top) when toggling Show/Hide Steps", async () => {
+    const view = await renderPathOutline();
+    const show2 = await screen.findByRole("button", { name: "Show 2 Steps" });
+
+    const navigateSpy = vi.spyOn(view.router, "navigate");
+    const scrollToSpy = vi.spyOn(window, "scrollTo").mockImplementation(() => {});
+
+    try {
+      await view.user.click(show2);
+      const hide2 = await screen.findByRole("button", { name: "Hide 2 Steps" });
+      await waitFor(() => {
+        expect(view.router.state.location.searchStr).toBe("?open=ch-prove-it");
+      });
+      expect(navigateSpy).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          replace: true,
+          resetScroll: false,
+        }),
+      );
+      expect(scrollToSpy).not.toHaveBeenCalled();
+
+      await view.user.click(hide2);
+      await screen.findByRole("button", { name: "Show 2 Steps" });
+      await waitFor(() => {
+        expect(view.router.state.location.searchStr).toBe("");
+      });
+      expect(navigateSpy).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          replace: true,
+          resetScroll: false,
+        }),
+      );
+      expect(scrollToSpy).not.toHaveBeenCalled();
+    } finally {
+      navigateSpy.mockRestore();
+      scrollToSpy.mockRestore();
+    }
   });
 
   it("restores expanded non-current Chapters from ?open= search params on initial load", async () => {

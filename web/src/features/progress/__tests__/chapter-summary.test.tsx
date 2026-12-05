@@ -258,6 +258,9 @@ describe("Chapter Summaries on Path view", () => {
 
     await user.click(screen.getByRole("button", { name: "Generate Chapter Summary" }));
     expect(await screen.findByText(/Generating Chapter Summary/i)).toBeInTheDocument();
+    const streamingIndicator = document.querySelector('[data-slot="summary-streaming-indicator"]');
+    expect(streamingIndicator).not.toBeNull();
+    expect(streamingIndicator?.querySelector(".motion-safe\\:animate-spin")).not.toBeNull();
 
     // Collapse panel while stream is active, then click callout button again
     await user.click(screen.getByRole("button", { name: /Chapter Summary/i }));
@@ -271,5 +274,33 @@ describe("Chapter Summaries on Path view", () => {
 
     releaseStream?.();
     expect(await screen.findByText("Complete summary")).toBeInTheDocument();
+  });
+
+  it("hides Chapter Summary controls on unreached future Chapters and reveals them once a Chapter is reached", async () => {
+    installFakeProgressServer([progressFixture]);
+
+    await renderAppRoutes({
+      initialEntries: [`/paths/${PATH_ID}/plan`],
+      user: learner,
+    });
+
+    // Chapter 1 is reached (current Chapter with unlocked/completed Steps)
+    const ch1Section = (await screen.findByRole("heading", { name: /Learn the attacks/ })).closest(
+      "section",
+    ) as HTMLElement;
+    expect(
+      within(ch1Section).getByRole("button", { name: /Chapter Summary/i }),
+    ).toBeInTheDocument();
+
+    // Chapter 2 is unreached (all Steps locked, no cached summary) — trigger & Generate hidden
+    const ch2Section = screen
+      .getByRole("heading", { name: /Prove it/ })
+      .closest("section") as HTMLElement;
+    expect(
+      within(ch2Section).queryByRole("button", { name: /Chapter Summary/i }),
+    ).not.toBeInTheDocument();
+    expect(
+      within(ch2Section).queryByRole("button", { name: /Generate Chapter Summary/i }),
+    ).not.toBeInTheDocument();
   });
 });

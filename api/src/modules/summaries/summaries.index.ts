@@ -9,7 +9,7 @@ import { createChapterSummaryService } from "./summaries.service";
 
 export type SummariesModuleDeps = Pick<
   PlatformDeps,
-  "env" | "chapterSummaryRepository" | "aiQuotaRepository" | "ai"
+  "env" | "chapterSummaryRepository" | "pathRepository" | "aiQuotaRepository" | "ai"
 >;
 
 export function createSummariesModule(deps: SummariesModuleDeps) {
@@ -19,6 +19,7 @@ export function createSummariesModule(deps: SummariesModuleDeps) {
   );
   const summaryService = createChapterSummaryService({
     chapterSummaryRepository: deps.chapterSummaryRepository,
+    pathRepository: deps.pathRepository,
     ai: deps.ai,
     aiQuota,
   });

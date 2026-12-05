@@ -6,6 +6,7 @@ import {
   streamChapterSummary,
   useChapterSummary,
 } from "@/features/progress/api/chapter-summary";
+import { isChapterReached } from "@/features/progress/model/selectors";
 import {
   getGetApiV1AiQuotasQueryKey,
   getGetApiV1ChaptersChapterIdSummaryQueryKey,
@@ -36,6 +37,54 @@ function extractStreamErrorMessage(err: unknown): string {
   return "Couldn’t generate Chapter Summary. Please try again.";
 }
 
+function StreamingIndicator() {
+  return (
+    <div
+      aria-live="polite"
+      className="text-graphite flex items-center gap-2 text-xs"
+      data-slot="summary-streaming-indicator"
+      role="status"
+    >
+      <svg
+        aria-hidden="true"
+        className="text-accent size-3.5 shrink-0 motion-safe:animate-spin"
+        fill="none"
+        viewBox="0 0 24 24"
+      >
+        <circle
+          className="opacity-25"
+          cx="12"
+          cy="12"
+          r="9"
+          stroke="currentColor"
+          strokeWidth="2.2"
+        />
+        <path
+          d="M21 12a9 9 0 0 0-9-9"
+          stroke="currentColor"
+          strokeLinecap="round"
+          strokeWidth="2.2"
+        />
+      </svg>
+      <span>Generating Chapter Summary…</span>
+      <span aria-hidden="true" className="inline-flex items-center gap-1">
+        <span
+          className="bg-accent size-1 rounded-full motion-safe:animate-pulse"
+          style={{ animationDelay: "0ms" }}
+        />
+        <span
+          className="bg-accent size-1 rounded-full motion-safe:animate-pulse"
+          style={{ animationDelay: "180ms" }}
+        />
+        <span
+          className="bg-accent size-1 rounded-full motion-safe:animate-pulse"
+          style={{ animationDelay: "360ms" }}
+        />
+      </span>
+    </div>
+  );
+}
+
 export function ChapterSummaryPanel({
   pathId,
   chapter,
@@ -50,7 +99,8 @@ export function ChapterSummaryPanel({
   const [streamError, setStreamError] = React.useState<string | null>(null);
   const abortRef = React.useRef<AbortController | null>(null);
 
-  const summaryQuery = useChapterSummary(chapter.id, { enabled: queryEnabled });
+  const reached = isChapterReached(chapter);
+  const summaryQuery = useChapterSummary(chapter.id, { enabled: reached && queryEnabled });
 
   React.useEffect(() => {
     return () => {
@@ -121,6 +171,10 @@ export function ChapterSummaryPanel({
     },
     [chapter.id, pathId, queryClient],
   );
+
+  if (!reached) {
+    return null;
+  }
 
   const displayMarkdown = isStreaming
     ? streamedMarkdown
@@ -233,19 +287,23 @@ export function ChapterSummaryPanel({
             </div>
           ) : summaryQuery.isPending && queryEnabled && !isStreaming ? (
             <SkeletonRegion className="space-y-2.5" label="Loading Chapter Summary">
-              <SkeletonBar className="h-3.5 w-[44%]" />
-              <SkeletonBar className="h-3 w-[90%]" />
-              <SkeletonBar className="h-3 w-[72%]" />
+              <SkeletonBar className="h-3.5 w-[44%] motion-safe:animate-pulse" />
+              <SkeletonBar className="h-3 w-[90%] motion-safe:animate-pulse" />
+              <SkeletonBar className="h-3 w-[72%] motion-safe:animate-pulse" />
             </SkeletonRegion>
           ) : displayMarkdown !== null || isStreaming ? (
             <div className="space-y-4">
-              {isStreaming ? (
-                <p aria-live="polite" className="text-pencil text-xs">
-                  Generating Chapter Summary…
-                </p>
-              ) : null}
+              {isStreaming ? <StreamingIndicator /> : null}
 
-              {displayMarkdown ? <MarkdownContent content={displayMarkdown} /> : null}
+              {displayMarkdown ? (
+                <MarkdownContent content={displayMarkdown} />
+              ) : isStreaming ? (
+                <div aria-hidden="true" className="space-y-2.5">
+                  <SkeletonBar className="h-3.5 w-[42%] motion-safe:animate-pulse" />
+                  <SkeletonBar className="h-3 w-[88%] motion-safe:animate-pulse" />
+                  <SkeletonBar className="h-3 w-[68%] motion-safe:animate-pulse" />
+                </div>
+              ) : null}
 
               <div className="border-rule flex flex-wrap items-center justify-between gap-3 border-t pt-3">
                 <p className="text-pencil font-mono text-xs font-medium tracking-normal tabular-nums">

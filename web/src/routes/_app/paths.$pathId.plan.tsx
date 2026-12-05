@@ -47,6 +47,7 @@ function PathPlanRoute() {
     (chapterId: string, nextOpen: boolean) => {
       void navigate({
         replace: true,
+        resetScroll: false,
         search: (prev) => {
           const current = parseOpenChapterIds(prev.open);
           const next = nextOpen
