@@ -84,6 +84,10 @@ describe("New Path Intake flow", () => {
       topic: "Rust async internals",
       status: "in_progress" as const,
       draftPath: null,
+      generationStatus: "idle" as const,
+      generationAttempts: 0,
+      generationError: null,
+      generationStartedAt: null,
       messages: [
         {
           id: "msg-0",
@@ -159,14 +163,17 @@ describe("New Path Intake flow", () => {
     });
 
     registerAllOrigins("post", `/api/v1/intakes/${intakeId}/generate`, async () => {
-      return HttpResponse.json({
-        intake: {
+      return HttpResponse.json(
+        {
           ...initialIntake,
           draftPath: sampleDraftPath,
+          generationStatus: "idle",
+          generationAttempts: 1,
+          generationError: null,
+          generationStartedAt: null,
         },
-        draftPath: sampleDraftPath,
-        verificationSummary: { checked: 2, kept: 2, dropped: 0 },
-      });
+        { status: 202 },
+      );
     });
 
     registerAllOrigins("post", `/api/v1/intakes/${intakeId}/start`, async () => {
@@ -333,6 +340,10 @@ describe("New Path Intake flow", () => {
       topic: "Distributed consensus",
       status: "in_progress" as const,
       draftPath: null,
+      generationStatus: "idle" as const,
+      generationAttempts: 0,
+      generationError: null,
+      generationStartedAt: null,
       messages: [
         {
           id: "msg-0",
@@ -401,6 +412,10 @@ describe("New Path Intake flow", () => {
       topic: "Rust async internals",
       status: "in_progress" as const,
       draftPath: sampleDraftPath,
+      generationStatus: "idle" as const,
+      generationAttempts: 1,
+      generationError: null,
+      generationStartedAt: null,
       messages: [
         {
           id: "msg-a-0",
@@ -426,6 +441,10 @@ describe("New Path Intake flow", () => {
       topic: "GraphQL federation",
       status: "in_progress" as const,
       draftPath: null,
+      generationStatus: "idle" as const,
+      generationAttempts: 0,
+      generationError: null,
+      generationStartedAt: null,
       messages: [
         {
           id: "msg-b-0",
@@ -465,6 +484,10 @@ describe("New Path Intake flow", () => {
           messageCount: item.messages.length,
           hasDraftPath: item.draftPath !== null,
           draftPathTitle: item.draftPath?.title ?? null,
+          generationStatus: item.generationStatus,
+          generationAttempts: item.generationAttempts,
+          generationError: item.generationError,
+          generationStartedAt: item.generationStartedAt,
           createdAt: item.createdAt,
           updatedAt: item.updatedAt,
         }));
@@ -607,6 +630,10 @@ describe("New Path Intake flow", () => {
       topic: "Rust async internals",
       status: "in_progress" as const,
       draftPath: sampleDraftPath as typeof sampleDraftPath | null,
+      generationStatus: "idle" as const,
+      generationAttempts: 1,
+      generationError: null,
+      generationStartedAt: null,
       messages: baseMessages,
       createdAt: "2026-12-03T20:00:00.000Z",
       updatedAt: "2026-12-03T20:00:00.000Z",
@@ -732,7 +759,7 @@ describe("New Path Intake flow", () => {
             controller.enqueue(encoder.encode('event: chunk\r\ndata: {"delta":"Hello"}\r\n\r'));
             controller.enqueue(
               encoder.encode(
-                '\nevent: done\r\ndata: {"message":null,"intake":{"id":"intake-split","topic":"Rust","status":"in_progress","messages":[],"draftPath":null,"createdPathId":null,"createdAt":"2026-01-01T00:00:00.000Z","updatedAt":"2026-01-01T00:00:00.000Z"}}\r\n\r\n',
+                '\nevent: done\r\ndata: {"message":null,"intake":{"id":"intake-split","topic":"Rust","status":"in_progress","messages":[],"draftPath":null,"generationStatus":"idle","generationAttempts":0,"generationError":null,"generationStartedAt":null,"createdPathId":null,"createdAt":"2026-01-01T00:00:00.000Z","updatedAt":"2026-01-01T00:00:00.000Z"}}\r\n\r\n',
               ),
             );
             controller.close();
@@ -773,6 +800,10 @@ describe("New Path Intake flow", () => {
         },
       ],
       draftPath: null,
+      generationStatus: "idle" as const,
+      generationAttempts: 0,
+      generationError: null,
+      generationStartedAt: null,
       createdPathId: null,
       createdAt: "2026-01-01T00:00:00.000Z",
       updatedAt: "2026-01-01T00:00:00.000Z",
@@ -856,6 +887,10 @@ describe("New Path Intake flow", () => {
       topic: "PostgreSQL query tuning",
       status: "in_progress" as const,
       draftPath: null,
+      generationStatus: "idle" as const,
+      generationAttempts: 0,
+      generationError: null,
+      generationStartedAt: null,
       messages: [
         {
           id: "msg-s-0",
@@ -877,11 +912,17 @@ describe("New Path Intake flow", () => {
       HttpResponse.json(initialIntake, { status: 201 }),
     );
     registerAllOrigins("post", `/api/v1/intakes/${intakeId}/generate`, async () =>
-      HttpResponse.json({
-        intake: { ...initialIntake, draftPath: sampleDraftPath },
-        draftPath: sampleDraftPath,
-        verificationSummary: { checked: 2, kept: 2, dropped: 0 },
-      }),
+      HttpResponse.json(
+        {
+          ...initialIntake,
+          draftPath: sampleDraftPath,
+          generationStatus: "idle",
+          generationAttempts: 1,
+          generationError: null,
+          generationStartedAt: null,
+        },
+        { status: 202 },
+      ),
     );
 
     const { user } = await renderAppRoutes({
@@ -975,6 +1016,10 @@ describe("New Path Intake flow", () => {
       topic: "Kubernetes security",
       status: "in_progress" as const,
       draftPath: null,
+      generationStatus: "idle" as const,
+      generationAttempts: 0,
+      generationError: null,
+      generationStartedAt: null,
       messages: [
         {
           id: "msg-c-0",
@@ -1063,6 +1108,10 @@ describe("New Path Intake flow", () => {
       topic: "Distributed consensus",
       status: "in_progress" as const,
       draftPath: null,
+      generationStatus: "idle" as const,
+      generationAttempts: 0,
+      generationError: null,
+      generationStartedAt: null,
       messages: [
         {
           id: "msg-nc-0",
@@ -1184,6 +1233,10 @@ describe("New Path Intake flow", () => {
       topic: "Rust async internals",
       status: "in_progress" as const,
       draftPath: null,
+      generationStatus: "idle" as const,
+      generationAttempts: 0,
+      generationError: null,
+      generationStartedAt: null,
       messages: [
         {
           id: "msg-rc-0",
@@ -1207,11 +1260,17 @@ describe("New Path Intake flow", () => {
       HttpResponse.json(stage2Intake),
     );
     registerAllOrigins("post", `/api/v1/intakes/${intakeId}/generate`, async () =>
-      HttpResponse.json({
-        intake: { ...stage2Intake, draftPath: sampleDraftPath },
-        draftPath: sampleDraftPath,
-        verificationSummary: { checked: 2, kept: 2, dropped: 0 },
-      }),
+      HttpResponse.json(
+        {
+          ...stage2Intake,
+          draftPath: sampleDraftPath,
+          generationStatus: "idle",
+          generationAttempts: 1,
+          generationError: null,
+          generationStartedAt: null,
+        },
+        { status: 202 },
+      ),
     );
     registerAllOrigins("post", `/api/v1/intakes/${intakeId}/messages`, async ({ request }) => {
       const body = (await request.json()) as { content: string };
@@ -1326,6 +1385,10 @@ describe("New Path Intake flow", () => {
       topic: "Rust async internals",
       status: "in_progress" as const,
       draftPath: null,
+      generationStatus: "idle" as const,
+      generationAttempts: 0,
+      generationError: null,
+      generationStartedAt: null,
       messages: [
         {
           id: "msg-slow-0",
@@ -1382,6 +1445,10 @@ describe("New Path Intake flow", () => {
         },
       ],
       draftPath: null,
+      generationStatus: "idle" as const,
+      generationAttempts: 0,
+      generationError: null,
+      generationStartedAt: null,
       startedPathId: null,
       createdAt: "2026-12-01T10:00:00.000Z",
       updatedAt: "2026-12-01T10:00:00.000Z",
@@ -1401,6 +1468,10 @@ describe("New Path Intake flow", () => {
         },
       ],
       draftPath: null,
+      generationStatus: "idle" as const,
+      generationAttempts: 0,
+      generationError: null,
+      generationStartedAt: null,
       startedPathId: null,
       createdAt: "2026-12-02T10:00:00.000Z",
       updatedAt: "2026-12-02T10:00:00.000Z",
@@ -1520,6 +1591,10 @@ describe("New Path Intake flow", () => {
       topic: "I want to improve my japanese",
       status: "in_progress" as const,
       draftPath: null,
+      generationStatus: "idle" as const,
+      generationAttempts: 0,
+      generationError: null,
+      generationStartedAt: null,
       messages: [
         {
           id: "msg-l-0",
@@ -1587,11 +1662,17 @@ describe("New Path Intake flow", () => {
 
     registerAllOrigins("post", `/api/v1/intakes/${intakeId}/generate`, async () => {
       await generateGate;
-      return HttpResponse.json({
-        intake: { ...baseIntake, draftPath: sampleDraftPath },
-        draftPath: sampleDraftPath,
-        verificationSummary: { checked: 2, kept: 2, dropped: 0 },
-      });
+      return HttpResponse.json(
+        {
+          ...baseIntake,
+          draftPath: sampleDraftPath,
+          generationStatus: "idle",
+          generationAttempts: 1,
+          generationError: null,
+          generationStartedAt: null,
+        },
+        { status: 202 },
+      );
     });
 
     const { container, user } = await renderAppRoutes({
@@ -1635,7 +1716,9 @@ describe("New Path Intake flow", () => {
         "Turning your Intake conversation into ordered Chapters, Study Briefs, and verified Resources.",
       ),
     ).toBeInTheDocument();
-    expect(screen.getByText(/this usually takes 10–20 seconds/i)).toBeInTheDocument();
+    expect(
+      screen.getByText(/this usually takes a few minutes.*leave this page.*sidebar/i),
+    ).toBeInTheDocument();
     expect(
       within(generatingSection).getByText(DRAFT_GENERATING_STEPS[0].label, { selector: "li span" }),
     ).toBeInTheDocument();
@@ -1708,5 +1791,307 @@ describe("DraftPathGeneratingView realistic progression", () => {
     // Unmount cleans up all scheduled timers
     unmount();
     expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("computes elapsed time from startedAt (clamped >= 0), displays Attempt X of 3 when attempts > 1, and shows updated copy", () => {
+    vi.useFakeTimers();
+    const now = new Date("2026-12-05T12:00:30.000Z");
+    vi.setSystemTime(now);
+
+    const started20sAgo = new Date(now.getTime() - 20_000).toISOString();
+    const { container, rerender, unmount } = render(
+      <DraftPathGeneratingView attempts={2} startedAt={started20sAgo} />,
+    );
+
+    expect(container.querySelector('[data-slot="draft-path-elapsed"]')).toHaveTextContent("20s");
+    expect(screen.getByText(/attempt 2 of 3/i)).toBeInTheDocument();
+    expect(
+      screen.getByText(/this usually takes a few minutes.*leave this page.*sidebar/i),
+    ).toBeInTheDocument();
+
+    // Steps already past 14.5s start immediately at step 3
+    const states = Array.from(container.querySelectorAll("ol > li")).map((li) =>
+      li.getAttribute("data-step-state"),
+    );
+    expect(states).toEqual(["complete", "complete", "current"]);
+
+    // Future startedAt clamps elapsed time to 0s and hides Attempt X of 3 on attempt 1
+    const futureStartedAt = new Date(now.getTime() + 10_000).toISOString();
+    rerender(<DraftPathGeneratingView attempts={1} startedAt={futureStartedAt} />);
+    expect(container.querySelector('[data-slot="draft-path-elapsed"]')).toHaveTextContent("0s");
+    expect(screen.queryByText(/attempt \d+ of 3/i)).not.toBeInTheDocument();
+
+    unmount();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+});
+
+describe("Async Draft Path polling and failure recovery on /new", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("polls GET /api/v1/intakes/:id every 3s while generating, shows Attempt X of 3, and stops polling immediately once settled", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const intakeId = "intake-poll-1";
+    let getCount = 0;
+
+    const baseIntake = {
+      id: intakeId,
+      topic: "Rust Async",
+      status: "in_progress" as const,
+      draftPath: null,
+      generationStatus: "idle" as const,
+      generationAttempts: 0,
+      generationError: null,
+      generationStartedAt: null,
+      messages: [
+        {
+          id: "m-poll-0",
+          role: "assistant" as const,
+          content: "What are your Rust goals?",
+          orderIndex: 0,
+          createdAt: "2026-12-05T12:00:00.000Z",
+        },
+      ],
+      createdAt: "2026-12-05T12:00:00.000Z",
+      updatedAt: "2026-12-05T12:00:00.000Z",
+    };
+
+    const startedAt = new Date().toISOString();
+
+    registerAllOrigins("get", "/api/v1/intakes", async () => HttpResponse.json({ intakes: [] }));
+    registerAllOrigins("get", `/api/v1/intakes/${intakeId}`, async () => {
+      getCount += 1;
+      if (getCount === 1) {
+        return HttpResponse.json(baseIntake);
+      }
+      if (getCount === 2) {
+        return HttpResponse.json({
+          ...baseIntake,
+          generationStatus: "generating",
+          generationAttempts: 2,
+          generationStartedAt: startedAt,
+        });
+      }
+      return HttpResponse.json({
+        ...baseIntake,
+        draftPath: sampleDraftPath,
+        generationStatus: "idle",
+        generationAttempts: 2,
+        generationError: null,
+        generationStartedAt: null,
+      });
+    });
+
+    registerAllOrigins("post", `/api/v1/intakes/${intakeId}/generate`, async () =>
+      HttpResponse.json(
+        {
+          ...baseIntake,
+          generationStatus: "generating",
+          generationAttempts: 1,
+          generationError: null,
+          generationStartedAt: startedAt,
+        },
+        { status: 202 },
+      ),
+    );
+
+    const { user } = await renderAppRoutes({
+      initialEntries: [`/new?intakeId=${intakeId}`],
+      user: learner,
+    });
+
+    await screen.findByText("What are your Rust goals?");
+    expect(getCount).toBe(1);
+
+    await user.click(screen.getByRole("button", { name: /generate draft path/i }));
+
+    expect(await screen.findByText(/building your draft path/i)).toBeInTheDocument();
+    expect(screen.queryByText(/attempt \d+ of 3/i)).not.toBeInTheDocument();
+
+    // Advance 3000ms -> poll #1 returns generating with attempt 2
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3000);
+    });
+    expect(await screen.findByText(/attempt 2 of 3/i)).toBeInTheDocument();
+    expect(getCount).toBe(2);
+
+    // Advance another 3000ms -> poll #2 returns idle with draftPath
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3000);
+    });
+    expect(await screen.findByText("Rust Async Internals")).toBeInTheDocument();
+    expect(getCount).toBe(3);
+
+    // Advance 9000ms more -> polling has stopped completely
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(9000);
+    });
+    expect(getCount).toBe(3);
+  });
+
+  it("displays generationError cleanly with a one-click Retry button when failed and stops polling", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const intakeId = "intake-failed-1";
+    let getCount = 0;
+    let generateCalls = 0;
+
+    const failedIntake = {
+      id: intakeId,
+      topic: "System Design",
+      status: "in_progress" as const,
+      draftPath: null,
+      generationStatus: "failed" as const,
+      generationAttempts: 3,
+      generationError: "Draft Path generation timed out. Please retry.",
+      generationStartedAt: null,
+      messages: [
+        {
+          id: "m-fail-0",
+          role: "assistant" as const,
+          content: "What scale do you want to design for?",
+          orderIndex: 0,
+          createdAt: "2026-12-05T12:00:00.000Z",
+        },
+      ],
+      createdAt: "2026-12-05T12:00:00.000Z",
+      updatedAt: "2026-12-05T12:00:00.000Z",
+    };
+
+    registerAllOrigins("get", "/api/v1/intakes", async () => HttpResponse.json({ intakes: [] }));
+    registerAllOrigins("get", `/api/v1/intakes/${intakeId}`, async () => {
+      getCount += 1;
+      if (generateCalls === 0) {
+        return HttpResponse.json(failedIntake);
+      }
+      return HttpResponse.json({
+        ...failedIntake,
+        draftPath: sampleDraftPath,
+        generationStatus: "idle",
+        generationAttempts: 1,
+        generationError: null,
+        generationStartedAt: null,
+      });
+    });
+
+    registerAllOrigins("post", `/api/v1/intakes/${intakeId}/generate`, async () => {
+      generateCalls += 1;
+      return HttpResponse.json(
+        {
+          ...failedIntake,
+          generationStatus: "generating",
+          generationAttempts: 1,
+          generationError: null,
+          generationStartedAt: new Date().toISOString(),
+        },
+        { status: 202 },
+      );
+    });
+
+    const { user } = await renderAppRoutes({
+      initialEntries: [`/new?intakeId=${intakeId}`],
+      user: learner,
+    });
+
+    expect(
+      await screen.findByText("Draft Path generation timed out. Please retry."),
+    ).toBeInTheDocument();
+    const retryBtn = screen.getByRole("button", { name: /^retry$/i });
+    expect(retryBtn).toBeEnabled();
+
+    // No polling while failed
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(6000);
+    });
+    expect(getCount).toBe(1);
+
+    // Click Retry -> triggers POST /generate (202) -> shows generating view -> poll settles
+    await user.click(retryBtn);
+    expect(generateCalls).toBe(1);
+    expect(await screen.findByText(/building your draft path/i)).toBeInTheDocument();
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3000);
+    });
+    expect(await screen.findByText("Rust Async Internals")).toBeInTheDocument();
+  });
+
+  it("stops polling Intake A and clears generating view when switching directly to ?intakeId=B", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let pollACount = 0;
+
+    const generatingA = {
+      id: "intake-gen-a",
+      topic: "Rust Async",
+      status: "in_progress" as const,
+      draftPath: null,
+      generationStatus: "generating" as const,
+      generationAttempts: 1,
+      generationError: null,
+      generationStartedAt: new Date().toISOString(),
+      messages: [
+        {
+          id: "m-ga-0",
+          role: "assistant" as const,
+          content: "What async runtime?",
+          orderIndex: 0,
+          createdAt: "2026-12-05T12:00:00.000Z",
+        },
+      ],
+      createdAt: "2026-12-05T12:00:00.000Z",
+      updatedAt: "2026-12-05T12:00:00.000Z",
+    };
+
+    const idleB = {
+      id: "intake-idle-b",
+      topic: "PostgreSQL Tuning",
+      status: "in_progress" as const,
+      draftPath: null,
+      generationStatus: "idle" as const,
+      generationAttempts: 0,
+      generationError: null,
+      generationStartedAt: null,
+      messages: [
+        {
+          id: "m-ib-0",
+          role: "assistant" as const,
+          content: "What queries are slow?",
+          orderIndex: 0,
+          createdAt: "2026-12-05T12:00:00.000Z",
+        },
+      ],
+      createdAt: "2026-12-05T12:00:00.000Z",
+      updatedAt: "2026-12-05T12:00:00.000Z",
+    };
+
+    registerAllOrigins("get", "/api/v1/intakes", async () => HttpResponse.json({ intakes: [] }));
+    registerAllOrigins("get", "/api/v1/intakes/intake-gen-a", async () => {
+      pollACount += 1;
+      return HttpResponse.json(generatingA);
+    });
+    registerAllOrigins("get", "/api/v1/intakes/intake-idle-b", async () =>
+      HttpResponse.json(idleB),
+    );
+
+    const { router } = await renderAppRoutes({
+      initialEntries: ["/new?intakeId=intake-gen-a"],
+      user: learner,
+    });
+
+    expect(await screen.findByText(/building your draft path/i)).toBeInTheDocument();
+    const countBeforeSwitch = pollACount;
+
+    await act(async () => {
+      await router.navigate({ to: "/new", search: { intakeId: "intake-idle-b" } });
+    });
+
+    expect(await screen.findByText("What queries are slow?")).toBeInTheDocument();
+    expect(screen.queryByText(/building your draft path/i)).not.toBeInTheDocument();
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(6000);
+    });
+    expect(pollACount).toBe(countBeforeSwitch);
   });
 });

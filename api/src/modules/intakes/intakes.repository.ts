@@ -1,6 +1,7 @@
 import type { DraftPath } from "@/core/ports/ai.port";
 
 export type IntakeStatus = "in_progress" | "completed" | "discarded";
+export type IntakeGenerationStatus = "idle" | "generating" | "failed";
 export type IntakeMessageRole = "user" | "assistant";
 
 export interface IntakeMessageRecord {
@@ -18,6 +19,10 @@ export interface IntakeRecord {
   topic: string;
   status: IntakeStatus;
   draftPath: DraftPath | null;
+  generationStatus: IntakeGenerationStatus;
+  generationAttempts: number;
+  generationError: string | null;
+  generationStartedAt: Date | null;
   messages: IntakeMessageRecord[];
   createdAt: Date;
   updatedAt: Date;
@@ -27,6 +32,20 @@ export interface CreateIntakeInput {
   learnerId: string;
   topic: string;
   initialAssistantMessage: string;
+}
+
+export interface StartGenerationInput {
+  learnerId: string;
+  intakeId: string;
+  startedAt: Date;
+  maxConcurrentForLearner: number;
+}
+
+export interface RecoverStaleGenerationsInput {
+  learnerId?: string;
+  staleBefore?: Date;
+  errorMessage: string;
+  now?: Date;
 }
 
 export interface StartPathTransactionInput {
@@ -57,6 +76,20 @@ export interface IntakeRepository {
     intakeId: string,
     draftPath: DraftPath,
   ) => Promise<IntakeRecord | null>;
+  startGeneration: (input: StartGenerationInput) => Promise<IntakeRecord | null>;
+  updateGenerationAttempt: (intakeId: string, attempts: number) => Promise<void>;
+  completeGeneration: (
+    learnerId: string,
+    intakeId: string,
+    draftPath: DraftPath,
+  ) => Promise<IntakeRecord | null>;
+  failGeneration: (
+    learnerId: string,
+    intakeId: string,
+    errorMessage: string,
+  ) => Promise<IntakeRecord | null>;
+  countActiveGenerations: (learnerId: string) => Promise<number>;
+  recoverStaleGenerations: (input: RecoverStaleGenerationsInput) => Promise<number>;
   discard: (learnerId: string, intakeId: string) => Promise<IntakeRecord | null>;
   startPathTransaction: (input: StartPathTransactionInput) => Promise<StartPathTransactionResult>;
 }

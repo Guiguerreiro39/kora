@@ -3,6 +3,7 @@ import { z } from "@hono/zod-openapi";
 import { AI_OPERATIONS, DraftPathSchema } from "@/core/ports/ai.port";
 
 export const IntakeStatusSchema = z.enum(["in_progress", "completed", "discarded"]).openapi("IntakeStatus");
+export const IntakeGenerationStatusSchema = z.enum(["idle", "generating", "failed"]).openapi("IntakeGenerationStatus");
 export const IntakeMessageRoleSchema = z.enum(["user", "assistant"]).openapi("IntakeMessageRole");
 export const AiOperationSchema = z.enum(AI_OPERATIONS).openapi("AiOperation");
 
@@ -32,6 +33,10 @@ export const IntakeSummaryViewSchema = z.object({
   messageCount: z.number().int(),
   hasDraftPath: z.boolean(),
   draftPathTitle: z.string().nullable(),
+  generationStatus: IntakeGenerationStatusSchema,
+  generationAttempts: z.number().int(),
+  generationError: z.string().nullable(),
+  generationStartedAt: z.iso.datetime().nullable(),
   createdAt: z.iso.datetime(),
   updatedAt: z.iso.datetime(),
 }).openapi("IntakeSummaryView");
@@ -45,6 +50,10 @@ export const IntakeViewSchema = z.object({
   topic: z.string(),
   status: IntakeStatusSchema,
   draftPath: DraftPathSchema.nullable(),
+  generationStatus: IntakeGenerationStatusSchema,
+  generationAttempts: z.number().int(),
+  generationError: z.string().nullable(),
+  generationStartedAt: z.iso.datetime().nullable(),
   messages: z.array(IntakeMessageViewSchema),
   createdAt: z.iso.datetime(),
   updatedAt: z.iso.datetime(),
