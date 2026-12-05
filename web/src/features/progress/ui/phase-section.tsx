@@ -5,12 +5,15 @@ import { StepRow, type StepRowState } from "@/features/progress/ui/step-row";
 import type { ChapterView } from "@/shared/api/generated/models/chapterView";
 import type { StepView } from "@/shared/api/generated/models/stepView";
 import { cn } from "@/shared/lib/utils";
+import { DisclosurePanel } from "@/shared/ui/disclosure";
 
 export interface PhaseSectionProps {
   pathId: string;
   chapter: ChapterView;
   currentStepId: string | null;
   forceOpen?: boolean;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
   timeZone?: string;
 }
 
@@ -29,15 +32,25 @@ export function PhaseSection({
   chapter,
   currentStepId,
   forceOpen = false,
+  open: controlledOpen,
+  onOpenChange,
   timeZone,
 }: PhaseSectionProps) {
   const headingId = React.useId();
-  const [expanded, setExpanded] = React.useState(chapter.isCurrent);
-  if (chapter.isCurrent && !expanded) {
-    setExpanded(true);
-  }
-  const isOpen = expanded || forceOpen;
+  const stepsPanelId = React.useId();
+  const [uncontrolledOpen, setUncontrolledOpen] = React.useState(chapter.isCurrent);
+  const isControlled = controlledOpen !== undefined;
+  const expanded = isControlled ? controlledOpen : uncontrolledOpen;
+  const isOpen = chapter.isCurrent || forceOpen || expanded;
   const stepCountLabel = `${chapter.steps.length} ${chapter.steps.length === 1 ? "Step" : "Steps"}`;
+
+  const toggleExpanded = () => {
+    const next = !expanded;
+    if (!isControlled) {
+      setUncontrolledOpen(next);
+    }
+    onOpenChange?.(next);
+  };
 
   return (
     <section
@@ -88,11 +101,10 @@ export function PhaseSection({
       <ChapterSummaryPanel chapter={chapter} pathId={pathId} timeZone={timeZone} />
       {!chapter.isCurrent && !forceOpen ? (
         <button
+          aria-controls={stepsPanelId}
           aria-expanded={expanded}
-          className="border-rule text-graphite hover:text-ink flex min-h-[var(--hit)] w-full cursor-pointer items-center gap-2 border-x-0 border-t-0 border-b bg-transparent p-0 text-left text-sm"
-          onClick={() => {
-            setExpanded((open) => !open);
-          }}
+          className="border-rule text-graphite hover:text-ink flex min-h-[var(--hit)] w-full cursor-pointer items-center gap-2 border-x-0 border-t-0 border-b bg-transparent p-0 text-left text-sm transition-colors duration-[var(--t-press)] ease-out motion-reduce:transition-none"
+          onClick={toggleExpanded}
           type="button"
         >
           <svg
@@ -113,7 +125,7 @@ export function PhaseSection({
           {expanded ? `Hide ${stepCountLabel}` : `Show ${stepCountLabel}`}
         </button>
       ) : null}
-      {isOpen ? (
+      <DisclosurePanel id={stepsPanelId} open={isOpen}>
         <ul className="list-none p-0">
           {chapter.steps.map((step) => (
             <StepRow
@@ -125,7 +137,7 @@ export function PhaseSection({
             />
           ))}
         </ul>
-      ) : null}
+      </DisclosurePanel>
     </section>
   );
 }
