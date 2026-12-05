@@ -206,7 +206,7 @@
   }
 
   body {
-    min-height: 100vh;
+    min-height: 100dvh;
     margin: 0;
     background: var(--paper);
     color: var(--ink);
@@ -449,8 +449,19 @@
 }
 
 .disclosure-panel-inner {
+  position: relative;
   overflow: hidden;
   min-height: 0;
+}
+
+.disclosure-panel[data-state="closed"] > .disclosure-panel-inner {
+  visibility: hidden;
+  transition: visibility 0s linear var(--t-ui);
+}
+
+.disclosure-panel[data-state="open"] > .disclosure-panel-inner {
+  visibility: visible;
+  transition: visibility 0s linear 0s;
 }
 
 .content-reveal {
@@ -609,6 +620,7 @@
   }
 
   .disclosure-panel,
+  .disclosure-panel > .disclosure-panel-inner,
   .scroll-fade-x {
     transition: none;
   }

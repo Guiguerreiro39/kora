@@ -200,7 +200,7 @@ export function AppShell({ children, className }: AppShellProps) {
 
   return (
     <div
-      className={cn("bg-paper text-ink flex min-h-screen flex-col md:flex-row", className)}
+      className={cn("bg-paper text-ink flex min-h-dvh flex-col md:flex-row", className)}
       data-slot="app-shell"
     >
       <a
@@ -210,7 +210,7 @@ export function AppShell({ children, className }: AppShellProps) {
         Skip to main content
       </a>
 
-      <aside className="bg-paper border-rule md:bg-paper-2 sticky top-0 z-10 flex h-[52px] items-center justify-between gap-2 border-b px-4 md:h-screen md:w-[var(--sidebar)] md:shrink-0 md:flex-col md:items-stretch md:justify-start md:gap-5 md:border-r md:border-b-0 md:px-3 md:py-5">
+      <aside className="bg-paper border-rule md:bg-paper-2 sticky top-0 z-10 flex h-[52px] items-center justify-between gap-2 border-b px-4 md:h-dvh md:w-[var(--sidebar)] md:shrink-0 md:flex-col md:items-stretch md:justify-start md:gap-5 md:self-start md:border-r md:border-b-0 md:px-3 md:py-5">
         <div className="flex min-w-0 items-center gap-2 md:block">
           <Wordmark />
           {activePaths.length > 0 ? (

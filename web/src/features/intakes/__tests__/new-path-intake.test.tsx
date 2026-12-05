@@ -1,8 +1,12 @@
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import { HttpResponse, http } from "msw";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { streamIntakeMessage } from "@/features/intakes/api/intakes";
 import { DraftPathPreview } from "@/features/intakes/ui/draft-path-preview";
+import {
+  DRAFT_GENERATING_STEPS,
+  DraftPathGeneratingView,
+} from "@/features/intakes/ui/intake-loaders";
 import { honoErrorResponse, server } from "@/test/msw-server";
 import { renderAppRoutes } from "@/test/render";
 
@@ -1615,21 +1619,94 @@ describe("New Path Intake flow", () => {
     ).toBeInTheDocument();
     expect(container.querySelector('[data-slot="intake-thinking-indicator"]')).toBeNull();
 
-    // Click Generate Draft Path -> dedicated animated loading screen appears until resolved
+    // Click Generate Draft Path -> dedicated centered animated loading card appears (no skeleton) until resolved
     await user.click(screen.getByRole("button", { name: /generate draft path/i }));
     await waitFor(() => {
       expect(container.querySelector('[data-slot="draft-path-generating"]')).not.toBeNull();
     });
+    const generatingSection = container.querySelector(
+      '[data-slot="draft-path-generating"]',
+    ) as HTMLElement;
+    expect(generatingSection).toHaveClass("flex", "flex-1", "items-center", "justify-center");
+    expect(generatingSection.querySelectorAll('[data-slot="skeleton-bar"]')).toHaveLength(0);
     expect(screen.getByText(/building your draft path/i)).toBeInTheDocument();
     expect(
       screen.getByText(
         "Turning your Intake conversation into ordered Chapters, Study Briefs, and verified Resources.",
       ),
     ).toBeInTheDocument();
-    expect(screen.getByText(/structuring chapters and steps/i)).toBeInTheDocument();
+    expect(screen.getByText(/this usually takes 10–20 seconds/i)).toBeInTheDocument();
+    expect(
+      within(generatingSection).getByText(DRAFT_GENERATING_STEPS[0].label, { selector: "li span" }),
+    ).toBeInTheDocument();
 
     releaseGenerate();
     expect(await screen.findByText("Rust Async Internals")).toBeInTheDocument();
     expect(container.querySelector('[data-slot="draft-path-generating"]')).toBeNull();
+  });
+});
+
+describe("DraftPathGeneratingView realistic progression", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("centers the loading card without skeleton bars, paces steps for real Gemini latency, and cleans up timers on unmount", () => {
+    vi.useFakeTimers();
+
+    const { container, unmount } = render(<DraftPathGeneratingView />);
+    const section = container.querySelector('[data-slot="draft-path-generating"]') as HTMLElement;
+    const card = container.querySelector('[data-slot="draft-path-generating-card"]') as HTMLElement;
+    const elapsed = container.querySelector('[data-slot="draft-path-elapsed"]') as HTMLElement;
+
+    expect(section).toHaveClass("flex", "flex-1", "items-center", "justify-center");
+    expect(card).toHaveClass("border-rule", "bg-paper-2", "rounded-md", "border");
+    expect(section.querySelectorAll('[data-slot="skeleton-bar"]')).toHaveLength(0);
+    expect(elapsed).toHaveTextContent("0s");
+
+    const getStates = () =>
+      Array.from(section.querySelectorAll("ol > li")).map((li) =>
+        li.getAttribute("data-step-state"),
+      );
+
+    // 0s: Step 1 active
+    expect(getStates()).toEqual(["current", "pending", "pending"]);
+
+    // 4s: still on Step 1 (does not rush through in 1-2s)
+    act(() => {
+      vi.advanceTimersByTime(4000);
+    });
+    expect(getStates()).toEqual(["current", "pending", "pending"]);
+    expect(elapsed).toHaveTextContent("4s");
+
+    // 4.5s: advances to Step 2 ("Structuring Chapters & Study Briefs")
+    act(() => {
+      vi.advanceTimersByTime(500);
+    });
+    expect(getStates()).toEqual(["complete", "current", "pending"]);
+
+    // 14s: still on Step 2 during Gemini generation
+    act(() => {
+      vi.advanceTimersByTime(9500);
+    });
+    expect(getStates()).toEqual(["complete", "current", "pending"]);
+    expect(elapsed).toHaveTextContent("14s");
+
+    // 14.5s: advances to Step 3 ("Verifying Resource links & finalizing Draft Path")
+    act(() => {
+      vi.advanceTimersByTime(500);
+    });
+    expect(getStates()).toEqual(["complete", "complete", "current"]);
+
+    // 30s: Step 3 stays active until the actual request resolves (never prematurely checked off)
+    act(() => {
+      vi.advanceTimersByTime(15500);
+    });
+    expect(getStates()).toEqual(["complete", "complete", "current"]);
+    expect(elapsed).toHaveTextContent("30s");
+
+    // Unmount cleans up all scheduled timers
+    unmount();
+    expect(vi.getTimerCount()).toBe(0);
   });
 });

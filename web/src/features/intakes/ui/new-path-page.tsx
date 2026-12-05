@@ -745,9 +745,9 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
   // Stage 2 -> 3 transition: Dedicated animated Draft Path generating screen
   if (isGeneratingInitialDraft) {
     return (
-      <main className="max-w-[var(--column)] min-w-0 flex-1">
-        <IntakeStepper stage={2} />
-        <header className="border-rule border-b pb-4">
+      <main className="flex h-[calc(100dvh-52px-var(--tabbar)-3.75rem-env(safe-area-inset-bottom))] min-h-[420px] max-w-[var(--column)] min-w-0 flex-1 flex-col md:h-[calc(100dvh-5.5rem)]">
+        <IntakeStepper className="mb-3 shrink-0" stage={2} />
+        <header className="border-rule shrink-0 border-b pb-4">
           <div className="mb-1 flex items-center gap-3">
             <Button
               className="h-auto px-0 text-xs md:h-auto md:text-xs"
@@ -771,7 +771,7 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
   // Stage 2: Focused, viewport-bounded Clarify chat (no empty Draft Path column)
   if (!draftPath) {
     return (
-      <main className="flex h-[calc(100dvh-52px-var(--tabbar)-3.5rem-env(safe-area-inset-bottom))] min-h-[440px] max-w-[var(--column)] min-w-0 flex-1 flex-col md:h-[calc(100dvh-5.5rem)]">
+      <main className="flex h-[calc(100dvh-52px-var(--tabbar)-3.75rem-env(safe-area-inset-bottom))] min-h-[440px] max-w-[var(--column)] min-w-0 flex-1 flex-col md:h-[calc(100dvh-5.5rem)]">
         <IntakeStepper className="mb-3 shrink-0" stage={2} />
         <header className="border-rule flex shrink-0 flex-col gap-3 border-b pb-3.5 sm:flex-row sm:items-end sm:justify-between">
           <div className="min-w-0">

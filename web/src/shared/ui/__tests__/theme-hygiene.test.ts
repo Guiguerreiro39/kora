@@ -71,6 +71,14 @@ describe("Theme Hygiene & Single-Source Tokens", () => {
     expect(reducedMotionBlock).toContain(".kora-spinner");
     expect(reducedMotionBlock).toContain(".kora-thinking-dot");
     expect(reducedMotionBlock).toContain(".kora-skeleton-pulse");
+
+    // Collapsed disclosure panels must establish a positioning containing block so sr-only
+    // descendants stay clipped inside the 0fr track instead of inflating document scrollHeight.
+    const disclosureInnerMatch = content.match(/\.disclosure-panel-inner\s*\{([^}]*)\}/);
+    expect(disclosureInnerMatch).not.toBeNull();
+    expect(disclosureInnerMatch?.[1]).toContain("position: relative");
+    expect(disclosureInnerMatch?.[1]).toContain("overflow: hidden");
+    expect(content).toContain('.disclosure-panel[data-state="closed"] > .disclosure-panel-inner');
   });
 
   it("pastes DESIGN.md tokens, maps them in @theme, and self-hosts fonts", () => {

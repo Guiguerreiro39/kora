@@ -60,7 +60,7 @@ function RootDocument() {
       <head>
         <HeadContent />
       </head>
-      <body className="bg-paper text-ink min-h-screen font-sans antialiased">
+      <body className="bg-paper text-ink min-h-dvh font-sans antialiased">
         <MotionConfig reducedMotion="user">
           <LazyMotion features={domMax} strict>
             <Outlet />

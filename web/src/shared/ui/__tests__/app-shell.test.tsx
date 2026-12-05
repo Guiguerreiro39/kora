@@ -214,4 +214,20 @@ describe("app shell multi-Path navigation and switcher", () => {
     expect(sidebarNewPath).toHaveAttribute("aria-current", "page");
     expect(mobileNewPath).toHaveAttribute("aria-current", "page");
   });
+
+  it("bounds app-shell to min-h-dvh and keeps the desktop sidebar sticky to full viewport height", async () => {
+    installFakeProgressServer([progressFixture]);
+
+    const { container } = await renderAppRoutes({
+      initialEntries: ["/paths/path-appsec"],
+      user: learner,
+    });
+
+    await screen.findByRole("heading", { name: "Learn the attacks" });
+
+    const shell = container.querySelector('[data-slot="app-shell"]');
+    const sidebar = container.querySelector("aside");
+    expect(shell).toHaveClass("min-h-dvh");
+    expect(sidebar).toHaveClass("sticky", "top-0", "md:h-dvh", "md:self-start");
+  });
 });

@@ -1,7 +1,6 @@
 import * as React from "react";
 import { cn } from "@/shared/lib/utils";
 import { Spinner, ThinkingDots } from "@/shared/ui/loader";
-import { SkeletonBar } from "@/shared/ui/skeleton";
 
 export interface IntakeSpinnerProps {
   size?: "sm" | "md" | "lg";
@@ -35,38 +34,50 @@ export function IntakeThinkingIndicator({
   );
 }
 
-const GENERATING_STEPS = [
-  "Structuring Chapters and Steps",
-  "Drafting Study Briefs and Quizzes",
-  "Verifying external Resource links",
+export const DRAFT_GENERATING_STEPS = [
+  { label: "Reviewing your Intake notes", startAtMs: 0 },
+  { label: "Structuring Chapters & Study Briefs", startAtMs: 4500 },
+  { label: "Verifying Resource links & finalizing Draft Path", startAtMs: 14500 },
 ] as const;
 
 export function DraftPathGeneratingView() {
   const [activeStepIndex, setActiveStepIndex] = React.useState(0);
+  const [elapsedSeconds, setElapsedSeconds] = React.useState(0);
 
   React.useEffect(() => {
-    const timer = window.setInterval(() => {
-      setActiveStepIndex((prev) => (prev < GENERATING_STEPS.length - 1 ? prev + 1 : prev));
-    }, 1800);
+    const stepTimers = DRAFT_GENERATING_STEPS.slice(1).map((step, offset) =>
+      window.setTimeout(() => {
+        setActiveStepIndex(offset + 1);
+      }, step.startAtMs),
+    );
+
+    const elapsedTimer = window.setInterval(() => {
+      setElapsedSeconds((prev) => prev + 1);
+    }, 1000);
+
     return () => {
-      window.clearInterval(timer);
+      for (const id of stepTimers) {
+        window.clearTimeout(id);
+      }
+      window.clearInterval(elapsedTimer);
     };
   }, []);
+
+  const currentStep = DRAFT_GENERATING_STEPS[activeStepIndex] ?? DRAFT_GENERATING_STEPS[0];
 
   return (
     <section
       aria-busy="true"
       aria-label="Generating Draft Path"
-      className="mt-6 space-y-6"
+      className="flex min-h-0 flex-1 items-center justify-center py-6"
       data-slot="draft-path-generating"
     >
       <div
-        aria-live="polite"
-        className="border-rule bg-paper rounded-md border p-5 md:p-6"
-        role="status"
+        className="border-rule bg-paper-2 relative w-full max-w-[520px] rounded-md border p-5 md:p-6"
+        data-slot="draft-path-generating-card"
       >
         <div className="flex items-start gap-3">
-          <IntakeSpinner className="text-accent mt-0.5" size="md" />
+          <IntakeSpinner className="text-accent mt-0.5 shrink-0" size="md" />
           <div className="min-w-0">
             <h2 className="text-ink text-base font-semibold tracking-[-0.01em] text-balance">
               Building your Draft Path…
@@ -78,12 +89,22 @@ export function DraftPathGeneratingView() {
           </div>
         </div>
 
+        <span aria-live="polite" className="sr-only" role="status">
+          {currentStep.label}
+        </span>
+
         <ol className="border-rule mt-5 space-y-2.5 border-t pt-4">
-          {GENERATING_STEPS.map((stepLabel, idx) => {
+          {DRAFT_GENERATING_STEPS.map((step, idx) => {
             const isComplete = idx < activeStepIndex;
             const isCurrent = idx === activeStepIndex;
+            const stepState = isComplete ? "complete" : isCurrent ? "current" : "pending";
+
             return (
-              <li className="flex items-center gap-2.5 text-sm" key={stepLabel}>
+              <li
+                className="flex items-center gap-2.5 text-sm"
+                data-step-state={stepState}
+                key={step.label}
+              >
                 {isComplete ? (
                   <svg
                     aria-hidden="true"
@@ -98,9 +119,9 @@ export function DraftPathGeneratingView() {
                     <path d="m5 12 5 5L20 7" />
                   </svg>
                 ) : isCurrent ? (
-                  <IntakeSpinner className="text-accent" size="sm" />
+                  <IntakeSpinner className="text-accent shrink-0" size="sm" />
                 ) : (
-                  <span className="text-pencil inline-block w-3.5 text-center font-mono text-xs tabular-nums">
+                  <span className="text-pencil inline-block w-4 shrink-0 text-center font-mono text-xs tabular-nums">
                     {idx + 1}
                   </span>
                 )}
@@ -113,41 +134,22 @@ export function DraftPathGeneratingView() {
                         : "text-pencil",
                   )}
                 >
-                  {stepLabel}
+                  {step.label}
                 </span>
               </li>
             );
           })}
         </ol>
-      </div>
 
-      {/* Pulsing Draft Path layout preview skeleton */}
-      <div aria-hidden="true" className="border-rule space-y-5 border-t pt-5">
-        <div className="space-y-2">
-          <SkeletonBar className="h-5 w-[44%]" />
-          <SkeletonBar className="h-3.5 w-[78%]" />
-        </div>
-        <div className="border-rule grid grid-cols-3 gap-4 border-y py-3">
-          <div className="space-y-1.5">
-            <SkeletonBar className="h-3 w-14" />
-            <SkeletonBar className="h-5 w-8" />
-          </div>
-          <div className="space-y-1.5">
-            <SkeletonBar className="h-3 w-10" />
-            <SkeletonBar className="h-5 w-10" />
-          </div>
-          <div className="space-y-1.5">
-            <SkeletonBar className="h-3 w-14" />
-            <SkeletonBar className="h-5 w-16" />
-          </div>
-        </div>
-        <div className="space-y-3">
-          <SkeletonBar className="h-9 w-full rounded-md" />
-          <div className="space-y-2 pl-4">
-            <SkeletonBar className="h-10 w-full rounded-md" />
-            <SkeletonBar className="h-10 w-[94%] rounded-md" />
-          </div>
-          <SkeletonBar className="h-9 w-full rounded-md" />
+        <div className="border-rule mt-5 flex items-center justify-between gap-3 border-t pt-3.5 text-xs">
+          <span className="text-pencil">This usually takes 10–20 seconds</span>
+          <span
+            aria-hidden="true"
+            className="text-pencil font-mono font-medium tabular-nums"
+            data-slot="draft-path-elapsed"
+          >
+            {elapsedSeconds}s
+          </span>
         </div>
       </div>
     </section>

@@ -275,7 +275,7 @@ export function DraftPathPreview({
                                       <li key={resource.url}>
                                         {safeHref ? (
                                           <a
-                                            className="group border-rule hover:bg-paper-2 flex min-h-[var(--hit)] items-center justify-between gap-2 border-t px-1 py-1.5 no-underline transition-colors duration-[var(--t-press)] ease-out motion-reduce:transition-none"
+                                            className="group border-rule hover:bg-paper-2 relative flex min-h-[var(--hit)] items-center justify-between gap-2 border-t px-1 py-1.5 no-underline transition-colors duration-[var(--t-press)] ease-out motion-reduce:transition-none"
                                             href={safeHref}
                                             rel="noopener noreferrer"
                                             target="_blank"
