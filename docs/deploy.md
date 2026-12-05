@@ -1,156 +1,143 @@
-# Deploy to Fly.io and Turso
+# Deploy Kora to Coolify and PostgreSQL
 
-This guide is the one-time production setup for security-path, and the steps you repeat when a release should go live. Forge ships the config in this repository. You create the accounts, apps, database, and secrets, and you run the first deploy.
+> [!NOTE]
+> This runbook documents the target self-hosted **Coolify + PostgreSQL 17** deployment architecture decided in [ADR-0005](./adr/0005-coolify-docker-compose-and-postgres.md) and tracked in #80. The underlying code, Drizzle schema, Compose manifests, and workflow changes land via #82 and #83.
 
-The result is an HTTPS site that you can open on a laptop and a phone, with the same progress on both.
+This guide covers the one-time production setup for Kora (`security-path`) on your own `linux/amd64` Virtual Machine running **Coolify v4+** and **PostgreSQL 17**, plus ongoing deploys and rollbacks.
+
+The result is a same-origin HTTPS web application on your custom domain that syncs your **Paths**, **Steps**, **Notes**, **Quizzes**, **Chapter Summaries**, **XP**, **Badges**, and weekly **Streaks** across desktop and mobile.
 
 ## Prerequisites
 
-- A [Fly.io](https://fly.io) account and the `fly` CLI
-- A [Turso](https://turso.tech) account and the `turso` CLI
-- Permission to add a GitHub Actions secret on `Guiguerreiro39/security-path`
+- An `x86_64` (`linux/amd64`) VM running **Coolify v4+** with Docker Engine and Docker Compose v2.25+
+- A custom domain (e.g., `kora.example.com`) with DNS `A` / `AAAA` records pointing to the VM's public IP
+- A GitHub Personal Access Token (classic or fine-grained) with `read:packages` scope to pull private GHCR images on the VM
+- A Google Gemini API key (`GOOGLE_GENERATIVE_AI_API_KEY`) for **Intake**, **Draft Path**, **Quiz**, and **Chapter Summary** generation
+- Repository admin access on `Guiguerreiro39/security-path` to add GitHub Actions secrets
 
-Do not commit tokens, passwords, or a `.env` file.
+Do not commit tokens, passwords, or `.env` files.
 
 ## One-time setup
 
-### 1. Create the Fly apps
+### 1. Authenticate the VM to GHCR
 
-App names are global. If `security-path-api` or `security-path-web` is already taken, pick another name and update `api/fly.toml`, `web/fly.toml`, and `API_INTERNAL_URL` before you deploy.
+`Guiguerreiro39/security-path` is a private repository, so `ghcr.io/guiguerreiro39/security-path-api` and `ghcr.io/guiguerreiro39/security-path-web` are private container images.
 
-```sh
-fly auth login
-fly apps create security-path-api
-fly apps create security-path-web
-```
-
-`security-path-api` must stay off the public internet. After you create it, list its addresses:
+SSH into the Coolify VM and log Docker in to GHCR once using your GitHub username and a PAT with `read:packages`:
 
 ```sh
-fly ips list -a security-path-api
+echo "<github-pat-with-read-packages>" | docker login ghcr.io -u Guiguerreiro39 --password-stdin
 ```
 
-If the api has a public IPv4 or IPv6 address, release it. The web app reaches the api at `security-path-api.internal:9999` on Fly's private network. Do not add an `[http_service]` block to `api/fly.toml`.
+### 2. Create a standalone PostgreSQL 17 database in Coolify
 
-### 2. Create the Turso database
+In the Coolify dashboard, inside your project and environment:
 
-List the available Turso regions and pick the code closest to Madrid. Madrid itself may not be available. A nearby European region is fine.
+1. Select **+ New** -> **Database** -> **PostgreSQL** and choose **PostgreSQL 17** (`postgres:17-alpine`).
+2. Start the database and enable **Scheduled Backups** to S3-compatible object storage in the database's **Backups** tab.
+3. Keep the database **not** publicly exposed (`Make it publicly available` unchecked).
+4. Copy the **Internal Database URL** shown by Coolify (for example, `postgresql://<user>:<password>@<postgres-container-name>:5432/<db>`).
 
-```sh
-turso auth login
-turso db locations
-turso db create security-path --location <code>
-turso db show security-path --url
-turso db tokens create security-path
-```
+### 3. Create the Coolify Docker Compose resource
 
-The URL looks like `libsql://<db>-<org>.turso.io`. Keep the URL and the token. You will set them as Fly secrets in the next step.
+In the same Coolify project and environment:
 
-### 3. Set api secrets and confirm public origins
+1. Select **+ New** -> **Private Repository** (via your connected GitHub App or deploy key) and choose `Guiguerreiro39/security-path`, branch `main`.
+2. Set **Build Pack** to **Docker Compose**.
+3. Set **Base Directory** to `/` and **Docker Compose Location** to `/docker-compose.coolify.yml`.
+4. Under **Network** / **Advanced** settings for the Compose application, enable **Connect to Predefined Network** so `migrate` and `api` can resolve the standalone PostgreSQL 17 container by its internal Coolify Docker hostname.
+5. In the service list parsed from `docker-compose.coolify.yml`:
+   - **`web`**: assign your public HTTPS domain (`https://<domain>`) mapped to container port `3000`. Coolify's built-in proxy (Traefik/Caddy) provisions Let's Encrypt TLS automatically.
+   - **`api`**: leave **Domains** empty and expose **no** host ports. `web` reverse-proxies `/api/*` internally to `http://api:9999`.
+   - **`migrate`**: one-shot init container (`restart: "no"`, `exclude_from_hc: true`). Assign no domains or ports.
 
-Generate a Better Auth secret of at least 32 characters:
+> [!TIP]
+> If your Coolify Traefik or Caddy configuration enforces custom proxy read timeouts or response buffering, ensure upstream read timeouts are at least **120 seconds** (for `POST /api/v1/intakes/:id/generate`) and proxy buffering stays disabled for `text/event-stream` SSE routes (**Intake** chat and **Chapter Summary** streaming).
+
+### 4. Configure environment variables and secrets
+
+Generate a 32+ byte Better Auth secret locally:
 
 ```sh
 openssl rand -base64 32
 ```
 
-Set the api secrets. Replace the placeholders with the Turso URL, the Turso token, the generated secret, and the login you will use on the site.
+Set the environment variables in Coolify on the `security-path` Compose resource:
 
-```sh
-fly secrets set -a security-path-api \
-  DATABASE_URL="libsql://<db>-<org>.turso.io" \
-  DATABASE_AUTH_TOKEN="<turso-db-token>" \
-  BETTER_AUTH_SECRET="<32-or-more-random-bytes>" \
-  LEARNER_EMAIL="<your-email>" \
-  LEARNER_PASSWORD="<12-or-more-characters>"
-```
-
-Leave `LEARNER_EMAIL` and `LEARNER_PASSWORD` set as Fly secrets for as long as you deploy the api. The seed runs in every `release_command`, and it exits 1 if either secret is missing.
-
-`api/fly.toml` already sets `BETTER_AUTH_URL` and `CORS_ORIGINS` to `https://security-path-web.fly.dev`. If you use a different web app name or a custom domain, change those two values in `api/fly.toml` to the public origin of the web app, then deploy the api again.
-
-The web app has no Fly secrets. `web/fly.toml` sets `API_INTERNAL_URL=http://security-path-api.internal:9999`, plus `NODE_ENV=production` and `PORT=3000`.
-
-### 4. Add the GitHub Actions deploy token
-
-Create an organization-scoped Fly token and store it only as the repository secret `FLY_API_TOKEN`. A deploy token is scoped to a single app, and this workflow must deploy both `security-path-api` and `security-path-web`.
-
-```sh
-fly tokens create org -x 999999h
-```
-
-Add the token in the GitHub repository under Settings, Secrets and variables, Actions, as `FLY_API_TOKEN`. Do not commit it.
-
-The repository is private, so GHCR images are private too. The Deploy workflow logs in to GHCR with `GITHUB_TOKEN`, pulls the image on the runner, and runs `flyctl deploy --local-only --image …`. Fly then pushes that image to `registry.fly.io`. You do not need a second registry secret.
-
-### 5. Run the first deploy
-
-GHCR images are published automatically when release-please creates an `api` or `web` GitHub release. The first deploy usually happens before any such release, so there is no image yet.
-
-Build and push both images from `main` without creating a release or deploying: Actions, Release, Run workflow. Leave **ref** set to `main`. The workflow tags each image with the short commit sha and with `latest`.
-
-Then run Deploy by hand: Actions, Deploy, Run workflow. Set **app** to `both`, leave **tag** empty to use `latest`, and run it from `main`.
-
-The workflow deploys the api first, then the web. The api `release_command` runs migrations and the Learner seed before the new api Machine starts. The workflow always passes `--ha=false`, so each app stays on one `shared-cpu-1x` Machine.
-
-If `FLY_API_TOKEN` is missing, the workflow prints `FLY_API_TOKEN is not set. Skipping deploy.` and exits successfully. It does not call Fly.
-
-## Env and secret names
-
-| App | Name | Kind | Value |
+| Service(s) | Name | Kind | Value / Notes |
 |---|---|---|---|
-| api | `DATABASE_URL` | Fly secret | `libsql://<db>-<org>.turso.io` |
-| api | `DATABASE_AUTH_TOKEN` | Fly secret | Turso DB token |
-| api | `BETTER_AUTH_SECRET` | Fly secret | 32+ random bytes |
-| api | `BETTER_AUTH_URL` | fly.toml env | `https://<web host>` (public origin) |
-| api | `CORS_ORIGINS` | fly.toml env | `https://<web host>` |
-| api | `LEARNER_EMAIL`, `LEARNER_PASSWORD` | Fly secrets | Your login (seed only) |
-| api | `NODE_ENV`, `PORT` | fly.toml env | `production`, `9999` |
-| web | `API_INTERNAL_URL` | fly.toml env | `http://security-path-api.internal:9999` |
-| web | `NODE_ENV`, `PORT` | fly.toml env | `production`, `3000` |
-| repo | `FLY_API_TOKEN` | GitHub Actions secret | Org-scoped Fly token |
+| `migrate`, `api` | `DATABASE_URL` | Coolify secret | Internal PostgreSQL 17 URI (`postgresql://...`) |
+| `migrate`, `api` | `BETTER_AUTH_SECRET` | Coolify secret | 32+ random bytes from `openssl rand -base64 32` |
+| `migrate`, `api` | `BETTER_AUTH_URL` | Coolify env | Public origin, e.g. `https://kora.example.com` |
+| `migrate`, `api` | `CORS_ORIGINS` | Coolify env | Public origin, e.g. `https://kora.example.com` |
+| `migrate`, `api` | `TRUST_PROXY` | Coolify env | `true` (default in `docker-compose.coolify.yml`) |
+| `migrate`, `api` | `RATE_LIMIT_ENABLED` | Coolify env | `true` (default in `docker-compose.coolify.yml`) |
+| `migrate`, `api` | `GOOGLE_GENERATIVE_AI_API_KEY` | Coolify secret | Google Gemini API key |
+| `migrate`, `api` | `INVITE_CODE` | Coolify secret | Optional invite code to gate new **Learner** sign-ups |
+| `migrate` only | `LEARNER_EMAIL` | Coolify secret (initial) | Founding **Learner** email; removable after first deploy |
+| `migrate` only | `SEED_LEARNER_EMAIL` | Coolify secret (optional) | Overrides `LEARNER_EMAIL` as the founding **Learner** |
+| `migrate` only | `LEARNER_PASSWORD` | Coolify secret (initial) | 12+ characters; removable after first deploy |
+| `migrate`, `api` | `API_IMAGE_TAG` | Coolify env (optional) | Defaults to `latest`; pin to a version tag to roll back |
+| `web` | `WEB_IMAGE_TAG` | Coolify env (optional) | Defaults to `latest`; pin to a version tag to roll back |
+| `web` | `API_INTERNAL_URL` | Compose env | `http://api:9999` (set in `docker-compose.coolify.yml`) |
 
-Every production key also appears, with an empty value, in `api/.env.example` and `web/.env.example`. Those files are templates. They are not used by Fly.
+Templates for local reference live in [api/.env.example](../api/.env.example) and [web/.env.example](../web/.env.example). Never set `AI_MODE=fake` in production — `api` rejects it at boot when `NODE_ENV=production`.
 
-## How the Learner is seeded
+### 5. Configure the Coolify deploy webhook in GitHub Actions
 
-The api image's `release_command` runs `node dist/src/infra/db/migrate.js` and then `node dist/src/infra/db/seed.js`. The seed reads `LEARNER_EMAIL` and `LEARNER_PASSWORD` from the Fly secrets. Those secrets must stay set, because the seed runs on every api deploy and exits 1 if either one is missing.
+1. In Coolify, go to **Settings** -> **Advanced** and enable **API Access**.
+2. Go to **Keys & Tokens** -> **API Tokens**, create a token scoped strictly with the **`deploy`** permission, and copy it.
+3. Open your `security-path` Compose resource in Coolify, go to **Webhooks**, and copy the **Deploy Webhook URL** (typically `https://<coolify-host>/api/v1/deploy?uuid=<resource-uuid>&force=false`).
+4. In GitHub (`Guiguerreiro39/security-path` -> **Settings** -> **Secrets and variables** -> **Actions**), add two repository secrets:
+   - `COOLIFY_WEBHOOK_URL`: the copied Coolify deploy webhook URL
+   - `COOLIFY_TOKEN`: the deploy-scoped Coolify API token
 
-The seed is idempotent:
+> [!IMPORTANT]
+> Coolify deploy webhooks require HTTP **`POST`** with `Authorization: Bearer <COOLIFY_TOKEN>` (`GET` returns `405`). `docker-compose.coolify.yml` sets `pull_policy: always` so each triggered deploy pulls the freshly pushed `:latest` GHCR images before restarting containers.
 
-- If no user exists, it creates the Learner and exits 0.
-- If a user with the same email already exists, it skips and exits 0. It does not change that user's password.
-- If a user with a different email already exists, it exits non-zero and the deploy stops.
+If either `COOLIFY_WEBHOOK_URL` or `COOLIFY_TOKEN` is missing, `.github/workflows/deploy.yml` logs a notice and exits `0` without failing CI.
 
-To change the password later, do not rely on the seed. Update the account through a supported auth flow, or replace the user in Turso, and keep the Fly secrets in sync.
+### 6. Publish initial images and run the first deploy
 
-## How a Roadmap change reaches production
+1. In GitHub, open **Actions** -> **Release** -> **Run workflow** (with **ref** set to `main`) to build and push the initial `linux/amd64` `security-path-api` and `security-path-web` images to GHCR.
+2. Trigger the first deploy either from Coolify (**Deploy**) or via **Actions** -> **Deploy** -> **Run workflow**.
 
-`api/roadmap.json` is copied into the api image at build time. See [roadmap-editing.md](./roadmap-editing.md) for the edit rules.
+On startup, `migrate` runs `node dist/src/infra/db/migrate.js && node dist/src/infra/db/seed.js --if-configured` before `api` boots and before `web` routes traffic.
 
-1. Merge the change to `main`.
-2. release-please opens or updates a release PR for `api` (and `web`, if that package also changed).
-3. When that release PR merges, the Release workflow publishes a GitHub release, builds the image, and pushes `ghcr.io/guiguerreiro39/security-path-api` tagged with the version, the component tag (`api-v…`), and `latest`.
-4. Release then calls Deploy, which ships the new api image to Fly. The `release_command` migrates the database and re-runs the idempotent seed.
+## Post-first-deploy cleanup and verification
 
-You can also open Actions, Deploy, Run workflow, choose `api`, `web`, or `both`, and optionally pin a tag such as `1.2.0` or `api-v1.2.0`.
+### Remove one-time seed credentials
 
-## After the first deploy
+Once the first deploy succeeds and the founding **Learner** and Application Security **Path** are seeded, delete `LEARNER_EMAIL` (`SEED_LEARNER_EMAIL`) and `LEARNER_PASSWORD` from Coolify's environment variables. Subsequent deploys run `migrate.js` and cleanly skip `seed.js --if-configured` with exit `0`.
 
-Open `https://security-path-web.fly.dev/` (or your custom host). The site should redirect to `/login` over valid TLS. Sign in with `LEARNER_EMAIL` and `LEARNER_PASSWORD`.
+### Smoke-test the live deployment
 
-Confirm the api is not public and that unauthenticated progress calls fail:
+1. Open `https://<your-domain>/`. Confirm valid TLS and redirect to `/login`.
+2. Sign in with the founding **Learner** account and confirm the seeded **Application Security** **Path** loads cleanly.
+3. Confirm `api` is not directly reachable on the public internet and unauthenticated requests through `web`'s proxy fail with `401`:
 
 ```sh
-curl -i https://security-path-web.fly.dev/api/v1/progress
+curl -i https://<your-domain>/api/v1/paths
 ```
 
-Expect `401`. `POST /api/auth/sign-up/email` should return 4xx, because sign-up is disabled.
+4. Test **Intake** chat and **Chapter Summary** generation to confirm `text/event-stream` SSE streaming flows cleanly through Coolify's reverse proxy, and verify desktop + phone sync via refetch on focus.
 
-Tick a Step on the laptop, then open the site on the phone. The phone should show that Step as done after a refresh or a refetch on focus.
+## Releases, rollbacks, and backups
 
-## Auto-stop
+### Normal release flow
 
-The web app may stop its Machine when idle and start it again on the next request. The first request after a stop can be slow.
+1. Merge changes to `main`.
+2. `release-please` opens or updates the release PR for `api` and/or `web`.
+3. Merging the release PR causes `.github/workflows/release.yml` to build and push versioned (`X.Y.Z`, `api-vX.Y.Z` / `web-vX.Y.Z`) and `:latest` `linux/amd64` images to GHCR, then invoke `.github/workflows/deploy.yml` (`POST` to Coolify's deploy webhook).
 
-The api is reached at `security-path-api.internal:9999`. That name does not go through Fly Proxy, so Proxy auto-stop would not wake the api. This repo leaves auto-stop off on the api on purpose. If you later switch the web app to a Flycast address and add a private service to the api, you can enable auto-stop there. Do not put a public `[http_service]` on the api.
+### Manual rollback
+
+To roll back `api` or `web` to a known-good release:
+
+1. Set `API_IMAGE_TAG` and/or `WEB_IMAGE_TAG` in Coolify environment variables to the desired semver tag (e.g., `1.4.0` or `0.1.4`).
+2. Redeploy the Compose stack in Coolify (or run **Actions** -> **Deploy**).
+3. Remove the pinned tag override once forward releases resume on `:latest`.
+
+### Backups and restore drills
+
+Coolify's standalone PostgreSQL 17 resource handles scheduled S3 dumps independently of application redeploys. Periodically verify a restore from an S3 snapshot into a disposable PostgreSQL 17 database or local container (`pg_restore`) so backups are proven recoverable before an incident.
