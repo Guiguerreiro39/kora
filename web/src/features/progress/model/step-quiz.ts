@@ -321,11 +321,6 @@ export function useStepQuiz(pathId: string, step: StepView): StepQuizState {
       setCurrentIndex(0);
     },
     newQuestionSet: () => {
-      setQuiz(null);
-      setAnswers([]);
-      setResult(null);
-      setCurrentIndex(0);
-      setDirection(1);
       startLoad(true);
     },
   };

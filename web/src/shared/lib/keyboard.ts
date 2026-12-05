@@ -45,3 +45,28 @@ export function isQuickSwitcherShortcut(event: KeyboardEvent): boolean {
     event.key.toLowerCase() === "k"
   );
 }
+
+const MODAL_DIALOG_SELECTOR = '[role="dialog"], [role="alertdialog"]';
+
+function getOpenModalDialogs(): Element[] {
+  if (typeof document === "undefined") {
+    return [];
+  }
+  return Array.from(document.querySelectorAll(MODAL_DIALOG_SELECTOR)).filter(
+    (element) =>
+      element.getAttribute("data-state") !== "closed" &&
+      element.getAttribute("aria-hidden") !== "true",
+  );
+}
+
+export function hasOpenModalDialog(): boolean {
+  return getOpenModalDialogs().length > 0;
+}
+
+export function isTopmostModalDialog(dialogElement: Element | null): boolean {
+  if (!dialogElement) {
+    return false;
+  }
+  const openDialogs = getOpenModalDialogs();
+  return openDialogs.length > 0 && openDialogs[openDialogs.length - 1] === dialogElement;
+}

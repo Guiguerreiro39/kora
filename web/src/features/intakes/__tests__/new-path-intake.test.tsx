@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import { HttpResponse, http } from "msw";
 import { describe, expect, it } from "vitest";
 import { streamIntakeMessage } from "@/features/intakes/api/intakes";
@@ -1359,5 +1359,142 @@ describe("New Path Intake flow", () => {
     resolveFetch();
     expect(await screen.findByText("Welcome back to your Rust async Intake.")).toBeInTheDocument();
     expect(container.querySelector('[data-slot="skeleton-region"]')).toBeNull();
+  });
+
+  it("clears stale Intake A on direct ?intakeId=A -> ?intakeId=B navigation, shows 404 errors, and targets Intake B on valid switch", async () => {
+    const intakeA = {
+      id: "intake-a",
+      topic: "Rust Async",
+      status: "in_progress" as const,
+      messages: [
+        {
+          id: "m-a1",
+          role: "assistant" as const,
+          content: "Tell me about your Rust Async goals.",
+          orderIndex: 0,
+          createdAt: "2026-12-01T10:00:00.000Z",
+        },
+      ],
+      draftPath: null,
+      startedPathId: null,
+      createdAt: "2026-12-01T10:00:00.000Z",
+      updatedAt: "2026-12-01T10:00:00.000Z",
+    };
+
+    const intakeC = {
+      id: "intake-c",
+      topic: "PostgreSQL Internals",
+      status: "in_progress" as const,
+      messages: [
+        {
+          id: "m-c1",
+          role: "assistant" as const,
+          content: "What PostgreSQL workloads do you run?",
+          orderIndex: 0,
+          createdAt: "2026-12-02T10:00:00.000Z",
+        },
+      ],
+      draftPath: null,
+      startedPathId: null,
+      createdAt: "2026-12-02T10:00:00.000Z",
+      updatedAt: "2026-12-02T10:00:00.000Z",
+    };
+
+    let releaseIntakeC: () => void = () => {};
+    const gateC = new Promise<void>((resolve) => {
+      releaseIntakeC = resolve;
+    });
+    const postedIntakeIds: string[] = [];
+
+    registerAllOrigins("get", "/api/v1/intakes", async () => HttpResponse.json({ intakes: [] }));
+    registerAllOrigins("get", "/api/v1/intakes/intake-a", async () => HttpResponse.json(intakeA));
+    registerAllOrigins("get", "/api/v1/intakes/intake-missing", async () =>
+      honoErrorResponse(404, "NOT_FOUND", "Intake not found"),
+    );
+    registerAllOrigins("get", "/api/v1/intakes/intake-c", async () => {
+      await gateC;
+      return HttpResponse.json(intakeC);
+    });
+    registerAllOrigins("post", "/api/v1/intakes/:intakeId/messages", async ({ params }) => {
+      const targetId = String(params.intakeId);
+      postedIntakeIds.push(targetId);
+      const encoder = new TextEncoder();
+      const updated = {
+        ...intakeC,
+        messages: [
+          ...intakeC.messages,
+          {
+            id: "m-c2",
+            role: "user" as const,
+            content: "OLTP analytics",
+            orderIndex: 1,
+            createdAt: "2026-12-02T10:01:00.000Z",
+          },
+          {
+            id: "m-c3",
+            role: "assistant" as const,
+            content: "Got it—focusing on OLTP query plans.",
+            orderIndex: 2,
+            createdAt: "2026-12-02T10:01:02.000Z",
+          },
+        ],
+      };
+      const stream = new ReadableStream({
+        start(controller) {
+          controller.enqueue(
+            encoder.encode(
+              `event: done\ndata: ${JSON.stringify({ message: updated.messages[2], intake: updated })}\n\n`,
+            ),
+          );
+          controller.close();
+        },
+      });
+      return new HttpResponse(stream, {
+        status: 200,
+        headers: { "content-type": "text/event-stream; charset=utf-8" },
+      });
+    });
+
+    const { router, user } = await renderAppRoutes({
+      initialEntries: ["/new?intakeId=intake-a"],
+      user: learner,
+    });
+
+    expect(await screen.findByRole("heading", { name: "Intake: Rust Async" })).toBeInTheDocument();
+
+    // Direct switch A -> 404 B immediately clears Intake A and shows the error state
+    await act(async () => {
+      await router.navigate({ to: "/new", search: { intakeId: "intake-missing" } });
+    });
+
+    expect(
+      await screen.findByRole("heading", { name: /could not load intake/i }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Intake: Rust Async" })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/your reply/i)).not.toBeInTheDocument();
+
+    // Switch back to A, then directly to slow-loading C -> clears A, shows delayed skeleton, then loads C
+    await act(async () => {
+      await router.navigate({ to: "/new", search: { intakeId: "intake-a" } });
+    });
+    expect(await screen.findByRole("heading", { name: "Intake: Rust Async" })).toBeInTheDocument();
+
+    await act(async () => {
+      await router.navigate({ to: "/new", search: { intakeId: "intake-c" } });
+    });
+    expect(screen.queryByRole("heading", { name: "Intake: Rust Async" })).not.toBeInTheDocument();
+    expect(await screen.findByText("Loading Intake", {}, { timeout: 1000 })).toBeInTheDocument();
+
+    releaseIntakeC();
+    expect(
+      await screen.findByRole("heading", { name: "Intake: PostgreSQL Internals" }),
+    ).toBeInTheDocument();
+
+    const replyBox = screen.getByLabelText(/your reply/i);
+    await user.type(replyBox, "OLTP analytics");
+    await user.click(screen.getByRole("button", { name: /^Send$/i }));
+
+    expect(await screen.findByText("Got it—focusing on OLTP query plans.")).toBeInTheDocument();
+    expect(postedIntakeIds).toEqual(["intake-c"]);
   });
 });

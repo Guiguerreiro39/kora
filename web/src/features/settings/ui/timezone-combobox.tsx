@@ -255,6 +255,9 @@ export function TimezoneCombobox({
           aria-label="Timezone options"
           className="border-rule-strong bg-paper text-ink absolute top-full left-0 z-30 mt-1 max-h-60 w-full overflow-y-auto overscroll-contain rounded-md border p-1"
           id={listboxId}
+          onMouseDown={(event) => {
+            event.preventDefault();
+          }}
           role="listbox"
         >
           {filteredZones.length === 0 ? (

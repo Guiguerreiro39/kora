@@ -76,11 +76,14 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
   const [contextSelection, setContextSelection] =
     React.useState<IntakeContextSelection>(EMPTY_CONTEXT_SELECTION);
   const [intake, setIntake] = React.useState<IntakeData | null>(null);
+  const intakeRef = React.useRef<IntakeData | null>(null);
+  intakeRef.current = intake;
+  const isWaitingForIntake = Boolean(intakeId && intake?.id !== intakeId);
   const loadedIntakeQuery = useIntake(intakeId, {
-    enabled: Boolean(intakeId) && intake?.id !== intakeId,
+    enabled: isWaitingForIntake,
   });
   const showResumedIntakeSkeleton = useDelayedPending(
-    Boolean(intakeId && !intake && !loadedIntakeQuery.isError),
+    Boolean(isWaitingForIntake && !loadedIntakeQuery.isError),
   );
   const [messages, setMessages] = React.useState<readonly IntakeMessageData[]>([]);
   const [draftPath, setDraftPath] = React.useState<DraftPathData | null>(null);
@@ -108,11 +111,13 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
     };
   }, []);
 
-  // Reset local workspace state when navigating back to /new (no intakeId)
+  // Reset local workspace state when returning to /new or switching directly to another ?intakeId=
   React.useEffect(() => {
-    if (!intakeId) {
+    if (!intakeId || (intakeRef.current && intakeRef.current.id !== intakeId)) {
       abortRef.current?.abort();
+      abortRef.current = null;
       isStreamingRef.current = false;
+      intakeRef.current = null;
       setIntake(null);
       setMessages([]);
       setDraftPath(null);
@@ -138,6 +143,10 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
       return;
     }
     const fetched = loadedIntakeQuery.data;
+    if (fetched.id !== intakeId) {
+      return;
+    }
+    intakeRef.current = fetched;
     setIntake(fetched);
     setMessages(fetched.messages);
     setDraftPath(fetched.draftPath);
@@ -177,14 +186,18 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
       await streamIntakeMessage(targetIntakeId, trimmed, {
         signal: controller.signal,
         onChunk: (delta) => {
+          if (controller.signal.aborted) return;
           setStreamingReply((prev) => (prev ?? "") + delta);
         },
         onDraft: (nextDraft, summary) => {
+          if (controller.signal.aborted) return;
           setDraftPath(nextDraft);
           setVerificationSummary(summary ?? null);
         },
         onDone: ({ intake: updatedIntake, verificationSummary: summary }) => {
+          if (controller.signal.aborted) return;
           completed = true;
+          intakeRef.current = updatedIntake;
           setIntake(updatedIntake);
           setMessages(updatedIntake.messages);
           setDraftPath(updatedIntake.draftPath);
@@ -200,11 +213,12 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
           });
         },
         onStreamError: (streamErr) => {
+          if (controller.signal.aborted) return;
           streamErrored = true;
           setErrorMessage(streamErr.message);
         },
       });
-      if (streamErrored && !completed) {
+      if (!controller.signal.aborted && streamErrored && !completed) {
         setMessages((prev) => prev.filter((msg) => msg.id !== optimisticUserMessage.id));
         if (options.restoreReplyOnFailure) {
           setReplyInput(trimmed);
@@ -220,10 +234,12 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
         }
       }
     } finally {
-      abortRef.current = null;
-      isStreamingRef.current = false;
-      setIsStreaming(false);
-      setStreamingReply(null);
+      if (abortRef.current === controller) {
+        abortRef.current = null;
+        isStreamingRef.current = false;
+        setIsStreaming(false);
+        setStreamingReply(null);
+      }
     }
   }
 
@@ -236,6 +252,7 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
       const created = await createIntake.mutateAsync(topicInput.trim());
       setTopicInput("");
       setContextSelection(EMPTY_CONTEXT_SELECTION);
+      intakeRef.current = created;
       setIntake(created);
       setMessages(created.messages);
       setDraftPath(created.draftPath);
@@ -360,7 +377,7 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
   }
 
   // Loading or error state when resuming a specific Intake via URL
-  if (intakeId && !intake) {
+  if (isWaitingForIntake) {
     if (loadedIntakeQuery.isError) {
       return (
         <main className="max-w-[var(--column)] min-w-0 flex-1">

@@ -1,4 +1,4 @@
-import { screen, waitFor } from "@testing-library/react";
+import { act, screen, waitFor } from "@testing-library/react";
 import { HttpResponse, http } from "msw";
 import { describe, expect, it } from "vitest";
 import { StepNoteSection } from "@/features/progress/ui/step-note-section";
@@ -227,6 +227,46 @@ describe("Step Note section", () => {
     expect(await screen.findByText("Saved")).toBeInTheDocument();
     expect(dispatchBeforeUnload()).toBe(false);
   });
+
+  it("clears Not saved and disarms beforeunload when an in-flight PUT fails after the draft is reverted to saved content", async () => {
+    let rejectPut: (() => void) | null = null;
+
+    mswServer.use(
+      http.get("*/api/v1/steps/step-revert/note", () => HttpResponse.json({ note: null })),
+      http.put("*/api/v1/steps/step-revert/note", async () => {
+        await new Promise<void>((resolve) => {
+          rejectPut = resolve;
+        });
+        return HttpResponse.json({ error: { code: "INTERNAL", message: "boom" } }, { status: 500 });
+      }),
+    );
+
+    const view = await renderWithProviders(
+      <StepNoteSection debounceMs={20} pathId={PATH_ID} stepId="step-revert" />,
+      { user: learner },
+    );
+
+    const editor = await screen.findByRole("textbox", { name: "Note" });
+    await view.user.type(editor, "draft");
+    await waitFor(() => expect(rejectPut).not.toBeNull());
+
+    // Revert draft back to last saved content ("") while PUT is still in-flight
+    await view.user.clear(editor);
+    expect(editor).toHaveValue("");
+
+    // Fail the in-flight PUT -> status must return to idle with no stuck error or beforeunload warning
+    await act(async () => {
+      rejectPut?.();
+      await new Promise((resolve) => setTimeout(resolve, 60));
+    });
+
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.queryByText("Not saved")).not.toBeInTheDocument();
+
+    const beforeUnloadEvent = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(beforeUnloadEvent);
+    expect(beforeUnloadEvent.defaultPrevented).toBe(false);
+  });
 });
 
 describe("Step workspace Note section", () => {
@@ -268,5 +308,70 @@ describe("Step workspace Note section", () => {
     expect(server.noteCalls).toEqual([
       { stepId: STEP_ID, contentMarkdown: "Flush before leaving" },
     ]);
+  });
+
+  it("displays the flushed Note text immediately when returning to a Step before the flushed PUT resolves", async () => {
+    installFakeProgressServer([progressFixture]);
+
+    let savedNote: string | null = null;
+    let resolvePut: (() => void) | null = null;
+
+    mswServer.use(
+      http.get("*/api/v1/steps/:stepId/note", ({ params }) => {
+        if (params.stepId === STEP_ID && savedNote !== null) {
+          return HttpResponse.json({
+            note: {
+              stepId: STEP_ID,
+              contentMarkdown: savedNote,
+              updatedAt: "2026-04-01T00:00:00.000Z",
+            },
+          });
+        }
+        return HttpResponse.json({ note: null });
+      }),
+      http.put("*/api/v1/steps/:stepId/note", async ({ request }) => {
+        const body = (await request.json()) as { contentMarkdown: string };
+        await new Promise<void>((resolve) => {
+          resolvePut = resolve;
+        });
+        savedNote = body.contentMarkdown;
+        return HttpResponse.json({
+          note: {
+            stepId: STEP_ID,
+            contentMarkdown: savedNote,
+            updatedAt: "2026-04-01T00:00:00.000Z",
+          },
+        });
+      }),
+    );
+
+    const view = await renderAppRoutes({
+      initialEntries: [`/paths/${PATH_ID}/steps/${STEP_ID}`],
+      user: learner,
+    });
+
+    const textarea = await screen.findByRole("textbox", { name: "Note" });
+    await view.user.type(textarea, "Important SSRF note");
+
+    // Leave Step -> flushes PUT, which stays in-flight
+    await view.user.click(screen.getByRole("link", { name: /Previous Step/i }));
+    await screen.findByRole("heading", { level: 1, name: /Authentication/i });
+    expect(resolvePut).not.toBeNull();
+
+    // Return immediately before the flushed PUT finishes
+    await view.user.click(screen.getByRole("link", { name: /Next Step/i }));
+    await screen.findByRole("heading", { level: 1, name: /SSRF/i });
+
+    const returnedTextarea = await screen.findByRole("textbox", { name: "Note" });
+    expect(returnedTextarea).toHaveValue("Important SSRF note");
+
+    // Resolve the in-flight PUT and confirm the Note remains intact
+    await act(async () => {
+      resolvePut?.();
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+
+    expect(savedNote).toBe("Important SSRF note");
+    expect(screen.getByRole("textbox", { name: "Note" })).toHaveValue("Important SSRF note");
   });
 });

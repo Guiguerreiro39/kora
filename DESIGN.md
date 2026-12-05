@@ -78,7 +78,7 @@ Paragraphs use `text-wrap: pretty` and headings use `text-wrap: balance`. There 
 
 **Motion architecture:**
 - **Pure CSS transitions** handle micro-interactions: button color/border/scale (`active:scale-[0.985]`), interactive row hover tint (`--paper-2`), Resource external-link micro-nudge (`translate(1px, -1px)`), and smooth `grid-template-rows` disclosures (`0fr` ↔ `1fr` over `--t-ui`). Always list transitioned properties explicitly—never `transition: all`.
-- **Selective `motion`** (`LazyMotion` with `domAnimation` + `<MotionConfig reducedMotion="user">` mounted at `__root.tsx`) handles layout-aware and presence transitions only: `AnimatePresence` on the bottom HUD pill, sliding `layoutId` active underlines on Path tabs / Step sub-tabs / Note Write-Preview, and directional Question slide/fade inside the Quiz Runner.
+- **Selective `motion`** (`LazyMotion` with `domMax` + `<MotionConfig reducedMotion="user">` mounted at `__root.tsx`) handles layout-aware and presence transitions only: `AnimatePresence` on the bottom HUD pill, sliding `layoutId` active underlines on Path tabs / Step sub-tabs / Note Write-Preview, and directional Question slide/fade inside the Quiz Runner.
 - **Touch & browser chrome:** Global `touch-action: manipulation` and `-webkit-tap-highlight-color: transparent` on interactive controls; `caret-color: var(--accent)` and themed `::selection` (`--accent-wash`). On fine pointers (`@media (pointer: fine)`), `overscroll-behavior: none` on `html`.
 - **Completion sequence** (non-blocking):
   1. `0ms`: checkbox fills with `--accent` (`--t-press`).

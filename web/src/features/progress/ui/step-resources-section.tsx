@@ -1,6 +1,12 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Schema } from "effect";
 import * as React from "react";
+import {
+  clearResourcePendingRemoval,
+  isResourcePendingRemoval,
+  markResourcePendingRemoval,
+  usePendingRemovedResourceIds,
+} from "@/features/progress/model/pending-resource-removals";
 import type { NotifyInput } from "@/features/progress/model/session-feedback";
 import { FetchError } from "@/shared/api/fetch";
 import {
@@ -65,9 +71,7 @@ export function StepResourcesSection({
   const [showAddForm, setShowAddForm] = React.useState(false);
   const [submitError, setSubmitError] = React.useState<string | null>(null);
   const [removingId, setRemovingId] = React.useState<string | null>(null);
-  const [pendingRemovedIds, setPendingRemovedIds] = React.useState<ReadonlySet<string>>(
-    () => new Set(),
-  );
+  const pendingRemovedIds = usePendingRemovedResourceIds(stepId);
   const mountedRef = React.useRef(true);
 
   React.useEffect(() => {
@@ -178,40 +182,34 @@ export function StepResourcesSection({
         return;
       }
 
+      if (!markResourcePendingRemoval(queryClient, stepId, resource.id)) {
+        return;
+      }
+
       setSubmitError(null);
       void queryClient.cancelQueries({ queryKey: stepQueryKey });
-      setPendingRemovedIds((current) => {
-        const next = new Set(current);
-        next.add(resource.id);
-        return next;
-      });
       removeResourceFromCache(resource.id);
 
       onNotify({
         message: "Resource removed",
         onUndo: () => {
-          if (mountedRef.current) {
-            setPendingRemovedIds((current) => {
-              const next = new Set(current);
-              next.delete(resource.id);
-              return next;
-            });
-          }
+          clearResourcePendingRemoval(queryClient, stepId, resource.id);
           restoreResourceInCache(resource);
         },
         onCommit: () => {
+          if (!isResourcePendingRemoval(queryClient, stepId, resource.id)) {
+            return;
+          }
           void deleteApiV1StepsStepIdResourcesResourceId(stepId, resource.id)
             .then(() => {
+              removeResourceFromCache(resource.id);
+              clearResourcePendingRemoval(queryClient, stepId, resource.id);
               invalidate();
             })
             .catch((err) => {
+              clearResourcePendingRemoval(queryClient, stepId, resource.id);
               restoreResourceInCache(resource);
               if (mountedRef.current) {
-                setPendingRemovedIds((current) => {
-                  const next = new Set(current);
-                  next.delete(resource.id);
-                  return next;
-                });
                 if (err instanceof FetchError) {
                   setSubmitError(err.message);
                 } else {

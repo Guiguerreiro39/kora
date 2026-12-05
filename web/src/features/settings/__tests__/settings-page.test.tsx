@@ -637,4 +637,29 @@ describe("Settings route & Learner preferences", () => {
       "light dark",
     );
   });
+
+  it("keeps the Timezone combobox listbox open when clicking the listbox container or scrollbar", async () => {
+    installFakeProgressServer([progressFixture]);
+
+    const { user } = await renderAppRoutes({
+      initialEntries: ["/settings"],
+      user: learner,
+    });
+
+    const combobox = await screen.findByRole("combobox", { name: /^timezone$/i });
+    await waitFor(() => {
+      expect(combobox).not.toBeDisabled();
+    });
+
+    await user.click(combobox);
+    const listbox = await screen.findByRole("listbox", { name: /timezone/i });
+
+    const mousedownNotPrevented = fireEvent.mouseDown(listbox);
+    if (mousedownNotPrevented) {
+      fireEvent.blur(combobox, { relatedTarget: null });
+    }
+
+    expect(mousedownNotPrevented).toBe(false);
+    expect(screen.getByRole("listbox", { name: /timezone/i })).toBeInTheDocument();
+  });
 });
