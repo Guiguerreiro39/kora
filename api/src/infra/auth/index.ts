@@ -59,7 +59,7 @@ export function createBetterAuth(
   return betterAuth({
     appName: env.APP_NAME,
     database: drizzleAdapter(db, {
-      provider: "sqlite",
+      provider: "pg",
       schema,
     }),
     secret: env.BETTER_AUTH_SECRET,

@@ -1,10 +1,9 @@
-import type { Client } from "@libsql/client";
 import type { Logger } from "pino";
 
 import type { PlatformDeps } from "@/core/types";
 import type { Env } from "@/env";
 import type { AppAuth } from "@/infra/auth";
-import type { AppDatabase } from "@/infra/db/client";
+import type { AppDatabase, DbClient } from "@/infra/db/client";
 import { createLogger } from "@/core/logger";
 import { createFakeAiAdapter } from "@/infra/ai/fake-ai.adapter";
 import { createFakeUrlReachabilityAdapter } from "@/infra/ai/fake-url-reachability.adapter";
@@ -22,7 +21,7 @@ import { MemoryRateLimiterAdapter } from "@/infra/rate-limit/memory-rate-limiter
 
 export interface Container extends PlatformDeps {
   db: AppDatabase;
-  client: Client;
+  client: DbClient;
   betterAuth: AppAuth;
   isShuttingDown: () => boolean;
   markShuttingDown: () => void;

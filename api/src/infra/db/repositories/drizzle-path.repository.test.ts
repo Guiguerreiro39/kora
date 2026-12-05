@@ -13,7 +13,7 @@ import {
 } from "@/infra/db/schema";
 import { definePathRepositoryContract } from "../../../../tests/contracts/path-repository.contract";
 
-definePathRepositoryContract("Drizzle / libSQL", async () => {
+definePathRepositoryContract("Drizzle / PostgreSQL", async () => {
   const env = parseEnv({ NODE_ENV: "test", DATABASE_URL: ":memory:" });
   const { db, close } = createDb(env);
   await migrateDatabase(db);

@@ -11,7 +11,7 @@ import {
   path as pathTable,
   user as userTable,
 } from "@/infra/db/schema";
-import { requireLearnerCredentials, seedLearner } from "@/infra/db/seed";
+import { requireLearnerCredentials, resolveOptionalLearnerCredentials, seedLearner } from "@/infra/db/seed";
 
 describe("learner and founding AppSec Path seeding", () => {
   const cleanups: Array<() => Promise<void>> = [];
@@ -190,6 +190,52 @@ describe("learner and founding AppSec Path seeding", () => {
     });
 
     expect(requireLearnerCredentials({
+      LEARNER_EMAIL: "fallback@example.com",
+      SEED_LEARNER_EMAIL: "founder@example.com",
+      LEARNER_PASSWORD: "CorrectHorseBattery1!",
+    })).toEqual({
+      email: "founder@example.com",
+      password: "CorrectHorseBattery1!",
+    });
+  });
+
+  it("resolves optional credentials cleanly in resolveOptionalLearnerCredentials", () => {
+    const expectedMessage = "LEARNER_EMAIL (or SEED_LEARNER_EMAIL) and LEARNER_PASSWORD must be set to seed the Learner";
+
+    expect(resolveOptionalLearnerCredentials({
+      LEARNER_EMAIL: undefined,
+      SEED_LEARNER_EMAIL: undefined,
+      LEARNER_PASSWORD: undefined,
+    })).toBeNull();
+
+    expect(() => resolveOptionalLearnerCredentials({
+      LEARNER_EMAIL: "learner@example.com",
+      SEED_LEARNER_EMAIL: undefined,
+      LEARNER_PASSWORD: undefined,
+    })).toThrow(new Error(expectedMessage));
+
+    expect(() => resolveOptionalLearnerCredentials({
+      LEARNER_EMAIL: undefined,
+      SEED_LEARNER_EMAIL: "founder@example.com",
+      LEARNER_PASSWORD: undefined,
+    })).toThrow(new Error(expectedMessage));
+
+    expect(() => resolveOptionalLearnerCredentials({
+      LEARNER_EMAIL: undefined,
+      SEED_LEARNER_EMAIL: undefined,
+      LEARNER_PASSWORD: "CorrectHorseBattery1!",
+    })).toThrow(new Error(expectedMessage));
+
+    expect(resolveOptionalLearnerCredentials({
+      LEARNER_EMAIL: "learner@example.com",
+      SEED_LEARNER_EMAIL: undefined,
+      LEARNER_PASSWORD: "CorrectHorseBattery1!",
+    })).toEqual({
+      email: "learner@example.com",
+      password: "CorrectHorseBattery1!",
+    });
+
+    expect(resolveOptionalLearnerCredentials({
       LEARNER_EMAIL: "fallback@example.com",
       SEED_LEARNER_EMAIL: "founder@example.com",
       LEARNER_PASSWORD: "CorrectHorseBattery1!",

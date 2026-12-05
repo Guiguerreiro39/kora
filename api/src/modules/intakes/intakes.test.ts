@@ -1,6 +1,3 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import path from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { createAiQuotaService, getQuotaConfigFromEnv } from "@/core/ai-quota";
@@ -833,8 +830,7 @@ describe("intakes and AI Quotas API", () => {
   });
 
   it("prevents concurrent start requests from creating duplicate Paths for a single Intake", async () => {
-    const tmpDir = mkdtempSync(path.join(tmpdir(), "kora-start-race-"));
-    const t = await createTestApp({ DATABASE_URL: `file:${path.join(tmpDir, "race.db")}` });
+    const t = await createTestApp();
     try {
       const alice = await t.seedUser({ email: "start-race@example.com" });
       const intakeService = createIntakeService({
@@ -868,7 +864,6 @@ describe("intakes and AI Quotas API", () => {
     }
     finally {
       await t.cleanup();
-      rmSync(tmpDir, { recursive: true, force: true });
     }
   });
 

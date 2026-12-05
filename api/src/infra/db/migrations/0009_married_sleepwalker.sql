@@ -1,1 +1,0 @@
-CREATE UNIQUE INDEX `path_intake_id_unique_idx` ON `path` (`intake_id`) WHERE "path"."intake_id" is not null;

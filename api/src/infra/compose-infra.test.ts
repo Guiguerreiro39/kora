@@ -58,7 +58,7 @@ describe("compose infra scaffold", () => {
     const parsedProdEnv = parseEnv({
       NODE_ENV: "production",
       PORT: "9999",
-      DATABASE_URL: "file:/data/app.db",
+      DATABASE_URL: "postgresql://kora:kora@postgres:5432/kora",
       BETTER_AUTH_SECRET: secretFallbackMatch![1],
       BETTER_AUTH_URL: "http://localhost:9999",
     });
@@ -105,7 +105,7 @@ describe("compose infra scaffold", () => {
       AI_MODE: "fake",
       LOG_LEVEL: "info",
       PORT: "9999",
-      DATABASE_URL: "file:/data/e2e.db",
+      DATABASE_URL: "postgresql://kora:kora@postgres:5432/kora_e2e",
       BETTER_AUTH_SECRET: secretFallbackMatch![1],
       BETTER_AUTH_URL: "http://localhost:3000",
       CORS_ORIGINS: "http://localhost:3000",
@@ -118,7 +118,7 @@ describe("compose infra scaffold", () => {
       NODE_ENV: "production",
       AI_MODE: "fake",
       PORT: "9999",
-      DATABASE_URL: "file:/data/e2e.db",
+      DATABASE_URL: "postgresql://kora:kora@postgres:5432/kora_e2e",
       BETTER_AUTH_SECRET: secretFallbackMatch![1],
       BETTER_AUTH_URL: "http://localhost:3000",
     })).toThrow(EnvValidationError);

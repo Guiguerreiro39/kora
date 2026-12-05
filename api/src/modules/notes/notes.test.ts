@@ -264,7 +264,7 @@ describe("notes routes", () => {
     expect(afterStepRes.status).toBe(404);
 
     // Verify no orphaned step_note rows remain in the database
-    const rows = await testApp.container.client.execute("SELECT COUNT(*) as count FROM step_note");
+    const rows = await testApp.container.client.query<{ count: string | number }>("SELECT COUNT(*) as count FROM step_note");
     expect(Number(rows.rows[0]?.count ?? -1)).toBe(0);
   });
 

@@ -65,16 +65,19 @@ describe("system module", () => {
   });
 
   it("returns 503 on GET /ready when DB probe fails without leaking internal errors", async () => {
-    const ctx = await createTestApp();
+    const ctx = await createTestApp(undefined, {
+      isShuttingDown: () => false,
+    });
     cleanups.push(ctx.cleanup);
 
-    ctx.container.client.close();
+    await ctx.container.close();
 
     const res = await ctx.client.ready.$get();
     expect(res.status).toBe(503);
 
     const text = await res.text();
-    expect(text).not.toContain("SQLITE");
+    expect(text).not.toContain("POSTGRES");
+    expect(text).not.toContain("PGlite");
     expect(text).not.toContain("closed");
     const body = JSON.parse(text);
     expect(body.status).toBe("unhealthy");

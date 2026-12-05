@@ -3,10 +3,10 @@ import { existsSync, realpathSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-import { migrate } from "drizzle-orm/libsql/migrator";
+import { migrate as migrateNodePg } from "drizzle-orm/node-postgres/migrator";
 import { createLogger } from "@/core/logger";
 import { loadEnv } from "@/env";
-import { createDb } from "./client";
+import { createDb, isPgliteDb } from "./client";
 
 function resolveDefaultMigrationsFolder(): string {
   const adjacent = fileURLToPath(new URL("./migrations", import.meta.url));
@@ -20,7 +20,12 @@ export async function migrateDatabase(
   db: AppDatabase,
   migrationsFolder = resolveDefaultMigrationsFolder(),
 ): Promise<void> {
-  await migrate(db, { migrationsFolder });
+  if (isPgliteDb(db)) {
+    const { migrate: migratePglite } = await import("drizzle-orm/pglite/migrator");
+    await migratePglite(db as never, { migrationsFolder });
+    return;
+  }
+  await migrateNodePg(db, { migrationsFolder });
 }
 
 function isDirectCliInvocation(): boolean {
