@@ -19,6 +19,7 @@ import type { ResourceView } from "@/shared/api/generated/models/resourceView";
 import type { StepDetailView } from "@/shared/api/generated/models/stepDetailView";
 import { formatResourceKind } from "@/shared/lib/resource-kind";
 import { isSafeExternalUrl, isSafeHttpsUrl } from "@/shared/lib/url";
+import { parseVideoEmbed } from "@/shared/lib/video-embed";
 import { Button } from "@/shared/ui/button";
 import {
   FormControl,
@@ -78,6 +79,26 @@ function ExternalArrowIcon({ className }: { className?: string }) {
   );
 }
 
+function PlayIcon({ className }: { className?: string }) {
+  return (
+    <svg
+      aria-hidden="true"
+      className={className}
+      fill="none"
+      stroke="currentColor"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      strokeWidth={1.6}
+      viewBox="0 0 24 24"
+    >
+      <path d="M8 6l10 6-10 6V6z" />
+    </svg>
+  );
+}
+
+const PLAY_BADGE_CLASSES =
+  "border-rule-strong bg-paper text-ink group-hover:border-accent group-hover:text-accent flex size-12 min-h-[var(--hit)] min-w-[var(--hit)] items-center justify-center rounded-md border transition-colors duration-[var(--t-press)] ease-out motion-reduce:transition-none";
+
 interface StepResourceRowProps {
   resource: ResourceView;
   isRemoving: boolean;
@@ -85,14 +106,132 @@ interface StepResourceRowProps {
 }
 
 function StepResourceRow({ resource, isRemoving, onRemove }: StepResourceRowProps) {
-  const [failedImageUrl, setFailedImageUrl] = React.useState<string | null>(null);
+  const [failedImageUrls, setFailedImageUrls] = React.useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
+  const [playingEmbedUrl, setPlayingEmbedUrl] = React.useState<string | null>(null);
+
+  const markFailedImage = React.useCallback((url: string) => {
+    setFailedImageUrls((prev) => {
+      if (prev.has(url)) {
+        return prev;
+      }
+      const next = new Set(prev);
+      next.add(url);
+      return next;
+    });
+  }, []);
 
   const safeHref = isSafeExternalUrl(resource.url) ? resource.url.trim() : null;
+  const videoEmbed = React.useMemo(
+    () => parseVideoEmbed(resource.url, resource.ogImageUrl),
+    [resource.ogImageUrl, resource.url],
+  );
   const safeOgImageUrl = isSafeHttpsUrl(resource.ogImageUrl) ? resource.ogImageUrl?.trim() : null;
-  const imgError = Boolean(safeOgImageUrl && failedImageUrl === safeOgImageUrl);
+  const imgError = Boolean(safeOgImageUrl && failedImageUrls.has(safeOgImageUrl));
   const isVideo = resource.kind.trim().toLowerCase() === "video";
-  const showPreview = Boolean(safeHref && safeOgImageUrl && !imgError && !isVideo);
+  const showPreview = Boolean(safeHref && safeOgImageUrl && !imgError && !isVideo && !videoEmbed);
   const kindLabel = formatResourceKind(resource.kind);
+
+  const removeButton = (
+    <Button
+      aria-busy={isRemoving || undefined}
+      aria-label={`Remove “${resource.title}”`}
+      className="text-pencil hover:text-alarm shrink-0"
+      disabled={isRemoving}
+      onClick={() => {
+        onRemove(resource);
+      }}
+      type="button"
+      variant="text"
+    >
+      Remove
+    </Button>
+  );
+
+  if (videoEmbed && safeHref) {
+    const isPlaying = playingEmbedUrl === videoEmbed.embedUrl;
+    const activePosterUrl =
+      videoEmbed.posterUrl && !failedImageUrls.has(videoEmbed.posterUrl)
+        ? videoEmbed.posterUrl
+        : videoEmbed.fallbackPosterUrl && !failedImageUrls.has(videoEmbed.fallbackPosterUrl)
+          ? videoEmbed.fallbackPosterUrl
+          : null;
+
+    return (
+      <li className="py-3">
+        <div className="border-rule overflow-hidden rounded-md border">
+          <div className="bg-paper-2 relative aspect-video w-full overflow-hidden">
+            {isPlaying ? (
+              <iframe
+                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                allowFullScreen
+                className="h-full w-full border-0"
+                referrerPolicy="strict-origin-when-cross-origin"
+                src={videoEmbed.embedUrl}
+                title={resource.title}
+              />
+            ) : (
+              <button
+                aria-label={`Play video: ${resource.title}`}
+                className="group bg-paper-2 text-ink relative flex h-full w-full cursor-pointer items-center justify-center border-0 p-0 focus-visible:outline-offset-[-2px]"
+                onClick={() => {
+                  setPlayingEmbedUrl(videoEmbed.embedUrl);
+                }}
+                type="button"
+              >
+                {activePosterUrl ? (
+                  <>
+                    <img
+                      alt=""
+                      className="h-full w-full object-cover"
+                      loading="lazy"
+                      onError={() => {
+                        markFailedImage(activePosterUrl);
+                      }}
+                      referrerPolicy="no-referrer"
+                      src={activePosterUrl}
+                    />
+                    <span aria-hidden="true" className={`absolute ${PLAY_BADGE_CLASSES}`}>
+                      <PlayIcon className="size-5 translate-x-[1px]" />
+                    </span>
+                  </>
+                ) : (
+                  <span className="flex flex-col items-center gap-2 px-4 text-center">
+                    <span aria-hidden="true" className={PLAY_BADGE_CLASSES}>
+                      <PlayIcon className="size-5 translate-x-[1px]" />
+                    </span>
+                    <span className="text-pencil text-xs font-medium">
+                      {videoEmbed.provider === "youtube" ? "YouTube video" : "Vimeo video"}
+                    </span>
+                  </span>
+                )}
+              </button>
+            )}
+          </div>
+          <div className="border-rule bg-paper flex min-h-[var(--hit)] items-center justify-between gap-3 border-t px-3 py-2">
+            <a
+              className="group hover:bg-paper-2 grid min-h-[var(--hit)] min-w-0 flex-1 grid-cols-[1fr_auto] grid-rows-[auto_auto] items-center gap-x-3 rounded-md px-1 py-1 no-underline transition-colors duration-[var(--t-press)] ease-out motion-reduce:transition-none"
+              href={safeHref}
+              rel="noopener noreferrer"
+              target="_blank"
+            >
+              <span className="text-ink decoration-rule-strong min-w-0 font-medium text-pretty underline-offset-[3px] group-hover:underline">
+                {resource.title}
+              </span>
+              <span className="text-pencil col-start-1 flex min-w-0 items-baseline gap-2 text-sm">
+                <span className="shrink-0">Video</span>
+                <span className="truncate">{resource.domain}</span>
+              </span>
+              <ExternalArrowIcon className="text-pencil group-hover:text-ink col-start-2 row-span-2 row-start-1 size-[14px] shrink-0 transition-[color,transform] duration-[var(--t-press)] ease-out group-hover:translate-x-[1px] group-hover:-translate-y-[1px] group-active:translate-x-0 group-active:translate-y-0 motion-reduce:transition-none motion-reduce:group-hover:translate-x-0 motion-reduce:group-hover:translate-y-0" />
+              <span className="sr-only"> (opens in a new tab)</span>
+            </a>
+            {removeButton}
+          </div>
+        </div>
+      </li>
+    );
+  }
 
   return (
     <li className="flex min-h-[var(--hit)] items-center justify-between gap-3">
@@ -109,7 +248,7 @@ function StepResourceRow({ resource, isRemoving, onRemove }: StepResourceRowProp
               className="h-full w-full object-cover"
               loading="lazy"
               onError={() => {
-                setFailedImageUrl(safeOgImageUrl);
+                markFailedImage(safeOgImageUrl);
               }}
               referrerPolicy="no-referrer"
               src={safeOgImageUrl}
@@ -153,19 +292,7 @@ function StepResourceRow({ resource, isRemoving, onRemove }: StepResourceRowProp
           </span>
         </div>
       )}
-      <Button
-        aria-busy={isRemoving || undefined}
-        aria-label={`Remove “${resource.title}”`}
-        className="text-pencil hover:text-alarm shrink-0"
-        disabled={isRemoving}
-        onClick={() => {
-          onRemove(resource);
-        }}
-        type="button"
-        variant="text"
-      >
-        Remove
-      </Button>
+      {removeButton}
     </li>
   );
 }
