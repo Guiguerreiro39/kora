@@ -109,11 +109,11 @@ export async function startApiRuntime(options: StartApiRuntimeOptions): Promise<
 
   try {
     try {
-      const recovered = await container.intakeRepository.recoverStaleGenerations({
+      const recoveredIds = await container.intakeRepository.recoverStaleGenerations({
         errorMessage: "Draft Path generation was interrupted by a server restart. Please retry.",
       });
-      if (recovered > 0) {
-        container.logger.info({ recovered }, "Recovered orphaned Draft Path generations on startup");
+      if (recoveredIds.length > 0) {
+        container.logger.info({ recovered: recoveredIds.length }, "Recovered orphaned Draft Path generations on startup");
       }
     }
     catch (err) {

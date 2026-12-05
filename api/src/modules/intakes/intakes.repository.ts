@@ -89,7 +89,7 @@ export interface IntakeRepository {
     errorMessage: string,
   ) => Promise<IntakeRecord | null>;
   countActiveGenerations: (learnerId: string) => Promise<number>;
-  recoverStaleGenerations: (input: RecoverStaleGenerationsInput) => Promise<number>;
+  recoverStaleGenerations: (input: RecoverStaleGenerationsInput) => Promise<string[]>;
   discard: (learnerId: string, intakeId: string) => Promise<IntakeRecord | null>;
   startPathTransaction: (input: StartPathTransactionInput) => Promise<StartPathTransactionResult>;
 }

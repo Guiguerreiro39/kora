@@ -276,7 +276,11 @@ RETURNING id`,
         return null;
       }
 
-      return this.findByIdForLearner(input.learnerId, input.intakeId);
+      const started = await this.findByIdForLearner(input.learnerId, input.intakeId);
+      if (!started || started.status !== "in_progress" || started.generationStatus !== "generating") {
+        return null;
+      }
+      return started;
     },
 
     async updateGenerationAttempt(intakeId: string, attempts: number): Promise<void> {
@@ -363,7 +367,7 @@ RETURNING id`,
       return Number(row?.total ?? 0);
     },
 
-    async recoverStaleGenerations(input: RecoverStaleGenerationsInput): Promise<number> {
+    async recoverStaleGenerations(input: RecoverStaleGenerationsInput): Promise<string[]> {
       const conditions = [eq(intakeTable.generationStatus, "generating")];
       if (input.learnerId) {
         conditions.push(eq(intakeTable.learnerId, input.learnerId));
@@ -389,7 +393,7 @@ RETURNING id`,
         .where(and(...conditions))
         .returning({ id: intakeTable.id });
 
-      return updatedRows.length;
+      return updatedRows.map(row => row.id);
     },
 
     async discard(learnerId: string, intakeId: string): Promise<IntakeRecord | null> {

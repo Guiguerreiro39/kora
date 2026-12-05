@@ -57,7 +57,7 @@ const stubIntakeRepository: IntakeRepository = {
   completeGeneration: async () => null,
   failGeneration: async () => null,
   countActiveGenerations: async () => 0,
-  recoverStaleGenerations: async () => 0,
+  recoverStaleGenerations: async () => [],
   discard: async () => null,
   startPathTransaction: async () => {
     throw new Error("Not implemented");

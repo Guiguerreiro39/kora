@@ -32,7 +32,7 @@ function isVideoResourceUrl(rawUrl: string): boolean {
       || host === "music.youtube.com"
       || host === "youtube-nocookie.com"
     ) {
-      if (parsed.pathname === "/watch") {
+      if (parsed.pathname === "/watch" || parsed.pathname === "/watch/") {
         return Boolean(parsed.searchParams.get("v")?.trim());
       }
       return (
