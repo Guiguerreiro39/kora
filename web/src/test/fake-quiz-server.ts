@@ -82,6 +82,7 @@ export function installFakeQuizServer(progress: FakeProgressServer) {
   const quizzesByStep = new Map<string, FakeQuiz[]>();
   const calls: FakeQuizCall[] = [];
   const pendingFailures: Array<{ status: 429; code: string; message: string }> = [];
+  const pendingHolds: Array<Promise<void>> = [];
   let counter = 1;
 
   function publicView(stepId: string, quiz: FakeQuiz): QuizView {
@@ -113,7 +114,7 @@ export function installFakeQuizServer(progress: FakeProgressServer) {
       : null;
   }
 
-  function handleGetOrGenerate(
+  async function handleGetOrGenerate(
     method: "GET" | "POST",
     pathId: string,
     stepId: string,
@@ -121,6 +122,10 @@ export function installFakeQuizServer(progress: FakeProgressServer) {
     body: Record<string, unknown> | null,
   ) {
     calls.push({ method, kind: "quiz", stepId, body });
+    const hold = pendingHolds.shift();
+    if (hold) {
+      await hold;
+    }
     const step = lockState(pathId, stepId);
     if (!step) return honoErrorResponse(404, "NOT_FOUND", "Unknown step");
     if (step.lockState === "locked") {
@@ -226,6 +231,18 @@ export function installFakeQuizServer(progress: FakeProgressServer) {
         code: "AI_QUOTA_EXCEEDED",
         message: "AI quota reached for Quiz generations (30/30 in the last 1440 minutes).",
       });
+    },
+    /** Holds the next quiz load/generation response until the returned release callback runs. */
+    holdNextQuizLoad() {
+      let release!: () => void;
+      pendingHolds.push(
+        new Promise<void>((resolve) => {
+          release = resolve;
+        }),
+      );
+      return () => {
+        release();
+      };
     },
   };
 }

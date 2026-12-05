@@ -31,6 +31,30 @@ beforeAll(() => {
         return animation;
       };
     }
+
+    // happy-dom invokes Animation `onfinish` without binding `this` to the Animation
+    // instance (unlike the WAAPI spec), which breaks motion-dom@15's `onNativeFinish`.
+    if (typeof Animation !== "undefined") {
+      let proto: object | null = Animation.prototype;
+      let onFinishDesc: PropertyDescriptor | undefined;
+      while (proto && !onFinishDesc) {
+        onFinishDesc = Object.getOwnPropertyDescriptor(proto, "onfinish");
+        if (!onFinishDesc) {
+          proto = Object.getPrototypeOf(proto) as object | null;
+        }
+      }
+      if (proto && onFinishDesc?.get && onFinishDesc.set) {
+        Object.defineProperty(proto, "onfinish", {
+          configurable: true,
+          get() {
+            return onFinishDesc.get?.call(this) ?? null;
+          },
+          set(fn: ((this: Animation, ev: AnimationPlaybackEvent) => unknown) | null) {
+            onFinishDesc.set?.call(this, typeof fn === "function" ? fn.bind(this) : fn);
+          },
+        });
+      }
+    }
   }
 });
 
