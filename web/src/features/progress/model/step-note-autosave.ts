@@ -137,6 +137,31 @@ export function useStepNoteAutosave({
     [clearTimer, debounceMs, save],
   );
 
+  const flush = React.useCallback(() => {
+    clearTimer();
+    const pending = draftRef.current;
+    if (pending === lastSavedRef.current || inFlightRef.current) {
+      return;
+    }
+    void save();
+  }, [clearTimer, save]);
+
+  const shouldWarnBeforeUnload = status === "saving" || status === "error";
+
+  React.useEffect(() => {
+    if (!shouldWarnBeforeUnload) {
+      return;
+    }
+    const handleBeforeUnload = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    window.addEventListener("beforeunload", handleBeforeUnload);
+    return () => {
+      window.removeEventListener("beforeunload", handleBeforeUnload);
+    };
+  }, [shouldWarnBeforeUnload]);
+
   React.useEffect(() => {
     unmountedRef.current = false;
     return () => {
@@ -148,5 +173,5 @@ export function useStepNoteAutosave({
     };
   }, [clearTimer, flushDirect]);
 
-  return { draft, setDraft, status, retry: save };
+  return { draft, setDraft, status, retry: save, flush };
 }
