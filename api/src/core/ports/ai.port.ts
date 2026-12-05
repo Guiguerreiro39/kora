@@ -96,6 +96,7 @@ export interface GenerateDraftPathInput {
   messages: readonly IntakeConversationMessage[];
   existingDraft?: DraftPath | null;
   instruction?: string;
+  retryFeedback?: string;
   signal?: AbortSignal;
 }
 

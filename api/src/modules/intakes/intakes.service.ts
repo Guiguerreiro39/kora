@@ -27,6 +27,7 @@ export const DEFAULT_PER_ATTEMPT_TIMEOUT_MS = 180_000;
 export const DEFAULT_STALE_GENERATION_MS = 600_000;
 export const MAX_GENERATION_ATTEMPTS = 3;
 export const MAX_CONCURRENT_GENERATIONS_PER_LEARNER = 2;
+const MAX_DROPPED_URL_RATIO = 0.4;
 const STALE_GENERATION_ERROR_MESSAGE = "Draft Path generation timed out or was interrupted. Please retry.";
 
 export interface IntakeServiceDeps {
@@ -341,24 +342,73 @@ export function buildInitialAssistantPrompt(
   return `${opener}${contextClause}. ${question}`;
 }
 
+type DroppedUrlReason = "root-domain homepage" | "unreachable" | "invalid-url";
+
+interface DroppedResourceEntry {
+  url: string;
+  reason: DroppedUrlReason;
+}
+
+interface StepVerificationReport {
+  stepTitle: string;
+  keptCount: number;
+  droppedEntries: DroppedResourceEntry[];
+}
+
+interface VerifiedDraftCandidate {
+  draftPath: DraftPath;
+  verificationSummary: UrlVerificationSummary;
+  stepReports: StepVerificationReport[];
+  zeroResourceStepCount: number;
+  keptRatio: number;
+  droppedRatio: number;
+}
+
+function isBareRootHomepageUrl(rawUrl: string): boolean {
+  try {
+    const parsed = new URL(rawUrl.trim());
+    return (parsed.pathname === "" || parsed.pathname === "/") && parsed.search === "";
+  }
+  catch {
+    return false;
+  }
+}
+
+function isLabResourceKind(kind: string): boolean {
+  return kind.trim().toLowerCase() === "lab";
+}
+
+function classifyPrecheckDropReason(url: string, kind: string): DroppedUrlReason | null {
+  if (!isSafeHttpsUrl(url)) {
+    return "invalid-url";
+  }
+  if (!isLabResourceKind(kind) && isBareRootHomepageUrl(url)) {
+    return "root-domain homepage";
+  }
+  return null;
+}
+
 async function verifyAndValidateDraftPath(
   rawDraft: RawDraftPath,
   urlReachability: UrlReachabilityPort,
   signal?: AbortSignal,
-): Promise<{ draftPath: DraftPath; verificationSummary: UrlVerificationSummary }> {
-  const allUrls: string[] = [];
+): Promise<VerifiedDraftCandidate> {
+  const urlsToProbe: string[] = [];
   for (const ch of rawDraft.chapters) {
     for (const step of ch.steps) {
       for (const res of step.resources) {
-        allUrls.push(res.url);
+        if (classifyPrecheckDropReason(res.url, res.kind) === null) {
+          urlsToProbe.push(res.url);
+        }
       }
     }
   }
 
-  const checkedMap = await urlReachability.checkUrls(allUrls, { signal });
+  const checkedMap = await urlReachability.checkUrls(urlsToProbe, { signal });
   let checked = 0;
   let kept = 0;
   let dropped = 0;
+  const stepReports: StepVerificationReport[] = [];
 
   const filteredCandidate = {
     title: rawDraft.title,
@@ -366,28 +416,58 @@ async function verifyAndValidateDraftPath(
     chapters: rawDraft.chapters.map(ch => ({
       title: ch.title,
       description: ch.description,
-      steps: ch.steps.map(step => ({
-        title: step.title,
-        studyBriefMarkdown: step.studyBriefMarkdown,
-        xp: step.xp,
-        completionMode: step.completionMode,
-        resources: step.resources.flatMap((res) => {
+      steps: ch.steps.map((step) => {
+        const droppedEntries: DroppedResourceEntry[] = [];
+        const verifiedResources = step.resources.flatMap((res) => {
           checked += 1;
-          const result = checkedMap.get(res.url);
-          if (result?.reachable) {
-            kept += 1;
-            const safeOgImageUrl = result.ogImageUrl && isSafeHttpsUrl(result.ogImageUrl)
-              ? result.ogImageUrl
-              : null;
-            return [{
-              ...res,
-              ogImageUrl: safeOgImageUrl,
-            }];
+
+          const precheckReason = classifyPrecheckDropReason(res.url, res.kind);
+          if (precheckReason) {
+            dropped += 1;
+            droppedEntries.push({ url: res.url, reason: precheckReason });
+            return [];
           }
-          dropped += 1;
-          return [];
-        }).slice(0, 8),
-      })),
+
+          const result = checkedMap.get(res.url);
+          if (!result?.reachable) {
+            dropped += 1;
+            const reason: DroppedUrlReason = result?.reason === "invalid_or_non_https_url"
+              ? "invalid-url"
+              : "unreachable";
+            droppedEntries.push({ url: res.url, reason });
+            return [];
+          }
+
+          if (!isLabResourceKind(res.kind) && result.finalUrl && isBareRootHomepageUrl(result.finalUrl)) {
+            dropped += 1;
+            droppedEntries.push({ url: res.url, reason: "root-domain homepage" });
+            return [];
+          }
+
+          kept += 1;
+          const safeOgImageUrl = result.ogImageUrl && isSafeHttpsUrl(result.ogImageUrl)
+            ? result.ogImageUrl
+            : null;
+          return [{
+            ...res,
+            ogImageUrl: safeOgImageUrl,
+          }];
+        }).slice(0, 8);
+
+        stepReports.push({
+          stepTitle: step.title,
+          keptCount: verifiedResources.length,
+          droppedEntries,
+        });
+
+        return {
+          title: step.title,
+          studyBriefMarkdown: step.studyBriefMarkdown,
+          xp: step.xp,
+          completionMode: step.completionMode,
+          resources: verifiedResources,
+        };
+      }),
     })),
   };
 
@@ -399,10 +479,73 @@ async function verifyAndValidateDraftPath(
     });
   }
 
+  const zeroResourceStepCount = stepReports.filter(r => r.keptCount === 0).length;
+  const keptRatio = checked > 0 ? kept / checked : 0;
+  const droppedRatio = checked > 0 ? dropped / checked : 0;
+
   return {
     draftPath: validated.data,
     verificationSummary: { checked, kept, dropped },
+    stepReports,
+    zeroResourceStepCount,
+    keptRatio,
+    droppedRatio,
   };
+}
+
+function hasVerificationQualityFailure(candidate: VerifiedDraftCandidate): boolean {
+  return candidate.zeroResourceStepCount > 0 || candidate.droppedRatio > MAX_DROPPED_URL_RATIO;
+}
+
+function isBetterDraftCandidate(
+  next: VerifiedDraftCandidate,
+  currentBest: VerifiedDraftCandidate | null,
+): boolean {
+  if (!currentBest) {
+    return true;
+  }
+  if (next.zeroResourceStepCount !== currentBest.zeroResourceStepCount) {
+    return next.zeroResourceStepCount < currentBest.zeroResourceStepCount;
+  }
+  if (next.keptRatio !== currentBest.keptRatio) {
+    return next.keptRatio > currentBest.keptRatio;
+  }
+  return next.verificationSummary.kept >= currentBest.verificationSummary.kept;
+}
+
+function buildVerificationRetryFeedback(candidate: VerifiedDraftCandidate): string {
+  const issues: string[] = [];
+
+  if (candidate.verificationSummary.checked > 0 && candidate.droppedRatio > MAX_DROPPED_URL_RATIO) {
+    const pct = Math.round(candidate.droppedRatio * 100);
+    issues.push(
+      `${candidate.verificationSummary.dropped} of ${candidate.verificationSummary.checked} Resource URLs were rejected (${pct}% dropped).`,
+    );
+  }
+
+  for (const report of candidate.stepReports) {
+    if (report.keptCount === 0 || report.droppedEntries.length > 0) {
+      if (report.droppedEntries.length > 0) {
+        const droppedDesc = report.droppedEntries
+          .map(entry => `${entry.url} (${entry.reason})`)
+          .join(", ");
+        issues.push(
+          `Step "${report.stepTitle}" (${report.keptCount} valid Resources left): dropped ${droppedDesc}.`,
+        );
+      }
+      else {
+        issues.push(
+          `Step "${report.stepTitle}" has 0 valid Resources. Provide at least 1 verifiable deep-linked HTTPS Resource.`,
+        );
+      }
+    }
+  }
+
+  issues.push(
+    "Replace every rejected or missing Resource with a reachable, deep-linked https:// URL (never use bare root-domain homepages except single-page interactive \"lab\" tools), and keep studyBriefMarkdown tied directly to the surviving Resources.",
+  );
+
+  return issues.join("\n");
 }
 
 function extractHttpStatus(err: unknown): number | undefined {
@@ -551,8 +694,24 @@ export function createIntakeService(deps: IntakeServiceDeps) {
       await deps.aiQuota.releaseSlot(reservation.eventId).catch(() => {});
     };
 
+    const saveDraftAndSettleQuota = async (draftPath: DraftPath) => {
+      const updated = await deps.intakeRepository.completeGeneration(
+        intake.learnerId,
+        intake.id,
+        draftPath,
+      );
+      if (updated) {
+        quotaSettled = true;
+      }
+      else {
+        await releaseQuotaOnce();
+      }
+    };
+
     const run = async () => {
       let lastErr: unknown;
+      let bestCandidate: VerifiedDraftCandidate | null = null;
+      let retryFeedback: string | undefined;
 
       for (let attempt = 1; attempt <= MAX_GENERATION_ATTEMPTS; attempt += 1) {
         if (controller.signal.aborted) {
@@ -577,6 +736,7 @@ export function createIntakeService(deps: IntakeServiceDeps) {
                 messages: intake.messages.map(m => ({ role: m.role, content: m.content })),
                 existingDraft: intake.draftPath,
                 instruction,
+                retryFeedback,
                 signal: attemptSignal,
               });
               return verifyAndValidateDraftPath(rawDraft, deps.urlReachability, attemptSignal);
@@ -589,17 +749,16 @@ export function createIntakeService(deps: IntakeServiceDeps) {
             return;
           }
 
-          const updated = await deps.intakeRepository.completeGeneration(
-            intake.learnerId,
-            intake.id,
-            verified.draftPath,
-          );
-          if (updated) {
-            quotaSettled = true;
+          if (isBetterDraftCandidate(verified, bestCandidate)) {
+            bestCandidate = verified;
           }
-          else {
-            await releaseQuotaOnce();
+
+          if (attempt < MAX_GENERATION_ATTEMPTS && hasVerificationQualityFailure(verified)) {
+            retryFeedback = buildVerificationRetryFeedback(verified);
+            continue;
           }
+
+          await saveDraftAndSettleQuota(bestCandidate?.draftPath ?? verified.draftPath);
           return;
         }
         catch (err) {
@@ -611,6 +770,11 @@ export function createIntakeService(deps: IntakeServiceDeps) {
         finally {
           clearTimeout(timeoutTimer);
         }
+      }
+
+      if (!controller.signal.aborted && bestCandidate) {
+        await saveDraftAndSettleQuota(bestCandidate.draftPath);
+        return;
       }
 
       await releaseQuotaOnce();

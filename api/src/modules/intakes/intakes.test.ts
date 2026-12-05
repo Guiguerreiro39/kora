@@ -306,6 +306,383 @@ describe("intakes and AI Quotas API", () => {
     }
   });
 
+  it("rejects bare root-domain homepage URLs (including redirect finalUrl) for non-lab Resources while exempting kind: 'lab'", async () => {
+    const fakeAi = createFakeAiAdapter({
+      generateDraftPath: async () => ({
+        title: "SQL Query Mastery",
+        description: "Practice SQL joins, aggregations, and window functions.",
+        chapters: [
+          {
+            title: "Relational Queries",
+            description: "Write and trace core SQL queries.",
+            steps: [
+              {
+                title: "Practice SQL joins and interactive exercises",
+                studyBriefMarkdown: "Complete the SQLBolt interactive lab, read the PostgreSQL joins doc section, and trace execution plans in the query guide.",
+                xp: 75,
+                completionMode: "manual",
+                resources: [
+                  { title: "PostgreSQL Joins Guide", url: "https://www.postgresql.org/docs/current/tutorial-join.html", kind: "docs" },
+                  { title: "SQLite Select Docs", url: "https://www.sqlite.org/lang_select.html", kind: "docs" },
+                  { title: "PostgreSQL Query Param", url: "https://example.org/?topic=sql-joins", kind: "article" },
+                  { title: "SQLBolt Interactive Lab", url: "https://sqlbolt.com/", kind: "lab" },
+                  { title: "Rust Playground Redirect Lab", url: "https://go.example.com/to-lab", kind: "lab" },
+                  { title: "Generic Example Homepage (slash)", url: "https://example.com/", kind: "article" },
+                  { title: "Generic Example Homepage (no slash)", url: "https://example.net", kind: "video" },
+                  { title: "Redirected to Homepage", url: "https://go.example.com/to-home", kind: "docs" },
+                ],
+              },
+            ],
+          },
+        ],
+      }),
+    });
+
+    const fakeReachability = createFakeUrlReachabilityAdapter({
+      outcomes: {
+        "https://www.postgresql.org/docs/current/tutorial-join.html": { status: 200 },
+        "https://www.sqlite.org/lang_select.html": { status: 200 },
+        "https://example.org/?topic=sql-joins": { status: 200 },
+        "https://sqlbolt.com/": { status: 200 },
+        "https://go.example.com/to-lab": { status: 302, finalUrl: "https://play.rust-lang.org/" },
+        "https://example.com/": { status: 200 },
+        "https://example.net": { status: 200 },
+        "https://go.example.com/to-home": { status: 301, finalUrl: "https://example.com/" },
+      },
+    });
+
+    const t = await createTestApp(undefined, {
+      ai: fakeAi,
+      urlReachability: fakeReachability,
+    });
+
+    try {
+      const alice = await t.seedUser({ email: "alice-homepage-filter@example.com" });
+      const created = await (await t.app.request("/api/v1/intakes", {
+        method: "POST",
+        headers: { ...alice.cookieHeaders, "content-type": "application/json" },
+        body: JSON.stringify({ topic: "SQL Joins" }),
+      })).json() as { id: string };
+
+      const genRes = await t.app.request(`/api/v1/intakes/${created.id}/generate`, {
+        method: "POST",
+        headers: alice.cookieHeaders,
+      });
+      expect(genRes.status).toBe(202);
+
+      const generated = await waitForGeneration(t.app, alice.cookieHeaders, created.id);
+      expect(generated.generationStatus).toBe("idle");
+
+      const keptUrls = generated.draftPath.chapters[0].steps[0].resources.map((r: { url: string }) => r.url);
+      expect(keptUrls).toEqual([
+        "https://www.postgresql.org/docs/current/tutorial-join.html",
+        "https://www.sqlite.org/lang_select.html",
+        "https://example.org/?topic=sql-joins",
+        "https://sqlbolt.com/",
+        "https://go.example.com/to-lab",
+      ]);
+    }
+    finally {
+      await t.cleanup();
+    }
+  });
+
+  it("retries Draft Path generation with corrective retryFeedback when a Step has 0 valid Resources or >40% URLs are dropped", async () => {
+    const receivedInputs: Array<{ attempt: number; retryFeedback?: string }> = [];
+    let callCount = 0;
+
+    const qualityRetryAi = createFakeAiAdapter({
+      generateDraftPath: async (input) => {
+        callCount += 1;
+        receivedInputs.push({ attempt: callCount, retryFeedback: input.retryFeedback });
+
+        if (callCount === 1) {
+          // Attempt 1: Step 1 ends up with 0 valid resources (root-domain homepage) -> triggers retry
+          return {
+            title: "TLS Deep Dive",
+            description: "Understand TLS 1.3 handshakes and certificates.",
+            chapters: [
+              {
+                title: "TLS Basics",
+                description: "Inspect handshake messages and cipher suites.",
+                steps: [
+                  {
+                    title: "Trace TLS 1.3 handshake",
+                    studyBriefMarkdown: "Read the Cloudflare TLS guide to trace ClientHello and ServerHello.",
+                    xp: 50,
+                    completionMode: "quiz",
+                    resources: [
+                      { title: "Cloudflare Homepage", url: "https://www.cloudflare.com/", kind: "docs" },
+                    ],
+                  },
+                  {
+                    title: "Inspect X.509 certificate chains",
+                    studyBriefMarkdown: "Study RFC 5280 certificate validation rules.",
+                    xp: 50,
+                    completionMode: "quiz",
+                    resources: [
+                      { title: "RFC 5280", url: "https://datatracker.ietf.org/doc/html/rfc5280", kind: "docs" },
+                    ],
+                  },
+                ],
+              },
+            ],
+          };
+        }
+
+        if (callCount === 2) {
+          // Attempt 2: Every step has >= 1 valid resource, but 2 of 4 URLs (50% > 40%) are dropped -> triggers retry
+          return {
+            title: "TLS Deep Dive",
+            description: "Understand TLS 1.3 handshakes and certificates.",
+            chapters: [
+              {
+                title: "TLS Basics",
+                description: "Inspect handshake messages and cipher suites.",
+                steps: [
+                  {
+                    title: "Trace TLS 1.3 handshake",
+                    studyBriefMarkdown: "Read RFC 8446 on TLS 1.3 handshake states.",
+                    xp: 50,
+                    completionMode: "quiz",
+                    resources: [
+                      { title: "RFC 8446", url: "https://datatracker.ietf.org/doc/html/rfc8446", kind: "docs" },
+                      { title: "Broken TLS article", url: "https://broken.example.com/404", kind: "article" },
+                    ],
+                  },
+                  {
+                    title: "Inspect X.509 certificate chains",
+                    studyBriefMarkdown: "Study RFC 5280 certificate validation rules.",
+                    xp: 50,
+                    completionMode: "quiz",
+                    resources: [
+                      { title: "RFC 5280", url: "https://datatracker.ietf.org/doc/html/rfc5280", kind: "docs" },
+                      { title: "Insecure HTTP guide", url: "http://insecure.example.com/cert", kind: "article" },
+                    ],
+                  },
+                ],
+              },
+            ],
+          };
+        }
+
+        // Attempt 3: All resources valid and deep-linked
+        return {
+          title: "TLS Deep Dive",
+          description: "Understand TLS 1.3 handshakes and certificates.",
+          chapters: [
+            {
+              title: "TLS Basics",
+              description: "Inspect handshake messages and cipher suites.",
+              steps: [
+                {
+                  title: "Trace TLS 1.3 handshake",
+                  studyBriefMarkdown: "Read RFC 8446 section 2 to map ClientHello, key share, and Finished messages.",
+                  xp: 50,
+                  completionMode: "quiz",
+                  resources: [
+                    { title: "RFC 8446", url: "https://datatracker.ietf.org/doc/html/rfc8446", kind: "docs" },
+                  ],
+                },
+                {
+                  title: "Inspect X.509 certificate chains",
+                  studyBriefMarkdown: "Read RFC 5280 section 6 to trace basic path validation constraints.",
+                  xp: 50,
+                  completionMode: "quiz",
+                  resources: [
+                    { title: "RFC 5280", url: "https://datatracker.ietf.org/doc/html/rfc5280", kind: "docs" },
+                  ],
+                },
+              ],
+            },
+          ],
+        };
+      },
+    });
+
+    const fakeReachability = createFakeUrlReachabilityAdapter({
+      outcomes: {
+        "https://www.cloudflare.com/": { status: 200 },
+        "https://datatracker.ietf.org/doc/html/rfc5280": { status: 200 },
+        "https://datatracker.ietf.org/doc/html/rfc8446": { status: 200 },
+        "https://broken.example.com/404": { status: 404 },
+      },
+    });
+
+    const t = await createTestApp(
+      { AI_QUOTA_DRAFT_PATH_LIMIT: 1 },
+      { ai: qualityRetryAi, urlReachability: fakeReachability },
+    );
+
+    try {
+      const alice = await t.seedUser({ email: "alice-quality-retry@example.com" });
+      const created = await (await t.app.request("/api/v1/intakes", {
+        method: "POST",
+        headers: { ...alice.cookieHeaders, "content-type": "application/json" },
+        body: JSON.stringify({ topic: "TLS 1.3" }),
+      })).json() as { id: string };
+
+      const genRes = await t.app.request(`/api/v1/intakes/${created.id}/generate`, {
+        method: "POST",
+        headers: alice.cookieHeaders,
+      });
+      expect(genRes.status).toBe(202);
+
+      const settled = await waitForGeneration(t.app, alice.cookieHeaders, created.id);
+      expect(settled.generationStatus).toBe("idle");
+      expect(settled.generationAttempts).toBe(3);
+      expect(callCount).toBe(3);
+
+      expect(receivedInputs[0]?.retryFeedback).toBeUndefined();
+      expect(receivedInputs[1]?.retryFeedback).toContain("Trace TLS 1.3 handshake");
+      expect(receivedInputs[1]?.retryFeedback).toMatch(/root-domain homepage/i);
+      expect(receivedInputs[2]?.retryFeedback).toContain("Trace TLS 1.3 handshake");
+      expect(receivedInputs[2]?.retryFeedback).toContain("Inspect X.509 certificate chains");
+      expect(receivedInputs[2]?.retryFeedback).toMatch(/unreachable/i);
+      expect(receivedInputs[2]?.retryFeedback).toMatch(/invalid-url/i);
+
+      expect(settled.draftPath.chapters[0].steps[0].resources[0].url).toBe(
+        "https://datatracker.ietf.org/doc/html/rfc8446",
+      );
+
+      // Consumes only 1 quota slot across all 3 quality retry attempts
+      const quotas = await (await t.app.request("/api/v1/ai/quotas", {
+        headers: alice.cookieHeaders,
+      })).json() as { quotas: Array<{ operation: string; used: number }> };
+      expect(quotas.quotas.find(q => q.operation === "draft_path")?.used).toBe(1);
+    }
+    finally {
+      await t.cleanup();
+    }
+  });
+
+  it("saves the best structurally valid Draft Path on attempt 3 when quality thresholds are still not met, consuming 1 quota slot", async () => {
+    let attempt = 0;
+
+    const fallbackAi = createFakeAiAdapter({
+      generateDraftPath: async () => {
+        attempt += 1;
+
+        if (attempt === 1) {
+          // 1 zero-resource step, 1 kept out of 2
+          return {
+            title: "Attempt 1 Draft",
+            description: "First attempt with a zero-resource step.",
+            chapters: [
+              {
+                title: "Foundations",
+                description: "Core concepts",
+                steps: [
+                  {
+                    title: "Step A",
+                    studyBriefMarkdown: "Read the guide on HTTP status codes and write down 3 idempotent methods.",
+                    xp: 50,
+                    completionMode: "quiz",
+                    resources: [{ title: "Dead Link", url: "https://broken.example.com/a", kind: "article" }],
+                  },
+                  {
+                    title: "Step B",
+                    studyBriefMarkdown: "Read MDN HTTP methods reference and compare PUT vs PATCH.",
+                    xp: 50,
+                    completionMode: "quiz",
+                    resources: [{ title: "MDN Methods", url: "https://developer.mozilla.org/en-US/docs/Web/HTTP/Methods", kind: "docs" }],
+                  },
+                ],
+              },
+            ],
+          };
+        }
+
+        if (attempt === 2) {
+          // 0 zero-resource steps, 2 kept out of 4 (50% dropped > 40%, so still triggers retry 3, but this is the best draft!)
+          return {
+            title: "Attempt 2 Best Draft",
+            description: "Second attempt with all steps populated.",
+            chapters: [
+              {
+                title: "Foundations",
+                description: "Core concepts",
+                steps: [
+                  {
+                    title: "Step A",
+                    studyBriefMarkdown: "Read MDN HTTP status codes guide and classify 2xx, 4xx, and 5xx responses.",
+                    xp: 50,
+                    completionMode: "quiz",
+                    resources: [
+                      { title: "MDN Status", url: "https://developer.mozilla.org/en-US/docs/Web/HTTP/Status", kind: "docs" },
+                      { title: "Dead Extra A", url: "https://broken.example.com/extra-a", kind: "article" },
+                    ],
+                  },
+                  {
+                    title: "Step B",
+                    studyBriefMarkdown: "Read MDN HTTP methods reference and compare PUT vs PATCH.",
+                    xp: 50,
+                    completionMode: "quiz",
+                    resources: [
+                      { title: "MDN Methods", url: "https://developer.mozilla.org/en-US/docs/Web/HTTP/Methods", kind: "docs" },
+                      { title: "Homepage Extra B", url: "https://developer.mozilla.org/", kind: "article" },
+                    ],
+                  },
+                ],
+              },
+            ],
+          };
+        }
+
+        // Attempt 3 regresses to invalid output; fallback must save Attempt 2's best structurally valid draft
+        throw new ServiceUnavailableError("AI returned invalid output on attempt 3", {
+          code: "AI_INVALID_OUTPUT",
+        });
+      },
+    });
+
+    const fakeReachability = createFakeUrlReachabilityAdapter({
+      outcomes: {
+        "https://broken.example.com/a": { status: 404 },
+        "https://broken.example.com/extra-a": { status: 404 },
+        "https://developer.mozilla.org/en-US/docs/Web/HTTP/Methods": { status: 200 },
+        "https://developer.mozilla.org/en-US/docs/Web/HTTP/Status": { status: 200 },
+        "https://developer.mozilla.org/": { status: 200 },
+      },
+    });
+
+    const t = await createTestApp(
+      { AI_QUOTA_DRAFT_PATH_LIMIT: 1 },
+      { ai: fallbackAi, urlReachability: fakeReachability },
+    );
+
+    try {
+      const alice = await t.seedUser({ email: "alice-best-draft-fallback@example.com" });
+      const created = await (await t.app.request("/api/v1/intakes", {
+        method: "POST",
+        headers: { ...alice.cookieHeaders, "content-type": "application/json" },
+        body: JSON.stringify({ topic: "HTTP Fundamentals" }),
+      })).json() as { id: string };
+
+      const genRes = await t.app.request(`/api/v1/intakes/${created.id}/generate`, {
+        method: "POST",
+        headers: alice.cookieHeaders,
+      });
+      expect(genRes.status).toBe(202);
+
+      const settled = await waitForGeneration(t.app, alice.cookieHeaders, created.id);
+      expect(settled.generationStatus).toBe("idle");
+      expect(settled.generationAttempts).toBe(3);
+      expect(settled.generationError).toBeNull();
+      expect(settled.draftPath?.title).toBe("Attempt 2 Best Draft");
+      expect(settled.draftPath?.chapters[0].steps[0].resources).toHaveLength(1);
+      expect(settled.draftPath?.chapters[0].steps[1].resources).toHaveLength(1);
+
+      const quotas = await (await t.app.request("/api/v1/ai/quotas", {
+        headers: alice.cookieHeaders,
+      })).json() as { quotas: Array<{ operation: string; used: number }> };
+      expect(quotas.quotas.find(q => q.operation === "draft_path")?.used).toBe(1);
+    }
+    finally {
+      await t.cleanup();
+    }
+  });
+
   it("atomically persists Path, Chapters, Steps, and Resources on Start Path, links path.intakeId, and blocks mutating a completed Intake", async () => {
     const t = await createTestApp();
     try {
