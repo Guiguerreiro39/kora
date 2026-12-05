@@ -99,6 +99,7 @@ describe("database kernel", () => {
       "title",
       "url",
       "kind",
+      "og_image_url",
     ]);
 
     expect((await getColumns("completion")).map(row => row.column_name)).toEqual([

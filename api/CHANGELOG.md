@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.4.1](https://github.com/Guiguerreiro39/security-path/compare/api-v1.4.0...api-v1.4.1) (2026-12-05)
+
+
+### Documentation
+
+* **adr:** specify coolify docker compose and postgresql 17 migration ([3c91da0](https://github.com/Guiguerreiro39/security-path/commit/3c91da00c719d35bfc6a1a54719c25d785315f78))
+* **adr:** specify coolify docker compose and postgresql 17 migration ([f9dc85e](https://github.com/Guiguerreiro39/security-path/commit/f9dc85eddf7c511f8a0dff7e4f668b7a2cc4b2c4))
+
 ## [1.4.0](https://github.com/Guiguerreiro39/security-path/compare/api-v1.3.0...api-v1.4.0) (2026-12-05)
 
 

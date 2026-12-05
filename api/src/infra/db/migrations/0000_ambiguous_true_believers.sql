@@ -45,6 +45,10 @@ CREATE TABLE "intake" (
 	"topic" text DEFAULT '' NOT NULL,
 	"status" text DEFAULT 'in_progress' NOT NULL,
 	"draft_path_json" text,
+	"generation_status" text DEFAULT 'idle' NOT NULL,
+	"generation_attempts" integer DEFAULT 0 NOT NULL,
+	"generation_error" text,
+	"generation_started_at" timestamp with time zone,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
 );
@@ -86,7 +90,8 @@ CREATE TABLE "resource" (
 	"order_index" integer NOT NULL,
 	"title" text NOT NULL,
 	"url" text NOT NULL,
-	"kind" text DEFAULT 'article' NOT NULL
+	"kind" text DEFAULT 'article' NOT NULL,
+	"og_image_url" text
 );
 --> statement-breakpoint
 CREATE TABLE "session" (
@@ -175,6 +180,7 @@ CREATE INDEX "completion_learner_id_idx" ON "completion" USING btree ("learner_i
 CREATE INDEX "completion_step_id_idx" ON "completion" USING btree ("step_id");--> statement-breakpoint
 CREATE INDEX "intake_learner_id_idx" ON "intake" USING btree ("learner_id");--> statement-breakpoint
 CREATE INDEX "intake_learner_status_idx" ON "intake" USING btree ("learner_id","status");--> statement-breakpoint
+CREATE INDEX "intake_learner_generation_idx" ON "intake" USING btree ("learner_id","generation_status");--> statement-breakpoint
 CREATE INDEX "intake_message_intake_order_idx" ON "intake_message" USING btree ("intake_id","order_index");--> statement-breakpoint
 CREATE INDEX "path_learner_id_idx" ON "path" USING btree ("learner_id");--> statement-breakpoint
 CREATE INDEX "path_learner_status_idx" ON "path" USING btree ("learner_id","status");--> statement-breakpoint

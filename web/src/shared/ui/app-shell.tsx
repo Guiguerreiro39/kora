@@ -17,11 +17,15 @@ import {
   DialogPortal,
   DialogTitle,
 } from "@/shared/ui/dialog";
-import { QuickSwitcher } from "@/shared/ui/quick-switcher";
+import { Spinner } from "@/shared/ui/loader";
+import { type DraftPathNavItem, QuickSwitcher } from "@/shared/ui/quick-switcher";
 import { Wordmark } from "@/shared/ui/wordmark";
+
+export type { DraftPathNavItem };
 
 export interface AppShellProps {
   children: React.ReactNode;
+  draftPaths?: readonly DraftPathNavItem[];
   className?: string;
 }
 
@@ -135,12 +139,59 @@ function SearchIcon({ className }: IconProps) {
   );
 }
 
-export function AppShell({ children, className }: AppShellProps) {
+function DraftStatusIcon({ status }: { status: DraftPathNavItem["generationStatus"] }) {
+  if (status === "generating") {
+    return <Spinner className="shrink-0" data-status="generating" size="sm" tone="accent" />;
+  }
+  if (status === "failed") {
+    return (
+      <svg
+        aria-hidden="true"
+        className="text-alarm size-4 shrink-0"
+        data-status="failed"
+        fill="none"
+        stroke="currentColor"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        strokeWidth={1.6}
+        viewBox="0 0 24 24"
+      >
+        <circle cx="12" cy="12" r="9" />
+        <path d="M12 8v4.5M12 16h.01" />
+      </svg>
+    );
+  }
+  return (
+    <svg
+      aria-hidden="true"
+      className="text-pencil size-4 shrink-0"
+      data-status="ready"
+      fill="none"
+      stroke="currentColor"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      strokeWidth={1.6}
+      viewBox="0 0 24 24"
+    >
+      <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z" />
+      <path d="m14 6 4 4" />
+    </svg>
+  );
+}
+
+function getDraftStatusLabel(status: DraftPathNavItem["generationStatus"]): string {
+  if (status === "generating") return "Generating";
+  if (status === "failed") return "Failed";
+  return "Ready";
+}
+
+export function AppShell({ children, draftPaths = [], className }: AppShellProps) {
   const { data: pathList } = useGetApiV1Paths();
   const params = useParams({ strict: false }) as { pathId?: string };
   const [mobilePathsOpen, setMobilePathsOpen] = React.useState(false);
   const [quickSwitcherOpen, setQuickSwitcherOpen] = React.useState(false);
   const contentRef = React.useRef<HTMLDivElement>(null);
+  const draftPathsHeadingId = React.useId();
 
   React.useEffect(() => {
     function handleKeyDown(event: KeyboardEvent) {
@@ -213,7 +264,7 @@ export function AppShell({ children, className }: AppShellProps) {
       <aside className="bg-paper border-rule md:bg-paper-2 sticky top-0 z-10 flex h-[52px] items-center justify-between gap-2 border-b px-4 md:h-dvh md:w-[var(--sidebar)] md:shrink-0 md:flex-col md:items-stretch md:justify-start md:gap-5 md:self-start md:border-r md:border-b-0 md:px-3 md:py-5">
         <div className="flex min-w-0 items-center gap-2 md:block">
           <Wordmark />
-          {activePaths.length > 0 ? (
+          {activePaths.length > 0 || draftPaths.length > 0 ? (
             <button
               aria-expanded={mobilePathsOpen}
               aria-haspopup="dialog"
@@ -225,7 +276,8 @@ export function AppShell({ children, className }: AppShellProps) {
               type="button"
             >
               <span className="max-w-[140px] truncate">
-                {activePaths.find((item) => item.id === resolvedPathId)?.title ?? "Paths"}
+                {activePaths.find((item) => item.id === resolvedPathId)?.title ??
+                  (activePaths.length > 0 ? "Paths" : "Draft Paths")}
               </span>
               <svg
                 aria-hidden="true"
@@ -329,6 +381,37 @@ export function AppShell({ children, className }: AppShellProps) {
                 </>
               )}
             </Link>
+
+            {draftPaths.length > 0 ? (
+              <section
+                aria-labelledby={draftPathsHeadingId}
+                className="border-rule mt-2 border-t pt-2.5"
+              >
+                <h2 className="text-pencil px-2 pb-1 text-xs font-medium" id={draftPathsHeadingId}>
+                  Draft Paths
+                </h2>
+                <div className="flex flex-col gap-0.5">
+                  {draftPaths.map((draft) => {
+                    const statusLabel = getDraftStatusLabel(draft.generationStatus);
+                    return (
+                      <Link
+                        key={draft.id}
+                        activeOptions={{ exact: true, includeSearch: true }}
+                        activeProps={{ "aria-current": "page" }}
+                        className="text-graphite hover:bg-rule hover:text-ink aria-[current=page]:bg-rule aria-[current=page]:text-ink flex items-center gap-2 rounded-md px-2 py-1.5 text-sm no-underline transition-colors duration-[var(--t-press)] aria-[current=page]:font-medium"
+                        search={{ intakeId: draft.id }}
+                        title={`${draft.title} (${statusLabel})`}
+                        to="/new"
+                      >
+                        <DraftStatusIcon status={draft.generationStatus} />
+                        <span className="min-w-0 flex-1 truncate">{draft.title}</span>
+                        <span className="sr-only">({statusLabel})</span>
+                      </Link>
+                    );
+                  })}
+                </div>
+              </section>
+            ) : null}
           </nav>
 
           {pathList ? (
@@ -531,6 +614,45 @@ export function AppShell({ children, className }: AppShellProps) {
                   </Link>
                 );
               })}
+              {draftPaths.length > 0 ? (
+                <div
+                  className={cn(
+                    "flex flex-col gap-1",
+                    activePaths.length > 0 && "border-rule mt-2 border-t pt-2.5",
+                  )}
+                >
+                  <div className="text-pencil px-2.5 pb-0.5 text-xs font-medium">Draft Paths</div>
+                  {draftPaths.map((draft) => {
+                    const statusLabel = getDraftStatusLabel(draft.generationStatus);
+                    return (
+                      <Link
+                        key={draft.id}
+                        activeOptions={{ exact: true, includeSearch: true }}
+                        activeProps={{ "aria-current": "page" }}
+                        className="text-graphite hover:bg-paper-2 hover:text-ink aria-[current=page]:bg-paper-2 aria-[current=page]:text-ink flex min-h-[var(--hit)] items-center gap-2.5 rounded-md px-2.5 py-2 text-sm no-underline transition-colors duration-[var(--t-press)] ease-out aria-[current=page]:font-medium motion-reduce:transition-none"
+                        onClick={() => {
+                          setMobilePathsOpen(false);
+                        }}
+                        search={{ intakeId: draft.id }}
+                        to="/new"
+                      >
+                        <DraftStatusIcon status={draft.generationStatus} />
+                        <span className="min-w-0 flex-1 truncate">{draft.title}</span>
+                        <span
+                          className={cn(
+                            "shrink-0 text-xs",
+                            draft.generationStatus === "failed"
+                              ? "text-alarm font-medium"
+                              : "text-pencil",
+                          )}
+                        >
+                          {statusLabel}
+                        </span>
+                      </Link>
+                    );
+                  })}
+                </div>
+              ) : null}
               <Link
                 className="text-graphite hover:bg-paper-2 hover:text-ink border-rule mt-2 flex min-h-[var(--hit)] items-center gap-2 border-t px-2.5 pt-2 text-sm font-medium no-underline transition-colors duration-[var(--t-press)] ease-out motion-reduce:transition-none"
                 onClick={() => {
@@ -546,7 +668,11 @@ export function AppShell({ children, className }: AppShellProps) {
         </DialogPortal>
       </Dialog>
 
-      <QuickSwitcher onOpenChange={setQuickSwitcherOpen} open={quickSwitcherOpen} />
+      <QuickSwitcher
+        draftPaths={draftPaths}
+        onOpenChange={setQuickSwitcherOpen}
+        open={quickSwitcherOpen}
+      />
 
       <div
         ref={contentRef}

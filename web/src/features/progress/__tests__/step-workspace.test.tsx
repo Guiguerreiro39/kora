@@ -579,6 +579,7 @@ describe("Step workspace", () => {
         url: unsafeUrl,
         domain: "example.com",
         kind: "article",
+        ogImageUrl: null,
       };
 
       const { container: lineContainer } = render(
@@ -743,5 +744,340 @@ describe("Step workspace", () => {
       await screen.findByRole("link", { name: new RegExp(firstResource.title, "i") }),
     ).toBeInTheDocument();
     expect(fake.calls.filter((call) => call.method === "DELETE")).toHaveLength(0);
+  });
+
+  it("renders a lazy no-referrer hairline preview row for non-video Resources with safe ogImageUrl and falls back on image error", async () => {
+    const withPreviews = {
+      ...progressFixture,
+      chapters: progressFixture.chapters.map((chapter) =>
+        chapter.id !== "ch-learn-attacks"
+          ? chapter
+          : {
+              ...chapter,
+              steps: chapter.steps.map((step) =>
+                step.id !== "apprentice-ssrf"
+                  ? step
+                  : {
+                      ...step,
+                      resources: [
+                        {
+                          id: "res-og-ok",
+                          orderIndex: 0,
+                          title: "PortSwigger SSRF Guide",
+                          url: "https://portswigger.net/web-security/ssrf",
+                          kind: "lab",
+                          domain: "portswigger.net",
+                          ogImageUrl: "https://portswigger.net/og/ssrf.png",
+                        },
+                        {
+                          id: "res-og-unsafe",
+                          orderIndex: 1,
+                          title: "Insecure Image Resource",
+                          url: "https://example.com/article",
+                          kind: "article",
+                          domain: "example.com",
+                          ogImageUrl: "http://insecure.example.com/thumb.png",
+                        },
+                        {
+                          id: "res-video-og",
+                          orderIndex: 2,
+                          title: "SSRF Walkthrough Video",
+                          url: "https://www.youtube.com/watch?v=abc123",
+                          kind: "video",
+                          domain: "www.youtube.com",
+                          ogImageUrl: "https://i.ytimg.com/vi/abc123/hqdefault.jpg",
+                        },
+                      ],
+                    },
+              ),
+            },
+      ),
+    };
+
+    installFakeProgressServer([withPreviews]);
+    await renderAppRoutes({
+      initialEntries: [`/paths/${PATH_ID}/steps/apprentice-ssrf`],
+      user: learner,
+    });
+
+    const guideLink = await screen.findByRole("link", { name: /PortSwigger SSRF Guide/i });
+    expect(guideLink).toHaveTextContent("Lab");
+    expect(guideLink).toHaveTextContent("portswigger.net");
+
+    const previewImg = guideLink.querySelector("img");
+    expect(previewImg).not.toBeNull();
+    expect(previewImg).toHaveAttribute("src", "https://portswigger.net/og/ssrf.png");
+    expect(previewImg).toHaveAttribute("loading", "lazy");
+    expect(previewImg).toHaveAttribute("referrerpolicy", "no-referrer");
+
+    // Unsafe ogImageUrl and video resources do not render preview <img> here
+    const unsafeLink = screen.getByRole("link", { name: /Insecure Image Resource/i });
+    expect(unsafeLink.querySelector("img")).toBeNull();
+    expect(unsafeLink).toHaveTextContent("Article");
+
+    const videoLink = screen.getByRole("link", { name: /SSRF Walkthrough Video/i });
+    expect(videoLink.querySelector("img")).toBeNull();
+    expect(videoLink).toHaveTextContent("Video");
+
+    // Image load error falls back seamlessly to plain hairline link row
+    fireEvent.error(previewImg as HTMLImageElement);
+    const updatedGuideLink = screen.getByRole("link", { name: /PortSwigger SSRF Guide/i });
+    expect(updatedGuideLink.querySelector("img")).toBeNull();
+    expect(updatedGuideLink).toHaveAttribute("href", "https://portswigger.net/web-security/ssrf");
+    expect(updatedGuideLink).toHaveTextContent("Lab");
+  });
+
+  it("renders click-to-load 16:9 YouTube player regardless of stored kind, preserves start timestamp, and keeps Remove + Undo working", async () => {
+    const withYouTube = {
+      ...progressFixture,
+      chapters: progressFixture.chapters.map((chapter) =>
+        chapter.id !== "ch-learn-attacks"
+          ? chapter
+          : {
+              ...chapter,
+              steps: chapter.steps.map((step) =>
+                step.id !== "apprentice-ssrf"
+                  ? step
+                  : {
+                      ...step,
+                      resources: [
+                        {
+                          id: "res-yt-legacy",
+                          orderIndex: 0,
+                          title: "SSRF Deep Dive Talk",
+                          url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=1m30s",
+                          kind: "article",
+                          domain: "www.youtube.com",
+                          ogImageUrl: null,
+                        },
+                      ],
+                    },
+              ),
+            },
+      ),
+    };
+
+    installFakeProgressServer([withYouTube]);
+    mswServer.use(
+      http.get(
+        "https://www.youtube-nocookie.com/embed/*",
+        () => new HttpResponse("<html></html>", { headers: { "Content-Type": "text/html" } }),
+      ),
+    );
+    const { user } = await renderAppRoutes({
+      initialEntries: [`/paths/${PATH_ID}/steps/apprentice-ssrf`],
+      user: learner,
+    });
+
+    const playButton = await screen.findByRole("button", {
+      name: "Play video: SSRF Deep Dive Talk",
+    });
+
+    // Zero third-party iframes before click
+    expect(document.querySelector("iframe")).toBeNull();
+
+    // Poster image uses lazy loading + no-referrer
+    const posterImg = playButton.querySelector("img");
+    expect(posterImg).not.toBeNull();
+    expect(posterImg).toHaveAttribute("src", "https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg");
+    expect(posterImg).toHaveAttribute("loading", "lazy");
+    expect(posterImg).toHaveAttribute("referrerpolicy", "no-referrer");
+
+    // Hairline metadata bar preserves title, Video label (regardless of stored "article"), domain, external link, and Remove
+    const externalLink = screen.getByRole("link", {
+      name: /SSRF Deep Dive Talk.*\(opens in a new tab\)/i,
+    });
+    expect(externalLink).toHaveAttribute(
+      "href",
+      "https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=1m30s",
+    );
+    expect(externalLink).toHaveAttribute("target", "_blank");
+    expect(externalLink).toHaveAttribute("rel", "noopener noreferrer");
+    expect(externalLink).toHaveTextContent("Video");
+    expect(externalLink).toHaveTextContent("www.youtube.com");
+
+    // Clicking Play swaps the poster into a privacy-enhanced youtube-nocookie iframe
+    await user.click(playButton);
+    expect(screen.queryByRole("button", { name: "Play video: SSRF Deep Dive Talk" })).toBeNull();
+
+    const iframe = document.querySelector("iframe");
+    expect(iframe).not.toBeNull();
+    expect(iframe).toHaveAttribute("title", "SSRF Deep Dive Talk");
+    expect(iframe).toHaveAttribute(
+      "src",
+      "https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ?rel=0&autoplay=1&start=90",
+    );
+    expect(iframe).toHaveAttribute(
+      "allow",
+      "accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture",
+    );
+    expect(iframe).toHaveAttribute("allowfullscreen");
+    expect(iframe).toHaveAttribute("referrerpolicy", "strict-origin-when-cross-origin");
+
+    // Remove + 5s Undo HUD still works cleanly
+    await user.click(screen.getByRole("button", { name: /Remove “SSRF Deep Dive Talk”/i }));
+    expect(document.querySelector("iframe")).toBeNull();
+    expect(await screen.findByText(/Resource removed/i)).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /^Undo$/i }));
+    expect(
+      await screen.findByRole("button", { name: "Play video: SSRF Deep Dive Talk" }),
+    ).toBeInTheDocument();
+  });
+
+  it("renders Vimeo click-to-load player with fallback surface when poster is missing, falls back gracefully on YouTube poster error, and keeps unsupported video hosts as link rows", async () => {
+    const withMixedVideos = {
+      ...progressFixture,
+      chapters: progressFixture.chapters.map((chapter) =>
+        chapter.id !== "ch-learn-attacks"
+          ? chapter
+          : {
+              ...chapter,
+              steps: chapter.steps.map((step) =>
+                step.id !== "apprentice-ssrf"
+                  ? step
+                  : {
+                      ...step,
+                      resources: [
+                        {
+                          id: "res-vimeo",
+                          orderIndex: 0,
+                          title: "Vimeo Security Lecture",
+                          url: "https://vimeo.com/76979871#t=45s",
+                          kind: "video",
+                          domain: "vimeo.com",
+                          ogImageUrl: null,
+                        },
+                        {
+                          id: "res-yt-fallback",
+                          orderIndex: 1,
+                          title: "YouTube Poster Fallback",
+                          url: "https://youtu.be/M7lc1UVf-VE",
+                          kind: "video",
+                          domain: "youtu.be",
+                          ogImageUrl: "https://cdn.example.com/yt-fallback.jpg",
+                        },
+                        {
+                          id: "res-unsupported-video",
+                          orderIndex: 2,
+                          title: "Self-Hosted MP4 Talk",
+                          url: "https://videos.example.com/talks/ssrf.mp4",
+                          kind: "video",
+                          domain: "videos.example.com",
+                          ogImageUrl: null,
+                        },
+                      ],
+                    },
+              ),
+            },
+      ),
+    };
+
+    installFakeProgressServer([withMixedVideos]);
+    mswServer.use(
+      http.get(
+        "https://player.vimeo.com/video/*",
+        () => new HttpResponse("<html></html>", { headers: { "Content-Type": "text/html" } }),
+      ),
+    );
+    const { user } = await renderAppRoutes({
+      initialEntries: [`/paths/${PATH_ID}/steps/apprentice-ssrf`],
+      user: learner,
+    });
+
+    // Vimeo without poster renders clean fallback play button without <img>
+    const vimeoButton = await screen.findByRole("button", {
+      name: "Play video: Vimeo Security Lecture",
+    });
+    expect(vimeoButton.querySelector("img")).toBeNull();
+    expect(vimeoButton).toHaveTextContent("Vimeo video");
+
+    // Clicking Vimeo play loads player.vimeo.com iframe with #t=45s
+    await user.click(vimeoButton);
+    const vimeoIframe = document.querySelector("iframe");
+    expect(vimeoIframe).not.toBeNull();
+    expect(vimeoIframe).toHaveAttribute("title", "Vimeo Security Lecture");
+    expect(vimeoIframe).toHaveAttribute(
+      "src",
+      "https://player.vimeo.com/video/76979871?autoplay=1#t=45s",
+    );
+
+    // YouTube poster error falls back to ogImageUrl, then to clean fallback surface
+    const ytButton = screen.getByRole("button", {
+      name: "Play video: YouTube Poster Fallback",
+    });
+    const ytPrimaryImg = ytButton.querySelector("img") as HTMLImageElement;
+    expect(ytPrimaryImg).toHaveAttribute("src", "https://i.ytimg.com/vi/M7lc1UVf-VE/hqdefault.jpg");
+    fireEvent.error(ytPrimaryImg);
+
+    const ytFallbackImg = ytButton.querySelector("img") as HTMLImageElement;
+    expect(ytFallbackImg).toHaveAttribute("src", "https://cdn.example.com/yt-fallback.jpg");
+    fireEvent.error(ytFallbackImg);
+
+    expect(ytButton.querySelector("img")).toBeNull();
+    expect(ytButton).toHaveTextContent("YouTube video");
+
+    // Unsupported video host stays a plain hairline link row with no play button or iframe
+    expect(screen.queryByRole("button", { name: /Play video: Self-Hosted MP4 Talk/i })).toBeNull();
+    const unsupportedLink = screen.getByRole("link", {
+      name: /Self-Hosted MP4 Talk.*\(opens in a new tab\)/i,
+    });
+    expect(unsupportedLink).toHaveAttribute("href", "https://videos.example.com/talks/ssrf.mp4");
+    expect(unsupportedLink).toHaveTextContent("Video");
+  });
+
+  it("renders click-to-load YouTube player for youtube.com/live/<ID> URLs with start timestamp", async () => {
+    const withLiveVideo = {
+      ...progressFixture,
+      chapters: progressFixture.chapters.map((chapter) =>
+        chapter.id !== "ch-learn-attacks"
+          ? chapter
+          : {
+              ...chapter,
+              steps: chapter.steps.map((step) =>
+                step.id !== "apprentice-ssrf"
+                  ? step
+                  : {
+                      ...step,
+                      resources: [
+                        {
+                          id: "res-yt-live",
+                          orderIndex: 0,
+                          title: "SSRF Live Workshop",
+                          url: "https://www.youtube.com/live/dQw4w9WgXcQ?t=1m30s",
+                          kind: "video",
+                          domain: "www.youtube.com",
+                          ogImageUrl: "https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg",
+                        },
+                      ],
+                    },
+              ),
+            },
+      ),
+    };
+
+    installFakeProgressServer([withLiveVideo]);
+    mswServer.use(
+      http.get(
+        "https://www.youtube-nocookie.com/embed/*",
+        () => new HttpResponse("<html></html>", { headers: { "Content-Type": "text/html" } }),
+      ),
+    );
+    const { user } = await renderAppRoutes({
+      initialEntries: [`/paths/${PATH_ID}/steps/apprentice-ssrf`],
+      user: learner,
+    });
+
+    const playButton = await screen.findByRole("button", {
+      name: "Play video: SSRF Live Workshop",
+    });
+    await user.click(playButton);
+
+    const iframe = document.querySelector("iframe");
+    expect(iframe).not.toBeNull();
+    expect(iframe).toHaveAttribute(
+      "src",
+      "https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ?rel=0&autoplay=1&start=90",
+    );
   });
 });

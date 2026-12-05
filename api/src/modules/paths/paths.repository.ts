@@ -11,6 +11,7 @@ export interface AddCustomResourceInput {
   title: string;
   url: string;
   kind: string;
+  ogImageUrl?: string | null;
 }
 
 export interface CreateResourceInput {
@@ -19,6 +20,7 @@ export interface CreateResourceInput {
   title: string;
   url: string;
   kind: string;
+  ogImageUrl?: string | null;
 }
 
 export interface CreateStepInput {

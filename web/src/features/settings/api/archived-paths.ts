@@ -53,6 +53,14 @@ export function useUnarchivePath() {
   );
 }
 
+function isPathSubtreeQuery(queryKey: readonly unknown[], pathId: string): boolean {
+  const key = queryKey[0];
+  return (
+    typeof key === "string" &&
+    (key === `/api/v1/paths/${pathId}` || key.startsWith(`/api/v1/paths/${pathId}/`))
+  );
+}
+
 export function useDeleteArchivedPath() {
   const queryClient = useQueryClient();
 
@@ -60,13 +68,19 @@ export function useDeleteArchivedPath() {
     {
       mutationFn: (pathId: string) => deleteApiV1PathsPathId(pathId),
       onSuccess: async (_result, pathId) => {
-        queryClient.removeQueries({ queryKey: getGetApiV1PathsPathIdQueryKey(pathId) });
+        await queryClient.cancelQueries({
+          predicate: (query) => isPathSubtreeQuery(query.queryKey, pathId),
+        });
+        queryClient.removeQueries({
+          predicate: (query) => isPathSubtreeQuery(query.queryKey, pathId),
+        });
         await Promise.all([
           queryClient.invalidateQueries({ queryKey: getGetApiV1PathsQueryKey() }),
           queryClient.invalidateQueries({
             predicate: (query) =>
               typeof query.queryKey[0] === "string" &&
-              query.queryKey[0].startsWith("/api/v1/paths/"),
+              query.queryKey[0].startsWith("/api/v1/paths/") &&
+              !isPathSubtreeQuery(query.queryKey, pathId),
           }),
         ]);
       },

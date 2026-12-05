@@ -37,6 +37,24 @@ export interface ApiRuntime {
   close: () => Promise<void>;
 }
 
+function isMissingTableError(err: unknown): boolean {
+  let current: unknown = err;
+  for (let depth = 0; depth < 4 && current && typeof current === "object"; depth += 1) {
+    const obj = current as { code?: unknown; message?: unknown; cause?: unknown };
+    if (obj.code === "42P01") {
+      return true;
+    }
+    if (
+      typeof obj.message === "string"
+      && (obj.message.includes("no such table") || obj.message.includes("does not exist"))
+    ) {
+      return true;
+    }
+    current = obj.cause;
+  }
+  return false;
+}
+
 export async function startApiRuntime(options: StartApiRuntimeOptions): Promise<ApiRuntime> {
   const { env } = options;
   let container: Container;
@@ -97,6 +115,21 @@ export async function startApiRuntime(options: StartApiRuntimeOptions): Promise<
   });
 
   try {
+    try {
+      const recoveredIds = await container.intakeRepository.recoverStaleGenerations({
+        errorMessage: "Draft Path generation was interrupted by a server restart. Please retry.",
+      });
+      if (recoveredIds.length > 0) {
+        container.logger.info({ recovered: recoveredIds.length }, "Recovered orphaned Draft Path generations on startup");
+      }
+    }
+    catch (err) {
+      if (!isMissingTableError(err)) {
+        throw err;
+      }
+      container.logger.warn({ err }, "Skipped orphaned Intake generation recovery before database migration");
+    }
+
     const app = createApp(container);
 
     container.logger.info({ port: env.PORT, env: env.NODE_ENV }, "Server starting");

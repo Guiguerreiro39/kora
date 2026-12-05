@@ -18,6 +18,10 @@ const completedIntake = {
   topic: "Rust systems",
   status: "completed" as const,
   draftPath: null,
+  generationStatus: "idle" as const,
+  generationAttempts: 0,
+  generationError: null,
+  generationStartedAt: null,
   messages: [
     {
       id: "msg-o-0",
@@ -134,12 +138,38 @@ describe("Original Intake on a started Path", () => {
     expect(container.querySelector('[data-slot="skeleton-region"]')).toBeNull();
   });
 
-  it("renders a structured context summary with Step 1 options, stats, and a bounded scrollable transcript", async () => {
+  it("renders a clean error state with a Back to Path link when Original Intake fails to load", async () => {
+    installFakeProgressServer([
+      progressFixture,
+      { ...rustPathFixture, path: { ...rustPathFixture.path, intakeId: completedIntake.id } },
+    ]);
+    registerIntake(async () => honoErrorResponse(404, "NOT_FOUND", "Intake not found"));
+
+    await renderAppRoutes({
+      initialEntries: ["/paths/path-rust/intake"],
+      user: learner,
+    });
+
+    expect(
+      await screen.findByRole("heading", { level: 1, name: /could not load original intake/i }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent(/intake not found/i);
+    expect(screen.getByRole("link", { name: /back to path/i })).toHaveAttribute(
+      "href",
+      "/paths/path-rust",
+    );
+  });
+
+  it("uses Today's two-column layout with natural page transcript flow and a sticky right rail for prompt, status, created, messages, and Step 1 preferences", async () => {
     const intakeWithOptions = {
       id: "intake-original-opts",
       topic: "I want to improve my japanese",
       status: "completed" as const,
       draftPath: null,
+      generationStatus: "idle" as const,
+      generationAttempts: 0,
+      generationError: null,
+      generationStartedAt: null,
       messages: [
         {
           id: "msg-opt-0",
@@ -173,46 +203,49 @@ describe("Original Intake on a started Path", () => {
     ]);
     registerIntake(async () => HttpResponse.json(intakeWithOptions));
 
-    const originalScrollHeight = Object.getOwnPropertyDescriptor(
-      HTMLElement.prototype,
-      "scrollHeight",
-    );
-    Object.defineProperty(HTMLElement.prototype, "scrollHeight", {
-      configurable: true,
-      get() {
-        return 960;
-      },
+    const { container } = await renderAppRoutes({
+      initialEntries: ["/paths/path-rust/intake"],
+      user: learner,
     });
 
-    try {
-      const { container } = await renderAppRoutes({
-        initialEntries: ["/paths/path-rust/intake"],
-        user: learner,
-      });
+    const summary = await screen.findByRole("complementary", { name: /intake context summary/i });
+    expect(summary).toHaveClass("wide:sticky", "wide:w-[var(--ledger)]");
+    expect(within(summary).getByText("Original prompt")).toBeInTheDocument();
+    expect(within(summary).getByText("I want to improve my japanese")).toBeInTheDocument();
+    expect(within(summary).getByText("Status")).toBeInTheDocument();
+    expect(within(summary).getByText("Started")).toBeInTheDocument();
+    expect(within(summary).getByText("Created")).toBeInTheDocument();
+    expect(within(summary).getByText("Dec 1, 2026")).toBeInTheDocument();
+    expect(within(summary).getByText("Messages")).toBeInTheDocument();
+    expect(within(summary).getByText("3")).toBeInTheDocument();
+    expect(within(summary).getByText("Step 1 preferences")).toBeInTheDocument();
+    expect(within(summary).getByText("Experience")).toBeInTheDocument();
+    expect(within(summary).getByText("Intermediate")).toBeInTheDocument();
+    expect(within(summary).getByText("Weekly pace")).toBeInTheDocument();
+    expect(within(summary).getByText("5–8h")).toBeInTheDocument();
+    expect(within(summary).getByText("Learning focus")).toBeInTheDocument();
+    expect(within(summary).getByText("Hands-on")).toBeInTheDocument();
 
-      const summary = await screen.findByLabelText(/intake context summary/i);
-      expect(within(summary).getByText("I want to improve my japanese")).toBeInTheDocument();
-      expect(within(summary).getByText("Dec 1, 2026")).toBeInTheDocument();
-      expect(within(summary).getByText("3")).toBeInTheDocument();
-      expect(within(summary).getByText("Intermediate")).toBeInTheDocument();
-      expect(within(summary).getByText("5–8h")).toBeInTheDocument();
-      expect(within(summary).getByText("Hands-on")).toBeInTheDocument();
+    const layoutGrid = container.querySelector('[data-slot="original-intake-layout"]');
+    expect(layoutGrid).not.toBeNull();
+    expect(layoutGrid).toHaveClass(
+      "wide:grid-cols-[minmax(0,var(--column))_var(--ledger)]",
+      "wide:gap-x-12",
+    );
 
-      const transcript = container.querySelector('[data-slot="original-intake-transcript"]');
-      expect(transcript).not.toBeNull();
-      expect(within(transcript as HTMLElement).getByText("3 messages")).toBeInTheDocument();
-      expect(within(transcript as HTMLElement).getByText("Step 1 preferences")).toBeInTheDocument();
+    const transcript = container.querySelector('[data-slot="original-intake-transcript"]');
+    expect(transcript).not.toBeNull();
+    expect(
+      within(transcript as HTMLElement).getByText("Conversation transcript"),
+    ).toBeInTheDocument();
+    expect(within(transcript as HTMLElement).getByText("3 messages")).toBeInTheDocument();
+    expect(within(transcript as HTMLElement).getByText("Step 1 preferences")).toBeInTheDocument();
 
-      // Read-only transcript must start at the top (scrollTop === 0) so Kora's first message isn't clipped
-      const scrollRegion = transcript?.querySelector('[data-slot="intake-message-scroll"]');
-      expect(scrollRegion).not.toBeNull();
-      expect((scrollRegion as HTMLElement).scrollTop).toBe(0);
-    } finally {
-      if (originalScrollHeight) {
-        Object.defineProperty(HTMLElement.prototype, "scrollHeight", originalScrollHeight);
-      } else {
-        delete (HTMLElement.prototype as { scrollHeight?: number }).scrollHeight;
-      }
-    }
+    // Natural page scrolling: no fixed 60dvh inner scroll box and no overflow-y-auto container
+    expect(transcript?.querySelector('[data-slot="intake-message-scroll"]')).toBeNull();
+    const naturalFlow = transcript?.querySelector('[data-slot="intake-message-flow"]');
+    expect(naturalFlow).not.toBeNull();
+    expect(naturalFlow?.className).not.toContain("60dvh");
+    expect(naturalFlow?.className).not.toContain("overflow-y-auto");
   });
 });

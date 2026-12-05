@@ -1,9 +1,11 @@
 import type { Logger } from "pino";
 
+import type { IntakeGenerationRegistry } from "@/core/intake-generation-registry";
 import type { PlatformDeps } from "@/core/types";
 import type { Env } from "@/env";
 import type { AppAuth } from "@/infra/auth";
 import type { AppDatabase, DbClient } from "@/infra/db/client";
+import { createIntakeGenerationRegistry } from "@/core/intake-generation-registry";
 import { createLogger } from "@/core/logger";
 import { createFakeAiAdapter } from "@/infra/ai/fake-ai.adapter";
 import { createFakeUrlReachabilityAdapter } from "@/infra/ai/fake-url-reachability.adapter";
@@ -23,6 +25,7 @@ export interface Container extends PlatformDeps {
   db: AppDatabase;
   client: DbClient;
   betterAuth: AppAuth;
+  intakeGenerationRegistry: IntakeGenerationRegistry;
   isShuttingDown: () => boolean;
   markShuttingDown: () => void;
   close: () => Promise<void>;
@@ -73,6 +76,7 @@ export function createContainer(env: Env): Container {
   let closePromise: Promise<void> | null = null;
 
   const rateLimiter = new MemoryRateLimiterAdapter();
+  const intakeGenerationRegistry = createIntakeGenerationRegistry();
 
   const markShuttingDown = () => {
     shuttingDown = true;
@@ -92,6 +96,7 @@ export function createContainer(env: Env): Container {
     aiQuotaRepository,
     ai,
     urlReachability,
+    intakeGenerationRegistry,
     db,
     client,
     checkDb: ping,
@@ -104,6 +109,7 @@ export function createContainer(env: Env): Container {
 
       shuttingDown = true;
       const steps: ContainerCloseStep[] = [
+        { name: "intakeGenerations", close: () => intakeGenerationRegistry.shutdown() },
         { name: "rateLimiter", close: () => rateLimiter.close() },
         { name: "db", close: () => closeDb() },
       ];

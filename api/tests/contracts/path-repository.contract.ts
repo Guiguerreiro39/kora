@@ -72,7 +72,13 @@ export function definePathRepositoryContract(
                 completionMode: "quiz",
                 resources: [
                   { orderIndex: 1, title: "Second Resource", url: "https://example.com/2", kind: "docs" },
-                  { orderIndex: 0, title: "First Resource", url: "https://example.com/1", kind: "lab" },
+                  {
+                    orderIndex: 0,
+                    title: "First Resource",
+                    url: "https://example.com/1",
+                    kind: "lab",
+                    ogImageUrl: "https://cdn.example.com/first.png",
+                  },
                 ],
               },
             ],
@@ -87,6 +93,10 @@ export function definePathRepositoryContract(
       expect(foundForA?.chapters[0].steps[0].resources.map(r => r.title)).toEqual([
         "First Resource",
         "Second Resource",
+      ]);
+      expect(foundForA?.chapters[0].steps[0].resources.map(r => r.ogImageUrl)).toEqual([
+        "https://cdn.example.com/first.png",
+        null,
       ]);
 
       // Cross-learner isolation
@@ -311,6 +321,7 @@ export function definePathRepositoryContract(
         title: "OWASP Cheat Sheet",
         url: "https://cheatsheetseries.owasp.org/",
         kind: "docs",
+        ogImageUrl: "https://cheatsheetseries.owasp.org/assets/og.png",
       });
       expect(added).not.toBeNull();
       expect(added).toMatchObject({
@@ -318,6 +329,7 @@ export function definePathRepositoryContract(
         title: "OWASP Cheat Sheet",
         url: "https://cheatsheetseries.owasp.org/",
         kind: "docs",
+        ogImageUrl: "https://cheatsheetseries.owasp.org/assets/og.png",
       });
 
       // Cross-learner delete and wrong-step delete return false

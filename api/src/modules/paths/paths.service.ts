@@ -1,3 +1,4 @@
+import type { Logger } from "pino";
 import type {
   LearnerTotals,
   PathListView,
@@ -8,12 +9,58 @@ import type {
   StreakView,
 } from "./domain/types";
 import type { PathRepository } from "./paths.repository";
+import type { UrlReachabilityPort } from "@/core/ports/url-reachability.port";
 import { ConflictError, NotFoundError, ValidationError } from "@/core/errors";
+import { isSafeHttpsUrl } from "@/core/ports/url-reachability.port";
 import { DEFAULT_TIME_ZONE } from "@/core/timezone";
 import { derivePathList, derivePathProgress, deriveProgressDelta, deriveStepDetail, extractDomain } from "./domain/derive";
 
+const MANUAL_RESOURCE_ENRICHMENT_TIMEOUT_MS = 3000;
+
+function isVideoResourceUrl(rawUrl: string): boolean {
+  try {
+    const parsed = new URL(rawUrl.trim());
+    const host = parsed.hostname.toLowerCase().replace(/^www\./, "");
+    const segments = parsed.pathname.split("/").filter(Boolean);
+
+    if (host === "youtu.be") {
+      return segments.length >= 1;
+    }
+    if (
+      host === "youtube.com"
+      || host === "m.youtube.com"
+      || host === "music.youtube.com"
+      || host === "youtube-nocookie.com"
+    ) {
+      if (parsed.pathname === "/watch" || parsed.pathname === "/watch/") {
+        return Boolean(parsed.searchParams.get("v")?.trim());
+      }
+      return (
+        segments.length >= 2
+        && (segments[0] === "shorts" || segments[0] === "embed" || segments[0] === "live")
+      );
+    }
+    if (host === "vimeo.com") {
+      return segments.length >= 1 && /^\d+$/.test(segments[segments.length - 1] ?? "");
+    }
+    if (host === "player.vimeo.com") {
+      return (
+        segments.length >= 2
+        && segments[0] === "video"
+        && /^\d+$/.test(segments[1] ?? "")
+      );
+    }
+    return false;
+  }
+  catch {
+    return false;
+  }
+}
+
 export interface PathsServiceDeps {
   pathRepository: PathRepository;
+  urlReachability?: UrlReachabilityPort;
+  logger?: Logger;
 }
 
 export interface CompletionResult {
@@ -265,10 +312,32 @@ export function createPathsService(deps: PathsServiceDeps): PathsService {
     },
 
     async addStepResource(learnerId, stepId, input) {
+      const ownership = await pathRepository.findStepForLearner(learnerId, stepId);
+      if (!ownership) {
+        throw new NotFoundError(`Unknown step "${stepId}"`);
+      }
+
+      const resolvedKind = input.kind ?? (isVideoResourceUrl(input.url) ? "video" : "article");
+      let ogImageUrl: string | null = null;
+      if (deps.urlReachability) {
+        try {
+          const meta = await deps.urlReachability.extractMetadata(input.url, {
+            signal: AbortSignal.timeout(MANUAL_RESOURCE_ENRICHMENT_TIMEOUT_MS),
+          });
+          if (meta.ogImageUrl && isSafeHttpsUrl(meta.ogImageUrl)) {
+            ogImageUrl = meta.ogImageUrl;
+          }
+        }
+        catch (err) {
+          deps.logger?.debug({ err, url: input.url }, "Best-effort resource metadata extraction failed");
+        }
+      }
+
       const created = await pathRepository.addResourceForLearner(learnerId, stepId, {
         title: input.title,
         url: input.url,
-        kind: input.kind ?? "article",
+        kind: resolvedKind,
+        ogImageUrl,
       });
       if (!created) {
         throw new NotFoundError(`Unknown step "${stepId}"`);
@@ -277,6 +346,7 @@ export function createPathsService(deps: PathsServiceDeps): PathsService {
       return {
         ...created,
         domain: extractDomain(created.url),
+        ogImageUrl: created.ogImageUrl ?? null,
       };
     },
 

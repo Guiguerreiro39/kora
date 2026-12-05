@@ -1,5 +1,7 @@
+import type { UrlReachabilityPort } from "@/core/ports/url-reachability.port";
 import type { PathListViewDto, PathProgressViewDto } from "@/modules/paths/paths.schema";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { createFakeUrlReachabilityAdapter } from "@/infra/ai/fake-url-reachability.adapter";
 import { createTestApp } from "../../../tests/helpers/test-app";
 
 describe("paths and completions API", () => {
@@ -968,5 +970,168 @@ describe("paths and completions API", () => {
       })
     ).json();
     expect(stepAfter.step.resources).toEqual([]);
+  });
+
+  it("enriches manually added Resources with best-effort ogImageUrl and auto-tags YouTube/Vimeo links as video", async () => {
+    const fakeReachability = createFakeUrlReachabilityAdapter({
+      outcomes: {
+        "https://web.dev/articles/csp": {
+          status: 200,
+          ogImageUrl: "https://web.dev/static/csp-og.png",
+        },
+        "https://www.youtube.com/watch?v=dQw4w9WgXcQ": {
+          status: 200,
+          ogImageUrl: "https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg",
+        },
+      },
+    });
+
+    const ctx = await createTestApp(undefined, { urlReachability: fakeReachability });
+    cleanups.push(ctx.cleanup);
+
+    const alice = await ctx.seedUser({ email: "alice-enrich@example.com" });
+    const alicePath = await ctx.container.pathRepository.create({
+      learnerId: alice.user.id,
+      title: "AppSec",
+      description: "",
+      chapters: [
+        {
+          orderIndex: 0,
+          title: "Ch 1",
+          description: "",
+          steps: [
+            {
+              orderIndex: 0,
+              title: "Step 1",
+              studyBriefMarkdown: "Brief",
+              xp: 50,
+              completionMode: "manual",
+              resources: [],
+            },
+          ],
+        },
+      ],
+    });
+    const stepId = alicePath.chapters[0].steps[0].id;
+
+    // 1. Non-video URL defaults to article and persists ogImageUrl
+    const articleRes = await ctx.app.request(`/api/v1/steps/${stepId}/resources`, {
+      method: "POST",
+      headers: { ...alice.cookieHeaders, "content-type": "application/json" },
+      body: JSON.stringify({ title: "CSP Guide", url: "https://web.dev/articles/csp" }),
+    });
+    expect(articleRes.status).toBe(201);
+    expect(await articleRes.json()).toMatchObject({
+      title: "CSP Guide",
+      kind: "article",
+      ogImageUrl: "https://web.dev/static/csp-og.png",
+    });
+
+    // 2. Video URLs auto-tag kind="video" when omitted
+    for (const videoUrl of [
+      "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+      "https://www.youtube.com/watch/?v=dQw4w9WgXcQ",
+      "https://youtu.be/dQw4w9WgXcQ",
+      "https://www.youtube.com/shorts/abc123XYZ",
+      "https://www.youtube.com/embed/abc123XYZ",
+      "https://www.youtube.com/live/abc123XYZ",
+      "https://vimeo.com/123456789",
+    ]) {
+      const videoRes = await ctx.app.request(`/api/v1/steps/${stepId}/resources`, {
+        method: "POST",
+        headers: { ...alice.cookieHeaders, "content-type": "application/json" },
+        body: JSON.stringify({ title: "Video Resource", url: videoUrl }),
+      });
+      expect(videoRes.status).toBe(201);
+      const body = await videoRes.json();
+      expect(body.kind, `Expected ${videoUrl} to be tagged video`).toBe("video");
+    }
+
+    // 3. Explicit kind overrides auto-detection
+    const explicitRes = await ctx.app.request(`/api/v1/steps/${stepId}/resources`, {
+      method: "POST",
+      headers: { ...alice.cookieHeaders, "content-type": "application/json" },
+      body: JSON.stringify({
+        title: "Video Transcript Docs",
+        url: "https://youtu.be/dQw4w9WgXcQ",
+        kind: "docs",
+      }),
+    });
+    expect(explicitRes.status).toBe(201);
+    expect((await explicitRes.json()).kind).toBe("docs");
+  });
+
+  it("still saves manual Resources with ogImageUrl: null if metadata extraction fails or times out", async () => {
+    const observedSignals: AbortSignal[] = [];
+    const flakyReachability: UrlReachabilityPort = {
+      checkUrls: async () => new Map(),
+      extractMetadata: async (url, options) => {
+        if (options?.signal) {
+          observedSignals.push(options.signal);
+        }
+        if (url.includes("hang")) {
+          return new Promise((_, reject) => {
+            options?.signal?.addEventListener("abort", () => {
+              reject(new DOMException("Timed out", "TimeoutError"));
+            });
+          });
+        }
+        throw new Error("Network failure");
+      },
+    };
+
+    const ctx = await createTestApp(undefined, { urlReachability: flakyReachability });
+    cleanups.push(ctx.cleanup);
+
+    const alice = await ctx.seedUser({ email: "alice-nonfatal@example.com" });
+    const alicePath = await ctx.container.pathRepository.create({
+      learnerId: alice.user.id,
+      title: "AppSec",
+      description: "",
+      chapters: [
+        {
+          orderIndex: 0,
+          title: "Ch 1",
+          description: "",
+          steps: [
+            {
+              orderIndex: 0,
+              title: "Step 1",
+              studyBriefMarkdown: "Brief",
+              xp: 50,
+              completionMode: "manual",
+              resources: [],
+            },
+          ],
+        },
+      ],
+    });
+    const stepId = alicePath.chapters[0].steps[0].id;
+
+    const throwingRes = await ctx.app.request(`/api/v1/steps/${stepId}/resources`, {
+      method: "POST",
+      headers: { ...alice.cookieHeaders, "content-type": "application/json" },
+      body: JSON.stringify({ title: "Broken Fetch", url: "https://example.com/throws" }),
+    });
+    expect(throwingRes.status).toBe(201);
+    expect(await throwingRes.json()).toMatchObject({
+      title: "Broken Fetch",
+      kind: "article",
+      ogImageUrl: null,
+    });
+    expect(observedSignals).toHaveLength(1);
+
+    const timeoutRes = await ctx.app.request(`/api/v1/steps/${stepId}/resources`, {
+      method: "POST",
+      headers: { ...alice.cookieHeaders, "content-type": "application/json" },
+      body: JSON.stringify({ title: "Slow Page", url: "https://example.com/hang" }),
+    });
+
+    expect(timeoutRes.status).toBe(201);
+    expect(await timeoutRes.json()).toMatchObject({
+      title: "Slow Page",
+      kind: "article",
+      ogImageUrl: null,
+    });
   });
 });

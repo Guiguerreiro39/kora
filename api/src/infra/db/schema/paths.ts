@@ -68,6 +68,7 @@ export const resource = pgTable("resource", {
   title: text().notNull(),
   url: text().notNull(),
   kind: text().notNull().default("article"),
+  ogImageUrl: text(),
 }, table => [
   index("resource_step_order_idx").on(table.stepId, table.orderIndex),
 ]);

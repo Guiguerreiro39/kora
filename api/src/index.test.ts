@@ -69,6 +69,7 @@ describe("api process lifecycle and drain order (src/index.ts)", () => {
       SHUTDOWN_TIMEOUT_MS: 5000,
     });
     const container = createContainer(env);
+    container.intakeRepository.recoverStaleGenerations = async () => [];
     const proc = createTestProcessTarget();
     const server = createFakeServer();
     const events: string[] = [];
@@ -144,6 +145,7 @@ describe("api process lifecycle and drain order (src/index.ts)", () => {
       SHUTDOWN_TIMEOUT_MS: 100,
     });
     const container = createContainer(env);
+    container.intakeRepository.recoverStaleGenerations = async () => [];
     const proc = createTestProcessTarget();
     const server = createFakeServer();
     server.close = vi.fn(() => {});

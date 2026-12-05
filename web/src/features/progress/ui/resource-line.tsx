@@ -1,4 +1,5 @@
 import type { ResourceView } from "@/shared/api/generated/models/resourceView";
+import { formatResourceKind } from "@/shared/lib/resource-kind";
 import { isSafeExternalUrl } from "@/shared/lib/url";
 
 export interface ResourceLineProps {
@@ -7,6 +8,7 @@ export interface ResourceLineProps {
 
 export function ResourceLine({ resource }: ResourceLineProps) {
   const safeHref = isSafeExternalUrl(resource.url) ? resource.url.trim() : null;
+  const kindLabel = formatResourceKind(resource.kind);
 
   return (
     <li className="border-rule border-t last:border-b">
@@ -20,7 +22,10 @@ export function ResourceLine({ resource }: ResourceLineProps) {
           <span className="text-ink decoration-rule-strong min-w-0 font-medium text-pretty underline-offset-[3px] group-hover:underline">
             {resource.title}
           </span>
-          <span className="text-pencil col-start-1 truncate text-sm">{resource.domain}</span>
+          <span className="text-pencil col-start-1 flex min-w-0 items-baseline gap-2 text-sm">
+            {kindLabel ? <span className="shrink-0">{kindLabel}</span> : null}
+            <span className="truncate">{resource.domain}</span>
+          </span>
           <svg
             aria-hidden="true"
             className="text-pencil group-hover:text-ink col-start-2 row-span-2 row-start-1 size-[14px] shrink-0 transition-[color,transform] duration-[var(--t-press)] ease-out group-hover:translate-x-[1px] group-hover:-translate-y-[1px] group-active:translate-x-0 group-active:translate-y-0 motion-reduce:transition-none motion-reduce:group-hover:translate-x-0 motion-reduce:group-hover:translate-y-0"
@@ -38,7 +43,10 @@ export function ResourceLine({ resource }: ResourceLineProps) {
       ) : (
         <div className="grid min-h-[var(--hit)] grid-cols-[1fr] grid-rows-[auto_auto] items-center py-2">
           <span className="text-ink min-w-0 font-medium">{resource.title}</span>
-          <span className="text-pencil text-sm">{resource.domain}</span>
+          <span className="text-pencil flex min-w-0 items-baseline gap-2 text-sm">
+            {kindLabel ? <span className="shrink-0">{kindLabel}</span> : null}
+            <span className="truncate">{resource.domain}</span>
+          </span>
         </div>
       )}
     </li>

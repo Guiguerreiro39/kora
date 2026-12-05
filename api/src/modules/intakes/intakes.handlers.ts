@@ -75,28 +75,21 @@ export function createIntakesHandlers({ intakeService, aiQuota }: IntakesHandler
         }
 
         let updatedIntake = await prepared.finalizeAssistantMessage(fullReply);
-        let verificationSummary: { checked: number; kept: number; dropped: number } | undefined;
 
         if (prepared.shouldGenerateDraft) {
           try {
-            const generated = await prepared.generateOrRefineDraft(c.req.raw.signal);
-            updatedIntake = generated.intake;
-            verificationSummary = generated.verificationSummary;
-            await stream.writeSSE({
-              event: "draft",
-              data: JSON.stringify({
-                draftPath: generated.draftPath,
-                verificationSummary,
-              }),
-            });
+            updatedIntake = await prepared.enqueueDraftGeneration();
           }
           catch (err) {
+            if (err instanceof AppError && err.code === "INTAKE_NOT_ACTIVE") {
+              throw err;
+            }
             const code = err instanceof AppError ? err.code : "DRAFT_GENERATION_FAILED";
             const message = err instanceof AppError
               ? err.message
               : prepared.shouldRefineDraft
-                ? "Could not revise Draft Path. Try again or use Regenerate draft."
-                : "Could not automatically generate Draft Path. Use Generate now to retry.";
+                ? "Could not revise Draft Path. Try again or use Regenerate."
+                : "Could not automatically generate Draft Path. Use Generate Draft Path to retry.";
             await stream.writeSSE({
               event: "error",
               data: JSON.stringify({
@@ -114,7 +107,6 @@ export function createIntakesHandlers({ intakeService, aiQuota }: IntakesHandler
           data: JSON.stringify({
             message: latestAssistantMessage,
             intake: updatedIntake,
-            ...(verificationSummary ? { verificationSummary } : {}),
           }),
         });
       }
@@ -140,13 +132,12 @@ export function createIntakesHandlers({ intakeService, aiQuota }: IntakesHandler
     const { intakeId } = c.req.valid("param");
     const rawBody = await c.req.text();
     const parsedBody = rawBody.trim().length > 0 ? c.req.valid("json") : {};
-    const result = await intakeService.generateDraftPath(
+    const accepted = await intakeService.generateDraftPath(
       user.id,
       intakeId,
       parsedBody?.instruction,
-      c.req.raw.signal,
     );
-    return c.json(result, 200);
+    return c.json(accepted, 202);
   };
 
   const discardIntake: AppRouteHandler<typeof discardIntakeRoute> = async (c) => {

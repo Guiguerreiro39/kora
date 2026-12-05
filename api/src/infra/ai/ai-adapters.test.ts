@@ -249,4 +249,79 @@ describe("aI adapters", () => {
     expect(reply).not.toMatch(/how many hours per week/i);
     expect(reply).toMatch(/resource styles/i);
   });
+
+  it("geminiAiAdapter mandates narrow Steps, Resource-linked Study Briefs, deep-linked URLs (with lab exemption), and forwards retryFeedback", async () => {
+    const validDraftJson = JSON.stringify({
+      title: "HTTP Caching",
+      description: "Master browser and CDN cache headers.",
+      chapters: [
+        {
+          title: "Cache-Control Directives",
+          description: "Understand max-age, stale-while-revalidate, and ETag validation.",
+          steps: [
+            {
+              title: "Configure Cache-Control for static vs dynamic assets",
+              studyBriefMarkdown: "Read the MDN Cache-Control directive guide to contrast `max-age` with `no-cache`, then inspect response headers on a sample endpoint and document the caching policy you would apply to versioned assets.",
+              xp: 50,
+              completionMode: "quiz",
+              resources: [{ title: "MDN Cache-Control", url: "https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Cache-Control", kind: "docs" }],
+            },
+          ],
+        },
+      ],
+    });
+
+    const capturedBodies: string[] = [];
+    const origFetch = globalThis.fetch;
+    try {
+      globalThis.fetch = (async (_input, init) => {
+        capturedBodies.push(typeof init?.body === "string" ? init.body : "");
+        return new Response(JSON.stringify({
+          candidates: [
+            {
+              content: {
+                role: "model",
+                parts: [{ text: validDraftJson }],
+              },
+              finishReason: "STOP",
+            },
+          ],
+          usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 50, totalTokenCount: 60 },
+        }), { status: 200, headers: { "content-type": "application/json" } });
+      }) as typeof fetch;
+
+      const adapter = createGeminiAiAdapter({ apiKey: "fake-key", model: "gemini-2.5-flash" });
+      await adapter.generateDraftPath({
+        topic: "HTTP Caching",
+        messages: [{ role: "user", content: "I know basic HTTP." }],
+        retryFeedback: "Step \"Configure Cache-Control\" had 0 valid Resources because https://developer.mozilla.org/ was rejected as a root-domain homepage.",
+      });
+
+      expect(capturedBodies).toHaveLength(1);
+      const requestPayload = capturedBodies[0]!;
+      expect(requestPayload).toMatch(/narrowly scoped|concrete/i);
+      expect(requestPayload).toMatch(/studyBriefMarkdown/i);
+      expect(requestPayload).toMatch(/homepage|landing page/i);
+      expect(requestPayload).toMatch(/lab/i);
+      expect(requestPayload).toContain("Step \\\"Configure Cache-Control\\\" had 0 valid Resources because https://developer.mozilla.org/ was rejected as a root-domain homepage.");
+    }
+    finally {
+      globalThis.fetch = origFetch;
+    }
+
+    const receivedFeedbacks: Array<string | undefined> = [];
+    const fakeAi = createFakeAiAdapter({
+      generateDraftPath: async (input) => {
+        receivedFeedbacks.push(input.retryFeedback);
+        return createFakeAiAdapter().generateDraftPath(input);
+      },
+    });
+    const draft = await fakeAi.generateDraftPath({
+      topic: "HTTP Caching",
+      messages: [{ role: "user", content: "Intermediate" }],
+      retryFeedback: "Replace dead URL in Step 1",
+    });
+    expect(receivedFeedbacks).toEqual(["Replace dead URL in Step 1"]);
+    expect(DraftPathSchema.parse(draft).chapters.length).toBeGreaterThanOrEqual(2);
+  });
 });

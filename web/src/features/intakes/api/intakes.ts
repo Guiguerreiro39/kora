@@ -1,4 +1,4 @@
-import { useQueryClient } from "@tanstack/react-query";
+import { type QueryClient, type UseQueryOptions, useQueryClient } from "@tanstack/react-query";
 import type { Schema } from "effect";
 import { defineContract, useEffectMutation, useEffectQuery } from "@/shared/api/contracts";
 import {
@@ -18,7 +18,7 @@ import {
   GetApiV1IntakesIntakeId200Response,
   PostApiV1Intakes201Response,
   PostApiV1IntakesIntakeIdDiscard200Response,
-  PostApiV1IntakesIntakeIdGenerate200Response,
+  PostApiV1IntakesIntakeIdGenerate202Response,
   PostApiV1IntakesIntakeIdStart201Response,
 } from "@/shared/api/generated/schemas";
 import { consumeSseStream } from "@/shared/api/sse";
@@ -32,10 +32,14 @@ export type IntakeSummaryData = Schema.Schema.Type<
 export type IntakeListData = Schema.Schema.Type<typeof GetApiV1Intakes200Response>;
 export type IntakeMessageData = IntakeData["messages"][number];
 export type GenerateDraftPathData = Schema.Schema.Type<
-  typeof PostApiV1IntakesIntakeIdGenerate200Response
+  typeof PostApiV1IntakesIntakeIdGenerate202Response
 >;
-export type DraftPathData = GenerateDraftPathData["draftPath"];
-export type UrlVerificationSummaryData = GenerateDraftPathData["verificationSummary"];
+export type DraftPathData = NonNullable<IntakeData["draftPath"]>;
+export interface UrlVerificationSummaryData {
+  checked: number;
+  kept: number;
+  dropped: number;
+}
 
 export const listIntakesContract = defineContract({
   operation: "GetApiV1Intakes",
@@ -58,7 +62,7 @@ export const createIntakeContract = defineContract({
 export const generateDraftPathContract = defineContract({
   operation: "PostApiV1IntakesIntakeIdGenerate",
   path: "/api/v1/intakes/{intakeId}/generate",
-  dataSchema: PostApiV1IntakesIntakeIdGenerate200Response,
+  dataSchema: PostApiV1IntakesIntakeIdGenerate202Response,
 });
 
 export const discardIntakeContract = defineContract({
@@ -73,13 +77,35 @@ export const startPathContract = defineContract({
   dataSchema: PostApiV1IntakesIntakeIdStart201Response,
 });
 
-export function useActiveIntakes(options: { enabled?: boolean } = {}) {
+export function isStartedDraftPath(intake: IntakeSummaryData): boolean {
+  return (
+    intake.status === "in_progress" &&
+    (intake.hasDraftPath ||
+      intake.generationStatus === "generating" ||
+      intake.generationStatus === "failed")
+  );
+}
+
+export function useActiveIntakes(
+  options: {
+    enabled?: boolean;
+    refetchInterval?: UseQueryOptions<
+      Awaited<ReturnType<typeof getApiV1Intakes>>,
+      unknown,
+      Awaited<ReturnType<typeof getApiV1Intakes>>,
+      ReturnType<typeof getGetApiV1IntakesQueryKey>
+    >["refetchInterval"];
+  } = {},
+) {
   const params = { status: "in_progress" as const };
   return useEffectQuery(
     {
       queryKey: getGetApiV1IntakesQueryKey(params),
       queryFn: ({ signal }) => getApiV1Intakes(params, { signal }),
       enabled: options.enabled ?? true,
+      ...(options.refetchInterval !== undefined
+        ? { refetchInterval: options.refetchInterval }
+        : {}),
     },
     listIntakesContract,
   );
@@ -87,7 +113,15 @@ export function useActiveIntakes(options: { enabled?: boolean } = {}) {
 
 export function useIntake(
   intakeId: string | null | undefined,
-  options: { enabled?: boolean } = {},
+  options: {
+    enabled?: boolean;
+    refetchInterval?: UseQueryOptions<
+      Awaited<ReturnType<typeof getApiV1IntakesIntakeId>>,
+      unknown,
+      Awaited<ReturnType<typeof getApiV1IntakesIntakeId>>,
+      ReturnType<typeof getGetApiV1IntakesIntakeIdQueryKey>
+    >["refetchInterval"];
+  } = {},
 ) {
   const resolvedId = intakeId ?? "";
   return useEffectQuery(
@@ -95,6 +129,9 @@ export function useIntake(
       queryKey: getGetApiV1IntakesIntakeIdQueryKey(resolvedId),
       queryFn: ({ signal }) => getApiV1IntakesIntakeId(resolvedId, { signal }),
       enabled: Boolean(intakeId) && (options.enabled ?? true),
+      ...(options.refetchInterval !== undefined
+        ? { refetchInterval: options.refetchInterval }
+        : {}),
     },
     getIntakeContract,
   );
@@ -145,10 +182,10 @@ export function useGenerateDraftPath() {
           input.intakeId,
           input.instruction ? { instruction: input.instruction } : {},
         ),
-      onSuccess: (result) => {
+      onSuccess: (updatedIntake) => {
         queryClient.setQueryData(
-          getGetApiV1IntakesIntakeIdQueryKey(result.intake.id),
-          result.intake,
+          getGetApiV1IntakesIntakeIdQueryKey(updatedIntake.id),
+          updatedIntake,
         );
         void queryClient.invalidateQueries({
           queryKey: getGetApiV1IntakesQueryKey({ status: "in_progress" }),
@@ -215,6 +252,7 @@ export interface StreamIntakeMessageCallbacks {
     verificationSummary?: UrlVerificationSummaryData;
   }) => void;
   onStreamError?: (error: { code: string; message: string; details?: unknown }) => void;
+  queryClient?: QueryClient;
   signal?: AbortSignal;
 }
 
@@ -296,6 +334,21 @@ export async function streamIntakeMessage(
         verificationSummary?: UrlVerificationSummaryData;
       };
       if (payload.intake) {
+        if (callbacks.queryClient) {
+          callbacks.queryClient.setQueryData(
+            getGetApiV1IntakesIntakeIdQueryKey(payload.intake.id),
+            payload.intake,
+          );
+          void callbacks.queryClient.invalidateQueries({
+            queryKey: getGetApiV1IntakesQueryKey({ status: "in_progress" }),
+          });
+          if (payload.intake.generationStatus === "generating") {
+            void callbacks.queryClient.invalidateQueries({
+              queryKey: getGetApiV1IntakesIntakeIdQueryKey(payload.intake.id),
+              refetchType: "none",
+            });
+          }
+        }
         callbacks.onDone?.({
           message: payload.message ?? null,
           intake: payload.intake,

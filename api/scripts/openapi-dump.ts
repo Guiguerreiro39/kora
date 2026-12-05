@@ -52,6 +52,12 @@ const stubIntakeRepository: IntakeRepository = {
     throw new Error("Not implemented");
   },
   saveDraftPath: async () => null,
+  startGeneration: async () => null,
+  updateGenerationAttempt: async () => {},
+  completeGeneration: async () => null,
+  failGeneration: async () => null,
+  countActiveGenerations: async () => 0,
+  recoverStaleGenerations: async () => [],
   discard: async () => null,
   startPathTransaction: async () => {
     throw new Error("Not implemented");

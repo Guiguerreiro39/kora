@@ -1,6 +1,7 @@
 import * as React from "react";
 import type { DraftPathData, UrlVerificationSummaryData } from "@/features/intakes/api/intakes";
 import { IntakeSpinner } from "@/features/intakes/ui/intake-loaders";
+import { formatResourceKind } from "@/shared/lib/resource-kind";
 import { isSafeExternalUrl } from "@/shared/lib/url";
 import { cn } from "@/shared/lib/utils";
 import { DisclosurePanel } from "@/shared/ui/disclosure";
@@ -271,6 +272,7 @@ export function DraftPathPreview({
                                     const safeHref = isSafeExternalUrl(resource.url)
                                       ? resource.url.trim()
                                       : null;
+                                    const kindLabel = formatResourceKind(resource.kind);
                                     return (
                                       <li key={resource.url}>
                                         {safeHref ? (
@@ -284,8 +286,13 @@ export function DraftPathPreview({
                                               <span className="text-ink block truncate text-sm font-medium">
                                                 {resource.title}
                                               </span>
-                                              <span className="text-pencil block truncate text-xs">
-                                                {extractHostDomain(safeHref)}
+                                              <span className="text-pencil flex min-w-0 items-baseline gap-2 text-xs">
+                                                {kindLabel ? (
+                                                  <span className="shrink-0">{kindLabel}</span>
+                                                ) : null}
+                                                <span className="truncate">
+                                                  {extractHostDomain(safeHref)}
+                                                </span>
                                               </span>
                                             </span>
                                             <span className="sr-only"> (opens in a new tab)</span>

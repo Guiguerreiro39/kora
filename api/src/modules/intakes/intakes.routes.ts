@@ -6,7 +6,6 @@ import {
   AiQuotaOverviewSchema,
   CreateIntakeBodySchema,
   GenerateDraftPathBodySchema,
-  GenerateDraftPathResponseSchema,
   IntakeIdParamsSchema,
   IntakeListViewSchema,
   IntakeViewSchema,
@@ -149,11 +148,11 @@ export const generateDraftPathRoute = createRoute({
     },
   },
   responses: {
-    200: {
-      description: "Validated, Search-grounded Draft Path with verified Resource URLs",
+    202: {
+      description: "Draft Path generation enqueued in the background",
       content: {
         "application/json": {
-          schema: GenerateDraftPathResponseSchema,
+          schema: IntakeViewSchema,
         },
       },
     },
