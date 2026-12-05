@@ -30,8 +30,16 @@ describe("Chapter Summaries on Path view", () => {
 
     const toggle = within(ch1Section).getByRole("button", { name: /Chapter Summary/i });
     expect(toggle).toHaveAttribute("aria-expanded", "false");
+    const panelId = toggle.getAttribute("aria-controls");
+    expect(panelId).toBeTruthy();
+    const panel = document.getElementById(panelId as string);
+    expect(panel).toHaveAttribute("data-state", "closed");
+    expect(panel).toHaveAttribute("aria-hidden", "true");
+
     await view.user.click(toggle);
     expect(toggle).toHaveAttribute("aria-expanded", "true");
+    expect(panel).toHaveAttribute("data-state", "open");
+    expect(panel).toHaveAttribute("aria-hidden", "false");
 
     // GET checks cache first; no POST until Learner triggers generation
     const generateBtn = await within(ch1Section).findByRole("button", {
@@ -118,8 +126,10 @@ describe("Chapter Summaries on Path view", () => {
       "section",
     ) as HTMLElement;
 
-    // Uncached 100%-complete Chapter invites generating a Chapter Summary
-    expect(within(ch1Section).getByText(/Chapter complete/i)).toBeInTheDocument();
+    // Uncached 100%-complete Chapter invites generating a Chapter Summary without a side-tab stripe
+    const calloutText = within(ch1Section).getByText(/Chapter complete/i);
+    expect(calloutText).toBeInTheDocument();
+    expect(calloutText.parentElement?.className).not.toMatch(/\bborder-l-2\b/);
     const calloutGenerateBtn = within(ch1Section).getByRole("button", {
       name: "Generate Chapter Summary",
     });

@@ -1,4 +1,4 @@
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import { HttpResponse, http } from "msw";
 import { describe, expect, it } from "vitest";
 import { installFakeProgressServer } from "@/test/fake-progress-server";
@@ -47,9 +47,9 @@ describe("Badges page", () => {
     );
   });
 
-  it("with none earned shows No Badges yet and still lists all Locked Badges", async () => {
+  it("with none earned shows No Badges yet with a direct Open Step 1 CTA and still lists all Locked Badges", async () => {
     installFakeProgressServer([emptyProgressFixture]);
-    await renderBadges();
+    const view = await renderBadges();
 
     expect(await screen.findByText("No Badges yet")).toBeInTheDocument();
     expect(screen.getByText("0 of 4 earned in Application Security.")).toBeInTheDocument();
@@ -59,6 +59,18 @@ describe("Badges page", () => {
     expect(screen.getAllByRole("img", { name: "Locked" })).toHaveLength(4);
     const tabsNav = screen.getByRole("navigation", { name: "Path views" });
     expect(within(tabsNav).getByRole("link", { name: /badges/i })).toHaveTextContent("0/4");
+
+    const openStep1 = screen.getByRole("link", { name: "Open Step 1" });
+    expect(openStep1).toHaveAttribute(
+      "href",
+      `/paths/${progressFixture.path.id}/steps/apprentice-sql-injection`,
+    );
+    await view.user.click(openStep1);
+    await waitFor(() => {
+      expect(view.router.state.location.pathname).toBe(
+        `/paths/${progressFixture.path.id}/steps/apprentice-sql-injection`,
+      );
+    });
   });
 
   it("offers a Reload when the Path request fails", async () => {
@@ -70,5 +82,38 @@ describe("Badges page", () => {
     await renderBadges();
 
     expect(await screen.findByRole("button", { name: "Reload" })).toBeInTheDocument();
+  });
+
+  it("shows a layout-matched static skeleton on Badges only after 300ms while loading", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    server.use(
+      ...PATH_DETAIL_URLS.map((url) =>
+        http.get(url, async () => {
+          await gate;
+          return HttpResponse.json(progressFixture);
+        }),
+      ),
+    );
+
+    await renderBadges();
+
+    expect(screen.queryByText("Loading Badges")).not.toBeInTheDocument();
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    expect(screen.queryByText("Loading Badges")).not.toBeInTheDocument();
+
+    await waitFor(
+      () => {
+        expect(screen.getByText("Loading Badges")).toBeInTheDocument();
+      },
+      { timeout: 200 },
+    );
+    expect(document.querySelector("[aria-busy='true']")).not.toBeNull();
+
+    release();
+    expect(await screen.findByRole("heading", { level: 1, name: "Badges" })).toBeInTheDocument();
+    expect(screen.queryByText("Loading Badges")).not.toBeInTheDocument();
   });
 });

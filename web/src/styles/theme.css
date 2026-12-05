@@ -402,6 +402,10 @@
   min-height: 0;
 }
 
+.content-reveal {
+  animation: hud-fade 150ms var(--ease-out) both;
+}
+
 .overlay-backdrop[data-state="open"] {
   animation: overlay-fade-in var(--t-ui) var(--ease-out) both;
 }
@@ -449,6 +453,10 @@
 
   .disclosure-panel {
     transition: none;
+  }
+
+  .content-reveal {
+    animation: none;
   }
 
   .overlay-backdrop[data-state="open"],
