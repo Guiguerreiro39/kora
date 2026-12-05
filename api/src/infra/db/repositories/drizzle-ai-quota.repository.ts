@@ -6,7 +6,7 @@ import type {
 } from "@/core/ports/ai-quota.port";
 import type { AiOperation } from "@/core/ports/ai.port";
 import type { AppDatabase } from "@/infra/db/client";
-import { and, asc, eq, gte } from "drizzle-orm";
+import { and, asc, eq, gte, sql } from "drizzle-orm";
 
 import { aiUsageEvent as aiUsageEventTable } from "@/infra/db/schema";
 
@@ -49,31 +49,30 @@ export function createDrizzleAiQuotaRepository(db: AppDatabase): AiQuotaReposito
 
     async tryReserveEvent(input: ReserveAiUsageEventInput): Promise<string | null> {
       const eventId = crypto.randomUUID();
-      const createdAtMs = (input.createdAt ?? new Date()).getTime();
-      const sinceMs = input.since.getTime();
+      const createdAtIso = (input.createdAt ?? new Date()).toISOString();
+      const sinceIso = input.since.toISOString();
+      const lockKey = `${input.learnerId}:${input.operation}`;
 
-      const result = await db.$client.execute({
-        sql: `INSERT INTO ai_usage_event (id, learner_id, operation, created_at)
-SELECT ?, ?, ?, ?
-WHERE (
-  SELECT COUNT(*)
-  FROM ai_usage_event
-  WHERE learner_id = ? AND operation = ? AND created_at >= ?
-) < ?
-RETURNING id`,
-        args: [
-          eventId,
-          input.learnerId,
-          input.operation,
-          createdAtMs,
-          input.learnerId,
-          input.operation,
-          sinceMs,
-          input.limit,
-        ],
+      return db.transaction(async (tx) => {
+        await tx.execute(
+          sql`SELECT pg_advisory_xact_lock(hashtextextended(${lockKey}::text, 0))`,
+        );
+
+        const result = await tx.execute<{ id: string }>(sql`
+          INSERT INTO ai_usage_event (id, learner_id, operation, created_at)
+          SELECT ${eventId}::text, ${input.learnerId}::text, ${input.operation}::text, ${createdAtIso}::timestamptz
+          WHERE (
+            SELECT COUNT(*)
+            FROM ai_usage_event
+            WHERE learner_id = ${input.learnerId}::text
+              AND operation = ${input.operation}::text
+              AND created_at >= ${sinceIso}::timestamptz
+          ) < ${input.limit}::integer
+          RETURNING id
+        `);
+
+        return result.rows.length > 0 ? eventId : null;
       });
-
-      return result.rows.length > 0 ? eventId : null;
     },
 
     async deleteEvent(eventId: string): Promise<void> {

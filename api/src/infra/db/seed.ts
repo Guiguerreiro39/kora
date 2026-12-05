@@ -33,10 +33,13 @@ const KNOWN_CLI_ERROR_MESSAGES = new Set([
   MISSING_CREDENTIALS_MESSAGE,
 ]);
 
-export function requireLearnerCredentials(
+export function resolveOptionalLearnerCredentials(
   env: Pick<Env, "LEARNER_EMAIL" | "SEED_LEARNER_EMAIL" | "LEARNER_PASSWORD">,
-): { email: string; password: string } {
+): { email: string; password: string } | null {
   const email = env.SEED_LEARNER_EMAIL ?? env.LEARNER_EMAIL;
+  if (!email && !env.LEARNER_PASSWORD) {
+    return null;
+  }
   if (!email || !env.LEARNER_PASSWORD) {
     throw new Error(MISSING_CREDENTIALS_MESSAGE);
   }
@@ -44,6 +47,16 @@ export function requireLearnerCredentials(
     email,
     password: env.LEARNER_PASSWORD,
   };
+}
+
+export function requireLearnerCredentials(
+  env: Pick<Env, "LEARNER_EMAIL" | "SEED_LEARNER_EMAIL" | "LEARNER_PASSWORD">,
+): { email: string; password: string } {
+  const credentials = resolveOptionalLearnerCredentials(env);
+  if (!credentials) {
+    throw new Error(MISSING_CREDENTIALS_MESSAGE);
+  }
+  return credentials;
 }
 
 async function ensureFoundingAppSecPath(
@@ -115,18 +128,27 @@ function isDirectCliInvocation(): boolean {
 if (isDirectCliInvocation()) {
   const env = loadEnv();
   const logger = createLogger(env);
+  const ifConfigured = process.argv.includes("--if-configured");
   let closeDb: (() => Promise<void>) | undefined;
 
   try {
-    const credentials = requireLearnerCredentials(env);
-    const { db, close } = createDb(env);
-    closeDb = close;
-    const auth = createBetterAuth(env, db, { allowSignUp: true, bypassInviteCode: true });
-    const result = await seedLearner({ db, auth, ...credentials });
-    logger.info(
-      { email: result.email, appSecPathStatus: result.appSecPathStatus },
-      result.status === "created" ? "Learner created" : "Learner already exists, skipped",
-    );
+    const credentials = ifConfigured
+      ? resolveOptionalLearnerCredentials(env)
+      : requireLearnerCredentials(env);
+
+    if (!credentials) {
+      logger.info("No Learner credentials configured, skipping seed");
+    }
+    else {
+      const { db, close } = createDb(env);
+      closeDb = close;
+      const auth = createBetterAuth(env, db, { allowSignUp: true, bypassInviteCode: true });
+      const result = await seedLearner({ db, auth, ...credentials });
+      logger.info(
+        { email: result.email, appSecPathStatus: result.appSecPathStatus },
+        result.status === "created" ? "Learner created" : "Learner already exists, skipped",
+      );
+    }
   }
   catch (err) {
     if (err instanceof Error && KNOWN_CLI_ERROR_MESSAGES.has(err.message)) {

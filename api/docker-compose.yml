@@ -1,23 +1,42 @@
 x-app-env: &app-env
   NODE_ENV: production
   PORT: "9999"
-  DATABASE_URL: file:/data/app.db
+  DATABASE_URL: ${DATABASE_URL:-postgresql://kora:kora@postgres:5432/kora}
   # Dev-only defaults for local Compose; override BETTER_AUTH_SECRET and BETTER_AUTH_URL outside local dev.
   BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:-dev-only-compose-secret-change-in-production-32c}
   BETTER_AUTH_URL: ${BETTER_AUTH_URL:-http://localhost:9999}
 
 services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-kora}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-kora}
+      POSTGRES_DB: ${POSTGRES_DB:-kora}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: [CMD-SHELL, 'pg_isready -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 5s
+
   migrate:
-    image: security-path-api:local
+    image: security-path-api-migrate:local
     build: .
-    command: [sh, -c, "node dist/src/infra/db/migrate.js && node dist/src/infra/db/seed.js"]
+    command: [sh, -c, "node dist/src/infra/db/migrate.js && node dist/src/infra/db/seed.js --if-configured"]
     restart: no
     environment:
       <<: *app-env
       LEARNER_EMAIL: ${LEARNER_EMAIL:-}
+      SEED_LEARNER_EMAIL: ${SEED_LEARNER_EMAIL:-}
       LEARNER_PASSWORD: ${LEARNER_PASSWORD:-}
-    volumes:
-      - db_data:/data
+    depends_on:
+      postgres:
+        condition: service_healthy
 
   api:
     image: security-path-api:local
@@ -26,9 +45,9 @@ services:
       - "9999:9999"
     environment:
       <<: *app-env
-    volumes:
-      - db_data:/data
     depends_on:
+      postgres:
+        condition: service_healthy
       migrate:
         condition: service_completed_successfully
     stop_grace_period: 15s
@@ -40,4 +59,4 @@ services:
       start_period: 5s
 
 volumes:
-  db_data:
+  pg_data:

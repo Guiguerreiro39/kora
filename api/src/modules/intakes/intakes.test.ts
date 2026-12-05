@@ -1,7 +1,4 @@
 import { EventEmitter } from "node:events";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import path from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { createAiQuotaService, getQuotaConfigFromEnv } from "@/core/ai-quota";
@@ -1302,8 +1299,7 @@ describe("intakes and AI Quotas API", () => {
   });
 
   it("prevents concurrent start requests from creating duplicate Paths for a single Intake", async () => {
-    const tmpDir = mkdtempSync(path.join(tmpdir(), "kora-start-race-"));
-    const t = await createTestApp({ DATABASE_URL: `file:${path.join(tmpDir, "race.db")}` });
+    const t = await createTestApp();
     try {
       const alice = await t.seedUser({ email: "start-race@example.com" });
       const intakeService = createIntakeService({
@@ -1344,7 +1340,6 @@ describe("intakes and AI Quotas API", () => {
     }
     finally {
       await t.cleanup();
-      rmSync(tmpDir, { recursive: true, force: true });
     }
   });
 
@@ -1997,43 +1992,40 @@ describe("intakes and AI Quotas API", () => {
       await t.cleanup();
     }
 
-    // 2. Startup recovery & Container.close() drain on a file-backed DB
-    const tmpDir = mkdtempSync(path.join(tmpdir(), "kora-startup-drain-"));
-    const dbUrl = `file:${path.join(tmpDir, "recovery.db")}`;
+    // 2. Container.close() drain & startup recovery on :memory: PGlite
+    let signalAbortedOnClose = false;
+    const env = parseEnv({
+      NODE_ENV: "test",
+      DATABASE_URL: ":memory:",
+      LOG_LEVEL: "silent",
+      PORT: 0,
+    });
+
+    const container1 = createContainer(env);
+    await migrateDatabase(container1.db);
+    container1.ai = {
+      ...createFakeAiAdapter(),
+      async generateDraftPath(input) {
+        return new Promise((_resolve, reject) => {
+          input.signal?.addEventListener("abort", () => {
+            signalAbortedOnClose = true;
+            reject(input.signal?.reason ?? new DOMException("Aborted", "AbortError"));
+          }, { once: true });
+        });
+      },
+    };
+
+    const runtime1 = await startApiRuntime({
+      env,
+      container: container1,
+      processTarget: new EventEmitter() as unknown as Parameters<typeof startApiRuntime>[0]["processTarget"],
+      serveFn: () => ({
+        close: cb => cb?.(),
+        on: () => {},
+      }),
+    });
+
     try {
-      let signalAbortedOnClose = false;
-      const env = parseEnv({
-        NODE_ENV: "test",
-        DATABASE_URL: dbUrl,
-        LOG_LEVEL: "silent",
-        PORT: 0,
-      });
-
-      const container1 = createContainer(env);
-      await migrateDatabase(container1.db);
-      container1.ai = {
-        ...createFakeAiAdapter(),
-        async generateDraftPath(input) {
-          return new Promise((_resolve, reject) => {
-            input.signal?.addEventListener("abort", () => {
-              signalAbortedOnClose = true;
-              reject(input.signal?.reason ?? new DOMException("Aborted", "AbortError"));
-            }, { once: true });
-          });
-        },
-      };
-
-      const runtime1 = await startApiRuntime({
-        env,
-        container: container1,
-        processTarget: new EventEmitter() as unknown as Parameters<typeof startApiRuntime>[0]["processTarget"],
-        serveFn: () => ({
-          close: cb => cb?.(),
-          on: () => {},
-        }),
-      });
-
-      // Seed user + create intake + leave an orphaned generating row in DB after draining
       const { createBetterAuth } = await import("@/infra/auth");
       const seedAuth = createBetterAuth(env, container1.db, { allowSignUp: true, bypassInviteCode: true });
       const signUp = await seedAuth.api.signUpEmail({
@@ -2057,31 +2049,48 @@ describe("intakes and AI Quotas API", () => {
       runtime1.lifecycle.dispose();
       expect(signalAbortedOnClose).toBe(true);
       expect(container1.intakeGenerationRegistry.size()).toBe(0);
+    }
+    finally {
+      await runtime1.close();
+      runtime1.lifecycle.dispose();
+    }
 
-      // Simulate an ungraceful crash leaving generation_status = 'generating' in DB
-      const containerSeedCrash = createContainer(env);
-      await containerSeedCrash.intakeRepository.startGeneration({
-        learnerId: signUp.response.user.id,
-        intakeId: created.id,
-        startedAt: new Date(),
-        maxConcurrentForLearner: 2,
-      });
-      await containerSeedCrash.close();
+    // Simulate an ungraceful crash leaving generation_status = 'generating' in DB before startup
+    const container2 = createContainer(env);
+    await migrateDatabase(container2.db);
+    const { createBetterAuth } = await import("@/infra/auth");
+    const seedAuth2 = createBetterAuth(env, container2.db, { allowSignUp: true, bypassInviteCode: true });
+    const signUp2 = await seedAuth2.api.signUpEmail({
+      body: { email: "startup-recover-orphan@example.com", password: "Password123!", name: "Alice" },
+      returnHeaders: true,
+    });
+    const cookie2 = signUp2.headers.getSetCookie().map(c => c.split(";")[0]).filter(Boolean).join("; ");
+    const created2 = await container2.intakeRepository.create({
+      learnerId: signUp2.response.user.id,
+      topic: "Startup Recovery",
+      initialAssistantMessage: "Tell me what you want to learn.",
+    });
+    const crashed = await container2.intakeRepository.startGeneration({
+      learnerId: signUp2.response.user.id,
+      intakeId: created2.id,
+      startedAt: new Date(),
+      maxConcurrentForLearner: 2,
+    });
+    expect(crashed?.generationStatus).toBe("generating");
 
-      // Starting runtime2 recovers orphaned 'generating' row to 'failed' on startup
-      const container2 = createContainer(env);
-      const runtime2 = await startApiRuntime({
-        env,
-        container: container2,
-        processTarget: new EventEmitter() as unknown as Parameters<typeof startApiRuntime>[0]["processTarget"],
-        serveFn: () => ({
-          close: cb => cb?.(),
-          on: () => {},
-        }),
-      });
+    const runtime2 = await startApiRuntime({
+      env,
+      container: container2,
+      processTarget: new EventEmitter() as unknown as Parameters<typeof startApiRuntime>[0]["processTarget"],
+      serveFn: () => ({
+        close: cb => cb?.(),
+        on: () => {},
+      }),
+    });
 
-      const recoveredRes = await runtime2.app.request(`/api/v1/intakes/${created.id}`, {
-        headers: { cookie },
+    try {
+      const recoveredRes = await runtime2.app.request(`/api/v1/intakes/${created2.id}`, {
+        headers: { cookie: cookie2 },
       });
       expect(recoveredRes.status).toBe(200);
       const recoveredBody = await recoveredRes.json() as {
@@ -2090,12 +2099,10 @@ describe("intakes and AI Quotas API", () => {
       };
       expect(recoveredBody.generationStatus).toBe("failed");
       expect(recoveredBody.generationError).toMatch(/interrupted|restart|retry/i);
-
-      await runtime2.close();
-      runtime2.lifecycle.dispose();
     }
     finally {
-      rmSync(tmpDir, { recursive: true, force: true });
+      await runtime2.close();
+      runtime2.lifecycle.dispose();
     }
   });
 

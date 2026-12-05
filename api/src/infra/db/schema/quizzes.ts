@@ -1,11 +1,11 @@
-import { relations, sql } from "drizzle-orm";
-import { index, integer, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
+import { relations } from "drizzle-orm";
+import { boolean, index, integer, pgTable, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
 
 import { uuidPk } from "../helpers";
 import { user } from "./auth";
 import { step } from "./paths";
 
-export const stepQuiz = sqliteTable("step_quiz", {
+export const stepQuiz = pgTable("step_quiz", {
   id: uuidPk(),
   stepId: text()
     .notNull()
@@ -15,9 +15,9 @@ export const stepQuiz = sqliteTable("step_quiz", {
     .references(() => user.id, { onDelete: "cascade" }),
   version: integer().notNull(),
   questionsJson: text().notNull(),
-  createdAt: integer({ mode: "timestamp_ms" })
+  createdAt: timestamp({ withTimezone: true, mode: "date" })
     .notNull()
-    .default(sql`(CAST(unixepoch('subsecond') * 1000 AS INTEGER))`),
+    .defaultNow(),
 }, table => [
   uniqueIndex("step_quiz_learner_step_version_uidx").on(
     table.learnerId,
@@ -27,7 +27,7 @@ export const stepQuiz = sqliteTable("step_quiz", {
   index("step_quiz_learner_step_idx").on(table.learnerId, table.stepId),
 ]);
 
-export const quizAttempt = sqliteTable("quiz_attempt", {
+export const quizAttempt = pgTable("quiz_attempt", {
   id: uuidPk(),
   quizId: text()
     .notNull()
@@ -40,10 +40,10 @@ export const quizAttempt = sqliteTable("quiz_attempt", {
     .references(() => user.id, { onDelete: "cascade" }),
   answersJson: text().notNull(),
   scorePercent: integer().notNull(),
-  passed: integer({ mode: "boolean" }).notNull(),
-  createdAt: integer({ mode: "timestamp_ms" })
+  passed: boolean().notNull(),
+  createdAt: timestamp({ withTimezone: true, mode: "date" })
     .notNull()
-    .default(sql`(CAST(unixepoch('subsecond') * 1000 AS INTEGER))`),
+    .defaultNow(),
 }, table => [
   index("quiz_attempt_learner_step_created_idx").on(
     table.learnerId,

@@ -1,5 +1,5 @@
 import { relations, sql } from "drizzle-orm";
-import { index, integer, primaryKey, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
+import { index, integer, pgTable, primaryKey, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
 
 import { timestamps, uuidPk } from "../helpers";
 import { user } from "./auth";
@@ -14,7 +14,7 @@ export type StepCompletionMode = (typeof STEP_COMPLETION_MODES)[number];
 export const COMPLETION_METHODS = ["quiz", "manual", "override"] as const;
 export type CompletionMethod = (typeof COMPLETION_METHODS)[number];
 
-export const path = sqliteTable("path", {
+export const path = pgTable("path", {
   id: uuidPk(),
   learnerId: text()
     .notNull()
@@ -31,7 +31,7 @@ export const path = sqliteTable("path", {
   uniqueIndex("path_intake_id_unique_idx").on(table.intakeId).where(sql`${table.intakeId} is not null`),
 ]);
 
-export const chapter = sqliteTable("chapter", {
+export const chapter = pgTable("chapter", {
   id: uuidPk(),
   pathId: text()
     .notNull()
@@ -40,12 +40,12 @@ export const chapter = sqliteTable("chapter", {
   title: text().notNull(),
   description: text().notNull().default(""),
   summaryMarkdown: text(),
-  summaryGeneratedAt: integer({ mode: "timestamp_ms" }),
+  summaryGeneratedAt: timestamp({ withTimezone: true, mode: "date" }),
 }, table => [
   index("chapter_path_order_idx").on(table.pathId, table.orderIndex),
 ]);
 
-export const step = sqliteTable("step", {
+export const step = pgTable("step", {
   id: uuidPk(),
   chapterId: text()
     .notNull()
@@ -59,7 +59,7 @@ export const step = sqliteTable("step", {
   index("step_chapter_order_idx").on(table.chapterId, table.orderIndex),
 ]);
 
-export const resource = sqliteTable("resource", {
+export const resource = pgTable("resource", {
   id: uuidPk(),
   stepId: text()
     .notNull()
@@ -73,7 +73,7 @@ export const resource = sqliteTable("resource", {
   index("resource_step_order_idx").on(table.stepId, table.orderIndex),
 ]);
 
-export const completion = sqliteTable("completion", {
+export const completion = pgTable("completion", {
   learnerId: text()
     .notNull()
     .references(() => user.id, { onDelete: "cascade" }),
@@ -81,7 +81,7 @@ export const completion = sqliteTable("completion", {
     .notNull()
     .references(() => step.id, { onDelete: "cascade" }),
   method: text({ enum: COMPLETION_METHODS }).notNull().default("manual"),
-  completedAt: integer({ mode: "timestamp_ms" }).notNull(),
+  completedAt: timestamp({ withTimezone: true, mode: "date" }).notNull(),
 }, table => [
   primaryKey({ columns: [table.learnerId, table.stepId] }),
   index("completion_learner_id_idx").on(table.learnerId),

@@ -14,20 +14,21 @@ pnpm install
 
 ## Local development modes
 
-### 1. Host only (zero external services)
+### 1. Host API + Docker PostgreSQL 17
 
-`createContainer` wires libSQL/Drizzle (`file:dev.db`), Better Auth, Pino logging, and `MemoryRateLimiterAdapter`.
+`createContainer` wires `pg` (`drizzle-orm/node-postgres`) against PostgreSQL 17 (`postgres://` / `postgresql://`), Better Auth, Pino logging, and `MemoryRateLimiterAdapter`.
 
 ```sh
 cp .env.example .env
+docker compose up -d postgres
 pnpm db:migrate
-pnpm db:seed   # seeds the single Learner from LEARNER_EMAIL/LEARNER_PASSWORD (idempotent)
+pnpm db:seed   # seeds the founding Learner from LEARNER_EMAIL (or SEED_LEARNER_EMAIL) + LEARNER_PASSWORD (idempotent)
 pnpm dev
 ```
 
 ### 2. Full Docker Compose stack
 
-Run one-shot `migrate` and `api` (`:9999`) in containers:
+Run `postgres` (`postgres:17-alpine`), one-shot `migrate` (`migrate.js && seed.js --if-configured`), and `api` (`:9999`) in containers:
 
 ```sh
 docker compose up --build -d --wait
@@ -35,23 +36,14 @@ docker compose up --build -d --wait
 
 Stop services with `docker compose down` (add `-v` to wipe volumes).
 
-## Drizzle workflow and PostgreSQL cutover
+## Drizzle and PostgreSQL 17 workflow
 
-Schema files live in `src/infra/db/schema/` and SQL migrations live in `src/infra/db/migrations/`.
+Per [ADR-0003](./adr/0003-database-portability-and-migrations.md) and [root ADR-0005](../../docs/adr/0005-coolify-docker-compose-and-postgres.md), `src/modules/` has zero Drizzle imports while `src/infra/db/` uses PostgreSQL 17 (`pg` / `drizzle-orm/node-postgres` for runtime and `@electric-sql/pglite` / `drizzle-orm/pglite` for `:memory:` unit tests). Schema files live in `src/infra/db/schema/` and SQL migrations live in `src/infra/db/migrations/`.
 
-1. Edit or add tables in `src/infra/db/schema/` using `uuidPk()` and `timestamps()` from `src/infra/db/helpers.ts`.
+1. Edit or add tables in `src/infra/db/schema/` using `uuidPk()` and `timestamps()` from `src/infra/db/helpers.ts` (`pgTable`, `timestamptz`, native `boolean`, `text({ enum })`).
 2. Generate committed SQL migrations: `pnpm db:generate`.
 3. Apply migrations to `DATABASE_URL`: `pnpm db:migrate`.
-4. Seed the single Learner from `LEARNER_EMAIL` and `LEARNER_PASSWORD`: `pnpm db:seed`. The script is idempotent (skips if the Learner already exists) and fails fast when either variable is unset.
-
-### PostgreSQL cutover path
-
-Per [ADR-0003](./adr/0003-database-portability-and-migrations.md), `src/modules/` has zero Drizzle imports so switching from SQLite/libSQL to PostgreSQL stays isolated to `src/infra/`:
-
-1. Replace `@libsql/client` with a PostgreSQL driver (`pg` or `postgres`) and update `src/infra/db/client.ts`, `src/infra/db/migrate.ts`, and `drizzle.config.ts` (`dialect: "postgresql"`).
-2. Convert `src/infra/db/helpers.ts` and `src/infra/db/schema/*.ts` from `sqliteTable` to `pgTable` (`uuid` / `text`, `timestamp({ withTimezone: true, mode: "date" })`, and `boolean`), keeping `casing: "snake_case"` and `.returning({ id })`.
-3. Update `drizzleAdapter(db, { provider: "pg", schema })` in `src/infra/auth/index.ts`.
-4. Reset `src/infra/db/migrations/` and run `pnpm db:generate` to emit a clean PostgreSQL baseline (`normalizeDbError` in `src/infra/db/errors.ts` already maps PostgreSQL codes `23505`, `23503`, `23502`, and `23514`).
+4. Seed the founding Learner from `LEARNER_EMAIL` (or `SEED_LEARNER_EMAIL`) and `LEARNER_PASSWORD`: `pnpm db:seed`. The script is idempotent (skips if the Learner already exists), supports `--if-configured` in Compose init containers, and fails fast when invoked without `--if-configured` and either variable is unset.
 
 ## New Feature Module checklist
 
@@ -71,7 +63,7 @@ Follow the vertical-slice layout when adding `src/modules/<feature>/`:
 
 | Command              | Scope                                    | Notes                                                                                                                     |
 | -------------------- | ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| `pnpm test`          | Unit project (`src/**/*.test.ts`)        | Runs in parallel (`fileParallelism: true`) with isolated `:memory:` libSQL + `migrateDatabase` and zero external services |
+| `pnpm test`          | Unit project (`src/**/*.test.ts`)        | Runs in parallel (`fileParallelism: true`) with isolated `:memory:` PGlite + `migrateDatabase` and zero external services |
 | `pnpm test:watch`    | Unit project in watch mode               | Re-runs unit specs on edit                                                                                                |
 | `pnpm test:coverage` | Unit project with V8 coverage            | Writes `text` and `lcov` reports                                                                                          |
 | `pnpm typecheck`     | TypeScript check (`tsc --noEmit`)        | Verifies strict types including `AppType` RPC inference                                                                   |
@@ -80,40 +72,41 @@ Follow the vertical-slice layout when adding `src/modules/<feature>/`:
 
 Key testing utilities and patterns ([ADR-0011](./adr/0011-testing-strategy-and-contract-suites.md)):
 
-- **`createTestApp(overrides?)` (`tests/helpers/test-app.ts`).** Builds the real `createApp(container)` over `:memory:` libSQL and returns `{ app, client, container, env, seedUser, cleanup }`. `seedUser` signs up a Learner through a server-side `allowSignUp: true` Better Auth instance and returns its session cookie.
+- **`createTestApp(overrides?)` (`tests/helpers/test-app.ts`).** Builds the real `createApp(container)` over `:memory:` PGlite and returns `{ app, client, container, env, seedUser, cleanup }`. `seedUser` signs up a Learner through a server-side `allowSignUp: true` Better Auth instance and returns its session cookie.
 - **`Contract Suite`s (`tests/contracts/`).** `defineRateLimiterContract` verifies `RateLimiterPort` adapters in `pnpm test`.
 - **Migration drift check.** CI runs `pnpm db:generate` and asserts `git diff --exit-code src/infra/db/migrations` and no untracked migration files.
 
 ## Environment variable reference
 
-All 17 environment variables validated by `EnvSchema` in [src/env.ts](../src/env.ts):
+All 28 environment variables validated by `EnvSchema` in [src/env.ts](../src/env.ts):
 
 ### Core and HTTP
 
 | Variable       | Type / values                                                | Default                                                   | Notes                                                    |
 | -------------- | ------------------------------------------------------------ | --------------------------------------------------------- | -------------------------------------------------------- |
 | `NODE_ENV`     | `development \| test \| production`                          | `development`                                             | Enables strict production checks when `production`       |
-| `APP_NAME`     | Non-empty string                                             | `Security Path`                                           | Exposed on `GET /`, `/doc`, and Scalar `/reference`      |
+| `APP_NAME`     | Non-empty string                                             | `Kora`                                                    | Exposed on `GET /`, `/doc`, and Scalar `/reference`      |
 | `PORT`         | Integer `0..65535`                                           | `9999`                                                    | API HTTP listening port                                  |
 | `LOG_LEVEL`    | `fatal \| error \| warn \| info \| debug \| trace \| silent` | `debug` (`dev`), `silent` (`test`), `info` (`prod`)       | Pino log threshold                                       |
 | `CORS_ORIGINS` | Comma-separated `http(s)://` origins or `string[]`           | `["http://localhost:3000"]` (`dev`/`test`), `[]` (`prod`) | Normalized to origin; feeds Better Auth `trustedOrigins` |
-| `TRUST_PROXY`  | Boolean (`true/1`, `false/0`)                                | `false`                                                   | Reads `X-Forwarded-For` and `X-Real-IP` when `true`      |
+| `TRUST_PROXY`  | Boolean (`true/1`, `false/0`)                                | `false` (`true` in Coolify Compose)                       | Reads `X-Forwarded-For` and `X-Real-IP` when `true`      |
 
 ### Database
 
-| Variable              | Type / values                                           | Default                                                       | Notes                                                        |
-| --------------------- | ------------------------------------------------------- | ------------------------------------------------------------- | ------------------------------------------------------------ |
-| `DATABASE_URL`        | `:memory:` or `file:`, `libsql:`, `http:`, `https:` URL | `:memory:` (`test`), `file:dev.db` (`dev`), required (`prod`) | Local `file:` enables WAL and `busy_timeout = 5000`          |
-| `DATABASE_AUTH_TOKEN` | Non-empty string                                        | Unset                                                         | Required in `production` for `libsql://` and `https://` URLs |
+| Variable       | Type / values                               | Default                                                                                 | Notes                                                      |
+| -------------- | ------------------------------------------- | --------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
+| `DATABASE_URL` | `:memory:` or `postgres://`/`postgresql://` | `:memory:` (`test`), `postgresql://kora:kora@localhost:5432/kora` (`dev`), req (`prod`) | `:memory:` runs `@electric-sql/pglite`; URLs use `pg` Pool |
 
-### Authentication
+### Authentication and seeding
 
-| Variable             | Type / values                      | Default                                                   | Notes                                                     |
-| -------------------- | ---------------------------------- | --------------------------------------------------------- | --------------------------------------------------------- |
-| `BETTER_AUTH_SECRET` | Non-empty string                   | `"secret"` (`dev`/`test`), required (`prod`)              | In `production`, must be `>= 32` chars and not `"secret"` |
-| `BETTER_AUTH_URL`    | `http://` or `https://` origin URL | `http://localhost:9999` (`dev`/`test`), required (`prod`) | Base URL for Better Auth                                  |
-| `LEARNER_EMAIL`      | Valid email address                | Unset                                                     | Required by `pnpm db:seed` to create the single Learner   |
-| `LEARNER_PASSWORD`   | String (`>= 12` chars)             | Unset                                                     | Required by `pnpm db:seed` to create the single Learner   |
+| Variable             | Type / values                      | Default                                                   | Notes                                                               |
+| -------------------- | ---------------------------------- | --------------------------------------------------------- | ------------------------------------------------------------------- |
+| `BETTER_AUTH_SECRET` | Non-empty string                   | `"secret"` (`dev`/`test`), required (`prod`)              | In `production`, must be `>= 32` chars and not `"secret"`           |
+| `BETTER_AUTH_URL`    | `http://` or `https://` origin URL | `http://localhost:9999` (`dev`/`test`), required (`prod`) | Base URL for Better Auth                                            |
+| `INVITE_CODE`        | Non-empty string                   | Unset                                                     | Optional invite code gating public sign-up (`GET /api/auth/config`) |
+| `LEARNER_EMAIL`      | Valid email address                | Unset                                                     | Founding Learner email for `pnpm db:seed` / `seed.js`               |
+| `SEED_LEARNER_EMAIL` | Valid email address                | Unset                                                     | Optional override taking precedence over `LEARNER_EMAIL`            |
+| `LEARNER_PASSWORD`   | String (`>= 12` chars)             | Unset                                                     | Founding Learner password for `pnpm db:seed` / `seed.js`            |
 
 ### Rate limiting
 
@@ -121,13 +114,21 @@ All 17 environment variables validated by `EnvSchema` in [src/env.ts](../src/env
 | -------------------- | ------------- | --------------------------------------- | ------------------------------------- |
 | `RATE_LIMIT_ENABLED` | Boolean       | `false` (`test`), `true` (`dev`/`prod`) | Toggles `RateLimiterPort` middlewares |
 
-### Roadmap
+### AI, URL verification, and quotas
 
-| Variable       | Type / values                           | Default          | Notes                                                                                            |
-| -------------- | --------------------------------------- | ---------------- | ------------------------------------------------------------------------------------------------ |
-| `ROADMAP_PATH` | File path (relative to the process cwd) | `./roadmap.json` | Authored Roadmap; validated by `parseRoadmap` at boot, an invalid file stops the api with exit 1 |
-
-Step ids are permanent keys for Completions: never change a Step id, and move removed Step ids from `active` to `retired` in `api/roadmap.lock.json` instead of deleting them. See [docs/roadmap-editing.md](../../docs/roadmap-editing.md) for the full Roadmap editing and redeploy rules.
+| Variable                         | Type / values    | Default                                | Notes                                                             |
+| -------------------------------- | ---------------- | -------------------------------------- | ----------------------------------------------------------------- |
+| `AI_PROVIDER`                    | `google`         | `google`                               | Generative AI provider                                            |
+| `AI_MODEL`                       | Non-empty string | `gemini-2.5-flash`                     | Model identifier used for Intake, Draft Path, Quiz, and Summaries |
+| `AI_MODE`                        | `live \| fake`   | `fake` (`test`), `live` (`dev`/`prod`) | `fake` is rejected when `NODE_ENV=production`                     |
+| `GOOGLE_GENERATIVE_AI_API_KEY`   | Non-empty string | Unset                                  | Server-side Gemini API key (required for live AI routes)          |
+| `URL_REACHABILITY_TIMEOUT_MS`    | Positive integer | `4000`                                 | Per-URL reachability check timeout during Path drafting           |
+| `URL_REACHABILITY_CONCURRENCY`   | Integer `1..20`  | `6`                                    | Max concurrent URL reachability checks                            |
+| `AI_QUOTA_WINDOW_MINUTES`        | Positive integer | `1440`                                 | Rolling window size for per-Learner AI quotas                     |
+| `AI_QUOTA_INTAKE_CHAT_LIMIT`     | Positive integer | `40`                                   | Max Intake chat messages per window                               |
+| `AI_QUOTA_DRAFT_PATH_LIMIT`      | Positive integer | `10`                                   | Max Draft Path generations per window                             |
+| `AI_QUOTA_QUIZ_GENERATE_LIMIT`   | Positive integer | `30`                                   | Max Quiz generations per window                                   |
+| `AI_QUOTA_CHAPTER_SUMMARY_LIMIT` | Positive integer | `20`                                   | Max Chapter Summary generations per window                        |
 
 ### Readiness and graceful shutdown
 

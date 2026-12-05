@@ -1,105 +1,183 @@
-import type { Client } from "@libsql/client";
-import type { LibSQLDatabase } from "drizzle-orm/libsql";
+import type { PGlite } from "@electric-sql/pglite";
+import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 
 import type { Env } from "@/env";
-import { createClient } from "@libsql/client";
-import { drizzle } from "drizzle-orm/libsql";
+import { createRequire } from "node:module";
+import { drizzle as drizzleNodePg } from "drizzle-orm/node-postgres";
+import { Pool } from "pg";
 
 import * as schema from "./schema";
 
 export type AppSchema = typeof schema;
-export type AppDatabase = LibSQLDatabase<AppSchema> & { $client: Client };
+export type AppDatabase = NodePgDatabase<AppSchema>;
+
+export interface DbClient {
+  readonly closed: boolean;
+  query: <T extends Record<string, unknown> = Record<string, unknown>>(
+    sqlText: string,
+    params?: unknown[],
+  ) => Promise<{ rows: T[] }>;
+}
 
 export interface DatabaseConnection {
   db: AppDatabase;
-  client: Client;
+  client: DbClient;
   ping: () => Promise<void>;
   close: () => Promise<void>;
 }
 
-const PRAGMA_GATED_METHODS = new Set<keyof Client>([
-  "execute",
-  "batch",
-  "migrate",
-  "transaction",
-  "executeMultiple",
-]);
+const pgliteDatabases = new WeakSet<object>();
 
-function isInMemoryUrl(url: string): boolean {
-  return url === ":memory:" || url.startsWith("file::memory:") || url.includes("mode=memory");
+export function isPgliteDb(db: object): boolean {
+  return pgliteDatabases.has(db);
 }
 
-function isLocalFileUrl(url: string): boolean {
-  return url.startsWith("file:") && !isInMemoryUrl(url);
+interface PgliteDrivers {
+  PGlite: typeof PGlite;
+  drizzle: typeof import("drizzle-orm/pglite").drizzle;
 }
 
-function isLocalSqliteUrl(url: string): boolean {
-  return isInMemoryUrl(url) || url.startsWith("file:");
-}
-
-function wrapClientWithPragmas(rawClient: Client, databaseUrl: string): Client {
-  if (!isLocalSqliteUrl(databaseUrl)) {
-    return rawClient;
+function loadPgliteDrivers(): PgliteDrivers {
+  const require = createRequire(import.meta.url);
+  try {
+    const pgliteModule = require("@electric-sql/pglite") as typeof import("@electric-sql/pglite");
+    const drizzlePgliteModule = require("drizzle-orm/pglite") as typeof import("drizzle-orm/pglite");
+    return {
+      PGlite: pgliteModule.PGlite,
+      drizzle: drizzlePgliteModule.drizzle,
+    };
   }
+  catch (err) {
+    throw new Error(
+      "In-memory ':memory:' database requires '@electric-sql/pglite' (devDependency). Use a postgres:// or postgresql:// DATABASE_URL in production.",
+      { cause: err },
+    );
+  }
+}
 
-  let pragmaPromise: Promise<void> | null = null;
-  const applyFilePragmas = isLocalFileUrl(databaseUrl);
+function createPgliteConnection(): DatabaseConnection {
+  const { PGlite: PGliteClass, drizzle: drizzlePglite } = loadPgliteDrivers();
+  let instance: PGlite | null = null;
+  let closed = false;
 
-  const ensurePragmas = () => {
-    if (!pragmaPromise) {
-      pragmaPromise = (async () => {
-        if (applyFilePragmas) {
-          await rawClient.execute("PRAGMA journal_mode = WAL");
-          await rawClient.execute("PRAGMA busy_timeout = 5000");
-        }
-        await rawClient.execute("PRAGMA foreign_keys = ON");
-      })().catch((err) => {
-        pragmaPromise = null;
-        throw err;
-      });
+  const getOrCreateInstance = (): PGlite => {
+    if (closed) {
+      throw new Error("Database client is closed");
     }
-    return pragmaPromise;
+    if (!instance) {
+      instance = new PGliteClass();
+    }
+    return instance;
   };
 
-  return new Proxy(rawClient, {
-    get(target, prop) {
-      const value = Reflect.get(target, prop, target);
-      if (typeof value !== "function") {
-        return value;
+  // Lazily instantiate PGlite on the first query/transaction so tests that
+  // construct and close the container under fake timers never hang on WASM init.
+  const lazyPgliteClient = new Proxy({} as PGlite, {
+    get(_target, prop) {
+      if (prop === "closed") {
+        return closed || (instance?.closed ?? false);
       }
-      if (PRAGMA_GATED_METHODS.has(prop as keyof Client)) {
-        return async (...args: unknown[]) => {
-          await ensurePragmas();
-          return (value as (...fnArgs: unknown[]) => unknown).apply(target, args);
-        };
+      if (prop === "query") {
+        return (queryText: string, params?: unknown[], options?: unknown) =>
+          getOrCreateInstance().query(queryText, params, options as never);
       }
-      return value.bind(target);
+      if (prop === "transaction") {
+        return <T>(callback: (tx: unknown) => Promise<T>) =>
+          getOrCreateInstance().transaction(callback as never);
+      }
+      const real = getOrCreateInstance();
+      const value = Reflect.get(real, prop, real);
+      return typeof value === "function" ? value.bind(real) : value;
     },
   });
-}
 
-export function createDb(
-  env: Pick<Env, "DATABASE_URL" | "DATABASE_AUTH_TOKEN">,
-): DatabaseConnection {
-  const rawClient = createClient({
-    url: env.DATABASE_URL,
-    authToken: env.DATABASE_AUTH_TOKEN,
-  });
-  const client = wrapClientWithPragmas(rawClient, env.DATABASE_URL);
-  const db = drizzle(client, {
+  const db = drizzlePglite(lazyPgliteClient, {
     schema,
     casing: "snake_case",
-  }) as AppDatabase;
+  }) as unknown as AppDatabase;
+
+  pgliteDatabases.add(db);
+
+  const client: DbClient = {
+    get closed() {
+      return closed || (instance?.closed ?? false);
+    },
+    query: async <T extends Record<string, unknown> = Record<string, unknown>>(
+      sqlText: string,
+      params?: unknown[],
+    ) => {
+      const result = await getOrCreateInstance().query<T>(sqlText, params);
+      return { rows: result.rows };
+    },
+  };
 
   return {
     db,
     client,
     ping: async () => {
-      await client.execute("SELECT 1");
+      await getOrCreateInstance().query("SELECT 1");
     },
     close: async () => {
-      if (!rawClient.closed) {
-        rawClient.close();
+      if (closed) {
+        return;
+      }
+      closed = true;
+      if (instance && !instance.closed) {
+        await instance.close();
+      }
+    },
+  };
+}
+
+export function createDb(env: Pick<Env, "DATABASE_URL">): DatabaseConnection {
+  if (env.DATABASE_URL === ":memory:") {
+    return createPgliteConnection();
+  }
+
+  const pool = new Pool({
+    connectionString: env.DATABASE_URL,
+  });
+  pool.on("error", () => {});
+
+  const db = drizzleNodePg(pool, {
+    schema,
+    casing: "snake_case",
+  });
+
+  let closed = false;
+
+  const client: DbClient = {
+    get closed() {
+      return closed || pool.ended;
+    },
+    query: async <T extends Record<string, unknown> = Record<string, unknown>>(
+      sqlText: string,
+      params?: unknown[],
+    ) => {
+      if (closed || pool.ended) {
+        throw new Error("Database client is closed");
+      }
+      const result = await pool.query<T>(sqlText, params);
+      return { rows: result.rows };
+    },
+  };
+
+  return {
+    db,
+    client,
+    ping: async () => {
+      if (closed || pool.ended) {
+        throw new Error("Database client is closed");
+      }
+      await pool.query("SELECT 1");
+    },
+    close: async () => {
+      if (closed) {
+        return;
+      }
+      closed = true;
+      if (!pool.ended) {
+        await pool.end();
       }
     },
   };

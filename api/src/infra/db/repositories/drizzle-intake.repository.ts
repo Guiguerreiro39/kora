@@ -1,4 +1,3 @@
-import type { BatchItem } from "drizzle-orm/batch";
 import type { DraftPath } from "@/core/ports/ai.port";
 import type { AppDatabase } from "@/infra/db/client";
 import type {
@@ -13,7 +12,7 @@ import type {
   StartPathTransactionInput,
   StartPathTransactionResult,
 } from "@/modules/intakes/intakes.repository";
-import { and, asc, count, desc, eq, inArray, isNull, lte, or } from "drizzle-orm";
+import { and, asc, count, desc, eq, inArray, isNull, lte, or, sql } from "drizzle-orm";
 
 import { ConflictError, NotFoundError } from "@/core/errors";
 import { DraftPathSchema } from "@/core/ports/ai.port";
@@ -26,12 +25,34 @@ import {
   step as stepTable,
 } from "@/infra/db/schema";
 
+interface PgErrorLike {
+  code?: unknown;
+  constraint?: unknown;
+  message?: unknown;
+  cause?: unknown;
+}
+
 function isUniqueIntakeConstraintError(err: unknown): boolean {
-  if (!(err instanceof Error)) {
-    return false;
+  const seen = new Set<unknown>();
+  let current: unknown = err;
+
+  while (current && typeof current === "object" && !seen.has(current)) {
+    seen.add(current);
+    const obj = current as PgErrorLike;
+    if (
+      obj.code === "23505"
+      && (obj.constraint === "path_intake_id_unique_idx"
+        || (typeof obj.message === "string" && obj.message.includes("path_intake_id_unique_idx")))
+    ) {
+      return true;
+    }
+    if (typeof obj.message === "string" && obj.message.includes("path_intake_id_unique_idx")) {
+      return true;
+    }
+    current = obj.cause;
   }
-  const msg = `${err.message} ${err.cause instanceof Error ? err.cause.message : ""}`;
-  return msg.includes("UNIQUE constraint failed") && msg.includes("path.intake_id");
+
+  return false;
 }
 
 function parseDraftPathJson(raw: string | null): DraftPath | null {
@@ -99,22 +120,22 @@ export function createDrizzleIntakeRepository(db: AppDatabase): IntakeRepository
       const intakeId = crypto.randomUUID();
       const messageId = crypto.randomUUID();
 
-      await db.batch([
-        db.insert(intakeTable).values({
+      await db.transaction(async (tx) => {
+        await tx.insert(intakeTable).values({
           id: intakeId,
           learnerId: input.learnerId,
           topic: input.topic,
           status: "in_progress",
           draftPathJson: null,
-        }),
-        db.insert(intakeMessageTable).values({
+        });
+        await tx.insert(intakeMessageTable).values({
           id: messageId,
           intakeId,
           role: "assistant",
           content: input.initialAssistantMessage,
           orderIndex: 0,
-        }),
-      ]);
+        });
+      });
 
       const created = await this.findByIdForLearner(input.learnerId, intakeId);
       if (!created) {
@@ -169,51 +190,53 @@ export function createDrizzleIntakeRepository(db: AppDatabase): IntakeRepository
       content: string,
     ): Promise<IntakeMessageRecord> {
       const now = new Date();
+      const nowIso = now.toISOString();
       const messageId = crypto.randomUUID();
 
-      const insertResult = await db.$client.execute({
-        sql: `INSERT INTO intake_message (id, intake_id, role, content, order_index, created_at)
-SELECT ?, id, ?, ?, COALESCE((SELECT MAX(order_index) FROM intake_message WHERE intake_id = ?), -1) + 1, ?
-FROM intake
-WHERE id = ? AND status = 'in_progress'
-RETURNING order_index`,
-        args: [messageId, role, content, intakeId, now.getTime(), intakeId],
-      });
+      return db.transaction(async (tx) => {
+        const lockResult = await tx.execute<{ status: IntakeStatus }>(
+          sql`SELECT status FROM intake WHERE id = ${intakeId}::text FOR UPDATE`,
+        );
 
-      const insertedRow = insertResult.rows[0];
-      if (!insertedRow) {
-        const [existing] = await db
-          .select({ status: intakeTable.status })
-          .from(intakeTable)
-          .where(eq(intakeTable.id, intakeId))
-          .limit(1);
-
-        if (!existing) {
+        const locked = lockResult.rows[0];
+        if (!locked) {
           throw new NotFoundError("Intake not found");
         }
-        throw new ConflictError(`Intake is already ${existing.status} and cannot be modified`, {
-          code: "INTAKE_NOT_ACTIVE",
-        });
-      }
+        if (locked.status !== "in_progress") {
+          throw new ConflictError(`Intake is already ${locked.status} and cannot be modified`, {
+            code: "INTAKE_NOT_ACTIVE",
+          });
+        }
 
-      const nextOrderIndex = Number(insertedRow.order_index);
+        const insertResult = await tx.execute<{ order_index: number }>(sql`
+          INSERT INTO intake_message (id, intake_id, role, content, order_index, created_at)
+          VALUES (
+            ${messageId}::text,
+            ${intakeId}::text,
+            ${role}::text,
+            ${content}::text,
+            COALESCE((SELECT MAX(order_index) FROM intake_message WHERE intake_id = ${intakeId}::text), -1) + 1,
+            ${nowIso}::timestamptz
+          )
+          RETURNING order_index
+        `);
 
-      await db
-        .update(intakeTable)
-        .set({ updatedAt: now })
-        .where(and(
-          eq(intakeTable.id, intakeId),
-          eq(intakeTable.status, "in_progress"),
-        ));
+        const nextOrderIndex = Number(insertResult.rows[0].order_index);
 
-      return {
-        id: messageId,
-        intakeId,
-        role,
-        content,
-        orderIndex: nextOrderIndex,
-        createdAt: now,
-      };
+        await tx
+          .update(intakeTable)
+          .set({ updatedAt: now })
+          .where(eq(intakeTable.id, intakeId));
+
+        return {
+          id: messageId,
+          intakeId,
+          role,
+          content,
+          orderIndex: nextOrderIndex,
+          createdAt: now,
+        };
+      });
     },
 
     async saveDraftPath(
@@ -242,37 +265,37 @@ RETURNING order_index`,
     },
 
     async startGeneration(input: StartGenerationInput): Promise<IntakeRecord | null> {
-      const startedMs = input.startedAt.getTime();
-      const result = await db.$client.execute({
-        sql: `UPDATE intake
-SET generation_status = 'generating',
-    generation_attempts = 1,
-    generation_error = NULL,
-    generation_started_at = ?,
-    updated_at = ?
-WHERE id = ?
-  AND learner_id = ?
-  AND status = 'in_progress'
-  AND generation_status != 'generating'
-  AND (
-    SELECT COUNT(*)
-    FROM intake
-    WHERE learner_id = ?
-      AND status = 'in_progress'
-      AND generation_status = 'generating'
-  ) < ?
-RETURNING id`,
-        args: [
-          startedMs,
-          startedMs,
-          input.intakeId,
-          input.learnerId,
-          input.learnerId,
-          input.maxConcurrentForLearner,
-        ],
+      const startedIso = input.startedAt.toISOString();
+      const claimed = await db.transaction(async (tx) => {
+        // Serialize concurrent generation starts for the same Learner so the
+        // active-generation count check cannot race under PostgreSQL MVCC.
+        await tx.execute(sql`SELECT id FROM "user" WHERE id = ${input.learnerId}::text FOR UPDATE`);
+
+        const result = await tx.execute<{ id: string }>(sql`
+          UPDATE intake
+          SET generation_status = 'generating',
+              generation_attempts = 1,
+              generation_error = NULL,
+              generation_started_at = ${startedIso}::timestamptz,
+              updated_at = ${startedIso}::timestamptz
+          WHERE id = ${input.intakeId}::text
+            AND learner_id = ${input.learnerId}::text
+            AND status = 'in_progress'
+            AND generation_status != 'generating'
+            AND (
+              SELECT COUNT(*)
+              FROM intake
+              WHERE learner_id = ${input.learnerId}::text
+                AND status = 'in_progress'
+                AND generation_status = 'generating'
+            ) < ${input.maxConcurrentForLearner}::integer
+          RETURNING id
+        `);
+
+        return result.rows.length > 0;
       });
 
-      if (result.rows.length === 0) {
+      if (!claimed) {
         return null;
       }
 
@@ -463,66 +486,64 @@ RETURNING id`,
         });
       });
 
-      // Atomically claim the active Intake before inserting the Path so concurrent callers
-      // cannot create duplicate Paths for the same Intake.
-      const claimed = await db
-        .update(intakeTable)
-        .set({
-          status: "completed",
-          draftPathJson: JSON.stringify(input.draftPath),
-          updatedAt: new Date(),
-        })
-        .where(and(
-          eq(intakeTable.id, input.intakeId),
-          eq(intakeTable.learnerId, input.learnerId),
-          eq(intakeTable.status, "in_progress"),
-        ))
-        .returning({ id: intakeTable.id });
-
-      if (claimed.length === 0) {
-        const [existing] = await db
-          .select({
-            id: intakeTable.id,
-            status: intakeTable.status,
-          })
-          .from(intakeTable)
-          .where(and(
-            eq(intakeTable.id, input.intakeId),
-            eq(intakeTable.learnerId, input.learnerId),
-          ))
-          .limit(1);
-
-        if (!existing) {
-          throw new NotFoundError("Intake not found");
-        }
-        throw new ConflictError(`Cannot start a Path from a ${existing.status} Intake`, {
-          code: "INTAKE_NOT_ACTIVE",
-        });
-      }
-
-      const statements: [BatchItem<"sqlite">, ...BatchItem<"sqlite">[]] = [
-        db.insert(pathTable).values({
-          id: pathId,
-          learnerId: input.learnerId,
-          intakeId: input.intakeId,
-          title: input.draftPath.title,
-          description: input.draftPath.description,
-          status: "active",
-        }),
-      ];
-
-      if (chapterValues.length > 0) {
-        statements.push(db.insert(chapterTable).values(chapterValues));
-      }
-      if (stepValues.length > 0) {
-        statements.push(db.insert(stepTable).values(stepValues));
-      }
-      if (resourceValues.length > 0) {
-        statements.push(db.insert(resourceTable).values(resourceValues));
-      }
-
       try {
-        await db.batch(statements);
+        await db.transaction(async (tx) => {
+          // Atomically claim the active Intake before inserting the Path so concurrent callers
+          // cannot create duplicate Paths for the same Intake.
+          const claimed = await tx
+            .update(intakeTable)
+            .set({
+              status: "completed",
+              draftPathJson: JSON.stringify(input.draftPath),
+              updatedAt: new Date(),
+            })
+            .where(and(
+              eq(intakeTable.id, input.intakeId),
+              eq(intakeTable.learnerId, input.learnerId),
+              eq(intakeTable.status, "in_progress"),
+            ))
+            .returning({ id: intakeTable.id });
+
+          if (claimed.length === 0) {
+            const [existing] = await tx
+              .select({
+                id: intakeTable.id,
+                status: intakeTable.status,
+              })
+              .from(intakeTable)
+              .where(and(
+                eq(intakeTable.id, input.intakeId),
+                eq(intakeTable.learnerId, input.learnerId),
+              ))
+              .limit(1);
+
+            if (!existing) {
+              throw new NotFoundError("Intake not found");
+            }
+            throw new ConflictError(`Cannot start a Path from a ${existing.status} Intake`, {
+              code: "INTAKE_NOT_ACTIVE",
+            });
+          }
+
+          await tx.insert(pathTable).values({
+            id: pathId,
+            learnerId: input.learnerId,
+            intakeId: input.intakeId,
+            title: input.draftPath.title,
+            description: input.draftPath.description,
+            status: "active",
+          });
+
+          if (chapterValues.length > 0) {
+            await tx.insert(chapterTable).values(chapterValues);
+          }
+          if (stepValues.length > 0) {
+            await tx.insert(stepTable).values(stepValues);
+          }
+          if (resourceValues.length > 0) {
+            await tx.insert(resourceTable).values(resourceValues);
+          }
+        });
       }
       catch (err) {
         if (isUniqueIntakeConstraintError(err)) {
@@ -530,16 +551,6 @@ RETURNING id`,
             code: "INTAKE_NOT_ACTIVE",
           });
         }
-        // Compensate the claim if Path creation failed unexpectedly
-        await db
-          .update(intakeTable)
-          .set({ status: "in_progress", updatedAt: new Date() })
-          .where(and(
-            eq(intakeTable.id, input.intakeId),
-            eq(intakeTable.learnerId, input.learnerId),
-            eq(intakeTable.status, "completed"),
-          ))
-          .catch(() => {});
         throw err;
       }
 

@@ -22,7 +22,7 @@ Configured at the repo root. See [../AGENTS.md](../AGENTS.md).
 
 - **File naming and style.** Name source and doc files in `kebab-case` (except `README.md` and root uppercase docs).
 
-- **Behavior-only testing.** Test through `createTestApp(overrides?)` (`:memory:` libSQL + `migrateDatabase`), `testClient(app)`, `app.request`, and `tests/contracts/` `Contract Suite`s. Avoid internal `vi.mock()` patching and clean up any temporary `dev.db` or `test.db` files.
+- **Behavior-only testing.** Test through `createTestApp(overrides?)` (`:memory:` PGlite + `migrateDatabase`), `testClient(app)`, `app.request`, and `tests/contracts/` `Contract Suite`s. Avoid internal `vi.mock()` patching.
 
 - **Verification gates.** Before reporting done, pass `pnpm typecheck`, `pnpm lint`, `pnpm test`, and `pnpm build` (plus `pnpm db:generate && git diff --exit-code src/infra/db/migrations` after schema edits).
 

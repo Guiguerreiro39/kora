@@ -39,11 +39,18 @@ export interface ApiRuntime {
 
 function isMissingTableError(err: unknown): boolean {
   let current: unknown = err;
-  for (let depth = 0; depth < 4 && current instanceof Error; depth += 1) {
-    if (current.message.includes("no such table")) {
+  for (let depth = 0; depth < 4 && current && typeof current === "object"; depth += 1) {
+    const obj = current as { code?: unknown; message?: unknown; cause?: unknown };
+    if (obj.code === "42P01") {
       return true;
     }
-    current = current.cause;
+    if (
+      typeof obj.message === "string"
+      && (obj.message.includes("no such table") || obj.message.includes("does not exist"))
+    ) {
+      return true;
+    }
+    current = obj.cause;
   }
   return false;
 }

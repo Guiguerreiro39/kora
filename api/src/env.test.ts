@@ -1,7 +1,5 @@
 /* eslint-disable node/no-process-env */
 import { readFileSync } from "node:fs";
-import { mkdtemp, rm } from "node:fs/promises";
-import os from "node:os";
 import path from "node:path";
 import { parse as parseDotenv } from "dotenv";
 import { describe, expect, it } from "vitest";
@@ -54,7 +52,7 @@ describe("parseEnv", () => {
       "https://app.example.com:8443",
     ]);
     expect(env.LOG_LEVEL).toBe("debug");
-    expect(env.DATABASE_URL).toBe("file:dev.db");
+    expect(env.DATABASE_URL).toBe("postgresql://kora:kora@localhost:5432/kora");
 
     expect(() => parseEnv({
       NODE_ENV: "test",
@@ -62,7 +60,7 @@ describe("parseEnv", () => {
     })).toThrow(EnvValidationError);
   });
 
-  it("requires DATABASE_AUTH_TOKEN in production only for libsql:// and https:// URLs", () => {
+  it("requires DATABASE_URL in production and accepts only :memory:, postgres://, and postgresql:// URLs", () => {
     const validProdAuth = {
       BETTER_AUTH_SECRET: "a-very-long-and-secure-production-secret-32chars",
       BETTER_AUTH_URL: "https://api.example.com",
@@ -74,51 +72,50 @@ describe("parseEnv", () => {
       ...validProdAuth,
     })).toThrow(EnvValidationError);
 
-    expect(() => parseEnv({
-      NODE_ENV: "production",
-      DATABASE_URL: "libsql://my-db.turso.io",
-      DATABASE_AUTH_TOKEN: undefined,
-      ...validProdAuth,
-    })).toThrow(EnvValidationError);
+    for (const invalidUrl of [
+      "file:/data/app.db",
+      "libsql://my-db.turso.io",
+      "http://sqld:8080",
+      "https://my-db.turso.io",
+      "postgres://",
+      "postgresql:///kora",
+    ]) {
+      expect(() => parseEnv({
+        NODE_ENV: "production",
+        DATABASE_URL: invalidUrl,
+        ...validProdAuth,
+      }), `should reject ${invalidUrl}`).toThrow(EnvValidationError);
+    }
 
-    expect(() => parseEnv({
+    const pgShort = parseEnv({
       NODE_ENV: "production",
-      DATABASE_URL: "https://my-db.turso.io",
-      DATABASE_AUTH_TOKEN: "",
-      ...validProdAuth,
-    })).toThrow(EnvValidationError);
-
-    const remoteProd = parseEnv({
-      NODE_ENV: "production",
-      DATABASE_URL: "libsql://my-db.turso.io",
-      DATABASE_AUTH_TOKEN: "secret-token",
+      DATABASE_URL: "postgres://user:pass@db.example.com:5432/kora",
       ...validProdAuth,
     });
-    expect(remoteProd.LOG_LEVEL).toBe("info");
-    expect(remoteProd.CORS_ORIGINS).toEqual([]);
-    expect(remoteProd.DATABASE_AUTH_TOKEN).toBe("secret-token");
+    expect(pgShort.LOG_LEVEL).toBe("info");
+    expect(pgShort.CORS_ORIGINS).toEqual([]);
+    expect(pgShort.DATABASE_URL).toBe("postgres://user:pass@db.example.com:5432/kora");
+    expect("DATABASE_AUTH_TOKEN" in pgShort).toBe(false);
 
-    const fileProd = parseEnv({
+    const pgFull = parseEnv({
       NODE_ENV: "production",
-      DATABASE_URL: "file:/data/app.db",
-      DATABASE_AUTH_TOKEN: undefined,
+      DATABASE_URL: "postgresql://kora:kora@postgres:5432/kora",
       ...validProdAuth,
     });
-    expect(fileProd.DATABASE_URL).toBe("file:/data/app.db");
+    expect(pgFull.DATABASE_URL).toBe("postgresql://kora:kora@postgres:5432/kora");
 
-    const localHttpProd = parseEnv({
+    const memoryProd = parseEnv({
       NODE_ENV: "production",
-      DATABASE_URL: "http://sqld:8080",
-      DATABASE_AUTH_TOKEN: undefined,
+      DATABASE_URL: ":memory:",
       ...validProdAuth,
     });
-    expect(localHttpProd.DATABASE_URL).toBe("http://sqld:8080");
+    expect(memoryProd.DATABASE_URL).toBe(":memory:");
   });
 
   it("rejects weak BETTER_AUTH_SECRET and missing or invalid BETTER_AUTH_URL in production", () => {
     const baseProd = {
       NODE_ENV: "production" as const,
-      DATABASE_URL: "file:/data/app.db",
+      DATABASE_URL: "postgresql://kora:kora@postgres:5432/kora",
       BETTER_AUTH_SECRET: "a-very-long-and-secure-production-secret-32chars",
       BETTER_AUTH_URL: "https://api.example.com",
     };
@@ -161,7 +158,6 @@ describe("parseEnv", () => {
       overrides: {
         NODE_ENV: "production",
         DATABASE_URL: "libsql://my-db.turso.io",
-        DATABASE_AUTH_TOKEN: undefined,
       },
       writeStderr: chunk => stderrChunks.push(chunk),
       exit: (code) => {
@@ -171,13 +167,13 @@ describe("parseEnv", () => {
     })).toThrow("EXIT_1");
 
     expect(exitCode).toBe(1);
-    expect(stderrChunks.join("")).toContain("DATABASE_AUTH_TOKEN");
+    expect(stderrChunks.join("")).toContain("DATABASE_URL");
   });
 
   it("validates TRUST_PROXY and RATE_LIMIT_ENABLED", () => {
     const prodBase = {
       NODE_ENV: "production" as const,
-      DATABASE_URL: "file:/data/app.db",
+      DATABASE_URL: "postgresql://kora:kora@postgres:5432/kora",
       BETTER_AUTH_SECRET: "a-very-long-and-secure-production-secret-32chars",
       BETTER_AUTH_URL: "https://api.example.com",
     };
@@ -213,7 +209,7 @@ describe("parseEnv", () => {
 
     const configured = parseEnv({
       NODE_ENV: "production",
-      DATABASE_URL: "file:prod.db",
+      DATABASE_URL: "postgresql://kora:kora@postgres:5432/kora",
       BETTER_AUTH_SECRET: "a-very-strong-secret-with-more-than-32-chars",
       BETTER_AUTH_URL: "https://api.example.com",
       SHUTDOWN_TIMEOUT_MS: "15000",
@@ -302,7 +298,7 @@ describe("parseEnv", () => {
 
     expect(() => parseEnv({
       NODE_ENV: "production",
-      DATABASE_URL: "file:/data/app.db",
+      DATABASE_URL: "postgresql://kora:kora@postgres:5432/kora",
       BETTER_AUTH_SECRET: "a-very-long-and-secure-production-secret-32chars",
       BETTER_AUTH_URL: "https://api.example.com",
       AI_MODE: "fake",
@@ -319,17 +315,16 @@ describe("parseEnv", () => {
     expect(validated.APP_NAME).toBe("Kora");
     expect(validated.PORT).toBe(9999);
     expect(validated.LOG_LEVEL).toBe("debug");
-    expect(validated.DATABASE_URL).toBe("file:dev.db");
+    expect(validated.DATABASE_URL).toBe("postgresql://kora:kora@localhost:5432/kora");
 
     for (const key of Object.keys(validated)) {
       expect(rawExample, `.env.example should document ${key}`).toMatch(new RegExp(`^#?\\s*${key}=`, "m"));
     }
 
-    const tempDir = await mkdtemp(path.join(os.tmpdir(), "hono-env-example-"));
     const bootEnv = EnvSchema.parse({
       ...parsedExample,
       LOG_LEVEL: "silent",
-      DATABASE_URL: `file:${path.join(tempDir, "dev.db")}`,
+      DATABASE_URL: ":memory:",
     });
     const container = createContainer(bootEnv);
 
@@ -351,7 +346,6 @@ describe("parseEnv", () => {
     }
     finally {
       await container.close();
-      await rm(tempDir, { recursive: true, force: true });
     }
   });
 });

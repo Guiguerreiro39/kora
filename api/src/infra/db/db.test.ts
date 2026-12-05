@@ -1,59 +1,78 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import os from "node:os";
-import path from "node:path";
 import { eq } from "drizzle-orm";
-import { sqliteTable, text } from "drizzle-orm/sqlite-core";
+import { boolean, pgTable, text } from "drizzle-orm/pg-core";
 import { describe, expect, it } from "vitest";
 
 import { BadRequestError, ConflictError, ValidationError } from "@/core/errors";
 import { parseEnv } from "@/env";
-import { createDb } from "@/infra/db/client";
+import { createDb, isPgliteDb } from "@/infra/db/client";
 import { normalizeDbError } from "@/infra/db/errors";
 import { timestamps, uuidPk } from "@/infra/db/helpers";
 import { migrateDatabase } from "@/infra/db/migrate";
 import { chapter, completion, path as pathTable, resource, step, user } from "@/infra/db/schema";
 
 describe("database kernel", () => {
-  it("runs multi-Path and auth migrations on :memory:, probes via ping, and enforces cascades", async () => {
+  it("runs PostgreSQL migrations on :memory: PGlite, probes via ping, and enforces cascades", async () => {
     const env = parseEnv({ NODE_ENV: "test", DATABASE_URL: ":memory:" });
     const { db, client, ping, close } = createDb(env);
 
+    expect(isPgliteDb(db)).toBe(true);
     await migrateDatabase(db);
     await expect(ping()).resolves.toBeUndefined();
 
-    const tables = await client.execute(
-      "SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('__drizzle_migrations', 'user', 'session', 'account', 'verification', 'path', 'chapter', 'step', 'resource', 'completion', 'intake', 'intake_message', 'ai_usage_event') ORDER BY name",
+    const tables = await client.query<{ table_schema: string; table_name: string }>(
+      `SELECT table_schema, table_name
+       FROM information_schema.tables
+       WHERE (table_schema = 'public' AND table_name IN (
+         'user', 'session', 'account', 'verification',
+         'path', 'chapter', 'step', 'resource', 'completion',
+         'intake', 'intake_message', 'ai_usage_event',
+         'step_note', 'step_quiz', 'quiz_attempt'
+       ))
+          OR (table_schema = 'drizzle' AND table_name = '__drizzle_migrations')
+       ORDER BY table_schema, table_name`,
     );
-    expect(tables.rows.map(row => row.name)).toEqual([
-      "__drizzle_migrations",
-      "account",
-      "ai_usage_event",
-      "chapter",
-      "completion",
-      "intake",
-      "intake_message",
-      "path",
-      "resource",
-      "session",
-      "step",
-      "user",
-      "verification",
+    expect(tables.rows).toEqual([
+      { table_schema: "drizzle", table_name: "__drizzle_migrations" },
+      { table_schema: "public", table_name: "account" },
+      { table_schema: "public", table_name: "ai_usage_event" },
+      { table_schema: "public", table_name: "chapter" },
+      { table_schema: "public", table_name: "completion" },
+      { table_schema: "public", table_name: "intake" },
+      { table_schema: "public", table_name: "intake_message" },
+      { table_schema: "public", table_name: "path" },
+      { table_schema: "public", table_name: "quiz_attempt" },
+      { table_schema: "public", table_name: "resource" },
+      { table_schema: "public", table_name: "session" },
+      { table_schema: "public", table_name: "step" },
+      { table_schema: "public", table_name: "step_note" },
+      { table_schema: "public", table_name: "step_quiz" },
+      { table_schema: "public", table_name: "user" },
+      { table_schema: "public", table_name: "verification" },
     ]);
 
-    const pathColumns = await client.execute("PRAGMA table_info('path')");
-    expect(pathColumns.rows.map(row => row.name)).toEqual([
+    const getColumns = async (tableName: string) => {
+      const result = await client.query<{ column_name: string; data_type: string }>(
+        `SELECT column_name, data_type
+         FROM information_schema.columns
+         WHERE table_schema = 'public' AND table_name = $1
+         ORDER BY ordinal_position`,
+        [tableName],
+      );
+      return result.rows;
+    };
+
+    expect((await getColumns("path")).map(row => row.column_name)).toEqual([
       "id",
       "learner_id",
+      "intake_id",
       "title",
       "description",
       "status",
       "created_at",
       "updated_at",
-      "intake_id",
     ]);
 
-    const chapterColumns = await client.execute("PRAGMA table_info('chapter')");
-    expect(chapterColumns.rows.map(row => row.name)).toEqual([
+    expect((await getColumns("chapter")).map(row => row.column_name)).toEqual([
       "id",
       "path_id",
       "order_index",
@@ -63,8 +82,7 @@ describe("database kernel", () => {
       "summary_generated_at",
     ]);
 
-    const stepColumns = await client.execute("PRAGMA table_info('step')");
-    expect(stepColumns.rows.map(row => row.name)).toEqual([
+    expect((await getColumns("step")).map(row => row.column_name)).toEqual([
       "id",
       "chapter_id",
       "order_index",
@@ -74,8 +92,7 @@ describe("database kernel", () => {
       "completion_mode",
     ]);
 
-    const resourceColumns = await client.execute("PRAGMA table_info('resource')");
-    expect(resourceColumns.rows.map(row => row.name)).toEqual([
+    expect((await getColumns("resource")).map(row => row.column_name)).toEqual([
       "id",
       "step_id",
       "order_index",
@@ -85,19 +102,25 @@ describe("database kernel", () => {
       "og_image_url",
     ]);
 
-    const completionColumns = await client.execute("PRAGMA table_info('completion')");
-    expect(completionColumns.rows.map(row => row.name)).toEqual([
+    expect((await getColumns("completion")).map(row => row.column_name)).toEqual([
       "learner_id",
       "step_id",
       "method",
       "completed_at",
     ]);
 
-    // Verify cascade deletion from path -> chapter -> step -> resource + completion
+    const userColumns = await getColumns("user");
+    expect(userColumns.find(c => c.column_name === "email_verified")?.data_type).toBe("boolean");
+    expect(userColumns.find(c => c.column_name === "created_at")?.data_type).toBe("timestamp with time zone");
+
+    // Verify native boolean and timestamptz round-trip plus cascade deletion from path -> chapter -> step -> resource + completion
     const [learner] = await db.insert(user).values({
       name: "Cascade Learner",
       email: "cascade@example.com",
     }).returning();
+    expect(learner.emailVerified).toBe(false);
+    expect(learner.createdAt).toBeInstanceOf(Date);
+
     const [insertedPath] = await db.insert(pathTable).values({
       learnerId: learner.id,
       title: "Cascade Path",
@@ -137,39 +160,19 @@ describe("database kernel", () => {
     expect(await db.select().from(completion)).toHaveLength(0);
 
     await close();
+    expect(client.closed).toBe(true);
     await expect(ping()).rejects.toThrow();
   });
 
-  it("sets WAL mode and busy_timeout=5000 on file: databases", async () => {
-    const tmpDir = mkdtempSync(path.join(os.tmpdir(), "hono-starter-db-"));
-    const dbPath = path.join(tmpDir, "test.db");
-    const env = parseEnv({ NODE_ENV: "test", DATABASE_URL: `file:${dbPath}` });
-    const { client, ping, close } = createDb(env);
-
-    try {
-      await ping();
-      const journal = await client.execute("PRAGMA journal_mode");
-      const busyTimeout = await client.execute("PRAGMA busy_timeout");
-      const foreignKeys = await client.execute("PRAGMA foreign_keys");
-
-      expect(String(journal.rows[0]?.journal_mode).toLowerCase()).toBe("wal");
-      expect(Number(busyTimeout.rows[0]?.timeout)).toBe(5000);
-      expect(Number(foreignKeys.rows[0]?.foreign_keys)).toBe(1);
-    }
-    finally {
-      await close();
-      rmSync(tmpDir, { recursive: true, force: true });
-    }
-  });
-
-  it("supports uuidPk, snake_case casing, timestamp_ms columns, and $onUpdate", async () => {
-    const sampleParents = sqliteTable("sample_parents", {
+  it("supports uuidPk, snake_case casing, timestamptz columns, native booleans, $onUpdate, and PG constraint normalization", async () => {
+    const sampleParents = pgTable("sample_parents", {
       id: uuidPk(),
       slug: text().notNull().unique(),
+      active: boolean().notNull().default(true),
       ...timestamps(),
     });
 
-    const sampleChildren = sqliteTable("sample_children", {
+    const sampleChildren = pgTable("sample_children", {
       id: uuidPk(),
       parentId: text()
         .notNull()
@@ -182,26 +185,29 @@ describe("database kernel", () => {
     const { db, client, close } = createDb(env);
 
     try {
-      await client.execute(`
+      await client.query(`
         CREATE TABLE sample_parents (
           id TEXT PRIMARY KEY NOT NULL,
           slug TEXT NOT NULL UNIQUE,
-          created_at INTEGER DEFAULT (CAST(unixepoch('subsecond') * 1000 AS INTEGER)) NOT NULL,
-          updated_at INTEGER DEFAULT (CAST(unixepoch('subsecond') * 1000 AS INTEGER)) NOT NULL
+          active BOOLEAN NOT NULL DEFAULT TRUE,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+          CONSTRAINT sample_parents_slug_nonempty CHECK (length(slug) > 0)
         )
       `);
-      await client.execute(`
+      await client.query(`
         CREATE TABLE sample_children (
           id TEXT PRIMARY KEY NOT NULL,
           parent_id TEXT NOT NULL REFERENCES sample_parents(id),
           title TEXT NOT NULL,
-          created_at INTEGER DEFAULT (CAST(unixepoch('subsecond') * 1000 AS INTEGER)) NOT NULL,
-          updated_at INTEGER DEFAULT (CAST(unixepoch('subsecond') * 1000 AS INTEGER)) NOT NULL
+          created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
         )
       `);
 
       const [inserted] = await db.insert(sampleParents).values({ slug: "alpha" }).returning();
       expect(inserted.id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i);
+      expect(inserted.active).toBe(true);
       expect(inserted.createdAt).toBeInstanceOf(Date);
       expect(inserted.updatedAt).toBeInstanceOf(Date);
 
@@ -214,7 +220,7 @@ describe("database kernel", () => {
 
       expect(updated.updatedAt.getTime()).toBeGreaterThanOrEqual(inserted.updatedAt.getTime());
 
-      // Verify constraint error normalization from real SQLite Drizzle queries
+      // 23505 unique_violation
       let uniqueErr: unknown;
       try {
         await db.insert(sampleParents).values({ slug: "alpha-2" });
@@ -224,6 +230,7 @@ describe("database kernel", () => {
       }
       expect(normalizeDbError(uniqueErr)).toBeInstanceOf(ConflictError);
 
+      // 23503 foreign_key_violation
       let fkErr: unknown;
       try {
         await db.insert(sampleChildren).values({ parentId: "non-existent", title: "child" });
@@ -232,19 +239,37 @@ describe("database kernel", () => {
         fkErr = err;
       }
       expect(normalizeDbError(fkErr)).toBeInstanceOf(BadRequestError);
+
+      // 23502 not_null_violation
+      let notNullErr: unknown;
+      try {
+        await client.query("INSERT INTO sample_parents (id, slug) VALUES ($1, $2)", [crypto.randomUUID(), null]);
+      }
+      catch (err) {
+        notNullErr = err;
+      }
+      expect(normalizeDbError(notNullErr)).toBeInstanceOf(ValidationError);
+
+      // 23514 check_violation
+      let checkErr: unknown;
+      try {
+        await db.insert(sampleParents).values({ slug: "" });
+      }
+      catch (err) {
+        checkErr = err;
+      }
+      expect(normalizeDbError(checkErr)).toBeInstanceOf(ValidationError);
     }
     finally {
       await close();
     }
   });
 
-  it("normalizes SQLite and PostgreSQL constraint error codes cleanly", () => {
+  it("normalizes PostgreSQL constraint error codes cleanly", () => {
     expect(normalizeDbError({ code: "23505" })).toBeInstanceOf(ConflictError);
     expect(normalizeDbError({ code: "23503" })).toBeInstanceOf(BadRequestError);
     expect(normalizeDbError({ code: "23502" })).toBeInstanceOf(ValidationError);
     expect(normalizeDbError({ code: "23514" })).toBeInstanceOf(ValidationError);
-    expect(normalizeDbError({ code: "SQLITE_CONSTRAINT", extendedCode: "SQLITE_CONSTRAINT_NOTNULL" })).toBeInstanceOf(ValidationError);
-    expect(normalizeDbError({ code: "SQLITE_CONSTRAINT", extendedCode: "SQLITE_CONSTRAINT_CHECK" })).toBeInstanceOf(ValidationError);
 
     const generic = new Error("connection lost");
     expect(normalizeDbError(generic)).toBe(generic);

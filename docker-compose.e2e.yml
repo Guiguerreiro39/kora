@@ -5,14 +5,29 @@ x-api-env: &api-env
   AI_MODE: fake
   LOG_LEVEL: info
   PORT: "9999"
-  DATABASE_URL: file:/data/e2e.db
+  DATABASE_URL: postgresql://kora:kora@postgres:5432/kora_e2e
   BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:-dev-only-e2e-secret-change-in-production-32c}
   BETTER_AUTH_URL: http://localhost:${E2E_WEB_PORT:-3000}
   CORS_ORIGINS: http://localhost:${E2E_WEB_PORT:-3000}
 
 services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: kora
+      POSTGRES_PASSWORD: kora
+      POSTGRES_DB: kora_e2e
+    volumes:
+      - e2e_pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U kora -d kora_e2e"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 5s
+
   migrate:
-    image: security-path-api:e2e
+    image: security-path-api-migrate:e2e
     build:
       context: ./api
     command: [sh, -c, "node dist/src/infra/db/migrate.js && node dist/src/infra/db/seed.js"]
@@ -21,8 +36,9 @@ services:
       <<: *api-env
       LEARNER_EMAIL: ${E2E_LEARNER_EMAIL:-learner@example.com}
       LEARNER_PASSWORD: ${E2E_LEARNER_PASSWORD:-e2e-only-learner-password}
-    volumes:
-      - e2e_data:/data
+    depends_on:
+      postgres:
+        condition: service_healthy
 
   api:
     image: security-path-api:e2e
@@ -30,9 +46,9 @@ services:
       context: ./api
     environment:
       <<: *api-env
-    volumes:
-      - e2e_data:/data
     depends_on:
+      postgres:
+        condition: service_healthy
       migrate:
         condition: service_completed_successfully
     stop_grace_period: 15s
@@ -74,4 +90,4 @@ services:
       start_period: 5s
 
 volumes:
-  e2e_data:
+  e2e_pg_data:

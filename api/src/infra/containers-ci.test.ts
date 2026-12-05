@@ -65,7 +65,7 @@ describe("docker packaging", () => {
     expect(dockerfile).toMatch(/^RUN .*pnpm install --prod --frozen-lockfile$/m);
     expect(dockerfile).toMatch(/^FROM node:24-slim AS runtime$/m);
     expect(dockerfile).toMatch(/^ENV NODE_ENV=production$/m);
-    expect(dockerfile).toContain("/data");
+    expect(dockerfile).not.toContain("/data");
     expect(dockerfile).toContain("node:node");
     expect(dockerfile).toContain("COPY --from=build --chown=node:node /app/dist ./dist");
     expect(dockerfile).toContain("COPY --from=build --chown=node:node /app/src/infra/db/migrations ./src/infra/db/migrations");

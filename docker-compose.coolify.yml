@@ -1,0 +1,68 @@
+x-api-env: &api-env
+  NODE_ENV: production
+  APP_NAME: ${APP_NAME:-Kora}
+  PORT: "9999"
+  LOG_LEVEL: ${LOG_LEVEL:-info}
+  DATABASE_URL: ${DATABASE_URL:?DATABASE_URL is required}
+  BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?BETTER_AUTH_SECRET is required}
+  BETTER_AUTH_URL: ${BETTER_AUTH_URL:?BETTER_AUTH_URL is required}
+  CORS_ORIGINS: ${CORS_ORIGINS:?CORS_ORIGINS is required}
+  TRUST_PROXY: ${TRUST_PROXY:-true}
+  RATE_LIMIT_ENABLED: ${RATE_LIMIT_ENABLED:-true}
+  INVITE_CODE: ${INVITE_CODE:-}
+  AI_PROVIDER: ${AI_PROVIDER:-google}
+  AI_MODEL: ${AI_MODEL:-gemini-2.5-flash}
+  AI_MODE: live
+  GOOGLE_GENERATIVE_AI_API_KEY: ${GOOGLE_GENERATIVE_AI_API_KEY:-}
+
+services:
+  migrate:
+    image: ghcr.io/guiguerreiro39/security-path-api:${API_IMAGE_TAG:-latest}
+    pull_policy: always
+    command: [sh, -c, "node dist/src/infra/db/migrate.js && node dist/src/infra/db/seed.js --if-configured"]
+    restart: "no"
+    exclude_from_hc: true
+    environment:
+      <<: *api-env
+      LEARNER_EMAIL: ${LEARNER_EMAIL:-}
+      SEED_LEARNER_EMAIL: ${SEED_LEARNER_EMAIL:-}
+      LEARNER_PASSWORD: ${LEARNER_PASSWORD:-}
+
+  api:
+    image: ghcr.io/guiguerreiro39/security-path-api:${API_IMAGE_TAG:-latest}
+    pull_policy: always
+    restart: unless-stopped
+    environment:
+      <<: *api-env
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    stop_grace_period: 15s
+    healthcheck:
+      test: [CMD, node, -e, "fetch('http://127.0.0.1:9999/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 5s
+
+  web:
+    image: ghcr.io/guiguerreiro39/security-path-web:${WEB_IMAGE_TAG:-latest}
+    pull_policy: always
+    restart: unless-stopped
+    expose:
+      - "3000"
+    environment:
+      NODE_ENV: production
+      PORT: "3000"
+      HOST: "0.0.0.0"
+      API_INTERNAL_URL: http://api:9999
+    depends_on:
+      api:
+        condition: service_healthy
+    stop_grace_period: 15s
+    healthcheck:
+      test: [CMD, node, -e, "fetch('http://127.0.0.1:3000/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 5s

@@ -1,4 +1,3 @@
-import type { BatchItem } from "drizzle-orm/batch";
 import type { AppDatabase } from "@/infra/db/client";
 import type {
   ChapterRecord,
@@ -202,28 +201,26 @@ export function createDrizzlePathRepository(db: AppDatabase): PathRepository {
         }
       }
 
-      const statements: [BatchItem<"sqlite">, ...BatchItem<"sqlite">[]] = [
-        db.insert(pathTable).values({
+      await db.transaction(async (tx) => {
+        await tx.insert(pathTable).values({
           id: pathId,
           learnerId: input.learnerId,
           intakeId: input.intakeId ?? null,
           title: input.title,
           description: input.description,
           status: input.status ?? "active",
-        }),
-      ];
+        });
 
-      if (chapterValues.length > 0) {
-        statements.push(db.insert(chapterTable).values(chapterValues));
-      }
-      if (stepValues.length > 0) {
-        statements.push(db.insert(stepTable).values(stepValues));
-      }
-      if (resourceValues.length > 0) {
-        statements.push(db.insert(resourceTable).values(resourceValues));
-      }
-
-      await db.batch(statements);
+        if (chapterValues.length > 0) {
+          await tx.insert(chapterTable).values(chapterValues);
+        }
+        if (stepValues.length > 0) {
+          await tx.insert(stepTable).values(stepValues);
+        }
+        if (resourceValues.length > 0) {
+          await tx.insert(resourceTable).values(resourceValues);
+        }
+      });
 
       const created = await this.findByIdForLearner(input.learnerId, pathId);
       if (!created) {

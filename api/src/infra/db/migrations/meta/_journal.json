@@ -1,89 +1,12 @@
 {
   "version": "7",
-  "dialect": "sqlite",
+  "dialect": "postgresql",
   "entries": [
     {
       "idx": 0,
-      "version": "6",
-      "when": 1796137707816,
-      "tag": "0000_thick_maginty",
-      "breakpoints": true
-    },
-    {
-      "idx": 1,
-      "version": "6",
-      "when": 1796143683563,
-      "tag": "0001_perfect_invaders",
-      "breakpoints": true
-    },
-    {
-      "idx": 2,
-      "version": "6",
-      "when": 1796159687025,
-      "tag": "0002_sudden_killraven",
-      "breakpoints": true
-    },
-    {
-      "idx": 3,
-      "version": "6",
-      "when": 1796323091644,
-      "tag": "0003_dear_wraith",
-      "breakpoints": true
-    },
-    {
-      "idx": 4,
-      "version": "6",
-      "when": 1796324448482,
-      "tag": "0004_wooden_captain_marvel",
-      "breakpoints": true
-    },
-    {
-      "idx": 5,
-      "version": "6",
-      "when": 1796326741251,
-      "tag": "0005_concerned_ironclad",
-      "breakpoints": true
-    },
-    {
-      "idx": 6,
-      "version": "6",
-      "when": 1796338249767,
-      "tag": "0006_friendly_ricochet",
-      "breakpoints": true
-    },
-    {
-      "idx": 7,
-      "version": "6",
-      "when": 1796410696783,
-      "tag": "0007_bent_giant_man",
-      "breakpoints": true
-    },
-    {
-      "idx": 8,
-      "version": "6",
-      "when": 1796411397226,
-      "tag": "0008_overrated_zuras",
-      "breakpoints": true
-    },
-    {
-      "idx": 9,
-      "version": "6",
-      "when": 1796413415259,
-      "tag": "0009_married_sleepwalker",
-      "breakpoints": true
-    },
-    {
-      "idx": 10,
-      "version": "6",
-      "when": 1796500745241,
-      "tag": "0010_true_emma_frost",
-      "breakpoints": true
-    },
-    {
-      "idx": 11,
-      "version": "6",
-      "when": 1796501822219,
-      "tag": "0011_nifty_chamber",
+      "version": "7",
+      "when": 1796501559712,
+      "tag": "0000_ambiguous_true_believers",
       "breakpoints": true
     }
   ]

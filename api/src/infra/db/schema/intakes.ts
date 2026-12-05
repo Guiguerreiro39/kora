@@ -1,5 +1,5 @@
-import { relations, sql } from "drizzle-orm";
-import { index, integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
+import { relations } from "drizzle-orm";
+import { index, integer, pgTable, text, timestamp } from "drizzle-orm/pg-core";
 
 import { timestamps, uuidPk } from "../helpers";
 import { user } from "./auth";
@@ -21,7 +21,7 @@ export const AI_USAGE_OPERATIONS = [
 ] as const;
 export type AiUsageOperation = (typeof AI_USAGE_OPERATIONS)[number];
 
-export const intake = sqliteTable("intake", {
+export const intake = pgTable("intake", {
   id: uuidPk(),
   learnerId: text()
     .notNull()
@@ -32,7 +32,7 @@ export const intake = sqliteTable("intake", {
   generationStatus: text({ enum: GENERATION_STATUSES }).notNull().default("idle"),
   generationAttempts: integer().notNull().default(0),
   generationError: text(),
-  generationStartedAt: integer({ mode: "timestamp_ms" }),
+  generationStartedAt: timestamp({ withTimezone: true, mode: "date" }),
   ...timestamps(),
 }, table => [
   index("intake_learner_id_idx").on(table.learnerId),
@@ -40,7 +40,7 @@ export const intake = sqliteTable("intake", {
   index("intake_learner_generation_idx").on(table.learnerId, table.generationStatus),
 ]);
 
-export const intakeMessage = sqliteTable("intake_message", {
+export const intakeMessage = pgTable("intake_message", {
   id: uuidPk(),
   intakeId: text()
     .notNull()
@@ -48,22 +48,22 @@ export const intakeMessage = sqliteTable("intake_message", {
   role: text({ enum: INTAKE_MESSAGE_ROLES }).notNull(),
   content: text().notNull(),
   orderIndex: integer().notNull(),
-  createdAt: integer({ mode: "timestamp_ms" })
+  createdAt: timestamp({ withTimezone: true, mode: "date" })
     .notNull()
-    .default(sql`(CAST(unixepoch('subsecond') * 1000 AS INTEGER))`),
+    .defaultNow(),
 }, table => [
   index("intake_message_intake_order_idx").on(table.intakeId, table.orderIndex),
 ]);
 
-export const aiUsageEvent = sqliteTable("ai_usage_event", {
+export const aiUsageEvent = pgTable("ai_usage_event", {
   id: uuidPk(),
   learnerId: text()
     .notNull()
     .references(() => user.id, { onDelete: "cascade" }),
   operation: text({ enum: AI_USAGE_OPERATIONS }).notNull(),
-  createdAt: integer({ mode: "timestamp_ms" })
+  createdAt: timestamp({ withTimezone: true, mode: "date" })
     .notNull()
-    .default(sql`(CAST(unixepoch('subsecond') * 1000 AS INTEGER))`),
+    .defaultNow(),
 }, table => [
   index("ai_usage_event_learner_op_created_idx").on(table.learnerId, table.operation, table.createdAt),
 ]);

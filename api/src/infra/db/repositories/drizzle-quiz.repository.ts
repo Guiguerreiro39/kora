@@ -145,9 +145,17 @@ export function createDrizzleQuizRepository(db: AppDatabase): QuizRepository {
       };
 
       if (input.recordStickyCompletion) {
-        const [insertedAttempts, insertedCompletions] = await db.batch([
-          db.insert(quizAttemptTable).values(attemptValues).returning(),
-          db
+        const { attemptRow, completionRecorded } = await db.transaction(async (tx) => {
+          const [insertedAttempt] = await tx
+            .insert(quizAttemptTable)
+            .values(attemptValues)
+            .returning();
+
+          if (!insertedAttempt) {
+            throw new Error("Failed to record quiz attempt");
+          }
+
+          const insertedCompletions = await tx
             .insert(completionTable)
             .values({
               learnerId: input.learnerId,
@@ -158,17 +166,17 @@ export function createDrizzleQuizRepository(db: AppDatabase): QuizRepository {
             .onConflictDoNothing({
               target: [completionTable.learnerId, completionTable.stepId],
             })
-            .returning({ stepId: completionTable.stepId }),
-        ]);
+            .returning({ stepId: completionTable.stepId });
 
-        const attemptRow = insertedAttempts[0];
-        if (!attemptRow) {
-          throw new Error("Failed to record quiz attempt");
-        }
+          return {
+            attemptRow: insertedAttempt,
+            completionRecorded: insertedCompletions.length > 0,
+          };
+        });
 
         return {
           attempt: mapAttemptRow(attemptRow),
-          completionRecorded: insertedCompletions.length > 0,
+          completionRecorded,
         };
       }
 
