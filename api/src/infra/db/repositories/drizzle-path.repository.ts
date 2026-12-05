@@ -67,6 +67,7 @@ async function hydratePaths(
       title: row.title,
       url: row.url,
       kind: row.kind,
+      ogImageUrl: row.ogImageUrl ?? null,
     });
     resourcesByStep.set(row.stepId, list);
   }
@@ -195,6 +196,7 @@ export function createDrizzlePathRepository(db: AppDatabase): PathRepository {
               title: res.title,
               url: res.url,
               kind: res.kind,
+              ogImageUrl: res.ogImageUrl ?? null,
             });
           }
         }
@@ -312,6 +314,7 @@ export function createDrizzlePathRepository(db: AppDatabase): PathRepository {
           title: input.title,
           url: input.url,
           kind: input.kind,
+          ogImageUrl: input.ogImageUrl ?? null,
         })
         .returning({
           id: resourceTable.id,
@@ -319,6 +322,7 @@ export function createDrizzlePathRepository(db: AppDatabase): PathRepository {
           title: resourceTable.title,
           url: resourceTable.url,
           kind: resourceTable.kind,
+          ogImageUrl: resourceTable.ogImageUrl,
         });
 
       return inserted ?? null;

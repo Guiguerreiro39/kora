@@ -17,4 +17,6 @@ export interface DraftResource {
      * @maxLength 40
      */
   kind?: string;
+  /** @nullable */
+  ogImageUrl?: string | null;
 }

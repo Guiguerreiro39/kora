@@ -1,0 +1,1 @@
+ALTER TABLE `resource` ADD `og_image_url` text;

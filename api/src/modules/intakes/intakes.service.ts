@@ -10,6 +10,7 @@ import type { AiPort, DraftPath, RawDraftPath } from "@/core/ports/ai.port";
 import type { UrlReachabilityPort } from "@/core/ports/url-reachability.port";
 import { ConflictError, NotFoundError, ServiceUnavailableError, ValidationError } from "@/core/errors";
 import { DraftPathSchema } from "@/core/ports/ai.port";
+import { isSafeHttpsUrl } from "@/core/ports/url-reachability.port";
 
 const AUTO_GENERATE_USER_TURN_THRESHOLD = 4;
 
@@ -340,15 +341,21 @@ async function verifyAndValidateDraftPath(
         studyBriefMarkdown: step.studyBriefMarkdown,
         xp: step.xp,
         completionMode: step.completionMode,
-        resources: step.resources.filter((res) => {
+        resources: step.resources.flatMap((res) => {
           checked += 1;
           const result = checkedMap.get(res.url);
           if (result?.reachable) {
             kept += 1;
-            return true;
+            const safeOgImageUrl = result.ogImageUrl && isSafeHttpsUrl(result.ogImageUrl)
+              ? result.ogImageUrl
+              : null;
+            return [{
+              ...res,
+              ogImageUrl: safeOgImageUrl,
+            }];
           }
           dropped += 1;
-          return false;
+          return [];
         }).slice(0, 8),
       })),
     })),

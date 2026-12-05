@@ -9,6 +9,7 @@ export interface ResourceRecord {
   title: string;
   url: string;
   kind: string;
+  ogImageUrl: string | null;
 }
 
 export interface StepRecord {
@@ -57,6 +58,7 @@ export interface ResourceView {
   url: string;
   kind: string;
   domain: string;
+  ogImageUrl: string | null;
 }
 
 export interface StepView {

@@ -12,4 +12,6 @@ export interface ResourceView {
   url: string;
   kind: string;
   domain: string;
+  /** @nullable */
+  ogImageUrl: string | null;
 }

@@ -82,6 +82,7 @@ describe("database kernel", () => {
       "title",
       "url",
       "kind",
+      "og_image_url",
     ]);
 
     const completionColumns = await client.execute("PRAGMA table_info('completion')");

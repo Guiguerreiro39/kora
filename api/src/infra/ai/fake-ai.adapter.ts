@@ -242,7 +242,7 @@ function reviseExistingDraftPath(input: GenerateDraftPathInput): RawDraftPath {
   const lower = instruction.toLowerCase();
   const slug = slugify(existing.title || input.topic || "study");
 
-  const chapters = existing.chapters.map(ch => ({
+  const chapters: RawDraftPath["chapters"] = existing.chapters.map(ch => ({
     title: ch.title,
     description: ch.description,
     steps: ch.steps.map(step => ({
@@ -250,7 +250,11 @@ function reviseExistingDraftPath(input: GenerateDraftPathInput): RawDraftPath {
       studyBriefMarkdown: step.studyBriefMarkdown,
       xp: step.xp,
       completionMode: step.completionMode,
-      resources: step.resources.map(res => ({ ...res })),
+      resources: step.resources.map(res => ({
+        title: res.title,
+        url: res.url,
+        kind: res.kind,
+      })),
     })),
   }));
 

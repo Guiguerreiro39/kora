@@ -201,6 +201,7 @@ function deriveChaptersAndCurrent(
           url: resource.url,
           kind: resource.kind,
           domain: extractDomain(resource.url),
+          ogImageUrl: resource.ogImageUrl ?? null,
         })),
         completedAt: entry ? entry.completedAt.toISOString() : null,
         completionMethod: entry ? entry.method : null,

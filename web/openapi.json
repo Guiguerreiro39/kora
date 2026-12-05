@@ -377,6 +377,10 @@
           },
           "domain": {
             "type": "string"
+          },
+          "ogImageUrl": {
+            "type": "string",
+            "nullable": true
           }
         },
         "required": [
@@ -385,7 +389,8 @@
           "title",
           "url",
           "kind",
-          "domain"
+          "domain",
+          "ogImageUrl"
         ]
       },
       "CompletionMethod": {
@@ -1196,6 +1201,11 @@
             "minLength": 1,
             "maxLength": 40,
             "default": "article"
+          },
+          "ogImageUrl": {
+            "type": "string",
+            "nullable": true,
+            "default": null
           }
         },
         "required": [

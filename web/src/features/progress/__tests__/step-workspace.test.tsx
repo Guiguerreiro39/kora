@@ -579,6 +579,7 @@ describe("Step workspace", () => {
         url: unsafeUrl,
         domain: "example.com",
         kind: "article",
+        ogImageUrl: null,
       };
 
       const { container: lineContainer } = render(
@@ -743,5 +744,86 @@ describe("Step workspace", () => {
       await screen.findByRole("link", { name: new RegExp(firstResource.title, "i") }),
     ).toBeInTheDocument();
     expect(fake.calls.filter((call) => call.method === "DELETE")).toHaveLength(0);
+  });
+
+  it("renders a lazy no-referrer hairline preview row for non-video Resources with safe ogImageUrl and falls back on image error", async () => {
+    const withPreviews = {
+      ...progressFixture,
+      chapters: progressFixture.chapters.map((chapter) =>
+        chapter.id !== "ch-learn-attacks"
+          ? chapter
+          : {
+              ...chapter,
+              steps: chapter.steps.map((step) =>
+                step.id !== "apprentice-ssrf"
+                  ? step
+                  : {
+                      ...step,
+                      resources: [
+                        {
+                          id: "res-og-ok",
+                          orderIndex: 0,
+                          title: "PortSwigger SSRF Guide",
+                          url: "https://portswigger.net/web-security/ssrf",
+                          kind: "lab",
+                          domain: "portswigger.net",
+                          ogImageUrl: "https://portswigger.net/og/ssrf.png",
+                        },
+                        {
+                          id: "res-og-unsafe",
+                          orderIndex: 1,
+                          title: "Insecure Image Resource",
+                          url: "https://example.com/article",
+                          kind: "article",
+                          domain: "example.com",
+                          ogImageUrl: "http://insecure.example.com/thumb.png",
+                        },
+                        {
+                          id: "res-video-og",
+                          orderIndex: 2,
+                          title: "SSRF Walkthrough Video",
+                          url: "https://www.youtube.com/watch?v=abc123",
+                          kind: "video",
+                          domain: "www.youtube.com",
+                          ogImageUrl: "https://i.ytimg.com/vi/abc123/hqdefault.jpg",
+                        },
+                      ],
+                    },
+              ),
+            },
+      ),
+    };
+
+    installFakeProgressServer([withPreviews]);
+    await renderAppRoutes({
+      initialEntries: [`/paths/${PATH_ID}/steps/apprentice-ssrf`],
+      user: learner,
+    });
+
+    const guideLink = await screen.findByRole("link", { name: /PortSwigger SSRF Guide/i });
+    expect(guideLink).toHaveTextContent("Lab");
+    expect(guideLink).toHaveTextContent("portswigger.net");
+
+    const previewImg = guideLink.querySelector("img");
+    expect(previewImg).not.toBeNull();
+    expect(previewImg).toHaveAttribute("src", "https://portswigger.net/og/ssrf.png");
+    expect(previewImg).toHaveAttribute("loading", "lazy");
+    expect(previewImg).toHaveAttribute("referrerpolicy", "no-referrer");
+
+    // Unsafe ogImageUrl and video resources do not render preview <img> here
+    const unsafeLink = screen.getByRole("link", { name: /Insecure Image Resource/i });
+    expect(unsafeLink.querySelector("img")).toBeNull();
+    expect(unsafeLink).toHaveTextContent("Article");
+
+    const videoLink = screen.getByRole("link", { name: /SSRF Walkthrough Video/i });
+    expect(videoLink.querySelector("img")).toBeNull();
+    expect(videoLink).toHaveTextContent("Video");
+
+    // Image load error falls back seamlessly to plain hairline link row
+    fireEvent.error(previewImg as HTMLImageElement);
+    const updatedGuideLink = screen.getByRole("link", { name: /PortSwigger SSRF Guide/i });
+    expect(updatedGuideLink.querySelector("img")).toBeNull();
+    expect(updatedGuideLink).toHaveAttribute("href", "https://portswigger.net/web-security/ssrf");
+    expect(updatedGuideLink).toHaveTextContent("Lab");
   });
 });
