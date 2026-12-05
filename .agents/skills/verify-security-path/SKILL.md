@@ -17,7 +17,7 @@ All runtime commands live in `.agents/skills/verify-security-path/scripts/verify
   - `/signup` — Multi-user sign-up (`SignUpForm`, auto-captures browser IANA `timezone`, show/hide password toggle, renders Invite Code field with `spellCheck={false}` when `GET /api/auth/config` reports `inviteCodeRequired: true`)
 - Root document (`__root.tsx`):
   - Synchronous inline `<head>` script (`APPEARANCE_INIT_SCRIPT`) reading `localStorage["kora:appearance"]` to set `data-theme`, `<meta name="color-scheme">`, and `<meta name="theme-color">` (`#ffffff` / `#0a0a0a`) before first paint (zero dark-mode FOUC)
-  - `<MotionConfig reducedMotion="user">` + `<LazyMotion features={domAnimation}>`
+  - `<MotionConfig reducedMotion="user">` + `<LazyMotion features={domMax} strict>`
 - Authenticated app shell (`_app.tsx`, redirects unauthenticated requests to `/login?redirect=...`):
   - Skip-to-main-content link (`#main-content`), global `⌘K` / `Ctrl+K` **Quick Switcher** Radix Dialog (`Open Quick Switcher` trigger in sidebar & mobile header; filters active Paths, current Path Chapters/Steps, destinations, and Appearance; ignores shortcuts while typing in inputs), and 44px mobile `Switch Path` slide-down sheet (`[data-slot="mobile-path-sheet"]`)
   - `/` — Landing route (redirects to the first active Path `/paths/$pathId`, or renders `EmptyPaths` with `+ New Path` and starter topic chips linking to `/new?topic=...`)

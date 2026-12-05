@@ -19,8 +19,8 @@ services:
     restart: "no"
     environment:
       <<: *api-env
-      LEARNER_EMAIL: ${E2E_LEARNER_EMAIL:?set E2E_LEARNER_EMAIL}
-      LEARNER_PASSWORD: ${E2E_LEARNER_PASSWORD:?set E2E_LEARNER_PASSWORD}
+      LEARNER_EMAIL: ${E2E_LEARNER_EMAIL:-learner@example.com}
+      LEARNER_PASSWORD: ${E2E_LEARNER_PASSWORD:-e2e-only-learner-password}
     volumes:
       - e2e_data:/data
 

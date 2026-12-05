@@ -8,7 +8,7 @@ Configured at the repo root. See [../AGENTS.md](../AGENTS.md).
 
 - **Layer boundaries (`src/modules/` -> `src/core/` <- `src/infra/`).** `Core` and `Feature Module`s depend only on `Port` interfaces and narrowed `PlatformDeps` subsets, never concrete `Infra` drivers or another module's internals.
 
-- **Side-effect-free composition.** Keep `createApp(deps)` in `src/app.ts` and `parseEnv(overrides?)` in `src/env.ts` free of import-time side effects, and keep `process.env` reads isolated to `src/env.ts` (`node/no-process-env`).
+- **Side-effect-free composition.** Keep `createApp(deps)` in `src/app.ts` and `parseEnv(overrides?)` in `src/env.ts` free of import-time side effects, and keep `process.env` reads isolated to `src/env.ts`.
 
 - **Typed RPC inference.** Wrap chained `.use()`, `.on()`, and `.get()` calls with `$()` and share `AUTH_SECURITY` from `src/core/openapi.ts` so `AppType` stays intact.
 
@@ -20,7 +20,7 @@ Configured at the repo root. See [../AGENTS.md](../AGENTS.md).
 
 - **Database and migrations.** Keep Drizzle tables and queries inside `src/infra/db/` (`casing: "snake_case"`, `.returning({ id })`, committed SQL migrations via `pnpm db:generate` and `pnpm db:migrate`).
 
-- **File naming and style.** Name source and doc files in `kebab-case` (except `README.md` and root uppercase docs) and keep imports sorted per `eslint.config.mjs`.
+- **File naming and style.** Name source and doc files in `kebab-case` (except `README.md` and root uppercase docs).
 
 - **Behavior-only testing.** Test through `createTestApp(overrides?)` (`:memory:` libSQL + `migrateDatabase`), `testClient(app)`, `app.request`, and `tests/contracts/` `Contract Suite`s. Avoid internal `vi.mock()` patching and clean up any temporary `dev.db` or `test.db` files.
 
