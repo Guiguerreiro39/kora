@@ -257,32 +257,18 @@ export function StepResourcesSection({
 
   return (
     <section aria-labelledby={headingId} className="border-rule mt-8 border-t pt-5">
-      <div className="flex items-center justify-between gap-4">
-        <h2 className="text-ink text-base font-semibold tracking-[-0.01em]" id={headingId}>
-          Resources
-        </h2>
-        {!showAddForm ? (
-          <Button
-            onClick={() => {
-              setSubmitError(null);
-              setShowAddForm(true);
-            }}
-            type="button"
-            variant="line"
-          >
-            Add Resource
-          </Button>
-        ) : null}
-      </div>
+      <h2 className="text-ink text-base font-semibold tracking-[-0.01em]" id={headingId}>
+        Resources
+      </h2>
 
       {visibleResources.length > 0 ? (
-        <ul className="mt-3 list-none p-0">
+        <ul className="border-rule divide-rule mt-3 list-none divide-y border-y p-0">
           {visibleResources.map((resource) => {
             const isRemoving = removingId === resource.id;
             const safeHref = isSafeExternalUrl(resource.url) ? resource.url.trim() : null;
             return (
               <li
-                className="border-rule flex min-h-[var(--hit)] items-center justify-between gap-3 border-t last:border-b"
+                className="flex min-h-[var(--hit)] items-center justify-between gap-3"
                 key={resource.id}
               >
                 {safeHref ? (
@@ -292,7 +278,7 @@ export function StepResourcesSection({
                     rel="noopener noreferrer"
                     target="_blank"
                   >
-                    <span className="text-ink decoration-rule-strong min-w-0 font-medium underline-offset-[3px] group-hover:underline">
+                    <span className="text-ink decoration-rule-strong min-w-0 font-medium text-pretty underline-offset-[3px] group-hover:underline">
                       {resource.title}
                     </span>
                     <span className="text-pencil col-start-1 truncate text-sm">
@@ -314,7 +300,9 @@ export function StepResourcesSection({
                   </a>
                 ) : (
                   <div className="grid min-h-[var(--hit)] min-w-0 flex-1 grid-cols-[1fr] grid-rows-[auto_auto] items-center py-2">
-                    <span className="text-ink min-w-0 font-medium">{resource.title}</span>
+                    <span className="text-ink min-w-0 font-medium text-pretty">
+                      {resource.title}
+                    </span>
                     <span className="text-pencil truncate text-sm">{resource.domain}</span>
                   </div>
                 )}
@@ -341,7 +329,7 @@ export function StepResourcesSection({
 
       {showAddForm ? (
         <form
-          className="border-rule mt-4 space-y-4 border-t pt-4"
+          className="border-rule bg-paper-2 content-reveal mt-3 space-y-3.5 rounded-md border p-4"
           noValidate
           onSubmit={(event) => {
             event.preventDefault();
@@ -349,6 +337,8 @@ export function StepResourcesSection({
             void form.handleSubmit();
           }}
         >
+          <p className="text-ink text-sm font-semibold">Add a Resource</p>
+
           <form.Field name="title">
             {(field) => (
               <FormField field={field}>
@@ -357,10 +347,11 @@ export function StepResourcesSection({
                   <FormControl>
                     <Input
                       autoComplete="off"
+                      className="bg-paper"
                       name={field.name}
                       onBlur={field.handleBlur}
                       onChange={(event) => field.handleChange(event.target.value)}
-                      placeholder="OWASP Cheat Sheet"
+                      placeholder="OWASP Cheat Sheet…"
                       value={field.state.value}
                     />
                   </FormControl>
@@ -378,6 +369,7 @@ export function StepResourcesSection({
                   <FormControl>
                     <Input
                       autoComplete="off"
+                      className="bg-paper"
                       name={field.name}
                       onBlur={field.handleBlur}
                       onChange={(event) => field.handleChange(event.target.value)}
@@ -394,38 +386,67 @@ export function StepResourcesSection({
           </form.Field>
 
           {submitError ? (
-            <p className="text-alarm text-sm" role="alert">
+            <p className="bg-alarm-wash text-alarm rounded-md px-3 py-2 text-sm" role="alert">
               {submitError}
             </p>
           ) : null}
 
-          <div className="flex flex-wrap items-center gap-3">
+          <div className="flex flex-col-reverse gap-2 pt-1 sm:flex-row sm:items-center sm:justify-end">
             <Button
-              aria-busy={addMutation.isPending || undefined}
-              disabled={addMutation.isPending}
-              type="submit"
-              variant="go"
-            >
-              Save Resource
-            </Button>
-            <Button
+              className="max-sm:w-full"
               onClick={() => {
                 form.reset();
                 setSubmitError(null);
                 setShowAddForm(false);
               }}
               type="button"
-              variant="text"
+              variant="line"
             >
               Cancel
             </Button>
+            <Button
+              busy={addMutation.isPending}
+              className="max-sm:w-full"
+              disabled={addMutation.isPending}
+              type="submit"
+              variant="go"
+            >
+              Add Resource
+            </Button>
           </div>
         </form>
-      ) : submitError ? (
-        <p className="text-alarm mt-3 text-sm" role="alert">
-          {submitError}
-        </p>
-      ) : null}
+      ) : (
+        <div className="mt-3 space-y-3">
+          {submitError ? (
+            <p className="bg-alarm-wash text-alarm rounded-md px-3 py-2 text-sm" role="alert">
+              {submitError}
+            </p>
+          ) : null}
+          <Button
+            aria-expanded={false}
+            onClick={() => {
+              setSubmitError(null);
+              setShowAddForm(true);
+            }}
+            type="button"
+            variant="line"
+          >
+            <svg
+              aria-hidden="true"
+              className="size-3.5 shrink-0"
+              fill="none"
+              stroke="currentColor"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              strokeWidth={1.6}
+              viewBox="0 0 24 24"
+            >
+              <path d="M12 5v14M5 12h14" />
+            </svg>
+            Add Resource
+          </Button>
+        </div>
+      )}
     </section>
   );
 }

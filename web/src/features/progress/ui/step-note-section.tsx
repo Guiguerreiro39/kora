@@ -69,10 +69,15 @@ export function StepNoteSection({
         showSkeleton ? (
           <SkeletonRegion className="mt-3 space-y-3" label="Loading Note…">
             <div className="flex items-center gap-4">
-              <SkeletonBar className="h-4 w-12" />
-              <SkeletonBar className="h-4 w-14" />
+              <SkeletonBar className="h-4 w-12 animate-pulse motion-reduce:animate-none" />
+              <SkeletonBar className="h-4 w-14 animate-pulse motion-reduce:animate-none" />
             </div>
-            <SkeletonBar className={cn("w-full", variant === "rail" ? "h-48" : "h-32")} />
+            <SkeletonBar
+              className={cn(
+                "w-full animate-pulse motion-reduce:animate-none",
+                variant === "rail" ? "h-48" : "h-32",
+              )}
+            />
           </SkeletonRegion>
         ) : null
       ) : (
@@ -172,7 +177,7 @@ function StepNoteEditor({
       ) : (
         <div
           className={cn(
-            "border-rule rounded-md border px-3 py-2",
+            "border-rule bg-paper-2 [&_code]:bg-paper [&_pre]:bg-paper rounded-md border px-4 py-3",
             variant === "rail" ? "wide:min-h-64 min-h-40" : "min-h-32",
           )}
         >
@@ -236,8 +241,36 @@ function NoteSaveIndicator({ status, onRetry }: NoteSaveIndicatorProps) {
   }
 
   return (
-    <p aria-live="polite" className="text-pencil text-sm">
-      {status === "saving" ? "Saving…" : status === "saved" ? "Saved" : null}
+    <p aria-live="polite" className="text-pencil inline-flex items-center gap-1.5 text-sm">
+      {status === "saving" ? (
+        <>
+          <svg
+            aria-hidden="true"
+            className="text-accent size-3 shrink-0 animate-spin motion-reduce:animate-none"
+            data-slot="saving-spinner"
+            fill="none"
+            viewBox="0 0 24 24"
+          >
+            <circle
+              className="opacity-20"
+              cx="12"
+              cy="12"
+              r="9"
+              stroke="currentColor"
+              strokeWidth="2.4"
+            />
+            <path
+              d="M21 12a9 9 0 0 0-9-9"
+              stroke="currentColor"
+              strokeLinecap="round"
+              strokeWidth="2.4"
+            />
+          </svg>
+          <span>Saving…</span>
+        </>
+      ) : status === "saved" ? (
+        "Saved"
+      ) : null}
     </p>
   );
 }

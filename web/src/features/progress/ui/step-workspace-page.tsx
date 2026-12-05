@@ -7,7 +7,6 @@ import {
   useIsStepSaving,
 } from "@/features/progress/model/progress-mutations";
 import { useSessionFeedback } from "@/features/progress/model/session-feedback";
-import { CompletionError } from "@/features/progress/ui/completion-error";
 import { LoadError } from "@/features/progress/ui/load-error";
 import { StepNoteSection } from "@/features/progress/ui/step-note-section";
 import { StepQuizSection } from "@/features/progress/ui/step-quiz-section";
@@ -15,7 +14,6 @@ import { StepResourcesSection } from "@/features/progress/ui/step-resources-sect
 import { useGetApiV1PathsPathIdStepsStepId } from "@/shared/api/generated/endpoints";
 import { DEFAULT_TIME_ZONE, formatDoneDate } from "@/shared/lib/format";
 import { cn } from "@/shared/lib/utils";
-import { Button } from "@/shared/ui/button";
 import { MarkdownContent } from "@/shared/ui/markdown-content";
 import {
   DEFAULT_SKELETON_DELAY_MS,
@@ -65,7 +63,6 @@ export function StepWorkspacePage({
 }: StepWorkspacePageProps) {
   const navigate = useNavigate();
   const briefHeadingId = React.useId();
-  const completionHeadingId = React.useId();
   const tablistId = React.useId();
   const tabRefs = React.useRef<Partial<Record<StepWorkspaceTab, HTMLButtonElement | null>>>({});
   const flushNoteRef = React.useRef<(() => void) | null>(null);
@@ -144,7 +141,6 @@ export function StepWorkspacePage({
   const { path, chapter, step, previousStep, nextStep } = detail;
   const isCompleted = step.completedAt !== null;
   const isLocked = step.lockState === "locked";
-  const isStickyQuiz = isCompleted && step.completionMethod === "quiz";
   const stepFailure = failure?.stepId === step.id ? failure : null;
   const breadcrumbStatus = isCompleted ? "Done" : isLocked ? "Locked" : null;
 
@@ -181,9 +177,8 @@ export function StepWorkspacePage({
             <li aria-hidden="true" className="text-rule-strong shrink-0 select-none">
               /
             </li>
-            <li aria-current="page" className="text-pencil min-w-0 truncate">
-              Chapter {chapter.number} of {chapter.totalChapters}, Step {step.number} of{" "}
-              {chapter.total}
+            <li aria-current="page" className="text-pencil min-w-0 truncate tabular-nums">
+              Chapter {chapter.number}, Step {step.number}
             </li>
           </ol>
         </nav>
@@ -444,102 +439,25 @@ export function StepWorkspacePage({
             data-state={activeTab === "quiz" ? "active" : "inactive"}
             data-tab-panel="quiz"
           >
-            {isLocked ? null : (
-              <StepQuizSection
-                key={`quiz-${step.id}`}
-                nextStep={nextStep}
-                onBeforeNavigate={() => {
-                  flushNoteRef.current?.();
-                }}
-                pathId={pathId}
-                step={step}
-              />
-            )}
-
-            <section
-              aria-labelledby={completionHeadingId}
-              className="border-rule mt-8 border-t pt-5"
-            >
-              <h2
-                className="text-ink text-base font-semibold tracking-[-0.01em]"
-                id={completionHeadingId}
-              >
-                {step.completionMode === "quiz" ? "Quiz & Completion" : "Completion"}
-              </h2>
-
-              {isLocked ? (
-                <p className="text-graphite mt-2 text-sm text-pretty">
-                  Complete earlier Steps in sequence to unlock completion for this Step.
-                </p>
-              ) : isStickyQuiz ? (
-                <p className="text-graphite mt-2 text-sm text-pretty">
-                  Completed by passing the Step Quiz. Quiz Completions stay saved and cannot be
-                  unticked.
-                </p>
-              ) : isCompleted ? (
-                <div className="mt-3 space-y-3">
-                  <p className="text-graphite text-sm text-pretty">
-                    {step.completionMethod === "override"
-                      ? "Marked complete by skipping the quiz. Unticking removes only this Completion without affecting later Steps."
-                      : "Marked complete. Unticking removes only this Completion without affecting later Steps."}
-                  </p>
-                  <Button
-                    aria-busy={isSaving || undefined}
-                    disabled={isSaving}
-                    onClick={() => {
-                      untick(step.id);
-                    }}
-                    type="button"
-                    variant="line"
-                  >
-                    Untick Step
-                  </Button>
-                </div>
-              ) : step.completionMode === "quiz" ? (
-                <div className="mt-3 space-y-3">
-                  <p className="text-graphite text-sm text-pretty">
-                    Knowledge Steps unlock the next Step by passing a short active-recall Quiz, or
-                    you can skip the quiz if you already know this topic.
-                  </p>
-                  <div className="flex flex-wrap items-center gap-3">
-                    <Button
-                      aria-busy={isSaving || undefined}
-                      className="max-md:w-full"
-                      disabled={isSaving}
-                      onClick={() => {
-                        tick(step.id, { override: true });
-                      }}
-                      type="button"
-                      variant="go"
-                    >
-                      Skip quiz &amp; mark complete
-                    </Button>
-                  </div>
-                </div>
-              ) : (
-                <div className="mt-3 space-y-3">
-                  <p className="text-graphite text-sm text-pretty">
-                    Hands-on deliverable. Mark this Step complete once you finish the work.
-                  </p>
-                  <Button
-                    aria-busy={isSaving || undefined}
-                    className="max-md:w-full"
-                    disabled={isSaving}
-                    onClick={() => {
-                      tick(step.id);
-                    }}
-                    type="button"
-                    variant="go"
-                  >
-                    Mark complete
-                  </Button>
-                </div>
-              )}
-
-              {stepFailure ? (
-                <CompletionError action={stepFailure.action} className="mt-3" onRetry={retry} />
-              ) : null}
-            </section>
+            <StepQuizSection
+              completionFailure={stepFailure}
+              isSavingCompletion={isSaving}
+              key={`quiz-${step.id}`}
+              nextStep={nextStep}
+              onBeforeNavigate={() => {
+                flushNoteRef.current?.();
+              }}
+              onComplete={(options) => {
+                tick(step.id, options);
+              }}
+              onRetryCompletion={retry}
+              onUntick={() => {
+                untick(step.id);
+              }}
+              pathId={pathId}
+              step={step}
+              timeZone={timeZone}
+            />
           </div>
         </div>
 
@@ -568,40 +486,64 @@ function StepWorkspaceSkeleton() {
   return (
     <SkeletonRegion className="min-w-0" label="Loading Step…">
       <div className="border-rule -mx-4 -mt-5 mb-5 flex items-center justify-between gap-4 border-b px-4 py-3 md:-mx-8 md:-mt-10 md:mb-6 md:px-8">
-        <SkeletonBar className="h-4 w-48" />
+        <div className="flex items-center gap-2.5">
+          <svg
+            aria-hidden="true"
+            className="text-pencil size-3.5 shrink-0 animate-spin motion-reduce:animate-none"
+            data-slot="loading-spinner"
+            fill="none"
+            viewBox="0 0 24 24"
+          >
+            <circle
+              className="opacity-20"
+              cx="12"
+              cy="12"
+              r="9"
+              stroke="currentColor"
+              strokeWidth="2"
+            />
+            <path
+              d="M21 12a9 9 0 0 0-9-9"
+              stroke="currentColor"
+              strokeLinecap="round"
+              strokeWidth="2"
+            />
+          </svg>
+          <SkeletonBar className="h-4 w-48 animate-pulse motion-reduce:animate-none" />
+        </div>
         <div className="flex items-center gap-3">
-          <SkeletonBar className="h-4 w-12" />
-          <SkeletonBar className="h-6 w-14" />
+          <SkeletonBar className="h-4 w-12 animate-pulse motion-reduce:animate-none" />
+          <SkeletonBar className="h-6 w-14 animate-pulse motion-reduce:animate-none" />
         </div>
       </div>
 
       <div className="max-w-[var(--column)] space-y-2.5">
-        <SkeletonBar className="h-7 w-3/4" />
-        <SkeletonBar className="h-4 w-44" />
+        <SkeletonBar className="h-7 w-3/4 animate-pulse motion-reduce:animate-none" />
+        <SkeletonBar className="h-4 w-44 animate-pulse motion-reduce:animate-none" />
       </div>
 
       <div className="wide:grid-cols-[minmax(0,var(--column))_minmax(300px,360px)] wide:items-start mt-6 grid grid-cols-1 gap-8 xl:gap-12">
         <div className="border-rule space-y-4 border-t pt-5">
-          <SkeletonBar className="h-5 w-28" />
+          <SkeletonBar className="h-5 w-28 animate-pulse motion-reduce:animate-none" />
           <div className="space-y-2.5">
-            <SkeletonBar className="h-4 w-full" />
-            <SkeletonBar className="h-4 w-11/12" />
-            <SkeletonBar className="h-4 w-4/5" />
+            <SkeletonBar className="h-4 w-full animate-pulse motion-reduce:animate-none" />
+            <SkeletonBar className="h-4 w-11/12 animate-pulse motion-reduce:animate-none" />
+            <SkeletonBar className="h-4 w-4/5 animate-pulse motion-reduce:animate-none" />
           </div>
           <div className="border-rule mt-8 space-y-3 border-t pt-5">
-            <SkeletonBar className="h-5 w-24" />
-            <SkeletonBar className="h-11 w-full" />
-            <SkeletonBar className="h-11 w-full" />
+            <SkeletonBar className="h-5 w-24 animate-pulse motion-reduce:animate-none" />
+            <SkeletonBar className="h-11 w-full animate-pulse motion-reduce:animate-none" />
+            <SkeletonBar className="h-11 w-full animate-pulse motion-reduce:animate-none" />
           </div>
         </div>
 
         <div className="border-rule wide:block hidden space-y-3 border-l pl-6">
-          <SkeletonBar className="h-5 w-16" />
+          <SkeletonBar className="h-5 w-16 animate-pulse motion-reduce:animate-none" />
           <div className="flex gap-4">
-            <SkeletonBar className="h-4 w-12" />
-            <SkeletonBar className="h-4 w-14" />
+            <SkeletonBar className="h-4 w-12 animate-pulse motion-reduce:animate-none" />
+            <SkeletonBar className="h-4 w-14 animate-pulse motion-reduce:animate-none" />
           </div>
-          <SkeletonBar className="h-56 w-full" />
+          <SkeletonBar className="h-56 w-full animate-pulse motion-reduce:animate-none" />
         </div>
       </div>
     </SkeletonRegion>

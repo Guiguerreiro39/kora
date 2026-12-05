@@ -38,8 +38,9 @@ describe("Step workspace", () => {
     expect(
       await screen.findByRole("heading", { level: 1, name: "Apprentice labs: SSRF" }),
     ).toBeInTheDocument();
-    expect(screen.getByText(/Chapter 1 of 2/)).toBeInTheDocument();
-    expect(screen.getByText(/Step 3 of 5/)).toBeInTheDocument();
+    expect(screen.getByText("Chapter 1, Step 3")).toBeInTheDocument();
+    expect(screen.queryByText(/Chapter 1 of 2/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Step 3 of 5/i)).not.toBeInTheDocument();
     expect(screen.getByText("50 XP")).toBeInTheDocument();
     expect(
       screen.getByText(/server-side request forgery coerces backends into calling internal/i),
@@ -96,8 +97,9 @@ describe("Step workspace", () => {
       name: /Back to Path: Application Security/i,
     });
     expect(backLink).toHaveAttribute("href", `/paths/${PATH_ID}/plan`);
-    expect(breadcrumb).toHaveTextContent(/Chapter 1 of 2/i);
-    expect(breadcrumb).toHaveTextContent(/Step 3 of 5/i);
+    expect(breadcrumb).toHaveTextContent("Chapter 1, Step 3");
+    expect(breadcrumb).not.toHaveTextContent(/of 2/i);
+    expect(breadcrumb).not.toHaveTextContent(/of 5/i);
     expect(screen.getByText("50 XP")).toBeInTheDocument();
     expect(
       screen.getByRole("link", { name: /Previous Step: Apprentice labs: Authentication/i }),
@@ -241,7 +243,7 @@ describe("Step workspace", () => {
     expect(screen.getByRole("tab", { name: "Study" })).toHaveAttribute("aria-selected", "true");
   });
 
-  it("lets the Learner skip quiz & mark complete on an unlocked quiz Step, then undo via HUD", async () => {
+  it("merges Quiz and Completion into one section and confirms Skip via modal before marking complete, then supports HUD Undo", async () => {
     const server = installFakeProgressServer([progressFixture]);
     const queryClient = createTestQueryClient();
     const view = await renderAppRoutes({
@@ -250,8 +252,25 @@ describe("Step workspace", () => {
       queryClient,
     });
 
-    const skipButton = await screen.findByRole("button", { name: "Skip quiz & mark complete" });
+    // Only one unified Quiz section exists (no separate "Quiz & Completion" section)
+    expect(await screen.findByRole("heading", { level: 2, name: "Quiz" })).toBeInTheDocument();
+    expect(
+      screen.queryByRole("heading", { level: 2, name: "Quiz & Completion" }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Take Quiz" })).toBeInTheDocument();
+
+    // Clicking Skip opens a confirmation AlertDialog; cancelling does not complete the Step
+    const skipButton = screen.getByRole("button", { name: "Skip" });
     await view.user.click(skipButton);
+    const skipModal = await screen.findByRole("alertdialog", { name: "Skip this Quiz?" });
+    await view.user.click(within(skipModal).getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(server.calls).toHaveLength(0);
+
+    // Confirming Skip & complete sends override completion
+    await view.user.click(screen.getByRole("button", { name: "Skip" }));
+    const confirmModal = await screen.findByRole("alertdialog", { name: "Skip this Quiz?" });
+    await view.user.click(within(confirmModal).getByRole("button", { name: "Skip & complete" }));
     await settled(queryClient);
 
     expect(server.calls).toContainEqual({
@@ -260,9 +279,11 @@ describe("Step workspace", () => {
       body: { override: true },
     });
     expect(await screen.findByText(/Completed \(skipped quiz\)/i)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Untick Step" })).toBeInTheDocument();
+    expect(screen.getByText("Quiz skipped")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Practice Quiz" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Undo completion" })).toBeInTheDocument();
 
-    // HUD offers Undo, which sends DELETE and reverts back to Skip quiz button
+    // HUD offers Undo, which sends DELETE and reverts back to Take Quiz + Skip
     const hud = screen.getByRole("status");
     expect(hud).toHaveTextContent("Step 3 done");
     await view.user.click(within(hud).getByRole("button", { name: "Undo" }));
@@ -272,9 +293,7 @@ describe("Step workspace", () => {
       "PUT apprentice-ssrf",
       "DELETE apprentice-ssrf",
     ]);
-    expect(
-      await screen.findByRole("button", { name: "Skip quiz & mark complete" }),
-    ).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Skip" })).toBeInTheDocument();
   });
 
   it("supports manual tick, untick, and HUD Undo on an unlocked manual Step", async () => {
@@ -295,7 +314,7 @@ describe("Step workspace", () => {
       stepId: "rust-echo-server",
       body: {},
     });
-    const untickButton = await screen.findByRole("button", { name: "Untick Step" });
+    const untickButton = await screen.findByRole("button", { name: "Undo completion" });
     await view.user.click(untickButton);
     await settled(queryClient);
 
@@ -312,7 +331,7 @@ describe("Step workspace", () => {
       queryClient,
     });
 
-    const untickButton = await screen.findByRole("button", { name: "Untick Step" });
+    const untickButton = await screen.findByRole("button", { name: "Undo completion" });
     await view.user.click(untickButton);
     await settled(queryClient);
 
@@ -332,7 +351,7 @@ describe("Step workspace", () => {
     expect(lastCall?.body?.override).toBe(true);
   });
 
-  it("shows sticky completion status with no untick button on a Quiz-passed Step", async () => {
+  it("shows sticky completion status with no undo button on a Quiz-passed Step", async () => {
     installFakeProgressServer([progressFixture]);
     await renderAppRoutes({
       initialEntries: [`/paths/${PATH_ID}/steps/apprentice-sql-injection`],
@@ -345,10 +364,9 @@ describe("Step workspace", () => {
     // Markdown bold and list from Study Brief rendered cleanly
     expect(screen.getByText("parameterized queries")).toBeInTheDocument();
     expect(screen.getByText(/Completed via Quiz/i)).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Untick Step" })).not.toBeInTheDocument();
-    expect(
-      screen.queryByRole("button", { name: "Skip quiz & mark complete" }),
-    ).not.toBeInTheDocument();
+    expect(screen.getByText("Quiz passed")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Undo completion" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Skip" })).not.toBeInTheDocument();
   });
 
   it("keeps locked future Steps readable ahead of time while blocking completion controls", async () => {
@@ -368,9 +386,7 @@ describe("Step workspace", () => {
       screen.getByRole("link", { name: /XML external entity \(XXE\) injection/i }),
     ).toBeInTheDocument();
     // No completion trigger available on locked Step
-    expect(
-      screen.queryByRole("button", { name: "Skip quiz & mark complete" }),
-    ).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Skip" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Mark complete" })).not.toBeInTheDocument();
   });
 
@@ -383,7 +399,7 @@ describe("Step workspace", () => {
 
     await screen.findByRole("heading", { level: 1, name: "Apprentice labs: SSRF" });
 
-    // Open inline Add Resource form
+    // Open progressive-disclosure Add Resource form
     await view.user.click(screen.getByRole("button", { name: "Add Resource" }));
     expect(screen.getByLabelText("URL")).toHaveAttribute(
       "placeholder",
@@ -393,7 +409,7 @@ describe("Step workspace", () => {
     // Submit invalid http:// URL -> shows validation error and does not add
     await view.user.type(screen.getByLabelText("Title"), "Insecure Link");
     await view.user.type(screen.getByLabelText("URL"), "http://insecure.example.com/ssrf");
-    await view.user.click(screen.getByRole("button", { name: "Save Resource" }));
+    await view.user.click(screen.getByRole("button", { name: "Add Resource" }));
 
     expect(await screen.findByText(/valid https:\/\//i)).toBeInTheDocument();
     expect(server.calls.filter((c) => c.method === "POST")).toHaveLength(0);
@@ -405,7 +421,7 @@ describe("Step workspace", () => {
     const titleInput = screen.getByLabelText("Title");
     await view.user.clear(titleInput);
     await view.user.type(titleInput, "OWASP SSRF Cheat Sheet");
-    await view.user.click(screen.getByRole("button", { name: "Save Resource" }));
+    await view.user.click(screen.getByRole("button", { name: "Add Resource" }));
 
     const addedLink = await screen.findByRole("link", {
       name: /OWASP SSRF Cheat Sheet.*\(opens in a new tab\)/i,
@@ -449,7 +465,7 @@ describe("Step workspace", () => {
     await view.user.click(screen.getByRole("button", { name: "Add Resource" }));
     await view.user.type(screen.getByLabelText("Title"), "Deferred Delete Link");
     await view.user.type(screen.getByLabelText("URL"), "https://example.com/deferred");
-    await view.user.click(screen.getByRole("button", { name: "Save Resource" }));
+    await view.user.click(screen.getByRole("button", { name: "Add Resource" }));
     await screen.findByRole("link", { name: /Deferred Delete Link/i });
 
     vi.useFakeTimers({ shouldAdvanceTime: true });
@@ -613,7 +629,7 @@ describe("Step workspace", () => {
       });
       expect(screen.queryByText("Loading Step…")).not.toBeInTheDocument();
 
-      // At 300ms+: static layout-matched skeleton appears with typographic ellipsis and no shimmer
+      // At 300ms+: layout-matched skeleton with calm reduced-motion-safe animation appears
       await act(async () => {
         await vi.advanceTimersByTimeAsync(60);
       });
@@ -622,7 +638,9 @@ describe("Step workspace", () => {
       expect(skeleton).not.toBeNull();
       expect(skeleton).toHaveAttribute("aria-busy", "true");
       expect(skeleton?.querySelectorAll('[data-slot="skeleton-bar"]').length).toBeGreaterThan(3);
-      expect(skeleton?.innerHTML).not.toContain("animate-pulse");
+      const spinner = skeleton?.querySelector('[data-slot="loading-spinner"]');
+      expect(spinner).not.toBeNull();
+      expect(spinner).toHaveClass("motion-reduce:animate-none");
 
       // Resolving the request clears the skeleton and renders the Step
       releaseDetail();
@@ -697,7 +715,7 @@ describe("Step workspace", () => {
     await user.click(screen.getByRole("button", { name: /Add Resource/i }));
     await user.type(screen.getByLabelText(/^Title$/i), "Extra Guide");
     await user.type(screen.getByLabelText(/^URL$/i), "https://example.com/guide");
-    await user.click(screen.getByRole("button", { name: /Save Resource/i }));
+    await user.click(screen.getByRole("button", { name: /Add Resource/i }));
     expect(await screen.findByRole("link", { name: /Extra Guide/i })).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: new RegExp(firstResource.title, "i") })).toBeNull();
 

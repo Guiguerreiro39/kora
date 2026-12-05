@@ -93,7 +93,7 @@ async function completeRunnerWithClicks(
 }
 
 describe("Step quiz section", () => {
-  it("opens the focused Quiz sheet immediately with a calm static loading skeleton and Cancel action while lazy generation is pending", async () => {
+  it("opens the focused Quiz sheet immediately with a calm animated loading state and Cancel action while lazy generation is pending", async () => {
     const progress = installFakeProgressServer([progressFixture]);
     const quiz = installFakeQuizServer(progress);
     const releaseFirstLoad = quiz.holdNextQuizLoad();
@@ -106,12 +106,17 @@ describe("Step quiz section", () => {
       expect(dialog).toHaveAttribute("data-variant", "sheet");
       expect(dialog).toHaveClass("overscroll-contain");
       expect(within(dialog).getByText("Preparing your Quiz questions…")).toBeInTheDocument();
+      expect(
+        within(dialog).getByText("Building active-recall questions from this Step’s Study Brief…"),
+      ).toBeInTheDocument();
 
       const skeleton = dialog.querySelector('[data-slot="skeleton-region"]');
       expect(skeleton).not.toBeNull();
       expect(skeleton).toHaveAttribute("aria-busy", "true");
       expect(skeleton?.querySelectorAll('[data-slot="skeleton-bar"]').length).toBeGreaterThan(2);
-      expect(skeleton?.innerHTML).not.toContain("animate-pulse");
+      const spinner = skeleton?.querySelector('[data-slot="loading-spinner"]');
+      expect(spinner).not.toBeNull();
+      expect(spinner).toHaveClass("motion-reduce:animate-none");
 
       // Cancel closes the sheet immediately and leaves the Step button ready to retry
       await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
@@ -236,13 +241,13 @@ describe("Step quiz section", () => {
     expect(hud).toHaveTextContent("+50 XP");
     expect(within(hud).queryByRole("button", { name: "Undo" })).not.toBeInTheDocument();
 
-    // Returning to Step 1 confirms sticky Completion via Quiz (no Untick Step)
+    // Returning to Step 1 confirms sticky Completion via Quiz (no Undo completion)
     await user.click(screen.getByRole("link", { name: /Previous Step/i }));
     await waitFor(() => {
       expect(router.state.location.pathname).toBe("/paths/path-rust/steps/rust-stack-heap");
     });
     expect(await screen.findByText(/Completed via Quiz/i)).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Untick Step" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Undo completion" })).not.toBeInTheDocument();
   });
 
   it("supports keyboard shortcuts (1–4, Enter, ArrowLeft, Esc) inside the open sheet without leaking to Step [ / ] navigation", async () => {
@@ -431,10 +436,10 @@ describe("Step quiz section", () => {
       body: { fresh: true },
     });
 
-    // Closing the sheet leaves the Step uncompleted with Skip quiz available
+    // Closing the sheet leaves the Step uncompleted with Skip available
     await user.keyboard("{Escape}");
     expect(screen.queryByText(/Completed via Quiz/i)).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Skip quiz & mark complete" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Skip" })).toBeInTheDocument();
   });
 
   it("explains the AI quota inside the sheet when generating a Quiz returns 429 and recovers on Try again", async () => {

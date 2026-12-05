@@ -212,9 +212,12 @@ describe("Step Note section", () => {
     // Idle state: no beforeunload warning
     expect(dispatchBeforeUnload()).toBe(false);
 
-    // Type draft and wait for in-flight save -> beforeunload warns
+    // Type draft and wait for in-flight save -> beforeunload warns and animated spinner renders
     await view.user.type(editor, "Critical observation");
     expect(await screen.findByText("Saving…")).toBeInTheDocument();
+    const spinner = document.querySelector('[data-slot="saving-spinner"]');
+    expect(spinner).not.toBeNull();
+    expect(spinner).toHaveClass("motion-reduce:animate-none");
     expect(dispatchBeforeUnload()).toBe(true);
 
     // Save fails -> error state still warns on beforeunload

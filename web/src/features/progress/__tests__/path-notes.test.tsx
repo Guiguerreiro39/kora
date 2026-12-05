@@ -61,11 +61,11 @@ describe("Path Notes tab", () => {
 
     const stepLinks = screen
       .getAllByRole("link", { name: /Step \d/ })
-      .map((link) => link.textContent);
+      .map((link) => link.getAttribute("aria-label"));
     expect(stepLinks).toEqual([
-      "Step 1: Apprentice labs: SQL injection",
-      "Step 3: Apprentice labs: SSRF",
-      "Step 2: Write your first Semgrep rules",
+      "Open Step 1: Apprentice labs: SQL injection",
+      "Open Step 3: Apprentice labs: SSRF",
+      "Open Step 2: Write your first Semgrep rules",
     ]);
 
     expect(screen.getByText("sources").tagName).toBe("STRONG");
@@ -78,6 +78,101 @@ describe("Path Notes tab", () => {
     expect(await screen.findByRole("textbox", { name: "Note" })).toHaveValue(
       "Allowlist outbound hosts.",
     );
+  });
+
+  it("opens only the most recently updated Note by default and supports individual and Expand all / Collapse all toggles", async () => {
+    installFakeProgressServer([progressFixture]);
+    mswServer.use(
+      http.get("*/api/v1/paths/:pathId/notes", () =>
+        HttpResponse.json({
+          path: { id: PATH_ID, title: "Application Security" },
+          totalNotes: 3,
+          chapters: [
+            {
+              id: "ch-learn-attacks",
+              number: 1,
+              orderIndex: 0,
+              title: "Learn the attacks",
+              notes: [
+                {
+                  stepId: "apprentice-sql-injection",
+                  stepNumber: 1,
+                  stepOrderIndex: 0,
+                  stepTitle: "Apprentice labs: SQL injection",
+                  contentMarkdown: "Oldest note body",
+                  updatedAt: "2026-12-01T10:00:00.000Z",
+                },
+                {
+                  stepId: "apprentice-ssrf",
+                  stepNumber: 3,
+                  stepOrderIndex: 2,
+                  stepTitle: "Apprentice labs: SSRF",
+                  contentMarkdown: "Latest **SSRF** takeaway",
+                  updatedAt: "2026-12-04T18:30:00.000Z",
+                },
+              ],
+            },
+            {
+              id: "ch-prove-it",
+              number: 2,
+              orderIndex: 1,
+              title: "Prove it",
+              notes: [
+                {
+                  stepId: "write-first-semgrep-rules",
+                  stepNumber: 2,
+                  stepOrderIndex: 1,
+                  stepTitle: "Write your first Semgrep rules",
+                  contentMarkdown: "Middle note body",
+                  updatedAt: "2026-12-02T12:00:00.000Z",
+                },
+              ],
+            },
+          ],
+        }),
+      ),
+    );
+
+    const view = await renderAppRoutes({
+      initialEntries: [`/paths/${PATH_ID}/notes`],
+      user: learner,
+    });
+
+    const sqliToggle = await screen.findByRole("button", {
+      name: /Apprentice labs: SQL injection/i,
+    });
+    const ssrfToggle = screen.getByRole("button", { name: /Apprentice labs: SSRF/i });
+    const semgrepToggle = screen.getByRole("button", {
+      name: /Write your first Semgrep rules/i,
+    });
+
+    // Latest updated note (SSRF) is expanded by default; older notes are collapsed
+    expect(ssrfToggle).toHaveAttribute("aria-expanded", "true");
+    expect(sqliToggle).toHaveAttribute("aria-expanded", "false");
+    expect(semgrepToggle).toHaveAttribute("aria-expanded", "false");
+
+    const ssrfPanelId = ssrfToggle.getAttribute("aria-controls");
+    const sqliPanelId = sqliToggle.getAttribute("aria-controls");
+    expect(document.getElementById(ssrfPanelId ?? "")).toHaveAttribute("data-state", "open");
+    expect(document.getElementById(sqliPanelId ?? "")).toHaveAttribute("data-state", "closed");
+    expect(screen.getByText("SSRF").tagName).toBe("STRONG");
+
+    // Clicking a collapsed note expands it smoothly
+    await view.user.click(sqliToggle);
+    expect(sqliToggle).toHaveAttribute("aria-expanded", "true");
+    expect(document.getElementById(sqliPanelId ?? "")).toHaveAttribute("data-state", "open");
+
+    // Expand all opens every note and flips to Collapse all
+    await view.user.click(screen.getByRole("button", { name: "Expand all" }));
+    expect(sqliToggle).toHaveAttribute("aria-expanded", "true");
+    expect(ssrfToggle).toHaveAttribute("aria-expanded", "true");
+    expect(semgrepToggle).toHaveAttribute("aria-expanded", "true");
+
+    // Collapse all closes every note
+    await view.user.click(screen.getByRole("button", { name: "Collapse all" }));
+    expect(sqliToggle).toHaveAttribute("aria-expanded", "false");
+    expect(ssrfToggle).toHaveAttribute("aria-expanded", "false");
+    expect(semgrepToggle).toHaveAttribute("aria-expanded", "false");
   });
 
   it("reflects a Note written in the Step workspace and drops it again once cleared", async () => {
@@ -189,7 +284,11 @@ describe("Path Notes tab", () => {
       },
       { timeout: 200 },
     );
-    expect(document.querySelector("[aria-busy='true']")).not.toBeNull();
+    const busyRegion = document.querySelector("[aria-busy='true']");
+    expect(busyRegion).not.toBeNull();
+    const spinner = busyRegion?.querySelector('[data-slot="loading-spinner"]');
+    expect(spinner).not.toBeNull();
+    expect(spinner).toHaveClass("motion-reduce:animate-none");
 
     release();
     expect(await screen.findByRole("heading", { level: 1, name: "Notes" })).toBeInTheDocument();

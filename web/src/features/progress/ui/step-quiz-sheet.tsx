@@ -84,19 +84,46 @@ function QuizLoadingSkeleton({ onCancel }: { onCancel: () => void }) {
     <div className="flex flex-1 flex-col justify-between pt-5">
       <SkeletonRegion className="space-y-6" label="Loading Quiz">
         <div className="space-y-2.5">
-          <p className="text-graphite text-sm">Preparing your Quiz questions…</p>
+          <div className="flex items-center gap-2.5">
+            <svg
+              aria-hidden="true"
+              className="text-accent size-4 shrink-0 animate-spin motion-reduce:animate-none"
+              data-slot="loading-spinner"
+              fill="none"
+              viewBox="0 0 24 24"
+            >
+              <circle
+                className="opacity-20"
+                cx="12"
+                cy="12"
+                r="9"
+                stroke="currentColor"
+                strokeWidth="2"
+              />
+              <path
+                d="M21 12a9 9 0 0 0-9-9"
+                stroke="currentColor"
+                strokeLinecap="round"
+                strokeWidth="2"
+              />
+            </svg>
+            <p className="text-ink text-sm font-medium">Preparing your Quiz questions…</p>
+          </div>
+          <p className="text-pencil text-xs">
+            Building active-recall questions from this Step’s Study Brief…
+          </p>
           <div className="grid grid-cols-4 gap-[3px]">
-            <SkeletonBar className="h-2 w-full rounded-[1px]" />
-            <SkeletonBar className="h-2 w-full rounded-[1px]" />
-            <SkeletonBar className="h-2 w-full rounded-[1px]" />
-            <SkeletonBar className="h-2 w-full rounded-[1px]" />
+            <SkeletonBar className="h-2 w-full animate-pulse rounded-[1px] motion-reduce:animate-none" />
+            <SkeletonBar className="h-2 w-full animate-pulse rounded-[1px] motion-reduce:animate-none" />
+            <SkeletonBar className="h-2 w-full animate-pulse rounded-[1px] motion-reduce:animate-none" />
+            <SkeletonBar className="h-2 w-full animate-pulse rounded-[1px] motion-reduce:animate-none" />
           </div>
         </div>
 
         <div className="space-y-2.5 pt-2">
-          <SkeletonBar className="h-5 w-11/12" />
-          <SkeletonBar className="h-5 w-2/3" />
-          <SkeletonBar className="h-3.5 w-36" />
+          <SkeletonBar className="h-5 w-11/12 animate-pulse motion-reduce:animate-none" />
+          <SkeletonBar className="h-5 w-2/3 animate-pulse motion-reduce:animate-none" />
+          <SkeletonBar className="h-3.5 w-36 animate-pulse motion-reduce:animate-none" />
         </div>
 
         <div className="space-y-2.5">
@@ -105,8 +132,8 @@ function QuizLoadingSkeleton({ onCancel }: { onCancel: () => void }) {
               className="border-rule flex min-h-[var(--hit)] items-center gap-3 rounded-md border px-4 py-3"
               key={key}
             >
-              <SkeletonBar className="size-4 shrink-0 rounded-[2px]" />
-              <SkeletonBar className="h-4 w-3/4" />
+              <SkeletonBar className="size-4 shrink-0 animate-pulse rounded-[2px] motion-reduce:animate-none" />
+              <SkeletonBar className="h-4 w-3/4 animate-pulse motion-reduce:animate-none" />
             </div>
           ))}
         </div>
@@ -779,6 +806,30 @@ export function StepQuizSheet({
                     type="button"
                     variant="go"
                   >
+                    {isSubmitting ? (
+                      <svg
+                        aria-hidden="true"
+                        className="size-3.5 shrink-0 animate-spin motion-reduce:animate-none"
+                        data-slot="submitting-spinner"
+                        fill="none"
+                        viewBox="0 0 24 24"
+                      >
+                        <circle
+                          className="opacity-25"
+                          cx="12"
+                          cy="12"
+                          r="9"
+                          stroke="currentColor"
+                          strokeWidth="2.2"
+                        />
+                        <path
+                          d="M21 12a9 9 0 0 0-9-9"
+                          stroke="currentColor"
+                          strokeLinecap="round"
+                          strokeWidth="2.2"
+                        />
+                      </svg>
+                    ) : null}
                     Submit answers
                   </Button>
                 ) : (
