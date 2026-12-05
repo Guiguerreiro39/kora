@@ -3,6 +3,8 @@ export interface UrlReachabilityResult {
   reachable: boolean;
   status?: number;
   reason?: string;
+  ogImageUrl?: string | null;
+  finalUrl?: string;
 }
 
 export interface UrlReachabilityCheckOptions {
@@ -14,6 +16,10 @@ export interface UrlReachabilityPort {
     urls: readonly string[],
     options?: UrlReachabilityCheckOptions,
   ) => Promise<Map<string, UrlReachabilityResult>>;
+  extractMetadata: (
+    url: string,
+    options?: UrlReachabilityCheckOptions,
+  ) => Promise<UrlReachabilityResult>;
 }
 
 function parseIpv4(host: string): [number, number, number, number] | null {

@@ -294,6 +294,7 @@ RETURNING order_index`,
               title: resourceInput.title,
               url: resourceInput.url,
               kind: resourceInput.kind,
+              ogImageUrl: resourceInput.ogImageUrl ?? null,
             });
           });
         });

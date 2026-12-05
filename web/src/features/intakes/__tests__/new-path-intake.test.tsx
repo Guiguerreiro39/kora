@@ -36,6 +36,7 @@ const sampleDraftPath = {
               title: "Asynchronous Programming in Rust",
               url: "https://rust-lang.github.io/async-book/",
               kind: "docs",
+              ogImageUrl: null,
             },
           ],
         },
@@ -50,6 +51,7 @@ const sampleDraftPath = {
               title: "Tokio Mini-Redis tutorial",
               url: "https://tokio.rs/tokio/tutorial",
               kind: "lab",
+              ogImageUrl: null,
             },
           ],
         },
@@ -594,7 +596,12 @@ describe("New Path Intake flow", () => {
               xp: 150,
               completionMode: "manual" as const,
               resources: [
-                { title: "Tokio internals", url: "https://tokio.rs/blog", kind: "article" },
+                {
+                  title: "Tokio internals",
+                  url: "https://tokio.rs/blog",
+                  kind: "article",
+                  ogImageUrl: null,
+                },
               ],
             },
           ],
@@ -835,7 +842,14 @@ describe("New Path Intake flow", () => {
                     studyBriefMarkdown: "Brief",
                     xp: 50,
                     completionMode: "quiz",
-                    resources: [{ title: "Untrusted Draft Link", url: unsafeUrl, kind: "article" }],
+                    resources: [
+                      {
+                        title: "Untrusted Draft Link",
+                        url: unsafeUrl,
+                        kind: "article",
+                        ogImageUrl: null,
+                      },
+                    ],
                   },
                 ],
               },
@@ -1123,6 +1137,7 @@ describe("New Path Intake flow", () => {
                   title: "std::pin documentation",
                   url: "https://doc.rust-lang.org/std/pin/index.html",
                   kind: "docs",
+                  ogImageUrl: null,
                 },
               ],
             },
@@ -1149,13 +1164,16 @@ describe("New Path Intake flow", () => {
       screen.queryByRole("link", { name: /asynchronous programming in rust/i }),
     ).not.toBeInTheDocument();
 
-    // Expand Step 1 -> reveals Study Brief & accessible Resource link
+    // Expand Step 1 -> reveals Study Brief & accessible compact Resource link with kind label (no thumbnail)
     await userEventLib.click(step1Toggle);
     expect(step1Toggle).toHaveAttribute("aria-expanded", "true");
-    expect(screen.getByRole("link", { name: /asynchronous programming in rust/i })).toHaveAttribute(
-      "href",
-      "https://rust-lang.github.io/async-book/",
-    );
+    const step1ResourceLink = screen.getByRole("link", {
+      name: /asynchronous programming in rust/i,
+    });
+    expect(step1ResourceLink).toHaveAttribute("href", "https://rust-lang.github.io/async-book/");
+    expect(step1ResourceLink).toHaveTextContent("Docs");
+    expect(step1ResourceLink).toHaveTextContent("rust-lang.github.io");
+    expect(step1ResourceLink.querySelector("img")).toBeNull();
 
     // Collapse Chapter 1 and expand Chapter 2
     await userEventLib.click(ch1Toggle);

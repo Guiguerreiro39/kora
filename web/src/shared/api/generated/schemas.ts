@@ -231,7 +231,8 @@ export const GetApiV1PathsPathId200Response = S.Struct({
   "title": S.String,
   "url": S.String,
   "kind": S.String,
-  "domain": S.String
+  "domain": S.String,
+  "ogImageUrl": S.NullOr(S.String)
 })),
   "completedAt": S.NullOr(S.String.pipe(S.pattern(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:?\d{2})?$/))),
   "completionMethod": S.NullOr(S.Union(S.Literal('quiz'), S.Literal('manual'), S.Literal('override'), S.Literal(null)))
@@ -350,7 +351,8 @@ export const PatchApiV1PathsPathId200Response = S.Struct({
   "title": S.String,
   "url": S.String,
   "kind": S.String,
-  "domain": S.String
+  "domain": S.String,
+  "ogImageUrl": S.NullOr(S.String)
 })),
   "completedAt": S.NullOr(S.String.pipe(S.pattern(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:?\d{2})?$/))),
   "completionMethod": S.NullOr(S.Union(S.Literal('quiz'), S.Literal('manual'), S.Literal('override'), S.Literal(null)))
@@ -519,7 +521,8 @@ export const GetApiV1PathsPathIdStepsStepId200Response = S.Struct({
   "title": S.String,
   "url": S.String,
   "kind": S.String,
-  "domain": S.String
+  "domain": S.String,
+  "ogImageUrl": S.NullOr(S.String)
 })),
   "completedAt": S.NullOr(S.String.pipe(S.pattern(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:?\d{2})?$/))),
   "completionMethod": S.NullOr(S.Union(S.Literal('quiz'), S.Literal('manual'), S.Literal('override'), S.Literal(null)))
@@ -584,7 +587,8 @@ export const PostApiV1StepsStepIdResources201Response = S.Struct({
   "title": S.String,
   "url": S.String,
   "kind": S.String,
-  "domain": S.String
+  "domain": S.String,
+  "ogImageUrl": S.NullOr(S.String)
 })
 
 export const PostApiV1StepsStepIdResources401Response = S.Struct({
@@ -697,7 +701,8 @@ export const PutApiV1CompletionsStepId200Response = S.Struct({
   "title": S.String,
   "url": S.String,
   "kind": S.String,
-  "domain": S.String
+  "domain": S.String,
+  "ogImageUrl": S.NullOr(S.String)
 })),
   "completedAt": S.NullOr(S.String.pipe(S.pattern(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:?\d{2})?$/))),
   "completionMethod": S.NullOr(S.Union(S.Literal('quiz'), S.Literal('manual'), S.Literal('override'), S.Literal(null)))
@@ -835,7 +840,8 @@ export const DeleteApiV1CompletionsStepId200Response = S.Struct({
   "title": S.String,
   "url": S.String,
   "kind": S.String,
-  "domain": S.String
+  "domain": S.String,
+  "ogImageUrl": S.NullOr(S.String)
 })),
   "completedAt": S.NullOr(S.String.pipe(S.pattern(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:?\d{2})?$/))),
   "completionMethod": S.NullOr(S.Union(S.Literal('quiz'), S.Literal('manual'), S.Literal('override'), S.Literal(null)))
@@ -1246,7 +1252,7 @@ export const postApiV1Intakes201ResponseDraftPathChaptersItemStepsItemResourcesI
 export const postApiV1Intakes201ResponseDraftPathChaptersItemStepsItemResourcesItemKindDefault = 'article';
 export const postApiV1Intakes201ResponseDraftPathChaptersItemStepsItemResourcesItemKindMax = 40;
 
-
+export const postApiV1Intakes201ResponseDraftPathChaptersItemStepsItemResourcesItemOgImageUrlDefault = null;
 
 export const PostApiV1Intakes201Response = S.Struct({
   "id": S.String,
@@ -1266,7 +1272,8 @@ export const PostApiV1Intakes201Response = S.Struct({
   "resources": S.optionalWith(S.Array(S.Struct({
   "title": S.String.pipe(S.minLength(1), S.maxLength(postApiV1Intakes201ResponseDraftPathChaptersItemStepsItemResourcesItemTitleMax)),
   "url": S.String,
-  "kind": S.optionalWith(S.String.pipe(S.minLength(1), S.maxLength(postApiV1Intakes201ResponseDraftPathChaptersItemStepsItemResourcesItemKindMax)), { default: () => postApiV1Intakes201ResponseDraftPathChaptersItemStepsItemResourcesItemKindDefault })
+  "kind": S.optionalWith(S.String.pipe(S.minLength(1), S.maxLength(postApiV1Intakes201ResponseDraftPathChaptersItemStepsItemResourcesItemKindMax)), { default: () => postApiV1Intakes201ResponseDraftPathChaptersItemStepsItemResourcesItemKindDefault }),
+  "ogImageUrl": S.optionalWith(S.NullOr(S.String), { default: () => postApiV1Intakes201ResponseDraftPathChaptersItemStepsItemResourcesItemOgImageUrlDefault })
 })).pipe(S.maxItems(postApiV1Intakes201ResponseDraftPathChaptersItemStepsItemResourcesMax)), { default: () => postApiV1Intakes201ResponseDraftPathChaptersItemStepsItemResourcesDefault })
 })).pipe(S.minItems(1), S.maxItems(postApiV1Intakes201ResponseDraftPathChaptersItemStepsMax))
 })).pipe(S.minItems(1), S.maxItems(postApiV1Intakes201ResponseDraftPathChaptersMax))
@@ -1337,7 +1344,7 @@ export const getApiV1IntakesIntakeId200ResponseDraftPathChaptersItemStepsItemRes
 export const getApiV1IntakesIntakeId200ResponseDraftPathChaptersItemStepsItemResourcesItemKindDefault = 'article';
 export const getApiV1IntakesIntakeId200ResponseDraftPathChaptersItemStepsItemResourcesItemKindMax = 40;
 
-
+export const getApiV1IntakesIntakeId200ResponseDraftPathChaptersItemStepsItemResourcesItemOgImageUrlDefault = null;
 
 export const GetApiV1IntakesIntakeId200Response = S.Struct({
   "id": S.String,
@@ -1357,7 +1364,8 @@ export const GetApiV1IntakesIntakeId200Response = S.Struct({
   "resources": S.optionalWith(S.Array(S.Struct({
   "title": S.String.pipe(S.minLength(1), S.maxLength(getApiV1IntakesIntakeId200ResponseDraftPathChaptersItemStepsItemResourcesItemTitleMax)),
   "url": S.String,
-  "kind": S.optionalWith(S.String.pipe(S.minLength(1), S.maxLength(getApiV1IntakesIntakeId200ResponseDraftPathChaptersItemStepsItemResourcesItemKindMax)), { default: () => getApiV1IntakesIntakeId200ResponseDraftPathChaptersItemStepsItemResourcesItemKindDefault })
+  "kind": S.optionalWith(S.String.pipe(S.minLength(1), S.maxLength(getApiV1IntakesIntakeId200ResponseDraftPathChaptersItemStepsItemResourcesItemKindMax)), { default: () => getApiV1IntakesIntakeId200ResponseDraftPathChaptersItemStepsItemResourcesItemKindDefault }),
+  "ogImageUrl": S.optionalWith(S.NullOr(S.String), { default: () => getApiV1IntakesIntakeId200ResponseDraftPathChaptersItemStepsItemResourcesItemOgImageUrlDefault })
 })).pipe(S.maxItems(getApiV1IntakesIntakeId200ResponseDraftPathChaptersItemStepsItemResourcesMax)), { default: () => getApiV1IntakesIntakeId200ResponseDraftPathChaptersItemStepsItemResourcesDefault })
 })).pipe(S.minItems(1), S.maxItems(getApiV1IntakesIntakeId200ResponseDraftPathChaptersItemStepsMax))
 })).pipe(S.minItems(1), S.maxItems(getApiV1IntakesIntakeId200ResponseDraftPathChaptersMax))
@@ -1506,6 +1514,7 @@ export const postApiV1IntakesIntakeIdGenerate200ResponseIntakeDraftPathChaptersI
 export const postApiV1IntakesIntakeIdGenerate200ResponseIntakeDraftPathChaptersItemStepsItemResourcesItemKindDefault = 'article';
 export const postApiV1IntakesIntakeIdGenerate200ResponseIntakeDraftPathChaptersItemStepsItemResourcesItemKindMax = 40;
 
+export const postApiV1IntakesIntakeIdGenerate200ResponseIntakeDraftPathChaptersItemStepsItemResourcesItemOgImageUrlDefault = null;
 export const postApiV1IntakesIntakeIdGenerate200ResponseDraftPathTitleMax = 160;
 
 export const postApiV1IntakesIntakeIdGenerate200ResponseDraftPathDescriptionMax = 1000;
@@ -1535,7 +1544,7 @@ export const postApiV1IntakesIntakeIdGenerate200ResponseDraftPathChaptersItemSte
 export const postApiV1IntakesIntakeIdGenerate200ResponseDraftPathChaptersItemStepsItemResourcesItemKindDefault = 'article';
 export const postApiV1IntakesIntakeIdGenerate200ResponseDraftPathChaptersItemStepsItemResourcesItemKindMax = 40;
 
-
+export const postApiV1IntakesIntakeIdGenerate200ResponseDraftPathChaptersItemStepsItemResourcesItemOgImageUrlDefault = null;
 
 export const PostApiV1IntakesIntakeIdGenerate200Response = S.Struct({
   "intake": S.Struct({
@@ -1556,7 +1565,8 @@ export const PostApiV1IntakesIntakeIdGenerate200Response = S.Struct({
   "resources": S.optionalWith(S.Array(S.Struct({
   "title": S.String.pipe(S.minLength(1), S.maxLength(postApiV1IntakesIntakeIdGenerate200ResponseIntakeDraftPathChaptersItemStepsItemResourcesItemTitleMax)),
   "url": S.String,
-  "kind": S.optionalWith(S.String.pipe(S.minLength(1), S.maxLength(postApiV1IntakesIntakeIdGenerate200ResponseIntakeDraftPathChaptersItemStepsItemResourcesItemKindMax)), { default: () => postApiV1IntakesIntakeIdGenerate200ResponseIntakeDraftPathChaptersItemStepsItemResourcesItemKindDefault })
+  "kind": S.optionalWith(S.String.pipe(S.minLength(1), S.maxLength(postApiV1IntakesIntakeIdGenerate200ResponseIntakeDraftPathChaptersItemStepsItemResourcesItemKindMax)), { default: () => postApiV1IntakesIntakeIdGenerate200ResponseIntakeDraftPathChaptersItemStepsItemResourcesItemKindDefault }),
+  "ogImageUrl": S.optionalWith(S.NullOr(S.String), { default: () => postApiV1IntakesIntakeIdGenerate200ResponseIntakeDraftPathChaptersItemStepsItemResourcesItemOgImageUrlDefault })
 })).pipe(S.maxItems(postApiV1IntakesIntakeIdGenerate200ResponseIntakeDraftPathChaptersItemStepsItemResourcesMax)), { default: () => postApiV1IntakesIntakeIdGenerate200ResponseIntakeDraftPathChaptersItemStepsItemResourcesDefault })
 })).pipe(S.minItems(1), S.maxItems(postApiV1IntakesIntakeIdGenerate200ResponseIntakeDraftPathChaptersItemStepsMax))
 })).pipe(S.minItems(1), S.maxItems(postApiV1IntakesIntakeIdGenerate200ResponseIntakeDraftPathChaptersMax))
@@ -1585,7 +1595,8 @@ export const PostApiV1IntakesIntakeIdGenerate200Response = S.Struct({
   "resources": S.optionalWith(S.Array(S.Struct({
   "title": S.String.pipe(S.minLength(1), S.maxLength(postApiV1IntakesIntakeIdGenerate200ResponseDraftPathChaptersItemStepsItemResourcesItemTitleMax)),
   "url": S.String,
-  "kind": S.optionalWith(S.String.pipe(S.minLength(1), S.maxLength(postApiV1IntakesIntakeIdGenerate200ResponseDraftPathChaptersItemStepsItemResourcesItemKindMax)), { default: () => postApiV1IntakesIntakeIdGenerate200ResponseDraftPathChaptersItemStepsItemResourcesItemKindDefault })
+  "kind": S.optionalWith(S.String.pipe(S.minLength(1), S.maxLength(postApiV1IntakesIntakeIdGenerate200ResponseDraftPathChaptersItemStepsItemResourcesItemKindMax)), { default: () => postApiV1IntakesIntakeIdGenerate200ResponseDraftPathChaptersItemStepsItemResourcesItemKindDefault }),
+  "ogImageUrl": S.optionalWith(S.NullOr(S.String), { default: () => postApiV1IntakesIntakeIdGenerate200ResponseDraftPathChaptersItemStepsItemResourcesItemOgImageUrlDefault })
 })).pipe(S.maxItems(postApiV1IntakesIntakeIdGenerate200ResponseDraftPathChaptersItemStepsItemResourcesMax)), { default: () => postApiV1IntakesIntakeIdGenerate200ResponseDraftPathChaptersItemStepsItemResourcesDefault })
 })).pipe(S.minItems(1), S.maxItems(postApiV1IntakesIntakeIdGenerate200ResponseDraftPathChaptersItemStepsMax))
 })).pipe(S.minItems(1), S.maxItems(postApiV1IntakesIntakeIdGenerate200ResponseDraftPathChaptersMax))
@@ -1688,7 +1699,7 @@ export const postApiV1IntakesIntakeIdDiscard200ResponseDraftPathChaptersItemStep
 export const postApiV1IntakesIntakeIdDiscard200ResponseDraftPathChaptersItemStepsItemResourcesItemKindDefault = 'article';
 export const postApiV1IntakesIntakeIdDiscard200ResponseDraftPathChaptersItemStepsItemResourcesItemKindMax = 40;
 
-
+export const postApiV1IntakesIntakeIdDiscard200ResponseDraftPathChaptersItemStepsItemResourcesItemOgImageUrlDefault = null;
 
 export const PostApiV1IntakesIntakeIdDiscard200Response = S.Struct({
   "id": S.String,
@@ -1708,7 +1719,8 @@ export const PostApiV1IntakesIntakeIdDiscard200Response = S.Struct({
   "resources": S.optionalWith(S.Array(S.Struct({
   "title": S.String.pipe(S.minLength(1), S.maxLength(postApiV1IntakesIntakeIdDiscard200ResponseDraftPathChaptersItemStepsItemResourcesItemTitleMax)),
   "url": S.String,
-  "kind": S.optionalWith(S.String.pipe(S.minLength(1), S.maxLength(postApiV1IntakesIntakeIdDiscard200ResponseDraftPathChaptersItemStepsItemResourcesItemKindMax)), { default: () => postApiV1IntakesIntakeIdDiscard200ResponseDraftPathChaptersItemStepsItemResourcesItemKindDefault })
+  "kind": S.optionalWith(S.String.pipe(S.minLength(1), S.maxLength(postApiV1IntakesIntakeIdDiscard200ResponseDraftPathChaptersItemStepsItemResourcesItemKindMax)), { default: () => postApiV1IntakesIntakeIdDiscard200ResponseDraftPathChaptersItemStepsItemResourcesItemKindDefault }),
+  "ogImageUrl": S.optionalWith(S.NullOr(S.String), { default: () => postApiV1IntakesIntakeIdDiscard200ResponseDraftPathChaptersItemStepsItemResourcesItemOgImageUrlDefault })
 })).pipe(S.maxItems(postApiV1IntakesIntakeIdDiscard200ResponseDraftPathChaptersItemStepsItemResourcesMax)), { default: () => postApiV1IntakesIntakeIdDiscard200ResponseDraftPathChaptersItemStepsItemResourcesDefault })
 })).pipe(S.minItems(1), S.maxItems(postApiV1IntakesIntakeIdDiscard200ResponseDraftPathChaptersItemStepsMax))
 })).pipe(S.minItems(1), S.maxItems(postApiV1IntakesIntakeIdDiscard200ResponseDraftPathChaptersMax))
@@ -2038,7 +2050,8 @@ export const PostApiV1PathsPathIdStepsStepIdQuizAttempts200Response = S.Struct({
   "title": S.String,
   "url": S.String,
   "kind": S.String,
-  "domain": S.String
+  "domain": S.String,
+  "ogImageUrl": S.NullOr(S.String)
 })),
   "completedAt": S.NullOr(S.String.pipe(S.pattern(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:?\d{2})?$/))),
   "completionMethod": S.NullOr(S.Union(S.Literal('quiz'), S.Literal('manual'), S.Literal('override'), S.Literal(null)))

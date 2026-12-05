@@ -658,6 +658,7 @@ export function installFakeProgressServer(
           url,
           kind,
           domain: extractDomain(url),
+          ogImageUrl: null,
         };
         list.push(created);
         resourcesByStep.set(stepId, list);

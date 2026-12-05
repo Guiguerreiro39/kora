@@ -35,6 +35,7 @@ function buildFixtures(): { activePath: PathRecord; archivedPath: PathRecord } {
                 title: "PortSwigger SQLi",
                 url: "https://portswigger.net/web-security/sql-injection",
                 kind: "lab",
+                ogImageUrl: null,
               },
             ],
           },

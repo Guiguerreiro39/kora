@@ -172,7 +172,10 @@ describe("intakes and AI Quotas API", () => {
 
     const fakeReachability = createFakeUrlReachabilityAdapter({
       outcomes: {
-        "https://datatracker.ietf.org/doc/html/rfc8446": { status: 200 },
+        "https://datatracker.ietf.org/doc/html/rfc8446": {
+          status: 200,
+          ogImageUrl: "https://datatracker.ietf.org/images/og.png",
+        },
         "https://www.cloudflare.com/learning/ssl/what-is-tls/": { status: 301 },
         "https://botwalled.example.com/tls": { status: 403 },
         "https://broken.example.com/404": { status: 404 },
@@ -217,6 +220,30 @@ describe("intakes and AI Quotas API", () => {
         "https://datatracker.ietf.org/doc/html/rfc8446",
         "https://www.cloudflare.com/learning/ssl/what-is-tls/",
         "https://botwalled.example.com/tls",
+      ]);
+      expect(generated.draftPath.chapters[0].steps[0].resources.map((r: { ogImageUrl?: string | null }) => r.ogImageUrl)).toEqual([
+        "https://datatracker.ietf.org/images/og.png",
+        null,
+        null,
+      ]);
+
+      // Start Path copies ogImageUrl from DraftPath into persisted Resource rows
+      const startRes = await t.app.request(`/api/v1/intakes/${created.id}/start`, {
+        method: "POST",
+        headers: alice.cookieHeaders,
+      });
+      expect(startRes.status).toBe(201);
+      const started = await startRes.json();
+
+      const pathRes = await t.app.request(`/api/v1/paths/${started.pathId}`, {
+        headers: alice.cookieHeaders,
+      });
+      expect(pathRes.status).toBe(200);
+      const pathView = await pathRes.json();
+      expect(pathView.chapters[0].steps[0].resources.map((r: { ogImageUrl: string | null }) => r.ogImageUrl)).toEqual([
+        "https://datatracker.ietf.org/images/og.png",
+        null,
+        null,
       ]);
       expect(generated.verificationSummary).toEqual({
         checked: 9,

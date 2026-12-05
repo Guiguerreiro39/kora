@@ -182,4 +182,206 @@ describe("httpUrlReachabilityAdapter", () => {
     expect(contacted.some(c => c.url.includes("169.254.169.254"))).toBe(false);
     expect(contacted.some(c => c.url.startsWith("http://"))).toBe(false);
   });
+
+  it("extracts og:image and twitter:image across attribute orders, quotes, entities, and relative redirects", async () => {
+    const fakeFetch: typeof fetch = async (input) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+
+      if (url === "https://blog.example.com/start") {
+        return new Response(null, {
+          status: 301,
+          headers: { location: "https://cdn.example.com/articles/post-1" },
+        });
+      }
+      if (url === "https://cdn.example.com/articles/post-1") {
+        const html = `<!doctype html><html><head>
+          <meta content="/assets/hero.png?w=1200&amp;fit=crop&#38;q=&#x26;tag=&quot;a&quot;&#39;" property="og:image" />
+        </head><body></body></html>`;
+        return new Response(html, {
+          status: 200,
+          headers: { "content-type": "text/html; charset=utf-8" },
+        });
+      }
+      if (url === "https://docs.example.com/twitter-fallback") {
+        const html = `<html><head>
+          <meta name='twitter:image' content='//images.example.com/card.webp?v=1&amp;size=lg'>
+        </head></html>`;
+        return new Response(html, {
+          status: 200,
+          headers: { "content-type": "application/xhtml+xml" },
+        });
+      }
+      if (url === "https://docs.example.com/og-wins-over-twitter") {
+        const html = `<html><head>
+          <meta name="twitter:image" content="https://images.example.com/twitter.png">
+          <meta name="og:image" content="https://images.example.com/og.png">
+        </head></html>`;
+        return new Response(html, {
+          status: 200,
+          headers: { "content-type": "text/html" },
+        });
+      }
+      return new Response(null, { status: 404 });
+    };
+
+    const adapter = createHttpUrlReachabilityAdapter({ fetchImpl: fakeFetch });
+
+    const redirectMeta = await adapter.extractMetadata("https://blog.example.com/start");
+    expect(redirectMeta).toMatchObject({
+      url: "https://blog.example.com/start",
+      reachable: true,
+      status: 200,
+      finalUrl: "https://cdn.example.com/articles/post-1",
+      ogImageUrl: "https://cdn.example.com/assets/hero.png?w=1200&fit=crop&q=&tag=%22a%22%27",
+    });
+
+    const batch = await adapter.checkUrls([
+      "https://docs.example.com/twitter-fallback",
+      "https://docs.example.com/og-wins-over-twitter",
+    ]);
+    expect(batch.get("https://docs.example.com/twitter-fallback")?.ogImageUrl).toBe(
+      "https://images.example.com/card.webp?v=1&size=lg",
+    );
+    expect(batch.get("https://docs.example.com/og-wins-over-twitter")?.ogImageUrl).toBe(
+      "https://images.example.com/og.png",
+    );
+  });
+
+  it("stops reading HTML early at </head> or 64 KB and ignores non-HTML responses", async () => {
+    let headCancelled = false;
+    let trailingChunkPulled = false;
+    let oversizedChunksPulled = 0;
+    let pdfBodyPulled = false;
+
+    const fakeFetch: typeof fetch = async (input) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+
+      if (url === "https://example.com/early-head") {
+        let index = 0;
+        const chunks = [
+          new TextEncoder().encode("<html><head><meta property=\"og:image\" content=\"https://cdn.example.com/early.png\"></he"),
+          new TextEncoder().encode("ad><body>"),
+          new TextEncoder().encode("<div>buffer-chunk</div>"),
+          new TextEncoder().encode("<div>never-pulled</div>"),
+        ];
+        const stream = new ReadableStream<Uint8Array>({
+          pull(controller) {
+            if (index >= chunks.length) {
+              controller.close();
+              return;
+            }
+            if (index === 3) {
+              trailingChunkPulled = true;
+            }
+            controller.enqueue(chunks[index]!);
+            index += 1;
+          },
+          cancel() {
+            headCancelled = true;
+          },
+        });
+        return new Response(stream, {
+          status: 200,
+          headers: { "content-type": "text/html; charset=utf-8" },
+        });
+      }
+
+      if (url === "https://example.com/no-head-close-oversized") {
+        const stream = new ReadableStream<Uint8Array>({
+          pull(controller) {
+            oversizedChunksPulled += 1;
+            const chunk = new Uint8Array(16_384).fill(65); // 16 KB of 'A'
+            controller.enqueue(chunk);
+          },
+        });
+        return new Response(stream, {
+          status: 200,
+          headers: { "content-type": "text/html" },
+        });
+      }
+
+      if (url === "https://example.com/manual.pdf") {
+        const stream = new ReadableStream<Uint8Array>(
+          {
+            pull(controller) {
+              pdfBodyPulled = true;
+              controller.enqueue(new TextEncoder().encode("%PDF-1.7"));
+              controller.close();
+            },
+          },
+          { highWaterMark: 0 },
+        );
+        return new Response(stream, {
+          status: 200,
+          headers: { "content-type": "application/pdf" },
+        });
+      }
+
+      return new Response(null, { status: 404 });
+    };
+
+    const adapter = createHttpUrlReachabilityAdapter({ fetchImpl: fakeFetch });
+
+    const early = await adapter.extractMetadata("https://example.com/early-head");
+    expect(early.ogImageUrl).toBe("https://cdn.example.com/early.png");
+    expect(headCancelled).toBe(true);
+    expect(trailingChunkPulled).toBe(false);
+
+    const oversized = await adapter.extractMetadata("https://example.com/no-head-close-oversized");
+    expect(oversized.reachable).toBe(true);
+    expect(oversized.ogImageUrl).toBeNull();
+    expect(oversizedChunksPulled).toBeLessThanOrEqual(5);
+
+    const pdf = await adapter.extractMetadata("https://example.com/manual.pdf");
+    expect(pdf.reachable).toBe(true);
+    expect(pdf.ogImageUrl).toBeNull();
+    expect(pdfBodyPulled).toBe(false);
+  });
+
+  it("rejects unsafe og:image URLs and respects AbortSignal during metadata extraction", async () => {
+    const fakeFetch: typeof fetch = async (input, init) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+
+      if (url === "https://example.com/unsafe-http") {
+        return new Response(
+          `<html><head><meta property="og:image" content="http://cdn.example.com/a.png"></head></html>`,
+          { status: 200, headers: { "content-type": "text/html" } },
+        );
+      }
+      if (url === "https://example.com/unsafe-js") {
+        return new Response(
+          `<html><head><meta property="og:image" content="javascript:alert(1)"></head></html>`,
+          { status: 200, headers: { "content-type": "text/html" } },
+        );
+      }
+      if (url === "https://example.com/unsafe-ssrf") {
+        return new Response(
+          `<html><head><meta property="og:image" content="https://169.254.169.254/latest/meta-data/"></head></html>`,
+          { status: 200, headers: { "content-type": "text/html" } },
+        );
+      }
+      if (url === "https://example.com/aborted") {
+        return new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener("abort", () => {
+            reject(new DOMException("Aborted", "AbortError"));
+          });
+        });
+      }
+      return new Response(null, { status: 404 });
+    };
+
+    const adapter = createHttpUrlReachabilityAdapter({ fetchImpl: fakeFetch, timeoutMs: 5000 });
+
+    expect((await adapter.extractMetadata("https://example.com/unsafe-http")).ogImageUrl).toBeNull();
+    expect((await adapter.extractMetadata("https://example.com/unsafe-js")).ogImageUrl).toBeNull();
+    expect((await adapter.extractMetadata("https://example.com/unsafe-ssrf")).ogImageUrl).toBeNull();
+
+    const controller = new AbortController();
+    setTimeout(() => controller.abort(), 15);
+    const aborted = await adapter.extractMetadata("https://example.com/aborted", {
+      signal: controller.signal,
+    });
+    expect(aborted.reachable).toBe(false);
+    expect(aborted.ogImageUrl).toBeNull();
+  });
 });

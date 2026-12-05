@@ -12,6 +12,7 @@ export const ResourceViewSchema = z.object({
   url: z.string(),
   kind: z.string(),
   domain: z.string(),
+  ogImageUrl: z.string().nullable(),
 }).openapi("ResourceView");
 
 export const StepViewSchema = z.object({

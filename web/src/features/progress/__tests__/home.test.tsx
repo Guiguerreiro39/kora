@@ -72,7 +72,9 @@ describe("Path Today view", () => {
     expect(resource).toHaveAttribute("href", "https://portswigger.net/web-security/ssrf");
     expect(resource).toHaveAttribute("target", "_blank");
     expect(resource).toHaveAttribute("rel", "noopener noreferrer");
+    expect(resource).toHaveTextContent("Lab");
     expect(resource).toHaveTextContent("portswigger.net");
+    expect(resource.querySelector("img")).toBeNull();
 
     expect(screen.getByRole("link", { name: "Study Step" })).toHaveAttribute(
       "href",
