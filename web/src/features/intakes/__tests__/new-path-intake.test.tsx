@@ -1189,6 +1189,12 @@ describe("New Path Intake flow", () => {
                   kind: "docs",
                   ogImageUrl: null,
                 },
+                {
+                  title: "Pin and Future walkthrough",
+                  url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+                  kind: "video",
+                  ogImageUrl: "https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg",
+                },
               ],
             },
           ],
@@ -1241,6 +1247,12 @@ describe("New Path Intake flow", () => {
       "href",
       "https://doc.rust-lang.org/std/pin/index.html",
     );
+    const ytDraftLink = screen.getByRole("link", { name: /pin and future walkthrough/i });
+    expect(ytDraftLink).toHaveAttribute("href", "https://www.youtube.com/watch?v=dQw4w9WgXcQ");
+    expect(ytDraftLink).toHaveTextContent("Video");
+    expect(ytDraftLink.querySelector("img")).toBeNull();
+    expect(document.querySelector("iframe")).toBeNull();
+    expect(screen.queryByRole("button", { name: /Play video:/i })).toBeNull();
   });
 
   it("shows quick-revision prompt chips once a Draft Path exists and keeps Generate/Start Path in a sticky action bar", async () => {
