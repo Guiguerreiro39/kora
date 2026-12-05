@@ -1,5 +1,32 @@
 # Changelog
 
+## [0.1.5](https://github.com/Guiguerreiro39/security-path/compare/web-v0.1.4...web-v0.1.5) (2026-12-05)
+
+
+### Features
+
+* add bounded og:image extraction and resource preview rows ([6d5b0a6](https://github.com/Guiguerreiro39/security-path/commit/6d5b0a6fe31a8b77e5a07fbe9efca961c5d965e1))
+* async Draft Path generation, interactive Resources, and two-column Intake layouts ([14b6241](https://github.com/Guiguerreiro39/security-path/commit/14b62419062a1ee2c7101f5cb8da7e58bb2038f7))
+* **intakes:** add async Draft Path generation with retries, timeout recovery, and polling UX ([705884d](https://github.com/Guiguerreiro39/security-path/commit/705884d6f3e58d88403632ecd7fea3a5f0f6e43b))
+* **intakes:** enqueue async Draft Path generation from chat and preserve Stage 3 draft ([9100686](https://github.com/Guiguerreiro39/security-path/commit/9100686e7a5aa18790396234c09d1f661ceaf598))
+* merge ticket [#73](https://github.com/Guiguerreiro39/security-path/issues/73) (async Draft Path generation and polling UX) ([7f953f9](https://github.com/Guiguerreiro39/security-path/commit/7f953f9a0359b7eb57c2a6484c58fb36f9d555aa))
+* merge ticket [#74](https://github.com/Guiguerreiro39/security-path/issues/74) (bounded og:image extraction and resource previews) ([fff8c3a](https://github.com/Guiguerreiro39/security-path/commit/fff8c3a67cbc8b9bc47b5404990e28ed27111f70))
+* merge ticket [#75](https://github.com/Guiguerreiro39/security-path/issues/75) (async chat auto-generation and Stage 3 draft preservation) ([cc25a77](https://github.com/Guiguerreiro39/security-path/commit/cc25a77decae9867e70a2e358249c5bac1658b8e))
+* merge ticket [#76](https://github.com/Guiguerreiro39/security-path/issues/76) (sidebar Draft Paths, Quick Switcher, and HUD notifications) ([7d6eea1](https://github.com/Guiguerreiro39/security-path/commit/7d6eea15b4f70e1ef50d4c6a2ffc74cd29965dc1))
+* merge ticket [#78](https://github.com/Guiguerreiro39/security-path/issues/78) (click-to-load YouTube and Vimeo video players) ([bce916a](https://github.com/Guiguerreiro39/security-path/commit/bce916af7725d26a5378f9879644d4bbf4860056))
+* merge ticket [#79](https://github.com/Guiguerreiro39/security-path/issues/79) (two-column Intake layouts) ([166ee1c](https://github.com/Guiguerreiro39/security-path/commit/166ee1c67a03965974e090aa7ba497838391a7d6))
+* **progress:** add click-to-load YouTube and Vimeo video players on Step Workspace ([654b335](https://github.com/Guiguerreiro39/security-path/commit/654b33550eb86067a50ec3c5b4ee8922fe9329ab))
+* **web:** adopt Today-style two-column layouts for Original Intake and Stage 2 Clarify ([26f19ed](https://github.com/Guiguerreiro39/security-path/commit/26f19ed42fd96f506b7472beddc4d32447fc2255))
+* **web:** surface Draft Paths in shell, switcher, and off-screen HUD ([faa990f](https://github.com/Guiguerreiro39/security-path/commit/faa990f42ba9ad50d8f1ac30dc69ee4795cc322d))
+
+
+### Bug Fixes
+
+* **intakes,paths:** resolve interrogate race, recovery, and URL findings ([62a0af9](https://github.com/Guiguerreiro39/security-path/commit/62a0af9dc252ee2a05b843af65685a2e3c333864))
+* **intakes:** restore active intakes query key import after merge ([6955518](https://github.com/Guiguerreiro39/security-path/commit/695551824a33ea0da98b16988015c0c962a1b269))
+* merge /interrogate audit fixes for spec [#72](https://github.com/Guiguerreiro39/security-path/issues/72) ([5dbc88d](https://github.com/Guiguerreiro39/security-path/commit/5dbc88d71ca62db0e5c2b9cfd3ecd0cd0ed31b73))
+* **web:** prevent 404 refetch of deleted Path before navigation unmounts ([e1012a1](https://github.com/Guiguerreiro39/security-path/commit/e1012a1f2a84ca3a87b8dd23c3d145706dd46ed5))
+
 ## [0.1.4](https://github.com/Guiguerreiro39/security-path/compare/web-v0.1.3...web-v0.1.4) (2026-12-05)
 
 

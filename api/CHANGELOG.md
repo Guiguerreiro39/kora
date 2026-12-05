@@ -1,5 +1,23 @@
 # Changelog
 
+## [1.5.0](https://github.com/Guiguerreiro39/security-path/compare/api-v1.4.1...api-v1.5.0) (2026-12-05)
+
+
+### Features
+
+* async Draft Path generation, interactive Resources, and two-column Intake layouts ([14b6241](https://github.com/Guiguerreiro39/security-path/commit/14b62419062a1ee2c7101f5cb8da7e58bb2038f7))
+* **intakes:** enforce deep-linked Resources, actionable Study Briefs, and quality retries ([c840083](https://github.com/Guiguerreiro39/security-path/commit/c840083caf787fda41c3568714b445825c572247))
+* **intakes:** enqueue async Draft Path generation from chat and preserve Stage 3 draft ([9100686](https://github.com/Guiguerreiro39/security-path/commit/9100686e7a5aa18790396234c09d1f661ceaf598))
+* merge ticket [#73](https://github.com/Guiguerreiro39/security-path/issues/73) (async Draft Path generation and polling UX) ([7f953f9](https://github.com/Guiguerreiro39/security-path/commit/7f953f9a0359b7eb57c2a6484c58fb36f9d555aa))
+* merge ticket [#75](https://github.com/Guiguerreiro39/security-path/issues/75) (async chat auto-generation and Stage 3 draft preservation) ([cc25a77](https://github.com/Guiguerreiro39/security-path/commit/cc25a77decae9867e70a2e358249c5bac1658b8e))
+* merge ticket [#77](https://github.com/Guiguerreiro39/security-path/issues/77) (specific Steps, actionable Study Briefs, and quality retries) ([9e57e81](https://github.com/Guiguerreiro39/security-path/commit/9e57e81fd6efa5c55df0a353728ce733ebf710af))
+
+
+### Bug Fixes
+
+* **intakes,paths:** resolve interrogate race, recovery, and URL findings ([62a0af9](https://github.com/Guiguerreiro39/security-path/commit/62a0af9dc252ee2a05b843af65685a2e3c333864))
+* merge /interrogate audit fixes for spec [#72](https://github.com/Guiguerreiro39/security-path/issues/72) ([5dbc88d](https://github.com/Guiguerreiro39/security-path/commit/5dbc88d71ca62db0e5c2b9cfd3ecd0cd0ed31b73))
+
 ## [1.4.1](https://github.com/Guiguerreiro39/security-path/compare/api-v1.4.0...api-v1.4.1) (2026-12-05)
 
 
