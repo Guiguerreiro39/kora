@@ -2,6 +2,9 @@
 
 Status: draft, 30 Nov 2026. Inputs: `docs/prd.md`, `GLOSSARY.md`, `DESIGN.md` + `design/mockups/` (PR #2, merged 30 Nov 2026 01:41 Lisbon time), high-level issues #3–#7, the source "security path" Page, and the three templates (`hono-open-api@2f28109`, `tanstack-open-api@33c0733`, `expo-open-api@247b5ef`).
 
+> [!NOTE]
+> This draft captures the initial v1 architecture. The Fly.io + Turso/libSQL hosting and database choices have been superseded by self-hosted **Coolify Docker Compose + PostgreSQL 17** in [ADR-0005](./adr/0005-coolify-docker-compose-and-postgres.md) (implemented in `#80` / PR `#87`; see [docs/deploy.md](./deploy.md) for current production operations).
+
 ## 0. Current repo state
 
 `Guiguerreiro39/security-path` (private, default `main`) is **not scaffolded**. It holds only `README.md`, `docs/prd.md`, `GLOSSARY.md`, `DESIGN.md` and `design/mockups/**`. No code, no CI, and labels are GitHub defaults. Everything below starts from the templates.
@@ -17,7 +20,7 @@ Status: draft, 30 Nov 2026. Inputs: `docs/prd.md`, `GLOSSARY.md`, `DESIGN.md` + 
 | Who derives state | **The API owns derivation.** A pure `deriveProgress(roadmap, completions, now)` returns a single `ProgressView`. The web app renders it and never re-implements the XP, streak or badge rules. | Each rule has one owner, and the PRD's highest-value test seam is a pure function. | Client-side derivation: the rules get duplicated if Expo ever arrives, and the server can't report "newly earned". |
 | Auth | Better Auth email+password, **sign-up disabled**, and **one Learner account created by an idempotent seed from env** (`LEARNER_EMAIL`, `LEARNER_PASSWORD`). Every progress route uses `requireAuth`. The admin plugin and RBAC are pruned. Cookie session with a 90-day sliding expiry, same origin through the web server's `/api` proxy. The login is the plainest restyled template sign-in, with no design time (PO). | PRD story 24, "only me". Same origin means no CORS or third-party cookie problems on iOS Safari. | Shared-secret header or basic auth: weaker on a phone, and it doesn't match the template. |
 | Sync across devices | TanStack Query with `refetchOnWindowFocus` and refetch on reconnect. No realtime. | Opening the app on the phone after ticking on the laptop refetches. SSE/Redis is overkill for one person. | Template SSE live queries. |
-| Hosting | **Fly.io, region `mad` (Madrid, closest to Lisbon)**: two apps, `security-path-api` (private, reached over Fly's private network at `security-path-api.internal:9999`) and `security-path-web` (public HTTPS, proxies `/api`). Both are built from the template Dockerfiles and pushed to GHCR, and a deploy workflow runs on release or manual dispatch. The DB is **Turso (libSQL)** in the nearest Turso region. Guilherme creates the accounts, the secrets and the first deploy; Forge only writes the config (ticket 13). | Matches the templates (Docker, GHCR, libSQL). Madrid is the lowest-latency Fly region for Lisbon. The api stays off the public internet. | Render or Railway (no Iberian region). A self-managed VPS (more ops). |
+| Hosting | **Fly.io, region `mad` (Madrid, closest to Lisbon)**: two apps, `security-path-api` (private, reached over Fly's private network at `security-path-api.internal:9999`) and `security-path-web` (public HTTPS, proxies `/api`). Both are built from the template Dockerfiles and pushed to GHCR, and a deploy workflow runs on release or manual dispatch. The DB is **Turso (libSQL)** in the nearest Turso region. Guilherme creates the accounts, the secrets and the first deploy; Forge only writes the config (ticket 13). *(Superseded by [ADR-0005](./adr/0005-coolify-docker-compose-and-postgres.md): self-hosted Coolify Docker Compose + PostgreSQL 17.)* | Matches the templates (Docker, GHCR, libSQL). Madrid is the lowest-latency Fly region for Lisbon. The api stays off the public internet. | Render or Railway (no Iberian region). A self-managed VPS (more ops). |
 
 ## 2. Core types (api `src/modules/progress/domain/`)
 
@@ -154,4 +157,5 @@ The product questions were all answered by PO on 30 Nov 2026 and are folded in a
 
 ### Ops (resolved)
 - Hosting: decided 1 Dec 2026 (Fly.io `mad` + Turso). Guilherme creates the accounts and secrets and does the first deploy.
+- Hosting & DB (superseded): migrated from Fly.io + Turso to self-hosted Coolify Docker Compose + PostgreSQL 17 per [ADR-0005](./adr/0005-coolify-docker-compose-and-postgres.md) and [docs/deploy.md](./deploy.md) (#80, PR #87).
 - Repo layout: decided 1 Dec 2026 (one repo, `api/` + `web/`).
