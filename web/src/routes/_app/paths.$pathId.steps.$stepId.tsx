@@ -1,4 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
+import type { PrototypeVariantKey } from "@/features/progress/ui/prototype/step-workspace-prototype-data";
 import {
   StepWorkspacePage,
   type StepWorkspaceTab,
@@ -9,6 +10,7 @@ export type { StepWorkspaceTab };
 
 export interface StepWorkspaceSearch {
   tab?: StepWorkspaceTab;
+  variant?: PrototypeVariantKey;
 }
 
 function parseStepWorkspaceTab(value: unknown): StepWorkspaceTab | undefined {
@@ -18,9 +20,20 @@ function parseStepWorkspaceTab(value: unknown): StepWorkspaceTab | undefined {
   return undefined;
 }
 
+function parsePrototypeVariant(value: unknown): PrototypeVariantKey | undefined {
+  if (!import.meta.env.DEV) {
+    return undefined;
+  }
+  if (value === "A" || value === "B" || value === "C") {
+    return value;
+  }
+  return undefined;
+}
+
 export const Route = createFileRoute("/_app/paths/$pathId/steps/$stepId")({
   validateSearch: (search: Record<string, unknown>): StepWorkspaceSearch => ({
     tab: parseStepWorkspaceTab(search.tab),
+    variant: parsePrototypeVariant(search.variant),
   }),
   loader: ({ context, params }) => {
     if (typeof window !== "undefined") {
@@ -34,7 +47,7 @@ export const Route = createFileRoute("/_app/paths/$pathId/steps/$stepId")({
 
 function PathStepWorkspaceRoute() {
   const { pathId, stepId } = Route.useParams();
-  const { tab } = Route.useSearch();
+  const { tab, variant } = Route.useSearch();
   const navigate = Route.useNavigate();
 
   return (
@@ -42,12 +55,19 @@ function PathStepWorkspaceRoute() {
       activeTab={tab ?? "study"}
       onTabChange={(nextTab) => {
         void navigate({
-          search: { tab: nextTab },
+          search: (prev) => ({ ...prev, tab: nextTab }),
+          replace: true,
+        });
+      }}
+      onVariantChange={(nextVariant) => {
+        void navigate({
+          search: (prev) => ({ ...prev, variant: nextVariant }),
           replace: true,
         });
       }}
       pathId={pathId}
       stepId={stepId}
+      variant={variant}
     />
   );
 }

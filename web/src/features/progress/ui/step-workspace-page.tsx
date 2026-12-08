@@ -8,6 +8,8 @@ import {
 } from "@/features/progress/model/progress-mutations";
 import { useSessionFeedback } from "@/features/progress/model/session-feedback";
 import { LoadError } from "@/features/progress/ui/load-error";
+import { StepWorkspacePrototype } from "@/features/progress/ui/prototype/step-workspace-prototype";
+import type { PrototypeVariantKey } from "@/features/progress/ui/prototype/step-workspace-prototype-data";
 import { StepNoteSection } from "@/features/progress/ui/step-note-section";
 import { StepQuizSection } from "@/features/progress/ui/step-quiz-section";
 import { StepResourcesSection } from "@/features/progress/ui/step-resources-section";
@@ -54,6 +56,8 @@ export interface StepWorkspacePageProps {
   stepId: string;
   activeTab?: StepWorkspaceTab;
   onTabChange?: (tab: StepWorkspaceTab) => void;
+  variant?: PrototypeVariantKey;
+  onVariantChange?: (variant: PrototypeVariantKey) => void;
 }
 
 export function StepWorkspacePage({
@@ -61,6 +65,8 @@ export function StepWorkspacePage({
   stepId,
   activeTab = "study",
   onTabChange,
+  variant,
+  onVariantChange,
 }: StepWorkspacePageProps) {
   const navigate = useNavigate();
   const briefHeadingId = React.useId();
@@ -136,6 +142,25 @@ export function StepWorkspacePage({
   if (isPending || !detail) {
     return (
       <main className="min-w-0 flex-1">{showSkeleton ? <StepWorkspaceSkeleton /> : null}</main>
+    );
+  }
+
+  if (import.meta.env.DEV && variant) {
+    return (
+      <StepWorkspacePrototype
+        onNavigateRealStep={(targetStepId) => {
+          void navigate({
+            to: "/paths/$pathId/steps/$stepId",
+            params: { pathId, stepId: targetStepId },
+            search: { variant },
+          });
+        }}
+        onVariantChange={(nextVariant) => {
+          onVariantChange?.(nextVariant);
+        }}
+        realStepDetail={detail}
+        variant={variant}
+      />
     );
   }
 

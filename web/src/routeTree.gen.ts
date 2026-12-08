@@ -15,6 +15,7 @@ import { Route as SignupRouteImport } from './routes/signup'
 import { Route as AppIndexRouteImport } from './routes/_app/index'
 import { Route as AppNewRouteImport } from './routes/_app/new'
 import { Route as AppSettingsRouteImport } from './routes/_app/settings'
+import { Route as PrototypeStepWorkspaceRouteImport } from './routes/prototype.step-workspace'
 import { Route as AppPathsPathIdRouteImport } from './routes/_app/paths.$pathId'
 import { Route as AppPathsPathIdIndexRouteImport } from './routes/_app/paths.$pathId.index'
 import { Route as AppPathsPathIdBadgesRouteImport } from './routes/_app/paths.$pathId.badges'
@@ -51,6 +52,11 @@ const AppSettingsRoute = AppSettingsRouteImport.update({
   id: '/settings',
   path: '/settings',
   getParentRoute: () => AppRoute,
+} as any)
+const PrototypeStepWorkspaceRoute = PrototypeStepWorkspaceRouteImport.update({
+  id: '/prototype/step-workspace',
+  path: '/prototype/step-workspace',
+  getParentRoute: () => rootRouteImport,
 } as any)
 const AppPathsPathIdRoute = AppPathsPathIdRouteImport.update({
   id: '/paths/$pathId',
@@ -95,6 +101,7 @@ export interface FileRoutesByFullPath {
   '/signup': typeof SignupRoute
   '/new': typeof AppNewRoute
   '/settings': typeof AppSettingsRoute
+  '/prototype/step-workspace': typeof PrototypeStepWorkspaceRoute
   '/paths/$pathId': typeof AppPathsPathIdRouteWithChildren
   '/paths/$pathId/badges': typeof AppPathsPathIdBadgesRoute
   '/paths/$pathId/intake': typeof AppPathsPathIdIntakeRoute
@@ -108,6 +115,7 @@ export interface FileRoutesByTo {
   '/signup': typeof SignupRoute
   '/new': typeof AppNewRoute
   '/settings': typeof AppSettingsRoute
+  '/prototype/step-workspace': typeof PrototypeStepWorkspaceRoute
   '/': typeof AppIndexRoute
   '/paths/$pathId/badges': typeof AppPathsPathIdBadgesRoute
   '/paths/$pathId/intake': typeof AppPathsPathIdIntakeRoute
@@ -123,6 +131,7 @@ export interface FileRoutesById {
   '/signup': typeof SignupRoute
   '/_app/new': typeof AppNewRoute
   '/_app/settings': typeof AppSettingsRoute
+  '/prototype/step-workspace': typeof PrototypeStepWorkspaceRoute
   '/_app/': typeof AppIndexRoute
   '/_app/paths/$pathId': typeof AppPathsPathIdRouteWithChildren
   '/_app/paths/$pathId/badges': typeof AppPathsPathIdBadgesRoute
@@ -140,6 +149,7 @@ export interface FileRouteTypes {
     | '/signup'
     | '/new'
     | '/settings'
+    | '/prototype/step-workspace'
     | '/paths/$pathId'
     | '/paths/$pathId/badges'
     | '/paths/$pathId/intake'
@@ -153,6 +163,7 @@ export interface FileRouteTypes {
     | '/signup'
     | '/new'
     | '/settings'
+    | '/prototype/step-workspace'
     | '/'
     | '/paths/$pathId/badges'
     | '/paths/$pathId/intake'
@@ -167,6 +178,7 @@ export interface FileRouteTypes {
     | '/signup'
     | '/_app/new'
     | '/_app/settings'
+    | '/prototype/step-workspace'
     | '/_app/'
     | '/_app/paths/$pathId'
     | '/_app/paths/$pathId/badges'
@@ -181,6 +193,7 @@ export interface RootRouteChildren {
   AppRoute: typeof AppRouteWithChildren
   LoginRoute: typeof LoginRoute
   SignupRoute: typeof SignupRoute
+  PrototypeStepWorkspaceRoute: typeof PrototypeStepWorkspaceRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -226,6 +239,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/settings'
       preLoaderRoute: typeof AppSettingsRouteImport
       parentRoute: typeof AppRoute
+    }
+    '/prototype/step-workspace': {
+      id: '/prototype/step-workspace'
+      path: '/prototype/step-workspace'
+      fullPath: '/prototype/step-workspace'
+      preLoaderRoute: typeof PrototypeStepWorkspaceRouteImport
+      parentRoute: typeof rootRouteImport
     }
     '/_app/paths/$pathId': {
       id: '/_app/paths/$pathId'
@@ -321,6 +341,7 @@ const rootRouteChildren: RootRouteChildren = {
   AppRoute: AppRouteWithChildren,
   LoginRoute: LoginRoute,
   SignupRoute: SignupRoute,
+  PrototypeStepWorkspaceRoute: PrototypeStepWorkspaceRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
