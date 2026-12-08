@@ -1,9 +1,22 @@
 import { createFileRoute } from "@tanstack/react-router";
 import * as React from "react";
+import { SkillTreePrototype } from "@/features/progress/ui/prototype/skill-tree-prototype";
+import type { SkillTreeVariantKey } from "@/features/progress/ui/prototype/skill-tree-prototype-data";
 import { RoadmapPage } from "@/features/progress/ui/roadmap-page";
 
 export interface PathPlanSearch {
   open?: string;
+  variant?: SkillTreeVariantKey;
+}
+
+function parsePrototypeVariant(value: unknown): SkillTreeVariantKey | undefined {
+  if (!import.meta.env.DEV) {
+    return undefined;
+  }
+  if (value === "A" || value === "B" || value === "C") {
+    return value;
+  }
+  return undefined;
 }
 
 function parseOpenChapterIds(raw: string | undefined): string[] {
@@ -27,18 +40,25 @@ function serializeOpenChapterIds(ids: readonly string[]): string | undefined {
 
 export const Route = createFileRoute("/_app/paths/$pathId/plan")({
   validateSearch: (search: Record<string, unknown>): PathPlanSearch => {
-    if (typeof search.open !== "string") {
-      return {};
+    const result: PathPlanSearch = {};
+    if (typeof search.open === "string") {
+      const normalized = serializeOpenChapterIds(parseOpenChapterIds(search.open));
+      if (normalized) {
+        result.open = normalized;
+      }
     }
-    const normalized = serializeOpenChapterIds(parseOpenChapterIds(search.open));
-    return normalized ? { open: normalized } : {};
+    const variant = parsePrototypeVariant(search.variant);
+    if (variant) {
+      result.variant = variant;
+    }
+    return result;
   },
   component: PathPlanRoute,
 });
 
 function PathPlanRoute() {
   const { pathId } = Route.useParams();
-  const { open } = Route.useSearch();
+  const { open, variant } = Route.useSearch();
   const navigate = Route.useNavigate();
 
   const openChapterIds = React.useMemo(() => parseOpenChapterIds(open), [open]);
@@ -62,6 +82,22 @@ function PathPlanRoute() {
     },
     [navigate],
   );
+
+  if (variant) {
+    return (
+      <main className="min-w-0 flex-1">
+        <SkillTreePrototype
+          onVariantChange={(nextVariant) => {
+            void navigate({
+              replace: true,
+              search: (prev) => ({ ...prev, variant: nextVariant }),
+            });
+          }}
+          variant={variant}
+        />
+      </main>
+    );
+  }
 
   return (
     <main className="max-w-[var(--column)] min-w-0 flex-1">
