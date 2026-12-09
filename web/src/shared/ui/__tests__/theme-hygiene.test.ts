@@ -118,6 +118,28 @@ describe("Theme Hygiene & Single-Source Tokens", () => {
     expect(content).not.toContain("--shadow-tactile:");
   });
 
+  it('defines CSS :has() viewport-lock rules for [data-viewport-lock="always"] and wide [data-viewport-lock="wide"] without affecting non-locked routes', () => {
+    const content = readFileSync(themeCssPath, "utf8");
+
+    expect(content).toContain('[data-slot="app-shell"]:has([data-viewport-lock="always"])');
+    expect(content).toContain('[data-slot="app-shell-main"]');
+    expect(content).toContain('[data-slot="app-shell-inner"]');
+    expect(content).toContain('[data-slot="path-layout"]:has([data-viewport-lock="always"])');
+    expect(content).toContain('[data-slot="path-plan-main"]:has([data-viewport-lock="always"])');
+
+    expect(content).toContain("height: 100dvh");
+    expect(content).toContain("max-height: 100dvh");
+    expect(content).toContain("calc(var(--tabbar) + env(safe-area-inset-bottom))");
+
+    const wideLockMatch = content.match(/@media\s*\(min-width:\s*1120px\)\s*\{[\s\S]*\}/);
+    expect(wideLockMatch).not.toBeNull();
+    const wideBlock = wideLockMatch?.[0] ?? "";
+    expect(wideBlock).toContain('[data-slot="app-shell"]:has([data-viewport-lock="wide"])');
+    expect(wideBlock).toContain('[data-slot="path-layout"]:has([data-viewport-lock="wide"])');
+    expect(wideBlock).toContain('[data-slot="path-plan-main"]:has([data-viewport-lock="wide"])');
+    expect(wideBlock).toContain("padding-bottom: 0");
+  });
+
   it("forbids arbitrary hex utilities, rounded-xl, and default shadow-* across source files", () => {
     const srcDir = join(process.cwd(), "src");
     const files = getSourceFiles(srcDir);

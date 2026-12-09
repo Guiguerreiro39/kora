@@ -19,6 +19,7 @@ export interface StepRowProps {
   state?: StepRowState;
   fromHome?: boolean;
   chapterLocked?: boolean;
+  contained?: boolean;
   timeZone?: string;
 }
 
@@ -38,6 +39,7 @@ export function StepRow({
   state = "todo",
   fromHome = false,
   chapterLocked = false,
+  contained = false,
   timeZone = DEFAULT_TIME_ZONE,
 }: StepRowProps) {
   const { tick, untick, retry } = useCompletionActions(pathId);
@@ -63,9 +65,11 @@ export function StepRow({
   return (
     <li
       className={cn(
-        "grid min-h-12 grid-cols-[var(--hit)_28px_1fr_auto] items-start border-b transition-colors duration-[var(--t-press)] ease-out motion-reduce:transition-none",
+        "grid min-h-12 min-w-0 grid-cols-[var(--hit)_28px_1fr_auto] items-start border-b transition-colors duration-[var(--t-press)] ease-out motion-reduce:transition-none",
         isCurrent
-          ? "bg-accent-wash -mx-3 rounded-md border-transparent px-3"
+          ? contained
+            ? "bg-accent-wash rounded-md border-transparent px-2"
+            : "bg-accent-wash -mx-3 rounded-md border-transparent px-3"
           : "border-rule hover:bg-paper-2",
       )}
     >
