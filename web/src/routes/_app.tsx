@@ -7,11 +7,7 @@ import {
 } from "@tanstack/react-router";
 import * as React from "react";
 import { authSessionQueryOptions } from "@/features/auth/api/session";
-import {
-  type IntakeSummaryData,
-  isStartedDraftPath,
-  useActiveIntakes,
-} from "@/features/intakes/api/intakes";
+import { type IntakeSummaryData, useActiveIntakes } from "@/features/intakes/api/intakes";
 import {
   SessionFeedbackProvider,
   useSessionFeedback,
@@ -135,12 +131,14 @@ function AppLayoutContent() {
 
   const draftPaths = React.useMemo<DraftPathNavItem[]>(() => {
     const intakes = activeIntakesQuery.data?.intakes ?? [];
-    return intakes.filter(isStartedDraftPath).map((intake) => ({
-      id: intake.id,
-      title: formatDraftLabel(intake),
-      generationStatus: intake.generationStatus,
-      hasDraftPath: intake.hasDraftPath,
-    }));
+    return intakes
+      .filter((intake) => intake.status === "in_progress")
+      .map((intake) => ({
+        id: intake.id,
+        title: formatDraftLabel(intake),
+        generationStatus: intake.generationStatus,
+        hasDraftPath: intake.hasDraftPath,
+      }));
   }, [activeIntakesQuery.data]);
 
   return (

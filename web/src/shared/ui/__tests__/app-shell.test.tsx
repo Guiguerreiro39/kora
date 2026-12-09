@@ -239,7 +239,7 @@ describe("app shell multi-Path navigation and switcher", () => {
     vi.useRealTimers();
   });
 
-  it("renders started Draft Paths in the desktop sidebar with status icons, links to /new?intakeId=<id>, and excludes pre-generation idle intakes", async () => {
+  it("surfaces all unfinished Intakes under sidebar Drafts in server order with 4 status icons/labels, links to /new?intakeId=<id>, and no Discard button", async () => {
     installFakeProgressServer([progressFixture]);
     const intakesPayload = {
       intakes: [
@@ -354,22 +354,48 @@ describe("app shell multi-Path navigation and switcher", () => {
       user: learner,
     });
 
-    const draftSection = await screen.findByRole("region", { name: "Draft Paths" });
+    const draftSection = await screen.findByRole("region", { name: "Drafts" });
+    expect(screen.queryByRole("region", { name: "Draft Paths" })).not.toBeInTheDocument();
+
+    const draftLinks = within(draftSection).getAllByRole("link");
+    expect(draftLinks).toHaveLength(4);
+    expect(draftLinks.map((link) => link.getAttribute("href"))).toEqual([
+      "/new?intakeId=draft-gen-1",
+      "/new?intakeId=draft-ready-2",
+      "/new?intakeId=draft-failed-3",
+      "/new?intakeId=draft-clarify-4",
+    ]);
+
     const genLink = within(draftSection).getByRole("link", { name: /Kubernetes Security/i });
     const readyLink = within(draftSection).getByRole("link", { name: /Rust Async/i });
     const failedLink = within(draftSection).getByRole("link", { name: /WebAssembly Sandboxing/i });
+    const clarifyLink = within(draftSection).getByRole("link", {
+      name: /Pre-gen Clarifying Topic/i,
+    });
 
     expect(genLink).toHaveAttribute("href", "/new?intakeId=draft-gen-1");
+    expect(genLink).toHaveAttribute("title", "Kubernetes Security (Generating)");
+    expect(genLink).toHaveTextContent("(Generating)");
     expect(genLink.querySelector(".kora-spinner")).not.toBeNull();
+    expect(genLink.querySelector('[data-status="generating"]')).not.toBeNull();
 
     expect(readyLink).toHaveAttribute("href", "/new?intakeId=draft-ready-2");
+    expect(readyLink).toHaveAttribute("title", "Rust Async (Ready)");
+    expect(readyLink).toHaveTextContent("(Ready)");
     expect(readyLink.querySelector('[data-status="ready"]')).not.toBeNull();
 
     expect(failedLink).toHaveAttribute("href", "/new?intakeId=draft-failed-3");
+    expect(failedLink).toHaveAttribute("title", "WebAssembly Sandboxing (Failed)");
+    expect(failedLink).toHaveTextContent("(Failed)");
     expect(failedLink.querySelector('[data-status="failed"]')).toHaveClass("text-alarm");
 
+    expect(clarifyLink).toHaveAttribute("href", "/new?intakeId=draft-clarify-4");
+    expect(clarifyLink).toHaveAttribute("title", "Pre-gen Clarifying Topic (Clarifying)");
+    expect(clarifyLink).toHaveTextContent("(Clarifying)");
+    expect(clarifyLink.querySelector('[data-status="clarifying"]')).toHaveClass("text-pencil");
+
     expect(
-      within(draftSection).queryByRole("link", { name: /Pre-gen Clarifying Topic/i }),
+      within(draftSection).queryByRole("button", { name: /discard|delete/i }),
     ).not.toBeInTheDocument();
 
     await user.click(readyLink);
@@ -381,7 +407,28 @@ describe("app shell multi-Path navigation and switcher", () => {
     expect(genLink).not.toHaveAttribute("aria-current", "page");
   });
 
-  it("renders mobile Switch Path trigger and Draft Paths in the mobile sheet even when active Paths is empty", async () => {
+  it("hides the sidebar Drafts section completely when there are zero unfinished Intakes", async () => {
+    installFakeProgressServer([progressFixture]);
+    const emptyIntakes = { intakes: [] };
+
+    server.use(
+      http.get("http://localhost:9999/api/v1/intakes", () => HttpResponse.json(emptyIntakes)),
+      http.get("http://localhost:3000/api/v1/intakes", () => HttpResponse.json(emptyIntakes)),
+      http.get("http://localhost:3001/api/v1/intakes", () => HttpResponse.json(emptyIntakes)),
+      http.get("/api/v1/intakes", () => HttpResponse.json(emptyIntakes)),
+    );
+
+    await renderAppRoutes({
+      initialEntries: ["/paths/path-appsec"],
+      user: learner,
+    });
+
+    await screen.findByRole("heading", { name: "Learn the attacks" });
+    expect(screen.queryByRole("region", { name: "Drafts" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Drafts" })).not.toBeInTheDocument();
+  });
+
+  it("renders mobile Switch Path trigger and Drafts in the mobile sheet even when active Paths is empty", async () => {
     installFakeProgressServer([]);
     const intakesPayload = {
       intakes: [
@@ -412,6 +459,20 @@ describe("app shell multi-Path navigation and switcher", () => {
           generationStartedAt: "2026-12-05T12:00:00.000Z",
           createdAt: "2026-12-05T11:55:00.000Z",
           updatedAt: "2026-12-05T12:00:00.000Z",
+        },
+        {
+          id: "draft-mobile-3",
+          topic: "Threat Intel Basics",
+          status: "in_progress",
+          messageCount: 1,
+          hasDraftPath: false,
+          draftPathTitle: null,
+          generationStatus: "idle",
+          generationAttempts: 0,
+          generationError: null,
+          generationStartedAt: null,
+          createdAt: "2026-12-05T11:30:00.000Z",
+          updatedAt: "2026-12-05T11:30:00.000Z",
         },
       ],
     };
@@ -469,17 +530,24 @@ describe("app shell multi-Path navigation and switcher", () => {
     });
 
     const trigger = await screen.findByRole("button", { name: "Switch Path" });
+    expect(trigger).toHaveTextContent("Drafts");
     await user.click(trigger);
 
     const sheet = await screen.findByRole("dialog", { name: /switch path/i });
     expect(sheet).toHaveAttribute("data-slot", "mobile-path-sheet");
-    expect(within(sheet).getByText("Draft Paths")).toBeInTheDocument();
+    expect(within(sheet).getByText("Drafts")).toBeInTheDocument();
 
     const readyDraftLink = within(sheet).getByRole("link", { name: /Mobile Threat Modeling/i });
     const genDraftLink = within(sheet).getByRole("link", { name: /Zero Trust Networks/i });
+    const clarifyDraftLink = within(sheet).getByRole("link", { name: /Threat Intel Basics/i });
     expect(readyDraftLink).toHaveAttribute("href", "/new?intakeId=draft-mobile-1");
+    expect(readyDraftLink).toHaveTextContent("Ready");
     expect(readyDraftLink.querySelector('[data-status="ready"]')).not.toBeNull();
-    expect(genDraftLink.querySelector(".kora-spinner")).not.toBeNull();
+    expect(genDraftLink).toHaveTextContent("Generating");
+    expect(genDraftLink.querySelector('[data-status="generating"]')).not.toBeNull();
+    expect(clarifyDraftLink).toHaveAttribute("href", "/new?intakeId=draft-mobile-3");
+    expect(clarifyDraftLink).toHaveTextContent("Clarifying");
+    expect(clarifyDraftLink.querySelector('[data-status="clarifying"]')).not.toBeNull();
 
     await user.click(readyDraftLink);
     await waitFor(() => {
@@ -612,7 +680,7 @@ describe("app shell multi-Path navigation and switcher", () => {
     });
 
     await screen.findByRole("heading", { name: "Learn the attacks" });
-    const draftSection = await screen.findByRole("region", { name: "Draft Paths" });
+    const draftSection = await screen.findByRole("region", { name: "Drafts" });
     expect(
       within(draftSection).getByRole("link", { name: /GraphQL Security/i }),
     ).toBeInTheDocument();
@@ -722,7 +790,7 @@ describe("app shell multi-Path navigation and switcher", () => {
       user: learner,
     });
 
-    await screen.findByRole("region", { name: "Draft Paths" });
+    await screen.findByRole("region", { name: "Drafts" });
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
 
     await act(async () => {

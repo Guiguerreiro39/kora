@@ -12,13 +12,37 @@ export interface DraftPathNavItem {
   hasDraftPath: boolean;
 }
 
+export type DraftNavStatus = "clarifying" | "generating" | "ready" | "failed";
+
+export function getDraftNavStatus(
+  draft: Pick<DraftPathNavItem, "generationStatus" | "hasDraftPath">,
+): DraftNavStatus {
+  if (draft.generationStatus === "generating") return "generating";
+  if (draft.generationStatus === "failed") return "failed";
+  if (draft.hasDraftPath) return "ready";
+  return "clarifying";
+}
+
+export function getDraftStatusLabel(status: DraftNavStatus): string {
+  switch (status) {
+    case "generating":
+      return "Generating";
+    case "failed":
+      return "Failed";
+    case "ready":
+      return "Ready";
+    case "clarifying":
+      return "Clarifying";
+  }
+}
+
 export interface QuickSwitcherProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   draftPaths?: readonly DraftPathNavItem[];
 }
 
-type ItemGroup = "Paths" | "Draft Paths" | "Chapters & Steps" | "Destinations" | "Appearance";
+type ItemGroup = "Paths" | "Drafts" | "Chapters & Steps" | "Destinations" | "Appearance";
 
 interface QuickSwitcherItem {
   id: string;
@@ -39,7 +63,7 @@ const APPEARANCE_OPTIONS: readonly { mode: Appearance; label: string; keywords: 
 
 const GROUP_ORDER: readonly ItemGroup[] = [
   "Paths",
-  "Draft Paths",
+  "Drafts",
   "Chapters & Steps",
   "Destinations",
   "Appearance",
@@ -127,19 +151,15 @@ export function QuickSwitcher({ open, onOpenChange, draftPaths = [] }: QuickSwit
     }
 
     for (const draft of draftPaths) {
-      const statusLabel =
-        draft.generationStatus === "generating"
-          ? "Generating"
-          : draft.generationStatus === "failed"
-            ? "Failed"
-            : "Ready";
+      const status = getDraftNavStatus(draft);
+      const statusLabel = getDraftStatusLabel(status);
       list.push({
         id: `draft-path:${draft.id}`,
-        group: "Draft Paths",
+        group: "Drafts",
         label: draft.title,
-        meta: "Draft Path",
+        meta: status === "clarifying" ? "Intake draft" : "Draft Path",
         badge: statusLabel,
-        keywords: `draft path intake ${statusLabel}`,
+        keywords: `draft intake ${status === "clarifying" ? "clarifying" : "path"} ${statusLabel}`,
         onSelect: () => {
           close();
           void navigate({ search: { intakeId: draft.id }, to: "/new" });
@@ -369,8 +389,7 @@ export function QuickSwitcher({ open, onOpenChange, draftPaths = [] }: QuickSwit
       >
         <DialogTitle className="sr-only">Quick Switcher</DialogTitle>
         <DialogDescription className="sr-only">
-          Filter active Paths, Draft Paths, Chapters, Steps, global destinations, or switch
-          Appearance.
+          Filter active Paths, Drafts, Chapters, Steps, global destinations, or switch Appearance.
         </DialogDescription>
 
         <div className="group border-rule focus-within:border-rule-strong flex items-center gap-2.5 border-b px-4 py-2 transition-colors duration-[var(--t-press)] ease-out motion-reduce:transition-none">
