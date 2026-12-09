@@ -54,8 +54,12 @@ function getFormatters(timeZone: string): Formatters {
   return created;
 }
 
+export function formatShortDate(iso: string, timeZone: string = DEFAULT_TIME_ZONE): string {
+  return getFormatters(timeZone).doneDate.format(new Date(iso));
+}
+
 export function formatDoneDate(iso: string, timeZone: string = DEFAULT_TIME_ZONE): string {
-  return `Done ${getFormatters(timeZone).doneDate.format(new Date(iso))}`;
+  return `Done ${formatShortDate(iso, timeZone)}`;
 }
 
 export function formatBadgeDate(iso: string, timeZone: string = DEFAULT_TIME_ZONE): string {

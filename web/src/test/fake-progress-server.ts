@@ -10,6 +10,7 @@ import type { PathStatus } from "@/shared/api/generated/models/pathStatus";
 import type { ResourceView } from "@/shared/api/generated/models/resourceView";
 import type { StepDetailView } from "@/shared/api/generated/models/stepDetailView";
 import type { StepNote } from "@/shared/api/generated/models/stepNote";
+import type { StepTutorMessageView } from "@/shared/api/generated/models/stepTutorMessageView";
 import type { StreakView } from "@/shared/api/generated/models/streakView";
 import {
   badgesForChapters,
@@ -50,9 +51,26 @@ export interface FakeChapterSummaryCall {
   regenerate?: boolean;
 }
 
+export interface FakeStudyGuideCall {
+  pathId: string;
+  stepId: string;
+}
+
+export interface FakeTutorCall {
+  method: "GET" | "POST" | "DELETE";
+  pathId: string;
+  stepId: string;
+  content?: string;
+}
+
 interface StoredCompletion {
   completedAt: string;
   method: CompletionMethod;
+}
+
+interface StoredStudyGuide {
+  studyGuideMarkdown: string;
+  studyGuideGeneratedAt: string;
 }
 
 function isValidHttpsUrl(value: string): boolean {
@@ -89,9 +107,15 @@ export function installFakeProgressServer(
   const noteCalls: FakeNoteCall[] = [];
   const summariesByChapter = new Map<string, ChapterSummaryView>();
   const summaryCalls: FakeChapterSummaryCall[] = [];
+  const studyGuidesByStep = new Map<string, StoredStudyGuide>();
+  const studyGuideCalls: FakeStudyGuideCall[] = [];
+  const tutorMessagesByStep = new Map<string, StepTutorMessageView[]>();
+  const tutorCalls: FakeTutorCall[] = [];
   let summaryQuotaLimit: number | null = null;
   let summaryQuotaUsed = 0;
   let summaryCounter = 1;
+  let guideCounter = 1;
+  let tutorMsgCounter = 1;
   let noteFailuresRemaining = 0;
   let resourceCounter = 1;
 
@@ -295,6 +319,7 @@ export function installFakeProgressServer(
           }
         : null;
 
+    const storedGuide = studyGuidesByStep.get(target.step.id);
     return {
       path: pathView.path,
       chapter: {
@@ -307,6 +332,8 @@ export function installFakeProgressServer(
         total: target.chapter.total,
       },
       step: target.step,
+      studyGuideMarkdown: storedGuide?.studyGuideMarkdown ?? null,
+      studyGuideGeneratedAt: storedGuide?.studyGuideGeneratedAt ?? null,
       previousStep: toNav(flat[idx - 1]),
       nextStep: toNav(flat[idx + 1]),
     };
@@ -785,6 +812,158 @@ export function installFakeProgressServer(
           { event: "done", data: { summary: saved, cached: false } },
         ]);
       }),
+      http.post(`${base}/api/v1/paths/:pathId/steps/:stepId/study-guide`, ({ params }) => {
+        const pathId = String(params.pathId);
+        const stepId = String(params.stepId);
+        studyGuideCalls.push({ pathId, stepId });
+
+        const detail = stepDetailFor(pathId, stepId);
+        if (!detail) {
+          return honoErrorResponse(404, "NOT_FOUND", "Unknown step");
+        }
+        if (detail.step.lockState === "locked") {
+          return honoErrorResponse(
+            409,
+            "STEP_LOCKED",
+            "Unlock this Step before generating its Study Guide.",
+          );
+        }
+
+        const isManual = detail.step.completionMode === "manual";
+        const markdown = isManual
+          ? [
+              "## Deliverable & Approach",
+              `Complete the hands-on task for **${detail.step.title}**.`,
+              "## Key Concepts & Pitfalls",
+              "Verify preconditions explicitly before executing changes.",
+              "## Verification Checklist",
+              "- [ ] Reproducible output matches target criteria",
+              "- [ ] Edge cases documented in Notes",
+              "## Stuck? Next Moves",
+              "Isolate the minimal failing case and ask the Tutor.",
+              "Finished the deliverable? Mark this Step complete.",
+            ].join("\n\n")
+          : [
+              "## How to approach this Step",
+              `Study **${detail.step.title}** systematically before taking the Quiz.`,
+              "## Core Concepts & Mental Models",
+              "Separate structural trust boundaries from untrusted inputs.",
+              "## Worked Example / Walkthrough",
+              "```ts\nconst safe = validateInput(raw);\n```",
+              "## Common Pitfalls",
+              "- Skipping validation at entry boundaries.",
+              "## Quick Self-Check",
+              `1. What invariant protects ${detail.step.title}?`,
+              "2. Which pitfall breaks naive implementations?",
+              "Ready to test yourself? Take the Quiz.",
+            ].join("\n\n");
+
+        const generatedAt = new Date(Date.UTC(2026, 11, 5, 14, 0, guideCounter++)).toISOString();
+        studyGuidesByStep.set(stepId, {
+          studyGuideMarkdown: markdown,
+          studyGuideGeneratedAt: generatedAt,
+        });
+
+        const mid = Math.max(1, Math.floor(markdown.length / 2));
+        return createSseStreamResponse([
+          { event: "chunk", data: { delta: markdown.slice(0, mid) } },
+          { event: "chunk", data: { delta: markdown.slice(mid) } },
+          {
+            event: "done",
+            data: {
+              stepId,
+              studyGuideMarkdown: markdown,
+              studyGuideGeneratedAt: generatedAt,
+            },
+          },
+        ]);
+      }),
+      http.get(`${base}/api/v1/paths/:pathId/steps/:stepId/tutor/messages`, ({ params }) => {
+        const pathId = String(params.pathId);
+        const stepId = String(params.stepId);
+        tutorCalls.push({ method: "GET", pathId, stepId });
+        if (!stepDetailFor(pathId, stepId)) {
+          return honoErrorResponse(404, "NOT_FOUND", "Unknown step");
+        }
+        return HttpResponse.json({
+          stepId,
+          messages: tutorMessagesByStep.get(stepId) ?? [],
+        });
+      }),
+      http.post(
+        `${base}/api/v1/paths/:pathId/steps/:stepId/tutor/messages`,
+        async ({ request, params }) => {
+          const pathId = String(params.pathId);
+          const stepId = String(params.stepId);
+          const body = (await request.json().catch(() => ({}))) as { content?: string };
+          const content = (body.content ?? "").trim();
+          tutorCalls.push({ method: "POST", pathId, stepId, content });
+
+          const detail = stepDetailFor(pathId, stepId);
+          if (!detail) {
+            return honoErrorResponse(404, "NOT_FOUND", "Unknown step");
+          }
+          if (detail.step.lockState === "locked") {
+            return honoErrorResponse(409, "STEP_LOCKED", "Unlock this Step to use Tutor.");
+          }
+          if (!content) {
+            return honoErrorResponse(422, "VALIDATION_ERROR", "Message cannot be empty");
+          }
+
+          const existing = tutorMessagesByStep.get(stepId) ?? [];
+          const baseOrder = existing.length;
+          const userMsg: StepTutorMessageView = {
+            id: `tutor-msg-${tutorMsgCounter++}`,
+            role: "user",
+            content,
+            orderIndex: baseOrder,
+            createdAt: new Date(Date.UTC(2026, 11, 5, 14, 5, tutorMsgCounter)).toISOString(),
+          };
+          const replyText = /\b(?:which\s+(?:option|answer)|A\))/i.test(content)
+            ? `I can't pick an A/B/C/D answer option for **${detail.step.title}**. Focus on which invariant rules out the wrong path.`
+            : `Tutor tip for **${detail.step.title}**: ground your answer in the boundary invariant (${content.slice(0, 40)}).`;
+          const assistantMsg: StepTutorMessageView = {
+            id: `tutor-msg-${tutorMsgCounter++}`,
+            role: "assistant",
+            content: replyText,
+            orderIndex: baseOrder + 1,
+            createdAt: new Date(Date.UTC(2026, 11, 5, 14, 5, tutorMsgCounter)).toISOString(),
+          };
+          const updated = [...existing, userMsg, assistantMsg];
+          tutorMessagesByStep.set(stepId, updated);
+
+          return createSseStreamResponse([
+            { event: "chunk", data: { delta: replyText } },
+            {
+              event: "done",
+              data: {
+                userMessage: userMsg,
+                assistantMessage: assistantMsg,
+                messages: updated,
+              },
+            },
+          ]);
+        },
+      ),
+      http.delete(`${base}/api/v1/paths/:pathId/steps/:stepId/tutor/messages`, ({ params }) => {
+        const pathId = String(params.pathId);
+        const stepId = String(params.stepId);
+        tutorCalls.push({ method: "DELETE", pathId, stepId });
+
+        const detail = stepDetailFor(pathId, stepId);
+        if (!detail) {
+          return honoErrorResponse(404, "NOT_FOUND", "Unknown step");
+        }
+        if (detail.step.lockState === "locked") {
+          return honoErrorResponse(409, "STEP_LOCKED", "Step is locked");
+        }
+        const prev = tutorMessagesByStep.get(stepId) ?? [];
+        tutorMessagesByStep.delete(stepId);
+        return HttpResponse.json({
+          stepId,
+          deletedCount: prev.length,
+        });
+      }),
       http.put(`${base}/api/v1/completions/:stepId`, ({ request, params }) =>
         handleCompletion("PUT", request, String(params.stepId)),
       ),
@@ -799,6 +978,18 @@ export function installFakeProgressServer(
     lifecycleCalls,
     noteCalls,
     summaryCalls,
+    studyGuideCalls,
+    tutorCalls,
+    seedStudyGuide(
+      stepId: string,
+      studyGuideMarkdown: string,
+      studyGuideGeneratedAt = "2026-12-04T12:00:00.000Z",
+    ) {
+      studyGuidesByStep.set(stepId, { studyGuideMarkdown, studyGuideGeneratedAt });
+    },
+    seedTutorMessages(stepId: string, messages: StepTutorMessageView[]) {
+      tutorMessagesByStep.set(stepId, [...messages]);
+    },
     seedChapterSummary(
       chapterId: string,
       summaryMarkdown: string,

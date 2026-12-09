@@ -30,6 +30,9 @@ import type {
   DeleteApiV1CompletionsStepId409,
   DeleteApiV1PathsPathId401,
   DeleteApiV1PathsPathId404,
+  DeleteApiV1PathsPathIdStepsStepIdTutorMessages401,
+  DeleteApiV1PathsPathIdStepsStepIdTutorMessages404,
+  DeleteApiV1PathsPathIdStepsStepIdTutorMessages409,
   DeleteApiV1StepsStepIdResourcesResourceId401,
   DeleteApiV1StepsStepIdResourcesResourceId404,
   DeletePathResult,
@@ -63,6 +66,8 @@ import type {
   GetApiV1PathsPathIdStepsStepIdQuiz409,
   GetApiV1PathsPathIdStepsStepIdQuiz429,
   GetApiV1PathsPathIdStepsStepIdQuiz503,
+  GetApiV1PathsPathIdStepsStepIdTutorMessages401,
+  GetApiV1PathsPathIdStepsStepIdTutorMessages404,
   GetApiV1StepsStepIdNote401,
   GetApiV1StepsStepIdNote404,
   GetHealth200,
@@ -123,10 +128,22 @@ import type {
   PostApiV1PathsPathIdStepsStepIdQuizAttempts404,
   PostApiV1PathsPathIdStepsStepIdQuizAttempts409,
   PostApiV1PathsPathIdStepsStepIdQuizAttempts422,
+  PostApiV1PathsPathIdStepsStepIdStudyGuide401,
+  PostApiV1PathsPathIdStepsStepIdStudyGuide404,
+  PostApiV1PathsPathIdStepsStepIdStudyGuide409,
+  PostApiV1PathsPathIdStepsStepIdStudyGuide429,
+  PostApiV1PathsPathIdStepsStepIdStudyGuide503,
+  PostApiV1PathsPathIdStepsStepIdTutorMessages401,
+  PostApiV1PathsPathIdStepsStepIdTutorMessages404,
+  PostApiV1PathsPathIdStepsStepIdTutorMessages409,
+  PostApiV1PathsPathIdStepsStepIdTutorMessages422,
+  PostApiV1PathsPathIdStepsStepIdTutorMessages429,
+  PostApiV1PathsPathIdStepsStepIdTutorMessages503,
   PostApiV1StepsStepIdResources401,
   PostApiV1StepsStepIdResources404,
   PostApiV1StepsStepIdResources422,
   PostIntakeMessageBody,
+  PostStepTutorMessageBody,
   PutApiV1CompletionsStepId401,
   PutApiV1CompletionsStepId404,
   PutApiV1CompletionsStepId409,
@@ -139,10 +156,12 @@ import type {
   QuizAttemptResult,
   QuizView,
   RequestQuizBody,
+  ResetStepTutorResult,
   ResourceView,
   StartPathResponse,
   StepDetailView,
   StepNoteResponse,
+  StepTutorThreadView,
   SubmitQuizAttemptBody
 } from './models';
 
@@ -3433,6 +3452,435 @@ export function usePostApiV1PathsPathIdStepsStepIdQuizAttempts<TData = Awaited<R
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
   const queryOptions = getPostApiV1PathsPathIdStepsStepIdQuizAttemptsQueryOptions(pathId,stepId,submitQuizAttemptBody,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getPostApiV1PathsPathIdStepsStepIdStudyGuideUrl = (pathId: string,
+    stepId: string,) => {
+
+
+
+
+  return `/api/v1/paths/${pathId}/steps/${stepId}/study-guide`
+}
+
+export const postApiV1PathsPathIdStepsStepIdStudyGuide = async (pathId: string,
+    stepId: string, options?: RequestInit): Promise<string> => {
+
+  return customFetch<string>(getPostApiV1PathsPathIdStepsStepIdStudyGuideUrl(pathId,stepId),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+
+export const getPostApiV1PathsPathIdStepsStepIdStudyGuideQueryKey = (pathId: string,
+    stepId: string,) => {
+    return [
+    'POST', `/api/v1/paths/${pathId}/steps/${stepId}/study-guide`
+    ] as const;
+    }
+
+
+export const getPostApiV1PathsPathIdStepsStepIdStudyGuideQueryOptions = <TData = Awaited<ReturnType<typeof postApiV1PathsPathIdStepsStepIdStudyGuide>>, TError = PostApiV1PathsPathIdStepsStepIdStudyGuide401 | PostApiV1PathsPathIdStepsStepIdStudyGuide404 | PostApiV1PathsPathIdStepsStepIdStudyGuide409 | PostApiV1PathsPathIdStepsStepIdStudyGuide429 | PostApiV1PathsPathIdStepsStepIdStudyGuide503>(pathId: string,
+    stepId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof postApiV1PathsPathIdStepsStepIdStudyGuide>>, TError, TData>>, }
+) => {
+
+const {query: queryOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getPostApiV1PathsPathIdStepsStepIdStudyGuideQueryKey(pathId,stepId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof postApiV1PathsPathIdStepsStepIdStudyGuide>>> = ({ signal }) => postApiV1PathsPathIdStepsStepIdStudyGuide(pathId,stepId, { signal });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: pathId !== null && pathId !== undefined && stepId !== null && stepId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof postApiV1PathsPathIdStepsStepIdStudyGuide>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type PostApiV1PathsPathIdStepsStepIdStudyGuideQueryResult = NonNullable<Awaited<ReturnType<typeof postApiV1PathsPathIdStepsStepIdStudyGuide>>>
+export type PostApiV1PathsPathIdStepsStepIdStudyGuideQueryError = PostApiV1PathsPathIdStepsStepIdStudyGuide401 | PostApiV1PathsPathIdStepsStepIdStudyGuide404 | PostApiV1PathsPathIdStepsStepIdStudyGuide409 | PostApiV1PathsPathIdStepsStepIdStudyGuide429 | PostApiV1PathsPathIdStepsStepIdStudyGuide503
+
+
+export function usePostApiV1PathsPathIdStepsStepIdStudyGuide<TData = Awaited<ReturnType<typeof postApiV1PathsPathIdStepsStepIdStudyGuide>>, TError = PostApiV1PathsPathIdStepsStepIdStudyGuide401 | PostApiV1PathsPathIdStepsStepIdStudyGuide404 | PostApiV1PathsPathIdStepsStepIdStudyGuide409 | PostApiV1PathsPathIdStepsStepIdStudyGuide429 | PostApiV1PathsPathIdStepsStepIdStudyGuide503>(
+ pathId: string,
+    stepId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof postApiV1PathsPathIdStepsStepIdStudyGuide>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof postApiV1PathsPathIdStepsStepIdStudyGuide>>,
+          TError,
+          Awaited<ReturnType<typeof postApiV1PathsPathIdStepsStepIdStudyGuide>>
+        > , 'initialData'
+      >, }
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function usePostApiV1PathsPathIdStepsStepIdStudyGuide<TData = Awaited<ReturnType<typeof postApiV1PathsPathIdStepsStepIdStudyGuide>>, TError = PostApiV1PathsPathIdStepsStepIdStudyGuide401 | PostApiV1PathsPathIdStepsStepIdStudyGuide404 | PostApiV1PathsPathIdStepsStepIdStudyGuide409 | PostApiV1PathsPathIdStepsStepIdStudyGuide429 | PostApiV1PathsPathIdStepsStepIdStudyGuide503>(
+ pathId: string,
+    stepId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof postApiV1PathsPathIdStepsStepIdStudyGuide>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof postApiV1PathsPathIdStepsStepIdStudyGuide>>,
+          TError,
+          Awaited<ReturnType<typeof postApiV1PathsPathIdStepsStepIdStudyGuide>>
+        > , 'initialData'
+      >, }
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function usePostApiV1PathsPathIdStepsStepIdStudyGuide<TData = Awaited<ReturnType<typeof postApiV1PathsPathIdStepsStepIdStudyGuide>>, TError = PostApiV1PathsPathIdStepsStepIdStudyGuide401 | PostApiV1PathsPathIdStepsStepIdStudyGuide404 | PostApiV1PathsPathIdStepsStepIdStudyGuide409 | PostApiV1PathsPathIdStepsStepIdStudyGuide429 | PostApiV1PathsPathIdStepsStepIdStudyGuide503>(
+ pathId: string,
+    stepId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof postApiV1PathsPathIdStepsStepIdStudyGuide>>, TError, TData>>, }
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function usePostApiV1PathsPathIdStepsStepIdStudyGuide<TData = Awaited<ReturnType<typeof postApiV1PathsPathIdStepsStepIdStudyGuide>>, TError = PostApiV1PathsPathIdStepsStepIdStudyGuide401 | PostApiV1PathsPathIdStepsStepIdStudyGuide404 | PostApiV1PathsPathIdStepsStepIdStudyGuide409 | PostApiV1PathsPathIdStepsStepIdStudyGuide429 | PostApiV1PathsPathIdStepsStepIdStudyGuide503>(
+ pathId: string,
+    stepId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof postApiV1PathsPathIdStepsStepIdStudyGuide>>, TError, TData>>, }
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getPostApiV1PathsPathIdStepsStepIdStudyGuideQueryOptions(pathId,stepId,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getGetApiV1PathsPathIdStepsStepIdTutorMessagesUrl = (pathId: string,
+    stepId: string,) => {
+
+
+
+
+  return `/api/v1/paths/${pathId}/steps/${stepId}/tutor/messages`
+}
+
+export const getApiV1PathsPathIdStepsStepIdTutorMessages = async (pathId: string,
+    stepId: string, options?: RequestInit): Promise<StepTutorThreadView> => {
+
+  return customFetch<StepTutorThreadView>(getGetApiV1PathsPathIdStepsStepIdTutorMessagesUrl(pathId,stepId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetApiV1PathsPathIdStepsStepIdTutorMessagesQueryKey = (pathId: string,
+    stepId: string,) => {
+    return [
+    `/api/v1/paths/${pathId}/steps/${stepId}/tutor/messages`
+    ] as const;
+    }
+
+
+export const getGetApiV1PathsPathIdStepsStepIdTutorMessagesQueryOptions = <TData = Awaited<ReturnType<typeof getApiV1PathsPathIdStepsStepIdTutorMessages>>, TError = GetApiV1PathsPathIdStepsStepIdTutorMessages401 | GetApiV1PathsPathIdStepsStepIdTutorMessages404>(pathId: string,
+    stepId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getApiV1PathsPathIdStepsStepIdTutorMessages>>, TError, TData>>, }
+) => {
+
+const {query: queryOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetApiV1PathsPathIdStepsStepIdTutorMessagesQueryKey(pathId,stepId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getApiV1PathsPathIdStepsStepIdTutorMessages>>> = ({ signal }) => getApiV1PathsPathIdStepsStepIdTutorMessages(pathId,stepId, { signal });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: pathId !== null && pathId !== undefined && stepId !== null && stepId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getApiV1PathsPathIdStepsStepIdTutorMessages>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetApiV1PathsPathIdStepsStepIdTutorMessagesQueryResult = NonNullable<Awaited<ReturnType<typeof getApiV1PathsPathIdStepsStepIdTutorMessages>>>
+export type GetApiV1PathsPathIdStepsStepIdTutorMessagesQueryError = GetApiV1PathsPathIdStepsStepIdTutorMessages401 | GetApiV1PathsPathIdStepsStepIdTutorMessages404
+
+
+export function useGetApiV1PathsPathIdStepsStepIdTutorMessages<TData = Awaited<ReturnType<typeof getApiV1PathsPathIdStepsStepIdTutorMessages>>, TError = GetApiV1PathsPathIdStepsStepIdTutorMessages401 | GetApiV1PathsPathIdStepsStepIdTutorMessages404>(
+ pathId: string,
+    stepId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getApiV1PathsPathIdStepsStepIdTutorMessages>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getApiV1PathsPathIdStepsStepIdTutorMessages>>,
+          TError,
+          Awaited<ReturnType<typeof getApiV1PathsPathIdStepsStepIdTutorMessages>>
+        > , 'initialData'
+      >, }
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetApiV1PathsPathIdStepsStepIdTutorMessages<TData = Awaited<ReturnType<typeof getApiV1PathsPathIdStepsStepIdTutorMessages>>, TError = GetApiV1PathsPathIdStepsStepIdTutorMessages401 | GetApiV1PathsPathIdStepsStepIdTutorMessages404>(
+ pathId: string,
+    stepId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getApiV1PathsPathIdStepsStepIdTutorMessages>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getApiV1PathsPathIdStepsStepIdTutorMessages>>,
+          TError,
+          Awaited<ReturnType<typeof getApiV1PathsPathIdStepsStepIdTutorMessages>>
+        > , 'initialData'
+      >, }
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetApiV1PathsPathIdStepsStepIdTutorMessages<TData = Awaited<ReturnType<typeof getApiV1PathsPathIdStepsStepIdTutorMessages>>, TError = GetApiV1PathsPathIdStepsStepIdTutorMessages401 | GetApiV1PathsPathIdStepsStepIdTutorMessages404>(
+ pathId: string,
+    stepId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getApiV1PathsPathIdStepsStepIdTutorMessages>>, TError, TData>>, }
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetApiV1PathsPathIdStepsStepIdTutorMessages<TData = Awaited<ReturnType<typeof getApiV1PathsPathIdStepsStepIdTutorMessages>>, TError = GetApiV1PathsPathIdStepsStepIdTutorMessages401 | GetApiV1PathsPathIdStepsStepIdTutorMessages404>(
+ pathId: string,
+    stepId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getApiV1PathsPathIdStepsStepIdTutorMessages>>, TError, TData>>, }
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetApiV1PathsPathIdStepsStepIdTutorMessagesQueryOptions(pathId,stepId,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getPostApiV1PathsPathIdStepsStepIdTutorMessagesUrl = (pathId: string,
+    stepId: string,) => {
+
+
+
+
+  return `/api/v1/paths/${pathId}/steps/${stepId}/tutor/messages`
+}
+
+export const postApiV1PathsPathIdStepsStepIdTutorMessages = async (pathId: string,
+    stepId: string,
+    postStepTutorMessageBody: PostStepTutorMessageBody, options?: RequestInit): Promise<string> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<string>(getPostApiV1PathsPathIdStepsStepIdTutorMessagesUrl(pathId,stepId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(postStepTutorMessageBody)
+  }
+);}
+
+
+
+
+
+export const getPostApiV1PathsPathIdStepsStepIdTutorMessagesQueryKey = (pathId: string,
+    stepId: string,
+    postStepTutorMessageBody?: PostStepTutorMessageBody,) => {
+    return [
+    'POST', `/api/v1/paths/${pathId}/steps/${stepId}/tutor/messages`, postStepTutorMessageBody
+    ] as const;
+    }
+
+
+export const getPostApiV1PathsPathIdStepsStepIdTutorMessagesQueryOptions = <TData = Awaited<ReturnType<typeof postApiV1PathsPathIdStepsStepIdTutorMessages>>, TError = PostApiV1PathsPathIdStepsStepIdTutorMessages401 | PostApiV1PathsPathIdStepsStepIdTutorMessages404 | PostApiV1PathsPathIdStepsStepIdTutorMessages409 | PostApiV1PathsPathIdStepsStepIdTutorMessages422 | PostApiV1PathsPathIdStepsStepIdTutorMessages429 | PostApiV1PathsPathIdStepsStepIdTutorMessages503>(pathId: string,
+    stepId: string,
+    postStepTutorMessageBody: PostStepTutorMessageBody, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof postApiV1PathsPathIdStepsStepIdTutorMessages>>, TError, TData>>, }
+) => {
+
+const {query: queryOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getPostApiV1PathsPathIdStepsStepIdTutorMessagesQueryKey(pathId,stepId,postStepTutorMessageBody);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof postApiV1PathsPathIdStepsStepIdTutorMessages>>> = ({ signal }) => postApiV1PathsPathIdStepsStepIdTutorMessages(pathId,stepId,postStepTutorMessageBody, { signal });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: pathId !== null && pathId !== undefined && stepId !== null && stepId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof postApiV1PathsPathIdStepsStepIdTutorMessages>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type PostApiV1PathsPathIdStepsStepIdTutorMessagesQueryResult = NonNullable<Awaited<ReturnType<typeof postApiV1PathsPathIdStepsStepIdTutorMessages>>>
+export type PostApiV1PathsPathIdStepsStepIdTutorMessagesQueryError = PostApiV1PathsPathIdStepsStepIdTutorMessages401 | PostApiV1PathsPathIdStepsStepIdTutorMessages404 | PostApiV1PathsPathIdStepsStepIdTutorMessages409 | PostApiV1PathsPathIdStepsStepIdTutorMessages422 | PostApiV1PathsPathIdStepsStepIdTutorMessages429 | PostApiV1PathsPathIdStepsStepIdTutorMessages503
+
+
+export function usePostApiV1PathsPathIdStepsStepIdTutorMessages<TData = Awaited<ReturnType<typeof postApiV1PathsPathIdStepsStepIdTutorMessages>>, TError = PostApiV1PathsPathIdStepsStepIdTutorMessages401 | PostApiV1PathsPathIdStepsStepIdTutorMessages404 | PostApiV1PathsPathIdStepsStepIdTutorMessages409 | PostApiV1PathsPathIdStepsStepIdTutorMessages422 | PostApiV1PathsPathIdStepsStepIdTutorMessages429 | PostApiV1PathsPathIdStepsStepIdTutorMessages503>(
+ pathId: string,
+    stepId: string,
+    postStepTutorMessageBody: PostStepTutorMessageBody, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof postApiV1PathsPathIdStepsStepIdTutorMessages>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof postApiV1PathsPathIdStepsStepIdTutorMessages>>,
+          TError,
+          Awaited<ReturnType<typeof postApiV1PathsPathIdStepsStepIdTutorMessages>>
+        > , 'initialData'
+      >, }
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function usePostApiV1PathsPathIdStepsStepIdTutorMessages<TData = Awaited<ReturnType<typeof postApiV1PathsPathIdStepsStepIdTutorMessages>>, TError = PostApiV1PathsPathIdStepsStepIdTutorMessages401 | PostApiV1PathsPathIdStepsStepIdTutorMessages404 | PostApiV1PathsPathIdStepsStepIdTutorMessages409 | PostApiV1PathsPathIdStepsStepIdTutorMessages422 | PostApiV1PathsPathIdStepsStepIdTutorMessages429 | PostApiV1PathsPathIdStepsStepIdTutorMessages503>(
+ pathId: string,
+    stepId: string,
+    postStepTutorMessageBody: PostStepTutorMessageBody, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof postApiV1PathsPathIdStepsStepIdTutorMessages>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof postApiV1PathsPathIdStepsStepIdTutorMessages>>,
+          TError,
+          Awaited<ReturnType<typeof postApiV1PathsPathIdStepsStepIdTutorMessages>>
+        > , 'initialData'
+      >, }
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function usePostApiV1PathsPathIdStepsStepIdTutorMessages<TData = Awaited<ReturnType<typeof postApiV1PathsPathIdStepsStepIdTutorMessages>>, TError = PostApiV1PathsPathIdStepsStepIdTutorMessages401 | PostApiV1PathsPathIdStepsStepIdTutorMessages404 | PostApiV1PathsPathIdStepsStepIdTutorMessages409 | PostApiV1PathsPathIdStepsStepIdTutorMessages422 | PostApiV1PathsPathIdStepsStepIdTutorMessages429 | PostApiV1PathsPathIdStepsStepIdTutorMessages503>(
+ pathId: string,
+    stepId: string,
+    postStepTutorMessageBody: PostStepTutorMessageBody, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof postApiV1PathsPathIdStepsStepIdTutorMessages>>, TError, TData>>, }
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function usePostApiV1PathsPathIdStepsStepIdTutorMessages<TData = Awaited<ReturnType<typeof postApiV1PathsPathIdStepsStepIdTutorMessages>>, TError = PostApiV1PathsPathIdStepsStepIdTutorMessages401 | PostApiV1PathsPathIdStepsStepIdTutorMessages404 | PostApiV1PathsPathIdStepsStepIdTutorMessages409 | PostApiV1PathsPathIdStepsStepIdTutorMessages422 | PostApiV1PathsPathIdStepsStepIdTutorMessages429 | PostApiV1PathsPathIdStepsStepIdTutorMessages503>(
+ pathId: string,
+    stepId: string,
+    postStepTutorMessageBody: PostStepTutorMessageBody, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof postApiV1PathsPathIdStepsStepIdTutorMessages>>, TError, TData>>, }
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getPostApiV1PathsPathIdStepsStepIdTutorMessagesQueryOptions(pathId,stepId,postStepTutorMessageBody,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getDeleteApiV1PathsPathIdStepsStepIdTutorMessagesUrl = (pathId: string,
+    stepId: string,) => {
+
+
+
+
+  return `/api/v1/paths/${pathId}/steps/${stepId}/tutor/messages`
+}
+
+export const deleteApiV1PathsPathIdStepsStepIdTutorMessages = async (pathId: string,
+    stepId: string, options?: RequestInit): Promise<ResetStepTutorResult> => {
+
+  return customFetch<ResetStepTutorResult>(getDeleteApiV1PathsPathIdStepsStepIdTutorMessagesUrl(pathId,stepId),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
+
+
+
+export const getDeleteApiV1PathsPathIdStepsStepIdTutorMessagesQueryKey = (pathId: string,
+    stepId: string,) => {
+    return [
+    'DELETE', `/api/v1/paths/${pathId}/steps/${stepId}/tutor/messages`
+    ] as const;
+    }
+
+
+export const getDeleteApiV1PathsPathIdStepsStepIdTutorMessagesQueryOptions = <TData = Awaited<ReturnType<typeof deleteApiV1PathsPathIdStepsStepIdTutorMessages>>, TError = DeleteApiV1PathsPathIdStepsStepIdTutorMessages401 | DeleteApiV1PathsPathIdStepsStepIdTutorMessages404 | DeleteApiV1PathsPathIdStepsStepIdTutorMessages409>(pathId: string,
+    stepId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof deleteApiV1PathsPathIdStepsStepIdTutorMessages>>, TError, TData>>, }
+) => {
+
+const {query: queryOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getDeleteApiV1PathsPathIdStepsStepIdTutorMessagesQueryKey(pathId,stepId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof deleteApiV1PathsPathIdStepsStepIdTutorMessages>>> = ({ signal }) => deleteApiV1PathsPathIdStepsStepIdTutorMessages(pathId,stepId, { signal });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: pathId !== null && pathId !== undefined && stepId !== null && stepId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof deleteApiV1PathsPathIdStepsStepIdTutorMessages>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type DeleteApiV1PathsPathIdStepsStepIdTutorMessagesQueryResult = NonNullable<Awaited<ReturnType<typeof deleteApiV1PathsPathIdStepsStepIdTutorMessages>>>
+export type DeleteApiV1PathsPathIdStepsStepIdTutorMessagesQueryError = DeleteApiV1PathsPathIdStepsStepIdTutorMessages401 | DeleteApiV1PathsPathIdStepsStepIdTutorMessages404 | DeleteApiV1PathsPathIdStepsStepIdTutorMessages409
+
+
+export function useDeleteApiV1PathsPathIdStepsStepIdTutorMessages<TData = Awaited<ReturnType<typeof deleteApiV1PathsPathIdStepsStepIdTutorMessages>>, TError = DeleteApiV1PathsPathIdStepsStepIdTutorMessages401 | DeleteApiV1PathsPathIdStepsStepIdTutorMessages404 | DeleteApiV1PathsPathIdStepsStepIdTutorMessages409>(
+ pathId: string,
+    stepId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof deleteApiV1PathsPathIdStepsStepIdTutorMessages>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof deleteApiV1PathsPathIdStepsStepIdTutorMessages>>,
+          TError,
+          Awaited<ReturnType<typeof deleteApiV1PathsPathIdStepsStepIdTutorMessages>>
+        > , 'initialData'
+      >, }
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useDeleteApiV1PathsPathIdStepsStepIdTutorMessages<TData = Awaited<ReturnType<typeof deleteApiV1PathsPathIdStepsStepIdTutorMessages>>, TError = DeleteApiV1PathsPathIdStepsStepIdTutorMessages401 | DeleteApiV1PathsPathIdStepsStepIdTutorMessages404 | DeleteApiV1PathsPathIdStepsStepIdTutorMessages409>(
+ pathId: string,
+    stepId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof deleteApiV1PathsPathIdStepsStepIdTutorMessages>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof deleteApiV1PathsPathIdStepsStepIdTutorMessages>>,
+          TError,
+          Awaited<ReturnType<typeof deleteApiV1PathsPathIdStepsStepIdTutorMessages>>
+        > , 'initialData'
+      >, }
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useDeleteApiV1PathsPathIdStepsStepIdTutorMessages<TData = Awaited<ReturnType<typeof deleteApiV1PathsPathIdStepsStepIdTutorMessages>>, TError = DeleteApiV1PathsPathIdStepsStepIdTutorMessages401 | DeleteApiV1PathsPathIdStepsStepIdTutorMessages404 | DeleteApiV1PathsPathIdStepsStepIdTutorMessages409>(
+ pathId: string,
+    stepId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof deleteApiV1PathsPathIdStepsStepIdTutorMessages>>, TError, TData>>, }
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useDeleteApiV1PathsPathIdStepsStepIdTutorMessages<TData = Awaited<ReturnType<typeof deleteApiV1PathsPathIdStepsStepIdTutorMessages>>, TError = DeleteApiV1PathsPathIdStepsStepIdTutorMessages401 | DeleteApiV1PathsPathIdStepsStepIdTutorMessages404 | DeleteApiV1PathsPathIdStepsStepIdTutorMessages409>(
+ pathId: string,
+    stepId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof deleteApiV1PathsPathIdStepsStepIdTutorMessages>>, TError, TData>>, }
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getDeleteApiV1PathsPathIdStepsStepIdTutorMessagesQueryOptions(pathId,stepId,options)
 
   const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 

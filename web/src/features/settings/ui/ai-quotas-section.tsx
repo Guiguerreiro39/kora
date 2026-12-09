@@ -6,6 +6,8 @@ const SKELETON_ROWS = [
   { id: "draft", labelWidth: "w-40", ratioWidth: "w-10" },
   { id: "quiz", labelWidth: "w-28", ratioWidth: "w-10" },
   { id: "summary", labelWidth: "w-36", ratioWidth: "w-10" },
+  { id: "study-guide", labelWidth: "w-28", ratioWidth: "w-10" },
+  { id: "step-tutor", labelWidth: "w-32", ratioWidth: "w-10" },
 ] as const;
 
 function formatWindowLabel(windowMinutes: number): string {

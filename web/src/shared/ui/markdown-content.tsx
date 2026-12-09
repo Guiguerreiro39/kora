@@ -440,14 +440,103 @@ interface ListItem {
   children: Block[];
 }
 
+type TableAlign = "left" | "center" | "right" | undefined;
+
 type Block =
   | { key: string; type: "heading"; level: number; text: string }
   | { key: string; type: "code"; code: string; language?: string }
   | { key: string; type: "blockquote"; blocks: Block[] }
   | { key: string; type: "ul"; items: ListItem[] }
   | { key: string; type: "ol"; start: number; items: ListItem[] }
+  | { key: string; type: "table"; headers: string[]; alignments: TableAlign[]; rows: string[][] }
   | { key: string; type: "hr" }
   | { key: string; type: "paragraph"; lines: string[] };
+
+function splitTableRow(rawLine: string): string[] | null {
+  if (!rawLine.includes("|")) {
+    return null;
+  }
+
+  let trimmed = rawLine.trim();
+  if (trimmed.startsWith("|")) {
+    trimmed = trimmed.slice(1);
+  }
+  if (trimmed.endsWith("|") && !trimmed.endsWith("\\|")) {
+    trimmed = trimmed.slice(0, -1);
+  }
+
+  const cells: string[] = [];
+  let current = "";
+  let pos = 0;
+
+  while (pos < trimmed.length) {
+    const ch = trimmed[pos];
+    if (ch === "\\" && pos + 1 < trimmed.length) {
+      if (trimmed[pos + 1] === "|") {
+        current += "|";
+      } else {
+        current += trimmed.slice(pos, pos + 2);
+      }
+      pos += 2;
+      continue;
+    }
+
+    if (ch === "`") {
+      let tickLen = 0;
+      while (pos + tickLen < trimmed.length && trimmed[pos + tickLen] === "`") {
+        tickLen += 1;
+      }
+      const closeIdx = findClosingBackticks(trimmed, pos + tickLen, tickLen);
+      if (closeIdx !== -1) {
+        current += trimmed.slice(pos, closeIdx + tickLen);
+        pos = closeIdx + tickLen;
+        continue;
+      }
+      current += trimmed.slice(pos, pos + tickLen);
+      pos += tickLen;
+      continue;
+    }
+
+    if (ch === "|") {
+      cells.push(current.trim());
+      current = "";
+      pos += 1;
+      continue;
+    }
+
+    current += ch;
+    pos += 1;
+  }
+
+  cells.push(current.trim());
+  return cells;
+}
+
+function parseTableDelimiterRow(rawLine: string): TableAlign[] | null {
+  const cells = splitTableRow(rawLine);
+  if (!cells || cells.length === 0) {
+    return null;
+  }
+
+  const alignments: TableAlign[] = [];
+  for (const cell of cells) {
+    if (!/^:?-{1,}:?$/.test(cell)) {
+      return null;
+    }
+    const left = cell.startsWith(":");
+    const right = cell.endsWith(":");
+    if (left && right) {
+      alignments.push("center");
+    } else if (right) {
+      alignments.push("right");
+    } else if (left) {
+      alignments.push("left");
+    } else {
+      alignments.push(undefined);
+    }
+  }
+  return alignments;
+}
 
 function measureIndent(whitespace: string): number {
   let width = 0;
@@ -733,12 +822,52 @@ function parseBlocks(markdown: string, keyPrefix = "md", depth = 0): Block[] {
       continue;
     }
 
+    // GFM pipe tables (header row + delimiter row + optional body rows)
+    const headerCells = splitTableRow(rawLine);
+    const nextLine = i + 1 < lines.length ? (lines[i + 1] ?? "") : "";
+    const alignments = headerCells ? parseTableDelimiterRow(nextLine) : null;
+    if (headerCells && alignments && headerCells.length === alignments.length) {
+      i += 2;
+      const rows: string[][] = [];
+      while (i < lines.length) {
+        const rowLine = lines[i] ?? "";
+        if (isBlockStartLine(rowLine)) {
+          break;
+        }
+        const rowCells = splitTableRow(rowLine);
+        if (!rowCells) {
+          break;
+        }
+        const normalizedRow = Array.from({ length: headerCells.length }, (_, col) =>
+          col < rowCells.length ? (rowCells[col] ?? "") : "",
+        );
+        rows.push(normalizedRow);
+        i += 1;
+      }
+      blocks.push({
+        key: `${keyPrefix}-${startLine}`,
+        type: "table",
+        headers: headerCells,
+        alignments,
+        rows,
+      });
+      continue;
+    }
+
     // Paragraphs
     const paragraphLines: string[] = [];
     while (i < lines.length) {
       const candidate = lines[i] ?? "";
       if (isBlockStartLine(candidate)) {
         break;
+      }
+      if (i + 1 < lines.length) {
+        const nextRow = lines[i + 1] ?? "";
+        const maybeHeader = splitTableRow(candidate);
+        const maybeDelim = maybeHeader ? parseTableDelimiterRow(nextRow) : null;
+        if (maybeHeader && maybeDelim && maybeHeader.length === maybeDelim.length) {
+          break;
+        }
       }
       paragraphLines.push(candidate.replace(/^ {1,3}/, ""));
       i += 1;
@@ -940,6 +1069,79 @@ function renderBlock(block: Block, listDepth = 0): React.ReactNode {
           {renderListItems(block.items, listDepth)}
         </ol>
       );
+    case "table": {
+      const alignClass = (align: TableAlign) =>
+        align === "center" ? "text-center" : align === "right" ? "text-right" : "text-left";
+      const headerCounts = new Map<string, number>();
+      const keyedHeaders = block.headers.map((text, colPos) => {
+        const count = (headerCounts.get(text) ?? 0) + 1;
+        headerCounts.set(text, count);
+        return {
+          id: `${key}-th-${text}-${count}`,
+          text,
+          align: block.alignments[colPos],
+        };
+      });
+      const rowCounts = new Map<string, number>();
+      const keyedRows = block.rows.map((cells) => {
+        const rowSignature = cells.join("|");
+        const rowCount = (rowCounts.get(rowSignature) ?? 0) + 1;
+        rowCounts.set(rowSignature, rowCount);
+        const rowId = `${key}-tr-${rowSignature}-${rowCount}`;
+        const cellCounts = new Map<string, number>();
+        return {
+          id: rowId,
+          cells: cells.map((text, colPos) => {
+            const count = (cellCounts.get(text) ?? 0) + 1;
+            cellCounts.set(text, count);
+            return {
+              id: `${rowId}-td-${text}-${count}`,
+              text,
+              align: block.alignments[colPos],
+            };
+          }),
+        };
+      });
+      return (
+        <div className="border-rule bg-paper overflow-x-auto rounded-md border" key={key}>
+          <table className="w-full border-collapse text-sm">
+            <thead className="border-rule bg-paper-2 border-b">
+              <tr>
+                {keyedHeaders.map((hdr) => (
+                  <th
+                    className={cn(
+                      "text-ink px-3 py-2 text-xs font-semibold",
+                      alignClass(hdr.align),
+                    )}
+                    key={hdr.id}
+                    scope="col"
+                  >
+                    {renderInline(hdr.text, hdr.id)}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody className="divide-rule divide-y">
+              {keyedRows.map((row) => (
+                <tr key={row.id}>
+                  {row.cells.map((cell) => (
+                    <td
+                      className={cn(
+                        "text-ink px-3 py-2 align-top leading-[20px]",
+                        alignClass(cell.align),
+                      )}
+                      key={cell.id}
+                    >
+                      {renderInline(cell.text, cell.id)}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      );
+    }
     case "hr":
       return <hr className="border-rule my-4 border-t" key={key} />;
     case "paragraph":

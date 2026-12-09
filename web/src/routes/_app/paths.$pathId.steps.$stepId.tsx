@@ -12,7 +12,7 @@ export interface StepWorkspaceSearch {
 }
 
 function parseStepWorkspaceTab(value: unknown): StepWorkspaceTab | undefined {
-  if (value === "study" || value === "notes" || value === "quiz") {
+  if (value === "study" || value === "tutor" || value === "notes" || value === "quiz") {
     return value;
   }
   return undefined;

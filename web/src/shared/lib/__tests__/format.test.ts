@@ -3,10 +3,21 @@ import {
   formatBadgeCount,
   formatBadgeDate,
   formatDoneDate,
+  formatShortDate,
   formatWeekClose,
   formatWeekUnit,
 } from "@/shared/lib/format";
 import { badgesFixture, noBadgesEarnedFixture } from "@/test/fixtures/progress.fixture";
+
+describe("formatShortDate", () => {
+  it("formats a UTC date without a Done prefix", () => {
+    expect(formatShortDate("2026-11-01T23:30:00Z")).toBe("1 Nov");
+  });
+
+  it("rolls a summer DST evening into the next Lisbon calendar day when timezone is Europe/Lisbon", () => {
+    expect(formatShortDate("2026-06-30T23:30:00Z", "Europe/Lisbon")).toBe("1 Jul");
+  });
+});
 
 describe("formatDoneDate", () => {
   it("formats a UTC date by default", () => {

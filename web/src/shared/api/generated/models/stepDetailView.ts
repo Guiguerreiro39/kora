@@ -13,6 +13,10 @@ export interface StepDetailView {
   path: PathMetadataView;
   chapter: StepChapterSummary;
   step: StepView;
+  /** @nullable */
+  studyGuideMarkdown: string | null;
+  /** @nullable */
+  studyGuideGeneratedAt: string | null;
   previousStep: StepNavigationLink | null;
   nextStep: StepNavigationLink | null;
 }

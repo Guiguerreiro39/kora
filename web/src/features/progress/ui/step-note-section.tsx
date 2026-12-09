@@ -28,8 +28,14 @@ export interface StepNoteSectionProps {
   debounceMs?: number;
   /** Rail layout omits the top divider used when stacked inline below Resources. */
   variant?: "inline" | "rail";
+  /** Hide visible heading when the Companion Rail tab header provides the Notes label. */
+  hideHeading?: boolean;
   /** Optional ref populated with an imperative flush function for pre-navigation saves. */
   flushRef?: React.MutableRefObject<(() => void) | null>;
+  /** Optional ref populated with a helper to append Markdown chunks into the Note draft. */
+  appendRef?: React.MutableRefObject<((markdown: string) => void) | null>;
+  /** Notifies parent whenever draft content transitions between empty and non-empty. */
+  onHasContentChange?: (hasContent: boolean) => void;
 }
 
 export function StepNoteSection({
@@ -37,7 +43,10 @@ export function StepNoteSection({
   stepId,
   debounceMs = NOTE_AUTOSAVE_DEBOUNCE_MS,
   variant = "inline",
+  hideHeading = false,
   flushRef,
+  appendRef,
+  onHasContentChange,
 }: StepNoteSectionProps) {
   const headingId = React.useId();
   const { data, isError, isPending, refetch } = useGetApiV1StepsStepIdNote(stepId);
@@ -48,7 +57,13 @@ export function StepNoteSection({
       aria-labelledby={headingId}
       className={cn(variant === "inline" && "border-rule mt-8 border-t pt-5")}
     >
-      <h2 className="text-ink text-base font-semibold tracking-[-0.01em]" id={headingId}>
+      <h2
+        className={cn(
+          "text-ink text-base font-semibold tracking-[-0.01em]",
+          hideHeading && "wide:sr-only",
+        )}
+        id={headingId}
+      >
         Notes
       </h2>
       {isError ? (
@@ -78,10 +93,12 @@ export function StepNoteSection({
         ) : null
       ) : (
         <StepNoteEditor
+          appendRef={appendRef}
           debounceMs={debounceMs}
           flushRef={flushRef}
           initialContent={data.note?.contentMarkdown ?? ""}
           key={stepId}
+          onHasContentChange={onHasContentChange}
           pathId={pathId}
           stepId={stepId}
           variant={variant}
@@ -98,6 +115,8 @@ interface StepNoteEditorProps {
   debounceMs: number;
   variant: "inline" | "rail";
   flushRef?: React.MutableRefObject<(() => void) | null>;
+  appendRef?: React.MutableRefObject<((markdown: string) => void) | null>;
+  onHasContentChange?: (hasContent: boolean) => void;
 }
 
 function StepNoteEditor({
@@ -107,6 +126,8 @@ function StepNoteEditor({
   debounceMs,
   variant,
   flushRef,
+  appendRef,
+  onHasContentChange,
 }: StepNoteEditorProps) {
   const switcherId = React.useId();
   const [mode, setMode] = React.useState<NoteMode>("write");
@@ -116,6 +137,13 @@ function StepNoteEditor({
     initialContent,
     debounceMs,
   });
+
+  const latestDraftRef = React.useRef(draft);
+  latestDraftRef.current = draft;
+
+  React.useEffect(() => {
+    onHasContentChange?.(draft.trim().length > 0);
+  }, [draft, onHasContentChange]);
 
   React.useEffect(() => {
     if (!flushRef) {
@@ -128,6 +156,27 @@ function StepNoteEditor({
       }
     };
   }, [flush, flushRef]);
+
+  React.useEffect(() => {
+    if (!appendRef) {
+      return;
+    }
+    const append = (chunk: string) => {
+      const trimmed = chunk.trim();
+      if (!trimmed) {
+        return;
+      }
+      const current = latestDraftRef.current;
+      const next = current.trim().length > 0 ? `${current.trimEnd()}\n\n${trimmed}` : trimmed;
+      setDraft(next);
+    };
+    appendRef.current = append;
+    return () => {
+      if (appendRef.current === append) {
+        appendRef.current = null;
+      }
+    };
+  }, [appendRef, setDraft]);
 
   return (
     <div className="mt-3 space-y-3">

@@ -527,6 +527,8 @@ export const GetApiV1PathsPathIdStepsStepId200Response = S.Struct({
   "completedAt": S.NullOr(S.String.pipe(S.pattern(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:?\d{2})?$/))),
   "completionMethod": S.NullOr(S.Union(S.Literal('quiz'), S.Literal('manual'), S.Literal('override'), S.Literal(null)))
 }),
+  "studyGuideMarkdown": S.NullOr(S.String),
+  "studyGuideGeneratedAt": S.NullOr(S.String.pipe(S.pattern(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:?\d{2})?$/))),
   "previousStep": S.Union(S.Struct({
   "id": S.String,
   "number": S.Number,
@@ -1151,7 +1153,7 @@ export const PostApiV1ChaptersChapterIdSummary503Response = S.Struct({
 export const GetApiV1AiQuotas200Response = S.Struct({
   "windowMinutes": S.Number,
   "quotas": S.Array(S.Struct({
-  "operation": S.Literal('intake_chat', 'draft_path', 'quiz_generate', 'chapter_summary'),
+  "operation": S.Literal('intake_chat', 'draft_path', 'quiz_generate', 'chapter_summary', 'study_guide', 'step_tutor'),
   "label": S.String,
   "used": S.Number,
   "limit": S.Number,
@@ -2345,6 +2347,214 @@ export const PostApiV1PathsPathIdStepsStepIdQuizAttempts409Response = S.Struct({
 })
 
 export const PostApiV1PathsPathIdStepsStepIdQuizAttempts422Response = S.Struct({
+  "error": S.Struct({
+  "code": S.String,
+  "message": S.String,
+  "requestId": S.String,
+  "details": S.optional(S.Unknown)
+})
+})
+
+
+
+
+
+
+export const PostApiV1PathsPathIdStepsStepIdStudyGuideParams = S.Struct({
+  "pathId": S.String.pipe(S.minLength(1)),
+  "stepId": S.String.pipe(S.minLength(1))
+})
+
+export const PostApiV1PathsPathIdStepsStepIdStudyGuide401Response = S.Struct({
+  "error": S.Struct({
+  "code": S.String,
+  "message": S.String,
+  "requestId": S.String,
+  "details": S.optional(S.Unknown)
+})
+})
+
+export const PostApiV1PathsPathIdStepsStepIdStudyGuide404Response = S.Struct({
+  "error": S.Struct({
+  "code": S.String,
+  "message": S.String,
+  "requestId": S.String,
+  "details": S.optional(S.Unknown)
+})
+})
+
+export const PostApiV1PathsPathIdStepsStepIdStudyGuide409Response = S.Struct({
+  "error": S.Struct({
+  "code": S.String,
+  "message": S.String,
+  "requestId": S.String,
+  "details": S.optional(S.Unknown)
+})
+})
+
+export const PostApiV1PathsPathIdStepsStepIdStudyGuide429Response = S.Struct({
+  "error": S.Struct({
+  "code": S.String,
+  "message": S.String,
+  "requestId": S.String,
+  "details": S.optional(S.Unknown)
+})
+})
+
+export const PostApiV1PathsPathIdStepsStepIdStudyGuide503Response = S.Struct({
+  "error": S.Struct({
+  "code": S.String,
+  "message": S.String,
+  "requestId": S.String,
+  "details": S.optional(S.Unknown)
+})
+})
+
+
+
+
+
+
+export const GetApiV1PathsPathIdStepsStepIdTutorMessagesParams = S.Struct({
+  "pathId": S.String.pipe(S.minLength(1)),
+  "stepId": S.String.pipe(S.minLength(1))
+})
+
+export const GetApiV1PathsPathIdStepsStepIdTutorMessages200Response = S.Struct({
+  "stepId": S.String,
+  "messages": S.Array(S.Struct({
+  "id": S.String,
+  "role": S.Literal('user', 'assistant'),
+  "content": S.String,
+  "orderIndex": S.Number,
+  "createdAt": S.String.pipe(S.pattern(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:?\d{2})?$/))
+}))
+})
+
+export const GetApiV1PathsPathIdStepsStepIdTutorMessages401Response = S.Struct({
+  "error": S.Struct({
+  "code": S.String,
+  "message": S.String,
+  "requestId": S.String,
+  "details": S.optional(S.Unknown)
+})
+})
+
+export const GetApiV1PathsPathIdStepsStepIdTutorMessages404Response = S.Struct({
+  "error": S.Struct({
+  "code": S.String,
+  "message": S.String,
+  "requestId": S.String,
+  "details": S.optional(S.Unknown)
+})
+})
+
+
+
+
+
+
+export const PostApiV1PathsPathIdStepsStepIdTutorMessagesParams = S.Struct({
+  "pathId": S.String.pipe(S.minLength(1)),
+  "stepId": S.String.pipe(S.minLength(1))
+})
+
+export const postApiV1PathsPathIdStepsStepIdTutorMessagesBodyContentMax = 4000;
+
+
+
+export const PostApiV1PathsPathIdStepsStepIdTutorMessagesBody = S.Struct({
+  "content": S.String.pipe(S.minLength(1), S.maxLength(postApiV1PathsPathIdStepsStepIdTutorMessagesBodyContentMax))
+})
+
+export const PostApiV1PathsPathIdStepsStepIdTutorMessages401Response = S.Struct({
+  "error": S.Struct({
+  "code": S.String,
+  "message": S.String,
+  "requestId": S.String,
+  "details": S.optional(S.Unknown)
+})
+})
+
+export const PostApiV1PathsPathIdStepsStepIdTutorMessages404Response = S.Struct({
+  "error": S.Struct({
+  "code": S.String,
+  "message": S.String,
+  "requestId": S.String,
+  "details": S.optional(S.Unknown)
+})
+})
+
+export const PostApiV1PathsPathIdStepsStepIdTutorMessages409Response = S.Struct({
+  "error": S.Struct({
+  "code": S.String,
+  "message": S.String,
+  "requestId": S.String,
+  "details": S.optional(S.Unknown)
+})
+})
+
+export const PostApiV1PathsPathIdStepsStepIdTutorMessages422Response = S.Struct({
+  "error": S.Struct({
+  "code": S.String,
+  "message": S.String,
+  "requestId": S.String,
+  "details": S.optional(S.Unknown)
+})
+})
+
+export const PostApiV1PathsPathIdStepsStepIdTutorMessages429Response = S.Struct({
+  "error": S.Struct({
+  "code": S.String,
+  "message": S.String,
+  "requestId": S.String,
+  "details": S.optional(S.Unknown)
+})
+})
+
+export const PostApiV1PathsPathIdStepsStepIdTutorMessages503Response = S.Struct({
+  "error": S.Struct({
+  "code": S.String,
+  "message": S.String,
+  "requestId": S.String,
+  "details": S.optional(S.Unknown)
+})
+})
+
+
+
+
+
+
+export const DeleteApiV1PathsPathIdStepsStepIdTutorMessagesParams = S.Struct({
+  "pathId": S.String.pipe(S.minLength(1)),
+  "stepId": S.String.pipe(S.minLength(1))
+})
+
+export const DeleteApiV1PathsPathIdStepsStepIdTutorMessages200Response = S.Struct({
+  "stepId": S.String,
+  "deletedCount": S.Number
+})
+
+export const DeleteApiV1PathsPathIdStepsStepIdTutorMessages401Response = S.Struct({
+  "error": S.Struct({
+  "code": S.String,
+  "message": S.String,
+  "requestId": S.String,
+  "details": S.optional(S.Unknown)
+})
+})
+
+export const DeleteApiV1PathsPathIdStepsStepIdTutorMessages404Response = S.Struct({
+  "error": S.Struct({
+  "code": S.String,
+  "message": S.String,
+  "requestId": S.String,
+  "details": S.optional(S.Unknown)
+})
+})
+
+export const DeleteApiV1PathsPathIdStepsStepIdTutorMessages409Response = S.Struct({
   "error": S.Struct({
   "code": S.String,
   "message": S.String,
