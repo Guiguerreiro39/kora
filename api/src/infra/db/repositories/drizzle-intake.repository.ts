@@ -1,4 +1,4 @@
-import type { DraftPath, IntakeBrief } from "@/core/ports/ai.port";
+import type { DraftPath, IntakeBrief, IntakeBriefPatch } from "@/core/ports/ai.port";
 import type { AppDatabase } from "@/infra/db/client";
 import type {
   CreateIntakeInput,
@@ -15,7 +15,12 @@ import type {
 import { and, asc, count, desc, eq, inArray, isNull, lte, or, sql } from "drizzle-orm";
 
 import { ConflictError, NotFoundError } from "@/core/errors";
-import { DraftPathSchema, IntakeBriefSchema } from "@/core/ports/ai.port";
+import {
+  createSeededIntakeBrief,
+  DraftPathSchema,
+  IntakeBriefSchema,
+  mergeIntakeBrief,
+} from "@/core/ports/ai.port";
 import {
   chapter as chapterTable,
   intakeMessage as intakeMessageTable,
@@ -211,14 +216,68 @@ export function createDrizzleIntakeRepository(db: AppDatabase): IntakeRepository
       return this.findByIdForLearner(learnerId, intakeId);
     },
 
+    async patchBrief(
+      learnerId: string,
+      intakeId: string,
+      patch: IntakeBriefPatch,
+    ): Promise<IntakeRecord | null> {
+      const now = new Date();
+      const nowIso = now.toISOString();
+
+      const updated = await db.transaction(async (tx) => {
+        const lockResult = await tx.execute<{ brief_json: string | null; status: IntakeStatus }>(
+          sql`SELECT brief_json, status FROM intake WHERE id = ${intakeId}::text AND learner_id = ${learnerId}::text FOR UPDATE`,
+        );
+
+        const locked = lockResult.rows[0];
+        if (!locked || locked.status !== "in_progress") {
+          return false;
+        }
+
+        const currentBrief = parseBriefJson(locked.brief_json) ?? createSeededIntakeBrief();
+        const mergedBrief = mergeIntakeBrief(currentBrief, patch);
+
+        await tx.execute(sql`
+          UPDATE intake
+          SET brief_json = ${JSON.stringify(mergedBrief)}::text,
+              updated_at = ${nowIso}::timestamptz
+          WHERE id = ${intakeId}::text
+            AND learner_id = ${learnerId}::text
+            AND status = 'in_progress'
+        `);
+
+        return true;
+      });
+
+      if (!updated) {
+        return null;
+      }
+
+      return this.findByIdForLearner(learnerId, intakeId);
+    },
+
     async appendMessage(
       intakeId: string,
       role: IntakeMessageRole,
       content: string,
     ): Promise<IntakeMessageRecord> {
+      const [inserted] = await this.appendMessages(intakeId, [{ role, content }]);
+      if (!inserted) {
+        throw new Error("Expected appendMessages to insert one message");
+      }
+      return inserted;
+    },
+
+    async appendMessages(
+      intakeId: string,
+      messages: ReadonlyArray<{ role: IntakeMessageRole; content: string }>,
+    ): Promise<IntakeMessageRecord[]> {
+      if (messages.length === 0) {
+        return [];
+      }
+
       const now = new Date();
       const nowIso = now.toISOString();
-      const messageId = crypto.randomUUID();
 
       return db.transaction(async (tx) => {
         const lockResult = await tx.execute<{ status: IntakeStatus }>(
@@ -235,34 +294,50 @@ export function createDrizzleIntakeRepository(db: AppDatabase): IntakeRepository
           });
         }
 
-        const insertResult = await tx.execute<{ order_index: number }>(sql`
-          INSERT INTO intake_message (id, intake_id, role, content, order_index, created_at)
-          VALUES (
-            ${messageId}::text,
-            ${intakeId}::text,
-            ${role}::text,
-            ${content}::text,
-            COALESCE((SELECT MAX(order_index) FROM intake_message WHERE intake_id = ${intakeId}::text), -1) + 1,
-            ${nowIso}::timestamptz
-          )
-          RETURNING order_index
+        const maxResult = await tx.execute<{ max_index: number | null }>(sql`
+          SELECT MAX(order_index) AS max_index
+          FROM intake_message
+          WHERE intake_id = ${intakeId}::text
         `);
 
-        const nextOrderIndex = Number(insertResult.rows[0].order_index);
+        let nextOrderIndex = maxResult.rows[0]?.max_index !== null && maxResult.rows[0]?.max_index !== undefined
+          ? Number(maxResult.rows[0].max_index) + 1
+          : 0;
+
+        const inserted: IntakeMessageRecord[] = [];
+        for (const msg of messages) {
+          const messageId = crypto.randomUUID();
+          const orderIndex = nextOrderIndex;
+          nextOrderIndex += 1;
+
+          await tx.execute(sql`
+            INSERT INTO intake_message (id, intake_id, role, content, order_index, created_at)
+            VALUES (
+              ${messageId}::text,
+              ${intakeId}::text,
+              ${msg.role}::text,
+              ${msg.content}::text,
+              ${orderIndex}::integer,
+              ${nowIso}::timestamptz
+            )
+          `);
+
+          inserted.push({
+            id: messageId,
+            intakeId,
+            role: msg.role,
+            content: msg.content,
+            orderIndex,
+            createdAt: now,
+          });
+        }
 
         await tx
           .update(intakeTable)
           .set({ updatedAt: now })
           .where(eq(intakeTable.id, intakeId));
 
-        return {
-          id: messageId,
-          intakeId,
-          role,
-          content,
-          orderIndex: nextOrderIndex,
-          createdAt: now,
-        };
+        return inserted;
       });
     },
 

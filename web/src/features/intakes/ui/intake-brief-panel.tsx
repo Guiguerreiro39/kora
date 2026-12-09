@@ -7,6 +7,22 @@ export interface IntakeBriefPanelProps {
   className?: string;
 }
 
+const NUMERIC_PACE_PATTERN =
+  /^\d+(?:\s*[–-]\s*\d+)?\+?\s*h(?:rs?|ours?)?(?:\s*\/\s*(?:wk|week))?$/i;
+
+function isNumericPace(pace: string | null | undefined): boolean {
+  if (!pace) {
+    return false;
+  }
+  const trimmed = pace.trim();
+  return (
+    trimmed === "2–4h" ||
+    trimmed === "5–8h" ||
+    trimmed === "10h+" ||
+    NUMERIC_PACE_PATTERN.test(trimmed)
+  );
+}
+
 function hasPopulatedBrief(brief: IntakeBriefData | null | undefined): brief is IntakeBriefData {
   if (!brief) {
     return false;
@@ -121,7 +137,7 @@ export function IntakeBriefPanel({ brief, emptyLabel, className }: IntakeBriefPa
 
       <dl>
         <BriefScalarRow label="Experience" value={brief.experience} />
-        <BriefScalarRow label="Weekly pace" mono value={brief.pace} />
+        <BriefScalarRow label="Weekly pace" mono={isNumericPace(brief.pace)} value={brief.pace} />
         <BriefScalarRow label="Learning focus" value={brief.focus} />
         <BriefProseBlock label="Goal" value={brief.goal} />
         <BriefProseBlock label="Baseline" value={brief.currentBaseline} />

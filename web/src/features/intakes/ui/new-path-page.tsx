@@ -196,6 +196,7 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
   React.useEffect(() => {
     return () => {
       abortRef.current?.abort();
+      openerAttemptedForIdRef.current.clear();
     };
   }, []);
 
@@ -205,6 +206,10 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
   React.useEffect(() => {
     const prevIntakeId = prevIntakeIdRef.current;
     prevIntakeIdRef.current = intakeId;
+
+    if (prevIntakeId && prevIntakeId !== intakeId) {
+      openerAttemptedForIdRef.current.delete(prevIntakeId);
+    }
 
     const switchedTarget = intakeId !== prevIntakeId && intakeRef.current?.id !== intakeId;
     const mismatchedIntake = Boolean(intakeRef.current && intakeRef.current.id !== intakeId);
@@ -455,9 +460,11 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
       if (
         !controller.signal.aborted &&
         activeIntakeIdRef.current === targetIntakeId &&
-        streamErrored &&
         !completed
       ) {
+        if (!streamErrored) {
+          setErrorMessage("Streaming reply ended unexpectedly. Please try again.");
+        }
         setMessages((prev) => prev.filter((msg) => msg.id !== optimisticUserMessage.id));
         if (options.restoreReplyOnFailure) {
           setReplyInput(trimmed);
@@ -810,7 +817,7 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
                       <button
                         aria-pressed={isSelected}
                         className={cn(
-                          "min-h-[var(--hit)] cursor-pointer rounded-md border px-2.5 text-xs transition-[color,background-color,border-color,transform] duration-[var(--t-press)] ease-out active:scale-[0.985] disabled:cursor-not-allowed disabled:opacity-45 motion-reduce:transition-none motion-reduce:active:scale-100 md:min-h-[34px]",
+                          "min-h-[var(--hit)] cursor-pointer rounded-md border px-2.5 text-xs transition-[color,background-color,border-color,transform] duration-[var(--t-press)] ease-out active:scale-[0.985] disabled:cursor-not-allowed disabled:opacity-45 motion-reduce:transition-none motion-reduce:active:scale-100 md:min-h-[36px]",
                           isSelected
                             ? "border-accent bg-accent-wash text-ink font-medium"
                             : "border-rule bg-paper text-graphite hover:border-rule-strong hover:bg-paper-2 hover:text-ink",
@@ -841,7 +848,7 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
                       <button
                         aria-pressed={isSelected}
                         className={cn(
-                          "min-h-[var(--hit)] cursor-pointer rounded-md border px-2.5 text-xs transition-[color,background-color,border-color,transform] duration-[var(--t-press)] ease-out active:scale-[0.985] disabled:cursor-not-allowed disabled:opacity-45 motion-reduce:transition-none motion-reduce:active:scale-100 md:min-h-[34px]",
+                          "min-h-[var(--hit)] cursor-pointer rounded-md border px-2.5 text-xs transition-[color,background-color,border-color,transform] duration-[var(--t-press)] ease-out active:scale-[0.985] disabled:cursor-not-allowed disabled:opacity-45 motion-reduce:transition-none motion-reduce:active:scale-100 md:min-h-[36px]",
                           isSelected
                             ? "border-accent bg-accent-wash text-ink font-medium"
                             : "border-rule bg-paper text-graphite hover:border-rule-strong hover:bg-paper-2 hover:text-ink",
@@ -872,7 +879,7 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
                       <button
                         aria-pressed={isSelected}
                         className={cn(
-                          "min-h-[var(--hit)] cursor-pointer rounded-md border px-2.5 text-xs transition-[color,background-color,border-color,transform] duration-[var(--t-press)] ease-out active:scale-[0.985] disabled:cursor-not-allowed disabled:opacity-45 motion-reduce:transition-none motion-reduce:active:scale-100 md:min-h-[34px]",
+                          "min-h-[var(--hit)] cursor-pointer rounded-md border px-2.5 text-xs transition-[color,background-color,border-color,transform] duration-[var(--t-press)] ease-out active:scale-[0.985] disabled:cursor-not-allowed disabled:opacity-45 motion-reduce:transition-none motion-reduce:active:scale-100 md:min-h-[36px]",
                           isSelected
                             ? "border-accent bg-accent-wash text-ink font-medium"
                             : "border-rule bg-paper text-graphite hover:border-rule-strong hover:bg-paper-2 hover:text-ink",
@@ -1517,7 +1524,7 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
                   <div className="flex flex-wrap gap-1.5">
                     {QUICK_REVISION_PROMPTS.map((prompt) => (
                       <button
-                        className="border-rule bg-paper text-graphite hover:border-rule-strong hover:bg-paper-2 hover:text-ink min-h-[var(--hit)] cursor-pointer rounded-md border px-2.5 text-xs transition-[color,background-color,border-color,transform] duration-[var(--t-press)] ease-out active:scale-[0.985] disabled:cursor-not-allowed disabled:opacity-45 motion-reduce:transition-none motion-reduce:active:scale-100 md:min-h-[34px]"
+                        className="border-rule bg-paper text-graphite hover:border-rule-strong hover:bg-paper-2 hover:text-ink min-h-[var(--hit)] cursor-pointer rounded-md border px-2.5 text-xs transition-[color,background-color,border-color,transform] duration-[var(--t-press)] ease-out active:scale-[0.985] disabled:cursor-not-allowed disabled:opacity-45 motion-reduce:transition-none motion-reduce:active:scale-100 md:min-h-[36px]"
                         disabled={isBusy}
                         key={prompt}
                         onClick={() => {

@@ -268,5 +268,46 @@ describe("Original Intake on a started Path", () => {
     expect(naturalFlow).not.toBeNull();
     expect(naturalFlow?.className).not.toContain("60dvh");
     expect(naturalFlow?.className).not.toContain("overflow-y-auto");
+
+    // Glossary-compliant subtitle and numeric-only font-mono on Weekly pace
+    expect(
+      screen.getByText(
+        "Your topic, Intake Brief, and conversation as captured before this Path started.",
+      ),
+    ).toBeInTheDocument();
+    expect(within(briefSection).getByText("5–8h")).toHaveClass("font-mono");
+  });
+
+  it("does not apply font-mono to free-form prose in IntakeBriefPanel pace", async () => {
+    const prosePaceIntake = {
+      ...completedIntake,
+      id: "intake-prose-pace",
+      brief: {
+        experience: "Beginner",
+        pace: "Evenings when I have energy",
+        focus: "Balanced",
+        goal: "Learn Rust",
+        currentBaseline: null,
+        inScope: [],
+        outOfScope: [],
+        constraints: [],
+        preferredFormats: [],
+        readyToGenerate: false,
+      },
+    };
+
+    installFakeProgressServer([
+      progressFixture,
+      { ...rustPathFixture, path: { ...rustPathFixture.path, intakeId: prosePaceIntake.id } },
+    ]);
+    registerIntake(async () => HttpResponse.json(prosePaceIntake));
+
+    await renderAppRoutes({
+      initialEntries: ["/paths/path-rust/intake"],
+      user: learner,
+    });
+
+    const paceValue = await screen.findByText("Evenings when I have energy");
+    expect(paceValue).not.toHaveClass("font-mono");
   });
 });
