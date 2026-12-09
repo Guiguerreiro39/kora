@@ -1263,7 +1263,190 @@ describe("Step workspace", () => {
     );
     expect(screen.getByRole("button", { name: "Generate Study Guide" })).toBeDisabled();
     expect(screen.getByRole("textbox", { name: "Ask Tutor" })).toBeDisabled();
+    expect(screen.getByRole("textbox", { name: "Ask Tutor" })).toHaveAttribute(
+      "placeholder",
+      "Unlock this Step to ask Tutor",
+    );
+    expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
     expect(screen.queryByRole("button", { name: "Explain the core mental model" })).toBeNull();
+  });
+
+  it("renders a compact icon-only Tutor composer with scroll containment and empty/whitespace disabled state", async () => {
+    const server = installFakeProgressServer([progressFixture]);
+    const view = await renderAppRoutes({
+      initialEntries: [`/paths/${PATH_ID}/steps/apprentice-ssrf?tab=tutor`],
+      user: learner,
+    });
+
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Apprentice labs: SSRF" }),
+    ).toBeInTheDocument();
+
+    const tutorPanel = document.querySelector('[data-tab-panel="tutor"]') as HTMLElement;
+    expect(tutorPanel).not.toBeNull();
+
+    const scrollContainer = tutorPanel.querySelector(".overflow-y-auto");
+    expect(scrollContainer).not.toBeNull();
+    expect(scrollContainer).toHaveClass("overscroll-contain");
+
+    const tutorInput = within(tutorPanel).getByRole("textbox", { name: "Ask Tutor" });
+    expect(tutorInput).toHaveAttribute("rows", "1");
+    expect(tutorInput).toHaveAttribute("placeholder", "Ask about this Step…");
+
+    const sendButton = within(tutorPanel).getByRole("button", { name: "Send" });
+    expect(sendButton).toBeDisabled();
+    expect(sendButton).toHaveTextContent("");
+    expect(sendButton.querySelector("svg")).not.toBeNull();
+
+    // Whitespace-only input keeps Send disabled
+    await view.user.type(tutorInput, "   ");
+    expect(sendButton).toBeDisabled();
+    expect(server.tutorCalls.filter((c) => c.method === "POST")).toHaveLength(0);
+  });
+
+  it("auto-resizes Tutor composer up to 140px, supports Shift+Enter newline vs Enter submit, ignores composing Enter, and resets height on send", async () => {
+    const server = installFakeProgressServer([progressFixture]);
+    const view = await renderAppRoutes({
+      initialEntries: [`/paths/${PATH_ID}/steps/apprentice-ssrf?tab=tutor`],
+      user: learner,
+    });
+
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Apprentice labs: SSRF" }),
+    ).toBeInTheDocument();
+
+    const tutorPanel = document.querySelector('[data-tab-panel="tutor"]') as HTMLElement;
+    const tutorInput = within(tutorPanel).getByRole("textbox", {
+      name: "Ask Tutor",
+    }) as HTMLTextAreaElement;
+    const sendButton = within(tutorPanel).getByRole("button", { name: "Send" });
+
+    let simulatedScrollHeight = 72;
+    Object.defineProperty(tutorInput, "scrollHeight", {
+      configurable: true,
+      get: () => simulatedScrollHeight,
+    });
+
+    await view.user.click(tutorInput);
+    await view.user.type(tutorInput, "Line 1");
+    expect(sendButton).toBeEnabled();
+    expect(tutorInput.style.height).toBe("72px");
+
+    // Shift+Enter inserts a newline instead of submitting and expands up to 140px cap
+    simulatedScrollHeight = 220;
+    await view.user.keyboard("{Shift>}{Enter}{/Shift}");
+    await view.user.type(tutorInput, "Line 2");
+    expect(tutorInput).toHaveValue("Line 1\nLine 2");
+    expect(tutorInput.style.height).toBe("140px");
+    expect(server.tutorCalls.filter((c) => c.method === "POST")).toHaveLength(0);
+
+    // IME composing Enter does not submit
+    fireEvent.keyDown(tutorInput, { key: "Enter", isComposing: true });
+    expect(server.tutorCalls.filter((c) => c.method === "POST")).toHaveLength(0);
+
+    // Enter submits, clears draft, resets height cleanly, and displays reply
+    await view.user.keyboard("{Enter}");
+    expect(await within(tutorPanel).findByText(/Tutor tip for/i)).toBeInTheDocument();
+    expect(within(tutorPanel).getAllByText(/Line 1/).length).toBeGreaterThanOrEqual(1);
+    expect(tutorInput).toHaveValue("");
+    expect(tutorInput.style.height).toBe("auto");
+    expect(sendButton).toBeDisabled();
+
+    // Clicking the icon-only Send button also submits a typed prompt
+    simulatedScrollHeight = 44;
+    await view.user.type(tutorInput, "How do allowlists help?");
+    expect(sendButton).toBeEnabled();
+    await view.user.click(sendButton);
+
+    expect(await within(tutorPanel).findByText("How do allowlists help?")).toBeInTheDocument();
+    expect(server.tutorCalls.filter((c) => c.method === "POST")).toHaveLength(2);
+  });
+
+  it("shows aria-busy and spinner on the Send button while Tutor reply is streaming and restores idle state on completion", async () => {
+    installFakeProgressServer([progressFixture]);
+    let releaseStream!: () => void;
+    const streamGate = new Promise<void>((resolve) => {
+      releaseStream = resolve;
+    });
+
+    mswServer.use(
+      http.post("*/api/v1/paths/:pathId/steps/:stepId/tutor/messages", async () => {
+        const encoder = new TextEncoder();
+        const stream = new ReadableStream<Uint8Array>({
+          async start(controller) {
+            controller.enqueue(
+              encoder.encode(`event: chunk\ndata: ${JSON.stringify({ delta: "Thinking " })}\n\n`),
+            );
+            await streamGate;
+            const userMessage = {
+              id: "tutor-stream-u1",
+              role: "user",
+              content: "Why does DNS rebinding matter?",
+              orderIndex: 0,
+              createdAt: "2026-12-05T14:05:01.000Z",
+            };
+            const assistantMessage = {
+              id: "tutor-stream-a1",
+              role: "assistant",
+              content: "Thinking through DNS rebinding protections.",
+              orderIndex: 1,
+              createdAt: "2026-12-05T14:05:02.000Z",
+            };
+            controller.enqueue(
+              encoder.encode(
+                `event: done\ndata: ${JSON.stringify({
+                  userMessage,
+                  assistantMessage,
+                  messages: [userMessage, assistantMessage],
+                })}\n\n`,
+              ),
+            );
+            controller.close();
+          },
+        });
+        return new Response(stream, {
+          status: 200,
+          headers: { "content-type": "text/event-stream; charset=utf-8" },
+        });
+      }),
+    );
+
+    try {
+      const view = await renderAppRoutes({
+        initialEntries: [`/paths/${PATH_ID}/steps/apprentice-ssrf?tab=tutor`],
+        user: learner,
+      });
+
+      expect(
+        await screen.findByRole("heading", { level: 1, name: "Apprentice labs: SSRF" }),
+      ).toBeInTheDocument();
+
+      const tutorPanel = document.querySelector('[data-tab-panel="tutor"]') as HTMLElement;
+      const tutorInput = within(tutorPanel).getByRole("textbox", { name: "Ask Tutor" });
+      const sendButton = within(tutorPanel).getByRole("button", { name: "Send" });
+
+      await view.user.type(tutorInput, "Why does DNS rebinding matter?");
+      await view.user.click(sendButton);
+
+      await waitFor(() => {
+        expect(sendButton).toHaveAttribute("aria-busy", "true");
+      });
+      expect(sendButton).toBeDisabled();
+      expect(tutorInput).toBeDisabled();
+      expect(sendButton.querySelector('[data-slot="spinner"]')).not.toBeNull();
+
+      releaseStream();
+
+      expect(
+        await within(tutorPanel).findByText("Thinking through DNS rebinding protections."),
+      ).toBeInTheDocument();
+      expect(sendButton).not.toHaveAttribute("aria-busy");
+      expect(sendButton.querySelector('[data-slot="spinner"]')).toBeNull();
+      expect(sendButton.querySelector("svg")).not.toBeNull();
+      expect(tutorInput).toBeEnabled();
+    } finally {
+      releaseStream();
+    }
   });
 
   it("shows prerequisite lock banners and Choose next Branch / View Path recap hand-offs on fork, waiting-merge, and final Steps", async () => {

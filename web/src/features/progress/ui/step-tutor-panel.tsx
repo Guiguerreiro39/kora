@@ -9,7 +9,7 @@ import {
 import type { StepView } from "@/shared/api/generated/models/stepView";
 import { cn } from "@/shared/lib/utils";
 import { Button } from "@/shared/ui/button";
-import { ThinkingDots } from "@/shared/ui/loader";
+import { Spinner, ThinkingDots } from "@/shared/ui/loader";
 import { MarkdownContent } from "@/shared/ui/markdown-content";
 
 const QUIZ_STARTER_PROMPTS = [
@@ -23,6 +23,8 @@ const MANUAL_STARTER_PROMPTS = [
   "Help me debug my approach",
   "Review my verification checklist",
 ] as const;
+
+const MAX_COMPOSER_HEIGHT_PX = 140;
 
 export interface TutorPendingPrompt {
   id: number;
@@ -80,11 +82,23 @@ function StepTutorPanelInner({
   const abortRef = React.useRef<AbortController | null>(null);
   const appendTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastHandledPromptIdRef = React.useRef<number | null>(null);
+  const textareaRef = React.useRef<HTMLTextAreaElement | null>(null);
   const draftRef = React.useRef(draft);
   draftRef.current = draft;
 
   const isStreamingRef = React.useRef(isStreaming);
   isStreamingRef.current = isStreaming;
+
+  React.useEffect(() => {
+    const el = textareaRef.current;
+    if (!el) {
+      return;
+    }
+    el.style.height = "auto";
+    if (draft.length > 0 && el.scrollHeight > 0) {
+      el.style.height = `${Math.min(el.scrollHeight, MAX_COMPOSER_HEIGHT_PX)}px`;
+    }
+  }, [draft]);
 
   React.useEffect(() => {
     return () => {
@@ -98,6 +112,7 @@ function StepTutorPanelInner({
   }, []);
 
   const messages = data?.messages ?? [];
+  const canSend = !isLocked && !isStreaming && draft.trim().length > 0;
   const canReset = messages.length > 0 && !isLocked && !isStreaming;
 
   const { mutateAsync: resetMutateAsync, isPending: isResetPending } = resetMutation;
@@ -270,7 +285,7 @@ function StepTutorPanelInner({
         </div>
       ) : (
         <div className="flex min-h-0 flex-1 flex-col justify-between gap-3">
-          <div className="min-h-0 flex-1 space-y-4 overflow-y-auto pr-1">
+          <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain pr-1">
             {isLocked ? (
               <p className="text-graphite text-sm text-pretty">
                 Complete earlier Steps in sequence to unlock the Tutor for “{stepTitle}”.
@@ -359,7 +374,7 @@ function StepTutorPanelInner({
 
           <form
             className={cn(
-              "border-rule-strong bg-paper focus-within:border-ink rounded-md border p-2 transition-colors",
+              "border-rule-strong bg-paper focus-within:border-ink flex items-end gap-2 rounded-md border px-2.5 py-2 transition-colors",
               isLocked && "opacity-60",
             )}
             onSubmit={(event) => {
@@ -369,32 +384,51 @@ function StepTutorPanelInner({
           >
             <textarea
               aria-label="Ask Tutor"
-              className="text-ink placeholder:text-pencil w-full resize-none border-0 bg-transparent text-sm leading-6 focus:outline-none disabled:cursor-not-allowed"
+              className="text-ink placeholder:text-pencil max-h-[140px] min-w-0 flex-1 resize-none overflow-y-auto border-0 bg-transparent text-[16px] leading-[22px] focus:outline-none disabled:cursor-not-allowed md:text-sm md:leading-5"
               disabled={isLocked || isStreaming}
               onChange={(event) => {
                 setDraft(event.target.value);
               }}
               onKeyDown={(event) => {
-                if (event.key === "Enter" && !event.shiftKey) {
+                if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
                   event.preventDefault();
                   void sendMessage(draft);
                 }
               }}
               placeholder={isLocked ? "Unlock this Step to ask Tutor" : "Ask about this Step…"}
-              rows={2}
+              ref={textareaRef}
+              rows={1}
               value={draft}
             />
-            <div className="flex items-center justify-end pt-1">
-              <Button
-                busy={isStreaming}
-                className="h-8 px-3 text-xs"
-                disabled={isLocked || isStreaming || draft.trim().length === 0}
-                type="submit"
-                variant="go"
-              >
-                Send
-              </Button>
-            </div>
+            <button
+              aria-busy={isStreaming || undefined}
+              aria-label="Send"
+              className={cn(
+                "inline-flex size-[var(--hit)] shrink-0 items-center justify-center rounded-md border transition-[color,background-color,border-color,transform] duration-[var(--t-press)] ease-out active:scale-[0.985] disabled:cursor-not-allowed motion-reduce:transition-none motion-reduce:active:scale-100 md:size-7",
+                canSend
+                  ? "border-accent bg-accent text-on-accent hover:border-accent-hover hover:bg-accent-hover cursor-pointer"
+                  : "border-rule bg-paper-2 text-pencil opacity-65",
+              )}
+              disabled={!canSend}
+              type="submit"
+            >
+              {isStreaming ? (
+                <Spinner className="size-3.5 text-current" size="sm" tone="current" />
+              ) : (
+                <svg
+                  aria-hidden="true"
+                  className="size-3.5"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  strokeWidth={1.8}
+                  viewBox="0 0 24 24"
+                >
+                  <path d="M12 19V5M5 12l7-7 7 7" />
+                </svg>
+              )}
+            </button>
           </form>
         </div>
       )}
