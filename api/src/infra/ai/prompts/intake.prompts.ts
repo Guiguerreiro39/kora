@@ -1,4 +1,4 @@
-import type { IntakeBrief, StreamIntakeReplyInput } from "@/core/ports/ai.port";
+import type { DraftPath, IntakeBrief, StreamIntakeReplyInput } from "@/core/ports/ai.port";
 
 import { createSeededIntakeBrief } from "@/core/ports/ai.port";
 import {
@@ -97,6 +97,69 @@ export function buildIntakeScopingPrompt(
   };
 }
 
+function formatExistingDraftContext(draft: DraftPath | null | undefined): string {
+  if (!draft) {
+    return "No active Draft Path is attached yet.";
+  }
+
+  const structuredDraft = {
+    title: draft.title,
+    description: draft.description,
+    chapters: draft.chapters.map((chapter, chapterIndex) => ({
+      chapterNumber: chapterIndex + 1,
+      title: chapter.title,
+      description: chapter.description,
+      steps: chapter.steps.map((step, stepIndex) => ({
+        stepNumber: stepIndex + 1,
+        title: step.title,
+        completionMode: step.completionMode,
+        xp: step.xp,
+        studyBriefMarkdown: step.studyBriefMarkdown,
+        resources: step.resources.map(res => ({
+          title: res.title,
+          url: res.url,
+          kind: res.kind,
+        })),
+      })),
+    })),
+  };
+
+  return `Active Draft Path (${wrapUntrustedInput("existing_draft_title", draft.title)}, ${draft.chapters.length} Chapters): ${wrapUntrustedInput("existing_draft", JSON.stringify(structuredDraft))}`;
+}
+
+export function buildIntakeReviewPrompt(
+  input: Pick<StreamIntakeReplyInput, "topic" | "brief" | "existingDraft" | "messages">,
+): IntakePrompt {
+  const topicText = input.topic.trim() || "not yet specified";
+  const reviewRules = `Stage 3 Draft Path Review & Revision directives:
+- The Learner already has an active Draft Path and is reviewing it. They may either ask questions about the Draft Path OR explicitly request revisions to it.
+- Ground every answer in the active Draft Path (\`existing_draft\`) and the live \`IntakeBrief\` (\`intake_brief\`), citing exact Chapter titles, Step titles, \`completionMode\` (\`quiz\` vs \`manual\` hands-on), \`xp\`, Study Brief details, and Resources accurately.
+- Pure Q&A vs. explicit revision rule:
+  - NEVER call \`request_draft_revision\` for curiosity questions, rationale questions, or clarification requests about the current Draft Path—answer directly in chat with ZERO tool calls.
+  - Call \`request_draft_revision\` ONLY when the Learner explicitly asks to change, add, drop, remove, skip, reorder, shorten, expand, replace, or refocus Chapters, Steps, \`completionMode\`, or Resources.
+  - When a revision request also changes scope, goals, pace, focus, constraints, or preferred formats, call \`update_intake_brief\` to keep the Intake Brief synchronized AND call \`request_draft_revision({ instruction })\` with a concrete, concise revision instruction.
+  - If \`request_draft_revision\` returns \`{ ok: false, message }\`, explain the limit or conflict cleanly in plain language without pretending regeneration started.
+
+Contrast examples:
+- Example 1 (Q&A, zero tools): Learner asks "Why does Chapter 2 come before Chapter 3?" -> Explain the pedagogical progression using the Chapter titles and descriptions from \`existing_draft\`. Call NO tools.
+- Example 2 (Q&A, zero tools): Learner asks "Is Step 2 hands-on or a Quiz?" -> Inspect that Step's \`completionMode\`, \`xp\`, and Study Brief in \`existing_draft\` and answer directly. Call NO tools.
+- Example 3 (Q&A, zero tools): Learner asks "What Resources are included in Chapter 1?" -> List the exact Resource titles, kinds, and URLs in Chapter 1 from \`existing_draft\`. Call NO tools.
+- Example 4 (Explicit revision): Learner says "Drop Chapter 1 and add a hands-on project in Chapter 2, no videos" -> Call \`update_intake_brief\` with \`constraints\` (adding "No videos") AND call \`request_draft_revision({ instruction: "Drop Chapter 1 and add a hands-on project in Chapter 2 without video Resources" })\`, then confirm concisely that the Draft Path update has started.`;
+
+  const instructions = [
+    INTAKE_BASE_INSTRUCTIONS,
+    reviewRules,
+    `Learner goal / topic: ${wrapUntrustedInput("topic", topicText)}`,
+    `Current Intake Brief: ${formatIntakeBriefContext(input.brief)}`,
+    formatExistingDraftContext(input.existingDraft),
+  ].join("\n\n");
+
+  return {
+    instructions,
+    messages: formatIntakeMessages(input.messages),
+  };
+}
+
 export function buildIntakePrompt(
   input: Pick<StreamIntakeReplyInput, "topic" | "messages" | "existingDraft"> & {
     brief?: IntakeBrief | null;
@@ -110,19 +173,10 @@ export function buildIntakePrompt(
     });
   }
 
-  const topicText = input.topic.trim() || "not yet specified";
-  const briefContext = `Current Intake Brief: ${formatIntakeBriefContext(input.brief)}`;
-  const draftContext = `A Draft Path already exists (${wrapUntrustedInput("existing_draft_title", input.existingDraft.title)}, ${input.existingDraft.chapters.length} Chapters). The Learner is requesting a revision to this Draft Path, which is being updated right now. Acknowledge their requested change concisely in 1-2 sentences without asking more Intake questions.`;
-
-  const instructions = [
-    INTAKE_BASE_INSTRUCTIONS,
-    `Learner goal / topic: ${wrapUntrustedInput("topic", topicText)}`,
-    briefContext,
-    draftContext,
-  ].join("\n\n");
-
-  return {
-    instructions,
-    messages: formatIntakeMessages(input.messages),
-  };
+  return buildIntakeReviewPrompt({
+    topic: input.topic,
+    brief: input.brief,
+    existingDraft: input.existingDraft,
+    messages: input.messages,
+  });
 }

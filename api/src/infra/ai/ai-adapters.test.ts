@@ -985,4 +985,276 @@ describe("aI adapters", () => {
     expect(triggerCount).toBe(1);
     expect(t6.reply).toContain("Daily Draft Path quota reached (1/1).");
   });
+
+  it("geminiAiAdapter routes phase: review to buildIntakeReviewPrompt and exposes only request_draft_revision + update_intake_brief", async () => {
+    const capturedBodies: Array<Record<string, unknown>> = [];
+    const origFetch = globalThis.fetch;
+    let callIndex = 0;
+
+    const sseBody = (parts: Array<Record<string, unknown>>, finishReason: string) => {
+      const encoder = new TextEncoder();
+      return new ReadableStream({
+        start(controller) {
+          const payload = JSON.stringify({
+            candidates: [{ content: { role: "model", parts }, finishReason }],
+            usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 10, totalTokenCount: 20 },
+          });
+          controller.enqueue(encoder.encode(`data: ${payload}\n\n`));
+          controller.close();
+        },
+      });
+    };
+
+    try {
+      globalThis.fetch = (async (_input, init) => {
+        capturedBodies.push(typeof init?.body === "string" ? JSON.parse(init.body) as Record<string, unknown> : {});
+        callIndex += 1;
+        if (callIndex === 1) {
+          return new Response(
+            sseBody([
+              {
+                functionCall: {
+                  name: "update_intake_brief",
+                  args: { constraints: ["No videos"] },
+                },
+              },
+              {
+                functionCall: {
+                  name: "request_draft_revision",
+                  args: { instruction: "Drop Chapter 1 and remove video Resources" },
+                },
+              },
+            ], "STOP"),
+            { status: 200, headers: { "content-type": "text/event-stream" } },
+          );
+        }
+        return new Response(
+          sseBody([{ text: "I could not start that revision because Daily Draft Path quota reached (1/1)." }], "STOP"),
+          { status: 200, headers: { "content-type": "text/event-stream" } },
+        );
+      }) as typeof fetch;
+
+      const adapter = createGeminiAiAdapter({
+        apiKey: "fake-key",
+        fastModel: "gemini-3.5-flash-lite",
+        strongModel: "gemini-4-hydrogen",
+      });
+
+      let persistedBrief = createSeededIntakeBrief({ experience: "Intermediate" });
+      const revisionCalls: Array<{ instruction: string }> = [];
+      const chunks: string[] = [];
+      const briefEvents: IntakeBrief[] = [];
+
+      for await (const event of adapter.streamIntakeReply({
+        phase: "review",
+        topic: "PostgreSQL tuning",
+        brief: persistedBrief,
+        existingDraft: {
+          title: "PostgreSQL Query Tuning",
+          description: "Diagnose and tune queries.",
+          chapters: [
+            {
+              title: "Execution Plans",
+              description: "Reading EXPLAIN ANALYZE.",
+              steps: [
+                {
+                  title: "Inspect seq vs index scans",
+                  studyBriefMarkdown: "Run EXPLAIN ANALYZE on a sample query.",
+                  xp: 50,
+                  completionMode: "quiz",
+                  resources: [
+                    {
+                      title: "PG EXPLAIN docs",
+                      url: "https://www.postgresql.org/docs/current/using-explain.html",
+                      kind: "docs",
+                      ogImageUrl: null,
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+        messages: [
+          { role: "assistant", content: "Here is your Draft Path." },
+          { role: "user", content: "Drop Chapter 1 and use no videos." },
+        ],
+        onUpdateBrief: async (patch) => {
+          persistedBrief = mergeIntakeBrief(persistedBrief, patch);
+          return persistedBrief;
+        },
+        onRequestDraftRevision: async (args) => {
+          revisionCalls.push(args);
+          return {
+            ok: false,
+            code: "AI_QUOTA_EXCEEDED",
+            message: "Daily Draft Path quota reached (1/1).",
+          };
+        },
+      })) {
+        if (event.type === "brief") {
+          briefEvents.push(event.brief);
+        }
+        else {
+          chunks.push(event.delta);
+        }
+      }
+
+      expect(capturedBodies.length).toBeGreaterThanOrEqual(2);
+      const firstTools = JSON.stringify(capturedBodies[0]!.tools);
+      expect(firstTools).toContain("update_intake_brief");
+      expect(firstTools).toContain("request_draft_revision");
+      expect(firstTools).not.toContain("trigger_draft_generation");
+
+      const systemText = JSON.stringify(capturedBodies[0]!.systemInstruction);
+      expect(systemText).toContain("existing_draft");
+      expect(systemText).toContain("PostgreSQL Query Tuning");
+      expect(systemText).toContain("Inspect seq vs index scans");
+
+      expect(briefEvents).toHaveLength(1);
+      expect(persistedBrief.constraints).toEqual(["No videos"]);
+      expect(revisionCalls).toEqual([{ instruction: "Drop Chapter 1 and remove video Resources" }]);
+      expect(chunks.join("")).toContain("Daily Draft Path quota reached (1/1).");
+    }
+    finally {
+      globalThis.fetch = origFetch;
+    }
+  });
+
+  it("fakeAiAdapter distinguishes Stage 3 Q&A (zero tools, grounded in existingDraft) from explicit revisions", async () => {
+    const ai = createFakeAiAdapter();
+    let brief: IntakeBrief = {
+      ...createSeededIntakeBrief({ experience: "Intermediate", focus: "Balanced" }),
+      goal: "Master TLS 1.3",
+      currentBaseline: "Knows HTTP basics",
+      inScope: ["TLS handshakes", "Certificates"],
+      readyToGenerate: true,
+    };
+
+    const existingDraft = {
+      title: "TLS 1.3 Deep Dive",
+      description: "Handshake mechanics and certificate verification.",
+      chapters: [
+        {
+          title: "Handshake Mechanics",
+          description: "Trace ClientHello, ServerHello, and key schedule.",
+          steps: [
+            {
+              title: "Map the TLS 1.3 handshake",
+              studyBriefMarkdown: "Read RFC 8446 section 2 and trace 1-RTT handshake messages.",
+              xp: 50,
+              completionMode: "quiz" as const,
+              resources: [
+                {
+                  title: "RFC 8446 TLS 1.3",
+                  url: "https://datatracker.ietf.org/doc/html/rfc8446",
+                  kind: "docs",
+                  ogImageUrl: null,
+                },
+              ],
+            },
+          ],
+        },
+        {
+          title: "Certificate Validation Lab",
+          description: "Verify X.509 chains hands-on.",
+          steps: [
+            {
+              title: "Verify an X.509 chain with OpenSSL",
+              studyBriefMarkdown: "Inspect leaf, intermediate, and root certificates in a lab.",
+              xp: 125,
+              completionMode: "manual" as const,
+              resources: [
+                {
+                  title: "OpenSSL Verify Guide",
+                  url: "https://docs.openssl.org/master/man1/openssl-verify/",
+                  kind: "lab",
+                  ogImageUrl: null,
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    };
+
+    let briefUpdates = 0;
+    const revisionCalls: string[] = [];
+
+    const runReviewTurn = async (
+      userText: string,
+      revisionError?: { code: string; message: string },
+    ) => {
+      const chunks: string[] = [];
+      const emittedBriefs: IntakeBrief[] = [];
+      for await (const event of ai.streamIntakeReply({
+        phase: "review",
+        topic: "TLS 1.3",
+        brief,
+        existingDraft,
+        messages: [
+          { role: "assistant", content: "Here is your TLS 1.3 Draft Path." },
+          { role: "user", content: userText },
+        ],
+        onUpdateBrief: async (patch) => {
+          briefUpdates += 1;
+          brief = mergeIntakeBrief(brief, patch);
+          return brief;
+        },
+        onRequestDraftRevision: async ({ instruction }) => {
+          revisionCalls.push(instruction);
+          if (revisionError) {
+            return { ok: false, ...revisionError };
+          }
+          return { ok: true, generationStatus: "generating" };
+        },
+      })) {
+        if (event.type === "brief") {
+          emittedBriefs.push(event.brief);
+        }
+        else {
+          chunks.push(event.delta);
+        }
+      }
+      return { reply: chunks.join(""), emittedBriefs };
+    };
+
+    // Q&A 1: Why does Chapter 2 follow Chapter 1?
+    const qa1 = await runReviewTurn("Why does Chapter 2 come after Chapter 1?");
+    expect(qa1.reply).toContain("Handshake Mechanics");
+    expect(qa1.reply).toContain("Certificate Validation Lab");
+
+    // Q&A 2: Is Step 2 hands-on or a Quiz?
+    const qa2 = await runReviewTurn("Is Step 2 hands-on or a Quiz?");
+    expect(qa2.reply).toContain("Verify an X.509 chain with OpenSSL");
+    expect(qa2.reply).toMatch(/manual|hands-on/i);
+
+    // Q&A 3: What Resources are included?
+    const qa3 = await runReviewTurn("What Resources are included in Chapter 1?");
+    expect(qa3.reply).toContain("RFC 8446 TLS 1.3");
+
+    // Q&A 4: Contains "skip" inside a "why" question -> still pure Q&A
+    const qa4 = await runReviewTurn("Why did we skip TLS 1.2 renegotiation?");
+    expect(qa4.reply.length).toBeGreaterThan(15);
+
+    expect(briefUpdates).toBe(0);
+    expect(revisionCalls).toEqual([]);
+
+    // Explicit revision request -> updates brief (where relevant) + calls onRequestDraftRevision
+    const rev1 = await runReviewTurn("Drop Chapter 1 and make it more hands-on, no videos");
+    expect(revisionCalls).toEqual(["Drop Chapter 1 and make it more hands-on, no videos"]);
+    expect(briefUpdates).toBe(1);
+    expect(rev1.emittedBriefs).toHaveLength(1);
+    expect(brief.focus).toBe("Hands-on");
+    expect(brief.constraints.some(c => /no videos/i.test(c))).toBe(true);
+    expect(rev1.reply).toContain("TLS 1.3 Deep Dive");
+
+    // Explicit revision hitting limit error -> explains cleanly without throwing
+    const revErr = await runReviewTurn("Add a capstone Step", {
+      code: "MAX_CONCURRENT_GENERATIONS",
+      message: "You already have 2 Draft Paths generating.",
+    });
+    expect(revisionCalls).toHaveLength(2);
+    expect(revErr.reply).toContain("You already have 2 Draft Paths generating.");
+  });
 });

@@ -1360,78 +1360,42 @@ describe("New Path Intake flow", () => {
       title: "Hands-On Rust Async Internals",
     };
 
+    let messageCalls = 0;
+    const generatePayloads: Array<{ instruction?: string }> = [];
+    let currentIntake: Omit<typeof stage2Intake, "draftPath"> & {
+      draftPath: typeof sampleDraftPath | null;
+    } = {
+      ...stage2Intake,
+    };
+
     registerAllOrigins("get", "/api/v1/intakes", async () => HttpResponse.json({ intakes: [] }));
     registerAllOrigins("get", `/api/v1/intakes/${intakeId}`, async () =>
-      HttpResponse.json(stage2Intake),
+      HttpResponse.json(currentIntake),
     );
-    registerAllOrigins("post", `/api/v1/intakes/${intakeId}/generate`, async () =>
-      HttpResponse.json(
-        {
-          ...stage2Intake,
-          draftPath: sampleDraftPath,
-          generationStatus: "idle",
-          generationAttempts: 1,
-          generationError: null,
-          generationStartedAt: null,
-        },
-        { status: 202 },
-      ),
-    );
+    registerAllOrigins("post", `/api/v1/intakes/${intakeId}/generate`, async ({ request }) => {
+      const raw = await request.text();
+      const body = raw.trim() ? (JSON.parse(raw) as { instruction?: string }) : {};
+      generatePayloads.push(body);
+      const nextDraft = body.instruction ? revisedDraft : sampleDraftPath;
+      currentIntake = {
+        ...stage2Intake,
+        draftPath: nextDraft,
+        generationStatus: "idle",
+        generationAttempts: 1,
+        generationError: null,
+        generationStartedAt: null,
+      };
+      return HttpResponse.json(currentIntake, { status: 202 });
+    });
     registerAllOrigins("post", `/api/v1/intakes/${intakeId}/messages`, async ({ request }) => {
+      messageCalls += 1;
       const body = (await request.json()) as { content: string };
       sentPrompts.push(body.content);
-      const updatedIntake = {
-        ...stage2Intake,
-        draftPath: revisedDraft,
-        messages: [
-          ...stage2Intake.messages,
-          {
-            id: "msg-rc-1",
-            role: "user" as const,
-            content: body.content,
-            orderIndex: 1,
-            createdAt: "2026-12-03T19:02:00.000Z",
-          },
-          {
-            id: "msg-rc-2",
-            role: "assistant" as const,
-            content: "Updated the Draft Path to include more hands-on labs.",
-            orderIndex: 2,
-            createdAt: "2026-12-03T19:02:02.000Z",
-          },
-        ],
-      };
-      const encoder = new TextEncoder();
-      const stream = new ReadableStream({
-        start(controller) {
-          controller.enqueue(
-            encoder.encode(
-              `event: chunk\ndata: ${JSON.stringify({ delta: updatedIntake.messages[2].content })}\n\n`,
-            ),
-          );
-          controller.enqueue(
-            encoder.encode(
-              `event: draft\ndata: ${JSON.stringify({
-                draftPath: revisedDraft,
-                verificationSummary: { checked: 2, kept: 2, dropped: 0 },
-              })}\n\n`,
-            ),
-          );
-          controller.enqueue(
-            encoder.encode(
-              `event: done\ndata: ${JSON.stringify({
-                message: updatedIntake.messages[2],
-                intake: updatedIntake,
-              })}\n\n`,
-            ),
-          );
-          controller.close();
-        },
-      });
-      return new HttpResponse(stream, {
-        status: 200,
-        headers: { "content-type": "text/event-stream; charset=utf-8" },
-      });
+      return honoErrorResponse(
+        500,
+        "UNEXPECTED",
+        "Should not call /messages on quick-revision chip",
+      );
     });
 
     const { user } = await renderAppRoutes({
@@ -1468,14 +1432,13 @@ describe("New Path Intake flow", () => {
     expect(screen.getByRole("button", { name: "Shorten to 3 Chapters" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Add a capstone Step" })).toBeInTheDocument();
 
-    // Clicking a quick-revision chip sends the refinement request via SSE
+    // Clicking a quick-revision chip calls POST /generate directly with instruction without calling /messages
     await user.click(quickRevisionChip);
 
-    expect(
-      await screen.findByText(/updated the draft path to include more hands-on labs/i),
-    ).toBeInTheDocument();
-    expect(screen.getByText("Hands-On Rust Async Internals")).toBeInTheDocument();
-    expect(sentPrompts).toEqual(["Make it more hands-on"]);
+    expect(await screen.findByText("Hands-On Rust Async Internals")).toBeInTheDocument();
+    expect(generatePayloads).toEqual([{}, { instruction: "Make it more hands-on" }]);
+    expect(messageCalls).toBe(0);
+    expect(sentPrompts).toEqual([]);
   });
 
   it("renders a 300ms-delayed layout-matched static skeleton instead of plain loading text when resuming an Intake", async () => {
@@ -3549,5 +3512,139 @@ describe("Async Draft Path polling and failure recovery on /new", () => {
     await waitFor(() => {
       expect(generateCalls).toBe(1);
     });
+  });
+
+  it("does not show DraftPathRefiningBanner during Stage 3 Q&A streaming and surfaces quick-revision /generate errors cleanly", async () => {
+    const intakeId = "intake-stage3-qa-vs-chip";
+    let releaseQaStream!: () => void;
+    const qaGate = new Promise<void>((resolve) => {
+      releaseQaStream = resolve;
+    });
+    let generateCalls = 0;
+
+    const stage3Intake = {
+      id: intakeId,
+      topic: "Rust async internals",
+      status: "in_progress" as const,
+      draftPath: sampleDraftPath,
+      generationStatus: "idle" as const,
+      generationAttempts: 1,
+      generationError: null,
+      generationStartedAt: null,
+      messages: [
+        {
+          id: "m-qa-0",
+          role: "assistant" as const,
+          content: "Here is your Draft Path.",
+          orderIndex: 0,
+          createdAt: "2026-12-05T12:00:00.000Z",
+        },
+      ],
+      createdAt: "2026-12-05T12:00:00.000Z",
+      updatedAt: "2026-12-05T12:00:00.000Z",
+    };
+
+    const afterQaIntake = {
+      ...stage3Intake,
+      messages: [
+        ...stage3Intake.messages,
+        {
+          id: "m-qa-1",
+          role: "user" as const,
+          content: "Is Step 2 hands-on or a Quiz?",
+          orderIndex: 1,
+          createdAt: "2026-12-05T12:01:00.000Z",
+        },
+        {
+          id: "m-qa-2",
+          role: "assistant" as const,
+          content: "Step 2 uses manual completion so you build an executor hands-on.",
+          orderIndex: 2,
+          createdAt: "2026-12-05T12:01:02.000Z",
+        },
+      ],
+    };
+
+    registerAllOrigins("get", "/api/v1/intakes", async () => HttpResponse.json({ intakes: [] }));
+    registerAllOrigins("get", `/api/v1/intakes/${intakeId}`, async () =>
+      HttpResponse.json(stage3Intake),
+    );
+    registerAllOrigins("post", `/api/v1/intakes/${intakeId}/messages`, async () => {
+      const encoder = new TextEncoder();
+      const stream = new ReadableStream({
+        async start(controller) {
+          controller.enqueue(
+            encoder.encode('event: chunk\ndata: {"delta":"Step 2 uses manual completion "}\n\n'),
+          );
+          await qaGate;
+          controller.enqueue(
+            encoder.encode(
+              'event: chunk\ndata: {"delta":"so you build an executor hands-on."}\n\n',
+            ),
+          );
+          controller.enqueue(
+            encoder.encode(
+              `event: done\ndata: ${JSON.stringify({
+                message: afterQaIntake.messages[2],
+                intake: afterQaIntake,
+              })}\n\n`,
+            ),
+          );
+          controller.close();
+        },
+      });
+      return new HttpResponse(stream, {
+        status: 200,
+        headers: { "content-type": "text/event-stream; charset=utf-8" },
+      });
+    });
+    registerAllOrigins("post", `/api/v1/intakes/${intakeId}/generate`, async () => {
+      generateCalls += 1;
+      return honoErrorResponse(
+        429,
+        "AI_QUOTA_EXCEEDED",
+        "AI quota reached for Draft Path generations (1/1).",
+      );
+    });
+
+    const { user } = await renderAppRoutes({
+      initialEntries: [`/new?intakeId=${intakeId}`],
+      user: learner,
+    });
+
+    expect(await screen.findByText("Rust Async Internals")).toBeInTheDocument();
+
+    const [openRefineBtn] = screen.getAllByRole("button", { name: /refine with chat/i });
+    await user.click(openRefineBtn as HTMLElement);
+
+    // Sheet invites both questions and revisions
+    expect(
+      screen.getByPlaceholderText(/ask a question or request a revision/i),
+    ).toBeInTheDocument();
+
+    // Ask a Stage 3 Q&A question
+    await user.type(screen.getByLabelText(/your reply/i), "Is Step 2 hands-on or a Quiz?");
+    await user.click(screen.getByRole("button", { name: /^send$/i }));
+
+    // While Q&A reply is actively streaming, DraftPathRefiningBanner ("Updating Draft Path…") MUST NOT appear
+    expect(await screen.findByText(/step 2 uses manual completion/i)).toBeInTheDocument();
+    expect(
+      document.querySelector('[data-slot="draft-path-refining-banner"]'),
+    ).not.toBeInTheDocument();
+
+    releaseQaStream();
+    expect(
+      await screen.findByText("Step 2 uses manual completion so you build an executor hands-on."),
+    ).toBeInTheDocument();
+    expect(
+      document.querySelector('[data-slot="draft-path-refining-banner"]'),
+    ).not.toBeInTheDocument();
+    expect(generateCalls).toBe(0);
+
+    // Quick-revision chip calls POST /generate directly and surfaces errors cleanly inside the sheet
+    await user.click(screen.getByRole("button", { name: "Add a capstone Step" }));
+    expect(generateCalls).toBe(1);
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(/quota reached/i);
   });
 });

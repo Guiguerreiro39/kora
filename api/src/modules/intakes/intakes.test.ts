@@ -1183,11 +1183,34 @@ describe("intakes and AI Quotas API", () => {
     }
   });
 
-  it("refines an existing Draft Path conversationally across multiple turns, filters new Resource URLs, persists revisions, and enforces draft_path quota", async () => {
-    const t = await createTestApp({
-      AI_QUOTA_INTAKE_CHAT_LIMIT: 10,
-      AI_QUOTA_DRAFT_PATH_LIMIT: 3,
-    });
+  it("refines an existing Draft Path conversationally across multiple turns, filters new Resource URLs, persists revisions, and enforces draft_path quota inside chat", async () => {
+    const releaseGates: Array<() => void> = [];
+    let shouldGate = false;
+    const baseFakeAi = createFakeAiAdapter();
+    const gatedAi = {
+      ...baseFakeAi,
+      async generateDraftPath(input: Parameters<typeof baseFakeAi.generateDraftPath>[0]) {
+        if (shouldGate) {
+          await new Promise<void>((resolve) => {
+            releaseGates.push(resolve);
+          });
+        }
+        return baseFakeAi.generateDraftPath(input);
+      },
+    };
+    const releasePending = () => {
+      while (releaseGates.length > 0) {
+        releaseGates.shift()?.();
+      }
+    };
+
+    const t = await createTestApp(
+      {
+        AI_QUOTA_INTAKE_CHAT_LIMIT: 10,
+        AI_QUOTA_DRAFT_PATH_LIMIT: 3,
+      },
+      { ai: gatedAi },
+    );
     try {
       const alice = await t.seedUser({ email: "alice-refine@example.com" });
 
@@ -1208,6 +1231,7 @@ describe("intakes and AI Quotas API", () => {
       const initialCh2Steps = initialDraft.chapters[1].steps.length;
 
       // Turn 1 refinement: add a hands-on project to Chapter 2 (consumes 2 of 3 draft_path quota)
+      shouldGate = true;
       const refine1Res = await t.app.request(`/api/v1/intakes/${created.id}/messages`, {
         method: "POST",
         headers: { ...alice.cookieHeaders, "content-type": "application/json" },
@@ -1225,6 +1249,8 @@ describe("intakes and AI Quotas API", () => {
       expect(typeof done1.intake.generationStartedAt).toBe("string");
       expect(done1.intake.draftPath).toEqual(initialDraft);
 
+      shouldGate = false;
+      releasePending();
       const settled1 = await waitForGeneration(t.app, alice.cookieHeaders, created.id);
       expect(settled1.generationStatus).toBe("idle");
       expect(settled1.draftPath.chapters).toHaveLength(2);
@@ -1232,6 +1258,7 @@ describe("intakes and AI Quotas API", () => {
       expect(settled1.draftPath.chapters[1].steps.at(-1)?.completionMode).toBe("manual");
 
       // Turn 2 refinement: drop Chapter 1 (consumes 3 of 3 draft_path quota)
+      shouldGate = true;
       const refine2Res = await t.app.request(`/api/v1/intakes/${created.id}/messages`, {
         method: "POST",
         headers: { ...alice.cookieHeaders, "content-type": "application/json" },
@@ -1245,6 +1272,8 @@ describe("intakes and AI Quotas API", () => {
       };
       expect(done2.intake.generationStatus).toBe("generating");
 
+      shouldGate = false;
+      releasePending();
       const settled2 = await waitForGeneration(t.app, alice.cookieHeaders, created.id);
       expect(settled2.generationStatus).toBe("idle");
       expect(settled2.draftPath.chapters).toHaveLength(1);
@@ -1259,26 +1288,43 @@ describe("intakes and AI Quotas API", () => {
       expect(reloaded.draftPath.chapters[0].steps).toHaveLength(initialCh2Steps + 1);
       expect(reloaded.messages).toHaveLength(4);
 
-      // Turn 3 refinement hits 429 because draft_path quota (3/3) is exhausted
+      // Turn 3 refinement: draft_path quota (3/3) is exhausted, so tool returns { ok: false, code: "AI_QUOTA_EXCEEDED" }
+      // and Kora explains the limit cleanly inside the SSE chat reply without losing the Learner's message
       const refine3Res = await t.app.request(`/api/v1/intakes/${created.id}/messages`, {
         method: "POST",
         headers: { ...alice.cookieHeaders, "content-type": "application/json" },
         body: JSON.stringify({ content: "Make the project harder" }),
       });
-      expect(refine3Res.status).toBe(429);
-      const quotaErr = await refine3Res.json();
-      expect(quotaErr.error.code).toBe("AI_QUOTA_EXCEEDED");
-      expect(quotaErr.error.details.operation).toBe("draft_path");
+      expect(refine3Res.status).toBe(200);
+      const refine3Events = parseSseBody(await refine3Res.text());
+      expect(refine3Events.some(e => e.event === "error")).toBe(false);
+      const done3 = refine3Events.find(e => e.event === "done")?.data as {
+        message: { role: string; content: string };
+        intake: { generationStatus: string; draftPath: unknown; messages: unknown[] };
+      };
+      expect(done3.intake.generationStatus).toBe("idle");
+      expect(done3.intake.draftPath).toEqual(settled2.draftPath);
+      expect(done3.intake.messages).toHaveLength(6);
+      expect(done3.message.content).toMatch(/quota reached/i);
     }
     finally {
+      shouldGate = false;
+      releasePending();
       await t.cleanup();
     }
   });
 
   it("runs UrlReachabilityPort filtering on newly generated Resource links during conversational Draft Path refinement", async () => {
     const receivedInstructions: string[] = [];
+    let releaseDraft!: () => void;
+    const draftGate = new Promise<void>((resolve) => {
+      releaseDraft = resolve;
+    });
     const fakeAi = createFakeAiAdapter({
       generateDraftPath: async (input) => {
+        if (input.existingDraft) {
+          await draftGate;
+        }
         if (input.instruction) {
           receivedInstructions.push(input.instruction);
         }
@@ -1351,6 +1397,7 @@ describe("intakes and AI Quotas API", () => {
       };
       expect(doneData.intake.generationStatus).toBe("generating");
 
+      releaseDraft();
       const settled = await waitForGeneration(t.app, alice.cookieHeaders, created.id);
       expect(receivedInstructions.length).toBeGreaterThanOrEqual(1);
       expect(receivedInstructions.every(i => i === "Replace step 1 with a hands-on hardening lab")).toBe(true);
@@ -1360,6 +1407,7 @@ describe("intakes and AI Quotas API", () => {
       ]);
     }
     finally {
+      releaseDraft();
       await t.cleanup();
     }
   });
@@ -3008,6 +3056,212 @@ describe("intakes and AI Quotas API", () => {
       expect(settled.draftPath?.chapters[0]?.steps[0]?.resources[0]?.url).toBe(
         "https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Cache-Control",
       );
+    }
+    finally {
+      await t.cleanup();
+    }
+  });
+
+  it("handles Stage 3 Q&A without regenerating or spending draft_path quota, syncs brief on revisions, and handles 2-concurrent-generation limits gracefully", async () => {
+    const releaseGates: Array<() => void> = [];
+    let gateGenerations = false;
+    let generateCallCount = 0;
+
+    const baseFakeAi = createFakeAiAdapter();
+    const controlledAi = {
+      ...baseFakeAi,
+      async generateDraftPath(input: Parameters<typeof baseFakeAi.generateDraftPath>[0]) {
+        generateCallCount += 1;
+        if (gateGenerations) {
+          await new Promise<void>((resolve) => {
+            releaseGates.push(resolve);
+          });
+        }
+        return baseFakeAi.generateDraftPath(input);
+      },
+    };
+
+    const t = await createTestApp(
+      {
+        AI_QUOTA_INTAKE_CHAT_LIMIT: 15,
+        AI_QUOTA_DRAFT_PATH_LIMIT: 10,
+      },
+      { ai: controlledAi },
+    );
+
+    try {
+      const alice = await t.seedUser({ email: "alice-stage3-qa@example.com" });
+      const created = await (await t.app.request("/api/v1/intakes", {
+        method: "POST",
+        headers: { ...alice.cookieHeaders, "content-type": "application/json" },
+        body: JSON.stringify({ topic: "TLS 1.3 security" }),
+      })).json() as { id: string };
+
+      expect((await t.app.request(`/api/v1/intakes/${created.id}/generate`, {
+        method: "POST",
+        headers: alice.cookieHeaders,
+      })).status).toBe(202);
+      const initial = await waitForGeneration(t.app, alice.cookieHeaders, created.id);
+      const initialDraft = initial.draftPath;
+      const callsAfterInitial = generateCallCount;
+
+      // 1. Stage 3 Q&A messages consume intake_chat only, leave generationStatus idle, and leave draftPath untouched
+      const qa1Res = await t.app.request(`/api/v1/intakes/${created.id}/messages`, {
+        method: "POST",
+        headers: { ...alice.cookieHeaders, "content-type": "application/json" },
+        body: JSON.stringify({ content: "Why does Chapter 2 come after Chapter 1?" }),
+      });
+      expect(qa1Res.status).toBe(200);
+      const qa1Events = parseSseBody(await qa1Res.text());
+      const qa1Done = qa1Events.find(e => e.event === "done")?.data as {
+        message: { content: string };
+        intake: { generationStatus: string; draftPath: unknown };
+      };
+      expect(qa1Done.intake.generationStatus).toBe("idle");
+      expect(qa1Done.intake.draftPath).toEqual(initialDraft);
+      expect(qa1Done.message.content).toContain("Core Mental Models");
+      expect(qa1Done.message.content).toContain("Applied Practice");
+
+      const qa2Res = await t.app.request(`/api/v1/intakes/${created.id}/messages`, {
+        method: "POST",
+        headers: { ...alice.cookieHeaders, "content-type": "application/json" },
+        body: JSON.stringify({ content: "Is Step 4 hands-on or a Quiz?" }),
+      });
+      expect(qa2Res.status).toBe(200);
+      const qa2Events = parseSseBody(await qa2Res.text());
+      const qa2Done = qa2Events.find(e => e.event === "done")?.data as {
+        message: { content: string };
+        intake: { generationStatus: string; draftPath: unknown };
+      };
+      expect(qa2Done.intake.generationStatus).toBe("idle");
+      expect(qa2Done.intake.draftPath).toEqual(initialDraft);
+      expect(qa2Done.message.content).toMatch(/manual|hands-on/i);
+
+      expect(generateCallCount).toBe(callsAfterInitial);
+      const quotasAfterQa = await (await t.app.request("/api/v1/ai/quotas", {
+        headers: alice.cookieHeaders,
+      })).json() as { quotas: Array<{ operation: string; used: number }> };
+      expect(quotasAfterQa.quotas.find(q => q.operation === "intake_chat")?.used).toBe(2);
+      expect(quotasAfterQa.quotas.find(q => q.operation === "draft_path")?.used).toBe(1);
+
+      // 2. Explicit revision with brief change syncs IntakeBrief + triggers background generation while keeping draftPath visible
+      gateGenerations = true;
+      const revRes = await t.app.request(`/api/v1/intakes/${created.id}/messages`, {
+        method: "POST",
+        headers: { ...alice.cookieHeaders, "content-type": "application/json" },
+        body: JSON.stringify({ content: "Drop Chapter 1 and make it more hands-on, no videos" }),
+      });
+      expect(revRes.status).toBe(200);
+      const revEvents = parseSseBody(await revRes.text());
+      expect(revEvents.some(e => e.event === "brief")).toBe(true);
+      const revDone = revEvents.find(e => e.event === "done")?.data as {
+        intake: {
+          generationStatus: string;
+          draftPath: unknown;
+          brief: { focus: string | null; constraints: string[] };
+        };
+      };
+      expect(revDone.intake.generationStatus).toBe("generating");
+      expect(revDone.intake.draftPath).toEqual(initialDraft);
+      expect(revDone.intake.brief.focus).toBe("Hands-on");
+      expect(revDone.intake.brief.constraints.some(c => /no videos/i.test(c))).toBe(true);
+
+      // Release and verify revised draft overwrites single slot
+      gateGenerations = false;
+      while (releaseGates.length > 0) {
+        releaseGates.shift()?.();
+      }
+      const revisedSettled = await waitForGeneration(t.app, alice.cookieHeaders, created.id);
+      expect(revisedSettled.generationStatus).toBe("idle");
+      expect(revisedSettled.draftPath.chapters).toHaveLength(1);
+
+      // 3. Stage 3 explicit revision hitting MAX_CONCURRENT_GENERATIONS (2 active on other Intakes)
+      const other1 = await (await t.app.request("/api/v1/intakes", {
+        method: "POST",
+        headers: { ...alice.cookieHeaders, "content-type": "application/json" },
+        body: JSON.stringify({ topic: "Other Path 1" }),
+      })).json() as { id: string };
+      const other2 = await (await t.app.request("/api/v1/intakes", {
+        method: "POST",
+        headers: { ...alice.cookieHeaders, "content-type": "application/json" },
+        body: JSON.stringify({ topic: "Other Path 2" }),
+      })).json() as { id: string };
+
+      gateGenerations = true;
+      expect((await t.app.request(`/api/v1/intakes/${other1.id}/generate`, {
+        method: "POST",
+        headers: alice.cookieHeaders,
+      })).status).toBe(202);
+      expect((await t.app.request(`/api/v1/intakes/${other2.id}/generate`, {
+        method: "POST",
+        headers: alice.cookieHeaders,
+      })).status).toBe(202);
+
+      const blockedRevRes = await t.app.request(`/api/v1/intakes/${created.id}/messages`, {
+        method: "POST",
+        headers: { ...alice.cookieHeaders, "content-type": "application/json" },
+        body: JSON.stringify({ content: "Add a capstone Step" }),
+      });
+      expect(blockedRevRes.status).toBe(200);
+      const blockedEvents = parseSseBody(await blockedRevRes.text());
+      expect(blockedEvents.some(e => e.event === "error")).toBe(false);
+      const blockedDone = blockedEvents.find(e => e.event === "done")?.data as {
+        message: { content: string };
+        intake: { generationStatus: string; draftPath: unknown };
+      };
+      expect(blockedDone.intake.generationStatus).toBe("idle");
+      expect(blockedDone.intake.draftPath).toEqual(revisedSettled.draftPath);
+      expect(blockedDone.message.content).toMatch(/already have 2 Draft Paths generating/i);
+
+      gateGenerations = false;
+      while (releaseGates.length > 0) {
+        releaseGates.shift()?.();
+      }
+      await waitForGeneration(t.app, alice.cookieHeaders, other1.id);
+      await waitForGeneration(t.app, alice.cookieHeaders, other2.id);
+    }
+    finally {
+      gateGenerations = false;
+      while (releaseGates.length > 0) {
+        releaseGates.shift()?.();
+      }
+      await t.cleanup();
+    }
+  });
+
+  it("uses a calm Stage 3 fallback message when finalizeAssistantMessage receives empty streamed content", async () => {
+    const emptyStreamAi = createFakeAiAdapter({
+      async* streamIntakeReply() {
+        // Yield zero text chunks
+      },
+    });
+    const t = await createTestApp(undefined, { ai: emptyStreamAi });
+    try {
+      const alice = await t.seedUser({ email: "alice-empty-stage3@example.com" });
+      const created = await (await t.app.request("/api/v1/intakes", {
+        method: "POST",
+        headers: { ...alice.cookieHeaders, "content-type": "application/json" },
+        body: JSON.stringify({ topic: "HTTP/3" }),
+      })).json() as { id: string };
+
+      expect((await t.app.request(`/api/v1/intakes/${created.id}/generate`, {
+        method: "POST",
+        headers: alice.cookieHeaders,
+      })).status).toBe(202);
+      await waitForGeneration(t.app, alice.cookieHeaders, created.id);
+
+      const msgRes = await t.app.request(`/api/v1/intakes/${created.id}/messages`, {
+        method: "POST",
+        headers: { ...alice.cookieHeaders, "content-type": "application/json" },
+        body: JSON.stringify({ content: "Why Chapter 1?" }),
+      });
+      expect(msgRes.status).toBe(200);
+      const events = parseSseBody(await msgRes.text());
+      const done = events.find(e => e.event === "done")?.data as {
+        message: { content: string };
+      };
+      expect(done.message.content).not.toContain("Ready to generate your Draft Path whenever you are.");
+      expect(done.message.content).toMatch(/Draft Path/i);
     }
     finally {
       await t.cleanup();

@@ -205,6 +205,7 @@ export interface StreamIntakeReplyInput {
   existingDraft?: DraftPath | null;
   onUpdateBrief?: (patch: IntakeBriefPatch) => Promise<IntakeBrief>;
   onTriggerDraftGeneration?: (args?: { reason?: string }) => Promise<TriggerGenerationToolResult>;
+  onRequestDraftRevision?: (args: { instruction: string }) => Promise<TriggerGenerationToolResult>;
   signal?: AbortSignal;
 }
 
