@@ -62,6 +62,35 @@ const RequestDraftRevisionInputSchema = z.object({
   instruction: z.string().trim().min(1).max(1000),
 });
 
+// Lightweight structural schema without nested length/integer bounds so Gemini's
+// constrained-decoding FSM compiles cleanly; strict domain bounds are enforced
+// immediately afterward via RawDraftPathSchema.parse(result.output).
+const GeminiDraftResourceOutputSchema = z.object({
+  title: z.string(),
+  url: z.string(),
+  kind: z.enum(["docs", "article", "lab", "video", "book", "course"]),
+});
+
+const GeminiDraftStepOutputSchema = z.object({
+  title: z.string(),
+  studyBriefMarkdown: z.string(),
+  xp: z.number().int(),
+  completionMode: z.enum(["quiz", "manual"]),
+  resources: z.array(GeminiDraftResourceOutputSchema),
+});
+
+const GeminiDraftChapterOutputSchema = z.object({
+  title: z.string(),
+  description: z.string(),
+  steps: z.array(GeminiDraftStepOutputSchema),
+});
+
+const GeminiDraftPathOutputSchema = z.object({
+  title: z.string(),
+  description: z.string(),
+  chapters: z.array(GeminiDraftChapterOutputSchema),
+});
+
 // Flat schema without .superRefine() so AI SDK v7 JSON Schema conversion succeeds on Gemini.
 const RawGeneratedQuizQuestionSchema = z.object({
   prompt: z.string().min(1).max(1000),
@@ -290,7 +319,7 @@ export function createGeminiAiAdapter(config: GeminiAiAdapterConfig): AiPort {
           model: google(config.strongModel),
           instructions: prompt.instructions,
           prompt: prompt.prompt,
-          output: Output.object({ schema: RawDraftPathSchema }),
+          output: Output.object({ schema: GeminiDraftPathOutputSchema }),
           abortSignal: input.signal,
         });
       }
