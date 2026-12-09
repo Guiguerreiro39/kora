@@ -2691,4 +2691,267 @@ describe("intakes and AI Quotas API", () => {
       await t.cleanup();
     }
   });
+
+  it("grounds both retrieveDraftResources and generateDraftPath on IntakeBrief and reuses Step 1 dossier on AI_INVALID_OUTPUT / DRAFT_PATH_INVALID", async () => {
+    const step1Calls: Array<{
+      briefGoal: string | null | undefined;
+      retryFeedback?: string;
+    }> = [];
+    const step2Calls: Array<{
+      briefGoal: string | null | undefined;
+      dossierSummary?: string;
+      retryFeedback?: string;
+    }> = [];
+
+    const cachedDossier = {
+      summaryText: "Cached dossier from Step 1",
+      sources: [
+        {
+          title: "RFC 8446 TLS 1.3",
+          url: "https://datatracker.ietf.org/doc/html/rfc8446",
+        },
+      ],
+    };
+
+    const splitRetryAi = createFakeAiAdapter({
+      retrieveDraftResources: async (input) => {
+        step1Calls.push({
+          briefGoal: input.brief?.goal,
+          retryFeedback: input.retryFeedback,
+        });
+        return cachedDossier;
+      },
+      generateDraftPath: async (input) => {
+        step2Calls.push({
+          briefGoal: input.brief?.goal,
+          dossierSummary: input.resourceDossier?.summaryText,
+          retryFeedback: input.retryFeedback,
+        });
+
+        if (step2Calls.length === 1) {
+          throw new ServiceUnavailableError("AI returned an invalid Draft Path payload. Please try again.", {
+            code: "AI_INVALID_OUTPUT",
+          });
+        }
+
+        if (step2Calls.length === 2) {
+          // Return an invalid DraftPath (empty title fails DraftPathSchema -> DRAFT_PATH_INVALID)
+          return {
+            title: "   ",
+            description: "Invalid empty title triggers DRAFT_PATH_INVALID",
+            chapters: [
+              {
+                title: "TLS Basics",
+                description: "Handshake overview",
+                steps: [
+                  {
+                    title: "Read RFC 8446",
+                    studyBriefMarkdown: "Read RFC 8446 section 2 to map the TLS 1.3 handshake.",
+                    xp: 50,
+                    completionMode: "quiz",
+                    resources: [
+                      {
+                        title: "RFC 8446 TLS 1.3",
+                        url: "https://datatracker.ietf.org/doc/html/rfc8446",
+                        kind: "docs",
+                      },
+                    ],
+                  },
+                ],
+              },
+            ],
+          };
+        }
+
+        return {
+          title: "TLS 1.3 Mastery",
+          description: "Focused Path grounded on IntakeBrief and cached Step 1 dossier.",
+          chapters: [
+            {
+              title: "Handshake Mechanics",
+              description: "Trace TLS 1.3 handshake messages.",
+              steps: [
+                {
+                  title: "Trace TLS 1.3 ClientHello and ServerHello",
+                  studyBriefMarkdown: "Read RFC 8446 section 2 to map ClientHello, key share, and Finished messages.",
+                  xp: 50,
+                  completionMode: "quiz",
+                  resources: [
+                    {
+                      title: "RFC 8446 TLS 1.3",
+                      url: "https://datatracker.ietf.org/doc/html/rfc8446",
+                      kind: "docs",
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+        };
+      },
+    });
+
+    const t = await createTestApp(
+      { AI_QUOTA_DRAFT_PATH_LIMIT: 2 },
+      { ai: splitRetryAi },
+    );
+
+    try {
+      const alice = await t.seedUser({ email: "alice-split-retry-step2@example.com" });
+      const created = await (await t.app.request("/api/v1/intakes", {
+        method: "POST",
+        headers: { ...alice.cookieHeaders, "content-type": "application/json" },
+        body: JSON.stringify({
+          topic: "TLS 1.3",
+          experience: "Intermediate",
+          pace: "4h/week",
+          focus: "Hands-on",
+        }),
+      })).json() as { id: string };
+
+      // Run opener so IntakeBrief.goal is populated before generation
+      const openerRes = await t.app.request(`/api/v1/intakes/${created.id}/opener`, {
+        method: "POST",
+        headers: alice.cookieHeaders,
+      });
+      expect(openerRes.status).toBe(200);
+      await openerRes.text();
+
+      const genRes = await t.app.request(`/api/v1/intakes/${created.id}/generate`, {
+        method: "POST",
+        headers: alice.cookieHeaders,
+      });
+      expect(genRes.status).toBe(202);
+
+      const settled = await waitForGeneration(t.app, alice.cookieHeaders, created.id);
+      expect(settled.generationStatus).toBe("idle");
+      expect(settled.generationAttempts).toBe(3);
+      expect(settled.draftPath?.title).toBe("TLS 1.3 Mastery");
+
+      // Step 1 ran ONLY ONCE across all 3 attempts because attempts 1 & 2 failed Step 2 / schema validation
+      expect(step1Calls).toHaveLength(1);
+      expect(step1Calls[0]?.briefGoal).toBe("TLS 1.3");
+      expect(step1Calls[0]?.retryFeedback).toBeUndefined();
+
+      expect(step2Calls).toHaveLength(3);
+      expect(step2Calls.every(c => c.briefGoal === "TLS 1.3")).toBe(true);
+      expect(step2Calls.every(c => c.dossierSummary === "Cached dossier from Step 1")).toBe(true);
+      expect(step2Calls[0]?.retryFeedback).toBeUndefined();
+      expect(step2Calls[1]?.retryFeedback).toMatch(/invalid Draft Path payload|schema/i);
+      expect(step2Calls[2]?.retryFeedback).toMatch(/schema validation|title/i);
+    }
+    finally {
+      await t.cleanup();
+    }
+  });
+
+  it("clears Step 1 dossier and re-runs BOTH Step 1 and Step 2 with dropped-URL retryFeedback on URL quality failure", async () => {
+    const step1Calls: Array<{ attempt: number; retryFeedback?: string }> = [];
+    const step2Calls: Array<{ attempt: number; dossierSummary?: string; retryFeedback?: string }> = [];
+
+    const fullRetryAi = createFakeAiAdapter({
+      retrieveDraftResources: async (input) => {
+        const attempt = step1Calls.length + 1;
+        step1Calls.push({ attempt, retryFeedback: input.retryFeedback });
+        if (attempt === 1) {
+          return {
+            summaryText: "Dossier v1 (bad homepage URL)",
+            sources: [{ title: "Broken Homepage", url: "https://developer.mozilla.org/" }],
+          };
+        }
+        return {
+          summaryText: "Dossier v2 (verified deep link)",
+          sources: [
+            {
+              title: "MDN Cache-Control",
+              url: "https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Cache-Control",
+            },
+          ],
+        };
+      },
+      generateDraftPath: async (input) => {
+        const attempt = step2Calls.length + 1;
+        step2Calls.push({
+          attempt,
+          dossierSummary: input.resourceDossier?.summaryText,
+          retryFeedback: input.retryFeedback,
+        });
+
+        const source = input.resourceDossier?.sources[0];
+        if (!source) {
+          throw new Error("Expected resourceDossier.sources[0] to be defined");
+        }
+        return {
+          title: "HTTP Caching",
+          description: "Understand Cache-Control directives.",
+          chapters: [
+            {
+              title: "Cache Directives",
+              description: "Control browser and proxy caching.",
+              steps: [
+                {
+                  title: "Configure Cache-Control",
+                  studyBriefMarkdown: "Read the MDN Cache-Control guide and verify max-age behavior.",
+                  xp: 50,
+                  completionMode: "quiz",
+                  resources: [
+                    { title: source.title, url: source.url, kind: "docs" },
+                  ],
+                },
+              ],
+            },
+          ],
+        };
+      },
+    });
+
+    const fakeReachability = createFakeUrlReachabilityAdapter({
+      outcomes: {
+        "https://developer.mozilla.org/": { status: 200 },
+        "https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Cache-Control": { status: 200 },
+      },
+    });
+
+    const t = await createTestApp(
+      { AI_QUOTA_DRAFT_PATH_LIMIT: 2 },
+      { ai: fullRetryAi, urlReachability: fakeReachability },
+    );
+
+    try {
+      const alice = await t.seedUser({ email: "alice-split-retry-step1@example.com" });
+      const created = await (await t.app.request("/api/v1/intakes", {
+        method: "POST",
+        headers: { ...alice.cookieHeaders, "content-type": "application/json" },
+        body: JSON.stringify({ topic: "HTTP Caching" }),
+      })).json() as { id: string };
+
+      const genRes = await t.app.request(`/api/v1/intakes/${created.id}/generate`, {
+        method: "POST",
+        headers: alice.cookieHeaders,
+      });
+      expect(genRes.status).toBe(202);
+
+      const settled = await waitForGeneration(t.app, alice.cookieHeaders, created.id);
+      expect(settled.generationStatus).toBe("idle");
+      expect(settled.generationAttempts).toBe(2);
+
+      // Step 1 WAS re-run on attempt 2 with retryFeedback naming the dropped URL
+      expect(step1Calls).toHaveLength(2);
+      expect(step1Calls[0]?.retryFeedback).toBeUndefined();
+      expect(step1Calls[1]?.retryFeedback).toContain("https://developer.mozilla.org/");
+      expect(step1Calls[1]?.retryFeedback).toMatch(/root-domain homepage/i);
+
+      // Step 2 received Dossier v1 on attempt 1 and fresh Dossier v2 on attempt 2
+      expect(step2Calls).toHaveLength(2);
+      expect(step2Calls[0]?.dossierSummary).toBe("Dossier v1 (bad homepage URL)");
+      expect(step2Calls[1]?.dossierSummary).toBe("Dossier v2 (verified deep link)");
+      expect(step2Calls[1]?.retryFeedback).toContain("https://developer.mozilla.org/");
+      expect(settled.draftPath?.chapters[0]?.steps[0]?.resources[0]?.url).toBe(
+        "https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Cache-Control",
+      );
+    }
+    finally {
+      await t.cleanup();
+    }
+  });
 });

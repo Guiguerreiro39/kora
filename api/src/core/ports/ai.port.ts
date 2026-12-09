@@ -203,11 +203,33 @@ export interface StreamIntakeReplyInput {
   signal?: AbortSignal;
 }
 
-export interface GenerateDraftPathInput {
+export interface RetrievedResourceSource {
+  title: string;
+  url: string;
+}
+
+export interface ResourceDossier {
+  summaryText: string;
+  sources: RetrievedResourceSource[];
+}
+
+export interface RetrieveDraftResourcesInput {
   topic: string;
+  brief?: IntakeBrief | null;
   messages: readonly IntakeConversationMessage[];
   existingDraft?: DraftPath | null;
   instruction?: string;
+  retryFeedback?: string;
+  signal?: AbortSignal;
+}
+
+export interface GenerateDraftPathInput {
+  topic: string;
+  brief?: IntakeBrief | null;
+  messages: readonly IntakeConversationMessage[];
+  existingDraft?: DraftPath | null;
+  instruction?: string;
+  resourceDossier?: ResourceDossier;
   retryFeedback?: string;
   signal?: AbortSignal;
 }
@@ -278,6 +300,7 @@ export interface StreamChapterSummaryInput {
 
 export interface AiPort {
   streamIntakeReply: (input: StreamIntakeReplyInput) => AsyncIterable<IntakeStreamEvent>;
+  retrieveDraftResources: (input: RetrieveDraftResourcesInput) => Promise<ResourceDossier>;
   generateDraftPath: (input: GenerateDraftPathInput) => Promise<RawDraftPath>;
   generateQuiz: (input: GenerateQuizInput) => Promise<GeneratedQuizQuestion[]>;
   streamChapterSummary: (input: StreamChapterSummaryInput) => AsyncIterable<string>;

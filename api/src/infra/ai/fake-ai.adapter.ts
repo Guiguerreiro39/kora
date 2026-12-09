@@ -7,6 +7,9 @@ import type {
   IntakeBriefPatch,
   IntakeStreamEvent,
   RawDraftPath,
+  ResourceDossier,
+  RetrieveDraftResourcesInput,
+  RetrievedResourceSource,
   StreamChapterSummaryInput,
   StreamIntakeReplyInput,
 } from "@/core/ports/ai.port";
@@ -14,6 +17,7 @@ import { createSeededIntakeBrief, mergeIntakeBrief } from "@/core/ports/ai.port"
 
 export interface FakeAiAdapterOptions {
   streamIntakeReply?: (input: StreamIntakeReplyInput) => AsyncIterable<IntakeStreamEvent>;
+  retrieveDraftResources?: (input: RetrieveDraftResourcesInput) => Promise<ResourceDossier>;
   generateDraftPath?: (input: GenerateDraftPathInput) => Promise<RawDraftPath>;
   generateQuiz?: (input: GenerateQuizInput) => Promise<GeneratedQuizQuestion[]>;
   streamChapterSummary?: (input: StreamChapterSummaryInput) => AsyncIterable<string>;
@@ -258,51 +262,152 @@ function reviseExistingDraftPath(input: GenerateDraftPathInput): RawDraftPath {
   };
 }
 
+function buildDefaultResourceDossier(input: RetrieveDraftResourcesInput): ResourceDossier {
+  const topicTitle = normalizeTopicTitle(
+    input.topic || input.brief?.goal || input.messages.find(m => m.role === "user")?.content || "Focused Study",
+  );
+  const slug = slugify(input.existingDraft?.title || topicTitle);
+  const seen = new Set<string>();
+  const sources: RetrievedResourceSource[] = [];
+
+  const addSource = (title: string, url: string) => {
+    if (seen.has(url)) {
+      return;
+    }
+    seen.add(url);
+    sources.push({ title, url });
+  };
+
+  if (input.existingDraft) {
+    for (const ch of input.existingDraft.chapters) {
+      for (const step of ch.steps) {
+        for (const res of step.resources) {
+          addSource(res.title, res.url);
+        }
+      }
+    }
+    addSource(`${input.existingDraft.title} hands-on lab guide`, `https://github.com/topics/${slug}-project`);
+    addSource(`${input.existingDraft.title} deep-dive reference`, `https://developer.mozilla.org/en-US/docs/${slug}/refined`);
+  }
+  else {
+    addSource(`${topicTitle} official overview`, `https://developer.mozilla.org/en-US/docs/${slug}`);
+    addSource(`${topicTitle} architecture notes`, `https://web.dev/learn/${slug}`);
+    addSource(`${topicTitle} reference guide`, `https://martinfowler.com/articles/${slug}.html`);
+    addSource(`${topicTitle} troubleshooting handbook`, `https://owasp.org/www-community/${slug}`);
+    addSource(`${topicTitle} project checklist`, `https://github.com/topics/${slug}`);
+
+    if (input.brief?.inScope?.length) {
+      for (const item of input.brief.inScope.slice(0, 2)) {
+        const itemSlug = slugify(item);
+        addSource(`${item} guide`, `https://developer.mozilla.org/en-US/docs/${slug}/${itemSlug}`);
+      }
+    }
+  }
+
+  const summaryLines = [`Candidate Resource dossier for ${topicTitle}:`];
+  if (input.brief?.goal) {
+    summaryLines.push(`Goal: ${input.brief.goal}`);
+  }
+  if (input.brief?.focus) {
+    summaryLines.push(`Focus: ${input.brief.focus}`);
+  }
+  if (input.brief?.inScope?.length) {
+    summaryLines.push(`In scope: ${input.brief.inScope.join(", ")}`);
+  }
+  if (input.brief?.outOfScope?.length) {
+    summaryLines.push(`Out of scope: ${input.brief.outOfScope.join(", ")}`);
+  }
+  if (input.instruction?.trim()) {
+    summaryLines.push(`Refinement instruction: ${input.instruction.trim()}`);
+  }
+  for (const source of sources) {
+    summaryLines.push(`- ${source.title}: ${source.url}`);
+  }
+
+  return {
+    summaryText: summaryLines.join("\n"),
+    sources,
+  };
+}
+
 function buildDefaultDraftPath(input: GenerateDraftPathInput): RawDraftPath {
   if (input.existingDraft) {
     return reviseExistingDraftPath(input);
   }
 
   const topicTitle = normalizeTopicTitle(
-    input.topic || input.messages.find(m => m.role === "user")?.content || "Focused Study",
+    input.topic || input.brief?.goal || input.messages.find(m => m.role === "user")?.content || "Focused Study",
   );
   const slug = slugify(topicTitle);
+  const dossierSources = input.resourceDossier?.sources ?? [];
+
+  const pickUrl = (index: number, fallback: string): string => dossierSources[index]?.url ?? fallback;
+  const pickTitle = (index: number, fallback: string): string => dossierSources[index]?.title ?? fallback;
+
+  const briefNotes: string[] = [];
+  if (input.brief?.goal) {
+    briefNotes.push(`Goal: ${input.brief.goal}.`);
+  }
+  if (input.brief?.focus) {
+    briefNotes.push(`Focus: ${input.brief.focus}.`);
+  }
+  if (input.brief?.inScope?.length) {
+    briefNotes.push(`Covers: ${input.brief.inScope.join(", ")}.`);
+  }
+  if (input.brief?.outOfScope?.length) {
+    briefNotes.push(`Excludes: ${input.brief.outOfScope.join(", ")}.`);
+  }
+
+  const baseDescription = `A structured learning Path for ${topicTitle}, pairing concise Study Briefs, verified documentation, active-recall Quizzes, and a hands-on capstone deliverable.`;
+  const combinedDescription = briefNotes.length > 0
+    ? `${baseDescription} ${briefNotes.join(" ")}`
+    : baseDescription;
+  const description = combinedDescription.length > 1000
+    ? `${combinedDescription.slice(0, 997).trim()}...`
+    : combinedDescription;
+
+  const rawChapter1Desc = input.brief?.inScope?.length
+    ? `Establish the vocabulary, core abstractions, and foundational mechanics of ${topicTitle}, emphasizing ${input.brief.inScope.join(", ")}.`
+    : `Establish the vocabulary, core abstractions, and foundational mechanics of ${topicTitle}.`;
+  const chapter1Desc = rawChapter1Desc.length > 600
+    ? `${rawChapter1Desc.slice(0, 597).trim()}...`
+    : rawChapter1Desc;
 
   return {
     title: topicTitle,
-    description: `A structured learning Path for ${topicTitle}, pairing concise Study Briefs, verified documentation, active-recall Quizzes, and a hands-on capstone deliverable.`,
+    description,
     chapters: [
       {
         title: "Core Mental Models",
-        description: `Establish the vocabulary, core abstractions, and foundational mechanics of ${topicTitle}.`,
+        description: chapter1Desc,
         steps: [
           {
             title: `Foundations of ${topicTitle}`,
-            studyBriefMarkdown: `Read the "${topicTitle} official overview" doc section and "${topicTitle} architecture notes" article to map core terminology, architecture boundaries, and primary failure modes, then summarize three invariants in your Notes.`,
+            studyBriefMarkdown: `Read the "${pickTitle(0, `${topicTitle} official overview`)}" doc section and "${pickTitle(1, `${topicTitle} architecture notes`)}" article to map core terminology, architecture boundaries, and primary failure modes, then summarize three invariants in your Notes.`,
             xp: 50,
             completionMode: "quiz",
             resources: [
               {
-                title: `${topicTitle} official overview`,
-                url: `https://developer.mozilla.org/en-US/docs/${slug}`,
+                title: pickTitle(0, `${topicTitle} official overview`),
+                url: pickUrl(0, `https://developer.mozilla.org/en-US/docs/${slug}`),
                 kind: "docs",
               },
               {
-                title: `${topicTitle} architecture notes`,
-                url: `https://web.dev/learn/${slug}`,
+                title: pickTitle(1, `${topicTitle} architecture notes`),
+                url: pickUrl(1, `https://web.dev/learn/${slug}`),
                 kind: "article",
               },
             ],
           },
           {
             title: `Core patterns & trade-offs`,
-            studyBriefMarkdown: `Work through the "${topicTitle} reference guide" article to compare the main design patterns and write down when each trade-off pays off versus adds complexity.`,
+            studyBriefMarkdown: `Work through the "${pickTitle(2, `${topicTitle} reference guide`)}" article to compare the main design patterns and write down when each trade-off pays off versus adds complexity.`,
             xp: 75,
             completionMode: "quiz",
             resources: [
               {
-                title: `${topicTitle} reference guide`,
-                url: `https://martinfowler.com/articles/${slug}.html`,
+                title: pickTitle(2, `${topicTitle} reference guide`),
+                url: pickUrl(2, `https://martinfowler.com/articles/${slug}.html`),
                 kind: "article",
               },
             ],
@@ -315,26 +420,26 @@ function buildDefaultDraftPath(input: GenerateDraftPathInput): RawDraftPath {
         steps: [
           {
             title: `Debugging and edge cases in ${topicTitle}`,
-            studyBriefMarkdown: `Study the "${topicTitle} troubleshooting handbook" guide to trace common failure cases and list repeatable diagnostic checks you can run before guessing.`,
+            studyBriefMarkdown: `Study the "${pickTitle(3, `${topicTitle} troubleshooting handbook`)}" guide to trace common failure cases and list repeatable diagnostic checks you can run before guessing.`,
             xp: 75,
             completionMode: "quiz",
             resources: [
               {
-                title: `${topicTitle} troubleshooting handbook`,
-                url: `https://owasp.org/www-community/${slug}`,
+                title: pickTitle(3, `${topicTitle} troubleshooting handbook`),
+                url: pickUrl(3, `https://owasp.org/www-community/${slug}`),
                 kind: "docs",
               },
             ],
           },
           {
             title: `Build a small ${topicTitle} project`,
-            studyBriefMarkdown: `Complete the "${topicTitle} project checklist" lab exercise by shipping a focused, self-contained project that applies the concepts from Chapter 1 and documents your design trade-offs.`,
+            studyBriefMarkdown: `Complete the "${pickTitle(4, `${topicTitle} project checklist`)}" lab exercise by shipping a focused, self-contained project that applies the concepts from Chapter 1 and documents your design trade-offs.`,
             xp: 125,
             completionMode: "manual",
             resources: [
               {
-                title: `${topicTitle} project checklist`,
-                url: `https://github.com/topics/${slug}`,
+                title: pickTitle(4, `${topicTitle} project checklist`),
+                url: pickUrl(4, `https://github.com/topics/${slug}`),
                 kind: "lab",
               },
             ],
@@ -407,6 +512,13 @@ export function createFakeAiAdapter(options: FakeAiAdapterOptions = {}): AiPort 
       for (const chunk of splitIntoChunks(reply)) {
         yield { type: "chunk", delta: chunk };
       }
+    },
+
+    async retrieveDraftResources(input: RetrieveDraftResourcesInput): Promise<ResourceDossier> {
+      if (options.retrieveDraftResources) {
+        return options.retrieveDraftResources(input);
+      }
+      return buildDefaultResourceDossier(input);
     },
 
     async generateDraftPath(input: GenerateDraftPathInput): Promise<RawDraftPath> {
