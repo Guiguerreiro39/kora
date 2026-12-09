@@ -329,6 +329,148 @@ function buildScopingBriefPatch(input: StreamIntakeReplyInput, brief: IntakeBrie
   return Object.keys(patch).length > 0 ? patch : null;
 }
 
+function isStage3RevisionRequest(latestMessage: string): boolean {
+  const lower = latestMessage.trim().toLowerCase();
+  if (!lower) {
+    return false;
+  }
+  if (/^(?:why|what|which|is\s+step|are\s+(?:there|any)|does\s+(?:this|chapter|step)|how\s+(?:does|do|is|are|many|long|much))\b/i.test(lower)) {
+    return false;
+  }
+  return /\b(?:drop|remove|skip|delete|add|include|shorten|change|replace|focus\s+more|make\s+(?:it|this|the)|update|revise|swap|reorder|expand|trim|split|merge)\b/i.test(
+    lower,
+  );
+}
+
+function buildReviewBriefPatch(latestMessage: string, brief: IntakeBrief): IntakeBriefPatch | null {
+  const trimmed = latestMessage.trim();
+  if (!trimmed) {
+    return null;
+  }
+
+  const patch: IntakeBriefPatch = {};
+  const pace = extractPace(trimmed);
+  if (pace) {
+    patch.pace = pace.slice(0, 100);
+  }
+
+  const focus = extractFocus(trimmed);
+  if (focus) {
+    patch.focus = focus;
+  }
+
+  const formats = extractPreferredFormats(trimmed);
+  if (formats.length > 0) {
+    patch.preferredFormats = mergeUnique(brief.preferredFormats, formats);
+  }
+
+  const constraints = extractConstraints(trimmed);
+  if (constraints.length > 0) {
+    patch.constraints = mergeUnique(brief.constraints, constraints);
+  }
+
+  const excluded = extractOutOfScope(trimmed);
+  if (excluded.length > 0) {
+    patch.outOfScope = mergeUnique(brief.outOfScope, excluded);
+  }
+
+  const scopeItems = extractInScopeItems(trimmed);
+  if (scopeItems.length > 0) {
+    patch.inScope = mergeUnique(brief.inScope, scopeItems);
+  }
+
+  return Object.keys(patch).length > 0 ? patch : null;
+}
+
+function buildStage3QuestionReply(input: StreamIntakeReplyInput, latestUserMessage: string): string {
+  const draft = input.existingDraft;
+  const topicPhrase = input.topic.trim() || "this topic";
+  if (!draft) {
+    return `Here are the details for your ${topicPhrase} Draft Path. Ask about any Chapter, Step, or Resource, or tell me what you would like to change.`;
+  }
+
+  const lower = latestUserMessage.toLowerCase();
+  const chapterMatch = lower.match(/\bchapter\s+(\d+)\b/);
+  const stepMatch = lower.match(/\bstep\s+(\d+)\b/);
+  const asksAboutResources = /\b(?:resources?|links?|docs?|articles?|videos?|labs?|readings?)\b/.test(lower);
+
+  const flatSteps = draft.chapters.flatMap((chapter, chIdx) =>
+    chapter.steps.map((step, stIdx) => ({
+      chapterNumber: chIdx + 1,
+      chapterTitle: chapter.title,
+      stepNumber: stIdx + 1,
+      step,
+    })),
+  );
+
+  if (stepMatch) {
+    const requestedStepNum = Number.parseInt(stepMatch[1], 10);
+    const targetChapterIdx = chapterMatch ? Number.parseInt(chapterMatch[1], 10) - 1 : null;
+    const matched = targetChapterIdx !== null
+      ? (() => {
+          const ch = draft.chapters[targetChapterIdx];
+          const step = ch?.steps[requestedStepNum - 1];
+          return ch && step
+            ? { chapterNumber: targetChapterIdx + 1, chapterTitle: ch.title, stepNumber: requestedStepNum, step }
+            : null;
+        })()
+      : (flatSteps[requestedStepNum - 1] ?? null);
+
+    if (matched) {
+      const { chapterNumber, chapterTitle, step } = matched;
+      const modeLabel = step.completionMode === "manual"
+        ? "manual (hands-on practice)"
+        : "quiz (active-recall Quiz)";
+      const resourceList = step.resources.length > 0
+        ? ` Resources: ${step.resources.map(r => `${r.title} (${r.kind})`).join(", ")}.`
+        : "";
+      return `Step "${step.title}" in Chapter ${chapterNumber} (${chapterTitle}) uses completionMode ${modeLabel} for ${step.xp} XP. ${step.studyBriefMarkdown}${resourceList}`;
+    }
+  }
+
+  if (chapterMatch) {
+    const requestedChapterNum = Number.parseInt(chapterMatch[1], 10);
+    const chapter = draft.chapters[requestedChapterNum - 1];
+    if (chapter) {
+      if (asksAboutResources) {
+        const chapterResources = chapter.steps.flatMap(step =>
+          step.resources.map(res => `${res.title} (${res.kind})`),
+        );
+        const resourceText = chapterResources.length > 0
+          ? chapterResources.join(", ")
+          : "no linked Resources yet";
+        return `Chapter ${requestedChapterNum} ("${chapter.title}") includes ${resourceText} across ${chapter.steps.length} ${chapter.steps.length === 1 ? "Step" : "Steps"}.`;
+      }
+
+      const prevChapter = requestedChapterNum > 1 ? draft.chapters[requestedChapterNum - 2] : null;
+      const orderContext = prevChapter
+        ? ` It follows Chapter ${requestedChapterNum - 1} ("${prevChapter.title}") so you build on those foundations before practicing "${chapter.title}".`
+        : "";
+      const stepSummary = chapter.steps
+        .map(s => `"${s.title}" (${s.completionMode}, ${s.xp} XP)`)
+        .join(", ");
+      return `Chapter ${requestedChapterNum} ("${chapter.title}") covers ${chapter.description || draft.description}${orderContext} Its Steps are: ${stepSummary}.`;
+    }
+  }
+
+  if (asksAboutResources) {
+    const allResources = draft.chapters.flatMap((ch, idx) =>
+      ch.steps.flatMap(st => st.resources.map(r => `Chapter ${idx + 1} (${ch.title}): ${r.title} (${r.kind})`)),
+    );
+    if (allResources.length > 0) {
+      return `Your "${draft.title}" Draft Path includes these Resources: ${allResources.join("; ")}.`;
+    }
+  }
+
+  const chapterOverview = draft.chapters
+    .map((ch, idx) => {
+      const modes = [...new Set(ch.steps.map(s => s.completionMode))].join("/");
+      return `Chapter ${idx + 1}: "${ch.title}" (${ch.steps.length} ${ch.steps.length === 1 ? "Step" : "Steps"}, completionMode: ${modes})`;
+    })
+    .join("; ");
+  return `Your "${draft.title}" Draft Path progresses through ${chapterOverview}. Each Chapter builds on the previous one toward your goal, and you can inspect any Step's Study Brief or ask me to adjust the plan.`;
+}
+
 function buildAdaptiveReply(
   input: StreamIntakeReplyInput,
   brief: IntakeBrief,
@@ -339,7 +481,13 @@ function buildAdaptiveReply(
 
   if (input.phase === "review" || input.existingDraft) {
     const title = input.existingDraft?.title ?? topicPhrase;
-    return `Understood—I am updating your ${title} Draft Path based on your request now. Review the revised plan and let me know if you want further adjustments, or click Start Path when ready.`;
+    if (!isStage3RevisionRequest(latestUserMessage)) {
+      return buildStage3QuestionReply(input, latestUserMessage);
+    }
+    if (triggerResult && !triggerResult.ok) {
+      return `I could not update your ${title} Draft Path right now: ${triggerResult.message} Your current Draft Path is unchanged, and you can still ask questions about it or click Start Path.`;
+    }
+    return `Understood—I am updating your ${title} Draft Path based on your request now. Review the revised plan once ready and let me know if you want further adjustments, or click Start Path when ready.`;
   }
 
   if (input.phase === "opener") {
@@ -753,11 +901,14 @@ export function createFakeAiAdapter(options: FakeAiAdapterOptions = {}): AiPort 
         ?.content
         .trim() ?? "";
 
+      const isReview = input.phase === "review" || Boolean(input.existingDraft);
+      const isRevision = isReview && isStage3RevisionRequest(latestUserMessage);
+
       const patch = input.phase === "opener"
         ? buildOpenerBriefPatch(input, currentBrief)
-        : input.phase === "scoping"
-          ? buildScopingBriefPatch(input, currentBrief)
-          : null;
+        : isReview
+          ? (isRevision ? buildReviewBriefPatch(latestUserMessage, currentBrief) : null)
+          : buildScopingBriefPatch(input, currentBrief);
 
       if (patch) {
         currentBrief = input.onUpdateBrief
@@ -769,11 +920,17 @@ export function createFakeAiAdapter(options: FakeAiAdapterOptions = {}): AiPort 
       let triggerResult: TriggerGenerationToolResult | null = null;
       if (
         input.phase === "scoping"
+        && !isReview
         && isGenerationTriggerPhrase(latestUserMessage)
         && input.onTriggerDraftGeneration
       ) {
         triggerResult = await input.onTriggerDraftGeneration({
           reason: `Learner confirmed generation: "${latestUserMessage.slice(0, 120)}"`,
+        });
+      }
+      else if (isRevision && input.onRequestDraftRevision) {
+        triggerResult = await input.onRequestDraftRevision({
+          instruction: latestUserMessage,
         });
       }
 

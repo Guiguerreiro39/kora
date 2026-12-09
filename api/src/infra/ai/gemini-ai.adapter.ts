@@ -43,7 +43,7 @@ import {
 } from "@/infra/ai/prompts/draft-path.prompts";
 import {
   buildIntakeOpenerPrompt,
-  buildIntakePrompt,
+  buildIntakeReviewPrompt,
   buildIntakeScopingPrompt,
 } from "@/infra/ai/prompts/intake.prompts";
 import { buildQuizPrompt } from "@/infra/ai/prompts/quiz.prompts";
@@ -56,6 +56,10 @@ export interface GeminiAiAdapterConfig {
 
 const TriggerDraftGenerationInputSchema = z.object({
   reason: z.string().trim().min(1).max(300).optional(),
+});
+
+const RequestDraftRevisionInputSchema = z.object({
+  instruction: z.string().trim().min(1).max(1000),
 });
 
 // Flat schema without .superRefine() so AI SDK v7 JSON Schema conversion succeeds on Gemini.
@@ -177,7 +181,7 @@ export function createGeminiAiAdapter(config: GeminiAiAdapterConfig): AiPort {
               brief: input.brief,
               messages: input.messages,
             })
-          : buildIntakePrompt({
+          : buildIntakeReviewPrompt({
               topic: input.topic,
               brief: input.brief,
               messages: input.messages,
@@ -217,6 +221,23 @@ export function createGeminiAiAdapter(config: GeminiAiAdapterConfig): AiPort {
               };
             }
             return input.onTriggerDraftGeneration(args);
+          },
+        });
+      }
+      else if (input.phase === "review") {
+        tools.request_draft_revision = tool({
+          description:
+            "Start asynchronous Draft Path revision ONLY when the Learner explicitly asks to change, add, drop, reorder, shorten, or refocus Chapters, Steps, or Resources. NEVER call for curiosity questions.",
+          inputSchema: RequestDraftRevisionInputSchema,
+          execute: async (args) => {
+            if (!input.onRequestDraftRevision) {
+              return {
+                ok: false,
+                code: "REVISION_UNAVAILABLE",
+                message: "Draft Path revision cannot be triggered from this turn.",
+              };
+            }
+            return input.onRequestDraftRevision(args);
           },
         });
       }

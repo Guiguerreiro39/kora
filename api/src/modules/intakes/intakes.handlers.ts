@@ -157,30 +157,7 @@ export function createIntakesHandlers({ intakeService, aiQuota }: IntakesHandler
           }
         }
 
-        let updatedIntake = await prepared.finalizeAssistantMessage(fullReply);
-
-        if (prepared.shouldRefineDraft) {
-          try {
-            updatedIntake = await prepared.enqueueDraftGeneration();
-          }
-          catch (err) {
-            if (err instanceof AppError && err.code === "INTAKE_NOT_ACTIVE") {
-              throw err;
-            }
-            const code = err instanceof AppError ? err.code : "DRAFT_GENERATION_FAILED";
-            const message = err instanceof AppError
-              ? err.message
-              : "Could not revise Draft Path. Try again or use Regenerate.";
-            await stream.writeSSE({
-              event: "error",
-              data: JSON.stringify({
-                code,
-                message,
-                ...(err instanceof AppError && err.details !== undefined ? { details: err.details } : {}),
-              }),
-            });
-          }
-        }
+        const updatedIntake = await prepared.finalizeAssistantMessage(fullReply);
 
         const latestAssistantMessage = updatedIntake.messages.at(-1) ?? null;
         await stream.writeSSE({
@@ -195,7 +172,6 @@ export function createIntakesHandlers({ intakeService, aiQuota }: IntakesHandler
         if (!producedChunk) {
           await prepared.releaseChatQuota();
         }
-        await prepared.releaseUnusedDraftQuota();
         const code = err instanceof AppError ? err.code : "STREAM_ERROR";
         const message = err instanceof AppError
           ? err.message

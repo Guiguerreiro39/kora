@@ -899,21 +899,12 @@ export function createIntakeService(deps: IntakeServiceDeps) {
     async prepareMessageStream(learnerId: string, intakeId: string, rawContent: string) {
       const content = rawContent.trim();
       const existing = await requireActiveAndIdleIntake(learnerId, intakeId);
-      const shouldRefineDraft = existing.draftPath !== null;
+      const isReviewPhase = existing.draftPath !== null;
 
-      // Atomically reserve quotas BEFORE streaming starts so callers get a clean 429 JSON error
-      // and concurrent callers cannot bypass limits.
+      // Atomically reserve intake_chat quota BEFORE streaming starts so callers get a clean 429 JSON error
+      // and concurrent callers cannot bypass limits. Stage 3 draft_path quota is reserved only when
+      // request_draft_revision executes via enqueueBackgroundGeneration.
       const chatReservation = await deps.aiQuota.reserveSlot(learnerId, "intake_chat");
-      let draftReservation: AiQuotaReservation | undefined;
-      if (shouldRefineDraft) {
-        try {
-          draftReservation = await deps.aiQuota.reserveSlot(learnerId, "draft_path");
-        }
-        catch (err) {
-          await deps.aiQuota.releaseSlot(chatReservation.eventId).catch(() => {});
-          throw err;
-        }
-      }
 
       let resolvedTopic = existing.topic;
       let userMessage: IntakeMessageRecord;
@@ -926,9 +917,6 @@ export function createIntakeService(deps: IntakeServiceDeps) {
       }
       catch (err) {
         await deps.aiQuota.releaseSlot(chatReservation.eventId).catch(() => {});
-        if (draftReservation) {
-          await deps.aiQuota.releaseSlot(draftReservation.eventId).catch(() => {});
-        }
         throw err;
       }
 
@@ -937,7 +925,6 @@ export function createIntakeService(deps: IntakeServiceDeps) {
         { role: "user" as const, content: userMessage.content },
       ];
 
-      let draftReservationConsumed = false;
       let generationTriggered = false;
       let latestBrief = existing.brief ?? createSeededIntakeBrief();
 
@@ -953,30 +940,36 @@ export function createIntakeService(deps: IntakeServiceDeps) {
         return latestBrief;
       };
 
-      const onTriggerDraftGeneration = shouldRefineDraft
+      const enqueueFromTool = async (instruction?: string): Promise<TriggerGenerationToolResult> => {
+        try {
+          const started = await enqueueBackgroundGeneration(learnerId, intakeId, { instruction });
+          generationTriggered = true;
+          return {
+            ok: true,
+            generationStatus: started.generationStatus === "generating" ? "generating" : "generating",
+          };
+        }
+        catch (err) {
+          if (err instanceof RateLimitError) {
+            return { ok: false, code: err.code, message: err.message };
+          }
+          if (
+            err instanceof ConflictError
+            && (err.code === "MAX_CONCURRENT_GENERATIONS" || err.code === "GENERATION_IN_PROGRESS")
+          ) {
+            return { ok: false, code: err.code, message: err.message };
+          }
+          throw err;
+        }
+      };
+
+      const onTriggerDraftGeneration = isReviewPhase
         ? undefined
-        : async (): Promise<TriggerGenerationToolResult> => {
-          try {
-            const started = await enqueueBackgroundGeneration(learnerId, intakeId);
-            generationTriggered = true;
-            return {
-              ok: true,
-              generationStatus: started.generationStatus === "generating" ? "generating" : "generating",
-            };
-          }
-          catch (err) {
-            if (err instanceof RateLimitError) {
-              return { ok: false, code: err.code, message: err.message };
-            }
-            if (
-              err instanceof ConflictError
-              && (err.code === "MAX_CONCURRENT_GENERATIONS" || err.code === "GENERATION_IN_PROGRESS")
-            ) {
-              return { ok: false, code: err.code, message: err.message };
-            }
-            throw err;
-          }
-        };
+        : () => enqueueFromTool();
+
+      const onRequestDraftRevision = isReviewPhase
+        ? (args: { instruction: string }) => enqueueFromTool(args.instruction.trim() || content)
+        : undefined;
 
       return {
         intakeId,
@@ -984,42 +977,32 @@ export function createIntakeService(deps: IntakeServiceDeps) {
         topic: resolvedTopic,
         existingDraft: existing.draftPath,
         conversation,
-        shouldRefineDraft,
         streamEvents: (signal?: AbortSignal) => deps.ai.streamIntakeReply({
-          phase: shouldRefineDraft ? "review" : "scoping",
+          phase: isReviewPhase ? "review" : "scoping",
           topic: resolvedTopic,
           brief: latestBrief,
           messages: conversation,
           existingDraft: existing.draftPath,
           onUpdateBrief,
           onTriggerDraftGeneration,
+          onRequestDraftRevision,
           signal,
         }),
         releaseChatQuota: async () => {
           await deps.aiQuota.releaseSlot(chatReservation.eventId).catch(() => {});
         },
-        releaseUnusedDraftQuota: async () => {
-          if (draftReservation && !draftReservationConsumed) {
-            draftReservationConsumed = true;
-            await deps.aiQuota.releaseSlot(draftReservation.eventId).catch(() => {});
-          }
-        },
         finalizeAssistantMessage: async (assistantContent: string): Promise<IntakeView> => {
-          const text = assistantContent.trim() || (
-            generationTriggered
-              ? "I have started generating your Draft Path now."
-              : "Ready to generate your Draft Path whenever you are."
-          );
+          const fallbackText = isReviewPhase
+            ? (generationTriggered
+                ? "I have started updating your Draft Path now."
+                : "Your Draft Path is ready to review. Ask any questions or let me know what you would like to change.")
+            : (generationTriggered
+                ? "I have started generating your Draft Path now."
+                : "Ready to generate your Draft Path whenever you are.");
+          const text = assistantContent.trim() || fallbackText;
           await deps.intakeRepository.appendMessage(intakeId, "assistant", text);
           const refreshed = await requireOwnedIntake(learnerId, intakeId);
           return serializeIntake(refreshed);
-        },
-        enqueueDraftGeneration: async (): Promise<IntakeView> => {
-          draftReservationConsumed = true;
-          return enqueueBackgroundGeneration(learnerId, intakeId, {
-            existingReservation: draftReservation,
-            instruction: shouldRefineDraft ? content : undefined,
-          });
         },
       };
     },

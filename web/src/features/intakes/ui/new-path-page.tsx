@@ -585,25 +585,17 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
     });
   }
 
-  async function handleQuickRevision(prompt: string) {
-    if (intake?.status !== "in_progress" || !draftPath || isBusy) {
-      return;
-    }
-    await streamLearnerMessage(intake.id, prompt, {
-      baseMessageCount: messages.length,
-      restoreReplyOnFailure: true,
-    });
-  }
-
-  async function handleGenerateNow() {
-    if (intake?.status !== "in_progress" || isBusy) {
-      return;
-    }
-    const targetIntakeId = intake.id;
+  async function requestDraftGeneration(
+    targetIntakeId: string,
+    instruction?: string,
+    fallbackMessage = "Could not generate a Draft Path. Please try again.",
+  ) {
     setErrorMessage(null);
 
     try {
-      const accepted = await generateDraft.mutateAsync({ intakeId: targetIntakeId });
+      const accepted = await generateDraft.mutateAsync(
+        instruction ? { intakeId: targetIntakeId, instruction } : { intakeId: targetIntakeId },
+      );
       if (activeIntakeIdRef.current !== targetIntakeId) {
         return;
       }
@@ -616,10 +608,30 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
       if (activeIntakeIdRef.current !== targetIntakeId) {
         return;
       }
-      setErrorMessage(
-        formatErrorMessage(err, "Could not generate a Draft Path. Please try again."),
-      );
+      setErrorMessage(formatErrorMessage(err, fallbackMessage));
     }
+  }
+
+  async function handleQuickRevision(prompt: string) {
+    if (intake?.status !== "in_progress" || !draftPath || isBusy) {
+      return;
+    }
+    await requestDraftGeneration(
+      intake.id,
+      prompt,
+      "Could not revise the Draft Path. Please try again.",
+    );
+  }
+
+  async function handleGenerateNow() {
+    if (intake?.status !== "in_progress" || isBusy) {
+      return;
+    }
+    await requestDraftGeneration(
+      intake.id,
+      undefined,
+      "Could not generate a Draft Path. Please try again.",
+    );
   }
 
   async function handleStartPath() {
@@ -997,8 +1009,7 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
   const isReadyToGenerate = Boolean(intake.brief?.readyToGenerate);
   const canPromoteGenerate = isReadyToGenerate && !isReadOnly && !isBusy;
   const isGeneratingInitialDraft = !draftPath && (isServerGenerating || isGeneratingCurrentIntake);
-  const isUpdatingDraft =
-    isServerGenerating || isGeneratingCurrentIntake || (isStreaming && draftPath !== null);
+  const isUpdatingDraft = isServerGenerating || isGeneratingCurrentIntake;
 
   // Stage 2 -> 3 transition: Dedicated animated Draft Path generating screen
   if (isGeneratingInitialDraft) {
@@ -1451,7 +1462,7 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
               <DialogDescription>
                 {isReadOnly
                   ? "Read-only transcript of your Intake conversation."
-                  : "Ask Kora to add, drop, or reshape Chapters and Steps. Changes update your Draft Path automatically."}
+                  : "Ask questions about Chapters, Steps, or Resources, or ask Kora to revise your Draft Path."}
               </DialogDescription>
             </DialogHeader>
 
@@ -1526,7 +1537,7 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
                   isSending={isStreaming}
                   onChange={setReplyInput}
                   onSubmit={handleSendReply}
-                  placeholder="Ask to revise the Draft Path—e.g. “Drop Chapter 1” or “Add a hands-on project”…"
+                  placeholder="Ask a question or request a revision—e.g. “Why Chapter 2?” or “Add a hands-on project”…"
                   value={replyInput}
                 />
               </div>
