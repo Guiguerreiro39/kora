@@ -20,6 +20,7 @@ import { createIntakesModule } from "@/modules/intakes/intakes.index";
 import { createNotesModule } from "@/modules/notes/notes.index";
 import { createPathsModule } from "@/modules/paths/paths.index";
 import { createQuizzesModule } from "@/modules/quizzes/quizzes.index";
+import { createStepLearningModule } from "@/modules/step-learning/step-learning.index";
 import { createSummariesModule } from "@/modules/summaries/summaries.index";
 import { createSystemModule } from "@/modules/system/system.index";
 
@@ -29,7 +30,10 @@ const AI_GENERATE_TIMEOUT_MS = 120_000;
 
 const STREAMING_PATH_PATTERNS = [
   /^\/api\/v1\/intakes\/[^/]+\/messages$/,
+  /^\/api\/v1\/intakes\/[^/]+\/opener$/,
   /^\/api\/v1\/chapters\/[^/]+\/summary$/,
+  /^\/api\/v1\/paths\/[^/]+\/steps\/[^/]+\/study-guide$/,
+  /^\/api\/v1\/paths\/[^/]+\/steps\/[^/]+\/tutor\/messages$/,
 ];
 const EXTENDED_TIMEOUT_PATH_PATTERNS = [
   /^\/api\/v1\/intakes\/[^/]+\/generate$/,
@@ -125,7 +129,8 @@ export function createApp(deps: PlatformDeps) {
     .route("/", createNotesModule(deps))
     .route("/", createSummariesModule(deps))
     .route("/", createIntakesModule(deps))
-    .route("/", createQuizzesModule(deps));
+    .route("/", createQuizzesModule(deps))
+    .route("/", createStepLearningModule(deps));
 
   return withDocsAndAuth
     .route("/", createSystemModule(deps))

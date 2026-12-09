@@ -99,6 +99,7 @@ interface StepContext {
   chapterTitle: string;
   stepTitle: string;
   studyBriefMarkdown: string;
+  studyGuideMarkdown: string | null;
   locked: boolean;
   completionMode: StepCompletionMode;
 }
@@ -144,6 +145,7 @@ export function createQuizzesService(deps: QuizzesServiceDeps): QuizzesService {
         chapterTitle: chapter.title,
         stepTitle: step.title,
         studyBriefMarkdown: step.studyBriefMarkdown,
+        studyGuideMarkdown: step.studyGuideMarkdown ?? null,
         locked: stepView?.lockState === "locked",
         completionMode: step.completionMode,
       },
@@ -176,6 +178,7 @@ export function createQuizzesService(deps: QuizzesServiceDeps): QuizzesService {
         chapterTitle: context.chapterTitle,
         stepTitle: context.stepTitle,
         studyBriefMarkdown: context.studyBriefMarkdown,
+        studyGuideMarkdown: context.studyGuideMarkdown,
         version,
       });
     }

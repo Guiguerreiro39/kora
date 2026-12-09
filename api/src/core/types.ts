@@ -14,6 +14,7 @@ import type { IntakeRepository } from "@/modules/intakes/intakes.repository";
 import type { NoteRepository } from "@/modules/notes/notes.repository";
 import type { PathRepository } from "@/modules/paths/paths.repository";
 import type { QuizRepository } from "@/modules/quizzes/quizzes.repository";
+import type { StepLearningRepository } from "@/modules/step-learning/step-learning.repository";
 import type { ChapterSummaryRepository } from "@/modules/summaries/summaries.repository";
 
 export interface PlatformDeps {
@@ -26,6 +27,7 @@ export interface PlatformDeps {
   chapterSummaryRepository: ChapterSummaryRepository;
   intakeRepository: IntakeRepository;
   quizRepository: QuizRepository;
+  stepLearningRepository: StepLearningRepository;
   aiQuotaRepository: AiQuotaRepository;
   ai: AiPort;
   urlReachability: UrlReachabilityPort;

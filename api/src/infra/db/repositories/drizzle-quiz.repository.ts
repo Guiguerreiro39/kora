@@ -131,6 +131,41 @@ export function createDrizzleQuizRepository(db: AppDatabase): QuizRepository {
       return Number(rows[0]?.total ?? 0);
     },
 
+    async getQuizStatusSummaryForStep(learnerId: string, stepId: string) {
+      const attempts = await db
+        .select({
+          scorePercent: quizAttemptTable.scorePercent,
+          passed: quizAttemptTable.passed,
+        })
+        .from(quizAttemptTable)
+        .where(and(eq(quizAttemptTable.learnerId, learnerId), eq(quizAttemptTable.stepId, stepId)));
+
+      if (attempts.length === 0) {
+        return {
+          attemptCount: 0,
+          passed: false,
+          bestScorePercent: null,
+        };
+      }
+
+      let passed = false;
+      let bestScorePercent = attempts[0]!.scorePercent;
+      for (const attempt of attempts) {
+        if (attempt.passed) {
+          passed = true;
+        }
+        if (attempt.scorePercent > bestScorePercent) {
+          bestScorePercent = attempt.scorePercent;
+        }
+      }
+
+      return {
+        attemptCount: attempts.length,
+        passed,
+        bestScorePercent,
+      };
+    },
+
     async recordAttemptAndOptionalCompletion(
       input: RecordQuizAttemptInput,
     ): Promise<RecordQuizAttemptOutput> {

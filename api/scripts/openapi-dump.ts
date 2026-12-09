@@ -3,6 +3,7 @@ import type { IntakeRepository } from "../src/modules/intakes/intakes.repository
 import type { NoteRepository } from "../src/modules/notes/notes.repository";
 import type { PathRepository } from "../src/modules/paths/paths.repository";
 import type { QuizRepository } from "../src/modules/quizzes/quizzes.repository";
+import type { StepLearningRepository } from "../src/modules/step-learning/step-learning.repository";
 import type { ChapterSummaryRepository } from "../src/modules/summaries/summaries.repository";
 
 import { createApp } from "../src/app";
@@ -76,9 +77,17 @@ const stubQuizRepository: QuizRepository = {
   },
   findLatestAttemptForQuiz: async () => null,
   countAttemptsForStep: async () => 0,
+  getQuizStatusSummaryForStep: async () => ({ attemptCount: 0, passed: false, bestScorePercent: null }),
   recordAttemptAndOptionalCompletion: async () => {
     throw new Error("Not implemented");
   },
+};
+
+const stubStepLearningRepository: StepLearningRepository = {
+  saveStudyGuideForLearner: async () => null,
+  listTutorMessages: async () => [],
+  appendTutorMessages: async () => [],
+  deleteTutorMessages: async () => 0,
 };
 
 const stubAiQuotaRepository: AiQuotaRepository = {
@@ -112,6 +121,7 @@ const app = createApp({
   chapterSummaryRepository: stubChapterSummaryRepository,
   intakeRepository: stubIntakeRepository,
   quizRepository: stubQuizRepository,
+  stepLearningRepository: stubStepLearningRepository,
   aiQuotaRepository: stubAiQuotaRepository,
   ai: createFakeAiAdapter(),
   urlReachability: createFakeUrlReachabilityAdapter(),

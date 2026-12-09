@@ -12,6 +12,8 @@ import type {
   RetrievedResourceSource,
   StreamChapterSummaryInput,
   StreamIntakeReplyInput,
+  StreamStepTutorReplyInput,
+  StreamStudyGuideInput,
   TriggerGenerationToolResult,
 } from "@/core/ports/ai.port";
 import { createSeededIntakeBrief, mergeIntakeBrief } from "@/core/ports/ai.port";
@@ -22,6 +24,8 @@ export interface FakeAiAdapterOptions {
   generateDraftPath?: (input: GenerateDraftPathInput) => Promise<RawDraftPath>;
   generateQuiz?: (input: GenerateQuizInput) => Promise<GeneratedQuizQuestion[]>;
   streamChapterSummary?: (input: StreamChapterSummaryInput) => AsyncIterable<string>;
+  streamStudyGuide?: (input: StreamStudyGuideInput) => AsyncIterable<string>;
+  streamStepTutorReply?: (input: StreamStepTutorReplyInput) => AsyncIterable<string>;
 }
 
 function splitIntoChunks(text: string): string[] {
@@ -886,6 +890,134 @@ function buildDefaultChapterSummary(input: StreamChapterSummaryInput): string {
   return sections.join("\n\n");
 }
 
+function buildDefaultStudyGuide(input: StreamStudyGuideInput): string {
+  const stepLabel = input.stepTitle.trim() || "this Step";
+  const chapterLabel = input.chapterTitle.trim() || "this Chapter";
+  const briefLine = input.studyBriefMarkdown.trim()
+    || `Build clear, practical mastery of ${stepLabel}.`;
+
+  const calibrationParts: string[] = [];
+  if (input.intakeBrief?.experience) {
+    calibrationParts.push(`calibrated for a ${input.intakeBrief.experience} baseline`);
+  }
+  if (input.intakeBrief?.goal) {
+    calibrationParts.push(`toward your goal (${input.intakeBrief.goal})`);
+  }
+  if (input.intakeBrief?.focus) {
+    calibrationParts.push(`with a ${input.intakeBrief.focus} emphasis`);
+  }
+  const calibrationText = calibrationParts.length > 0
+    ? `This guide is ${calibrationParts.join(", ")}.`
+    : `This guide pairs ${chapterLabel} context with concrete invariants so you can study directly inside Kora.`;
+
+  const resourceNote = input.resources.length > 0
+    ? `Optional deep-dive References attached to this Step: ${input.resources.map(r => `[${r.title}](${r.url})`).join(", ")}.`
+    : "No external Resources are required—everything needed to master this Step is covered below.";
+
+  if (input.completionMode === "manual") {
+    return [
+      `## Deliverable & Approach`,
+      `${briefLine} ${calibrationText}`,
+      `1. Review the core invariants for **${stepLabel}** before changing anything.`,
+      `2. Build a minimal, isolated reproduction or working skeleton first.`,
+      `3. Validate edge cases against the checklist below before marking this Step complete.`,
+      `## Key Concepts & Pitfalls`,
+      `- **Scope boundary**: Keep your deliverable focused on **${stepLabel}** inside **${chapterLabel}** without over-engineering adjacent subsystems.`,
+      `- **Common trap**: Verifying only the happy path hides initialization, ordering, and error-handling bugs.`,
+      `- ${resourceNote}`,
+      `## Verification Checklist`,
+      `- [ ] Core behavior for **${stepLabel}** runs cleanly from a fresh state`,
+      `- [ ] Edge cases and failure paths produce explicit, predictable output`,
+      `- [ ] Key trade-offs and observations are captured in your Step **Notes**`,
+      `## Stuck? Next Moves`,
+      `- Shrink the failing scenario to the smallest reproducible input and inspect the state at each boundary.`,
+      `- Ask the **Tutor** on the right rail to critique your approach or walk through a failing step.`,
+      `Finished the deliverable? Mark this Step complete.`,
+    ].join("\n\n");
+  }
+
+  return [
+    `## How to approach this Step`,
+    `${briefLine} ${calibrationText}`,
+    `Read through the mental model first, trace the worked example line by line, and test your recall with the self-check prompts before opening the **Quiz**. ${resourceNote}`,
+    `## Core Concepts & Mental Models`,
+    `**${stepLabel}** establishes a core invariant inside **${chapterLabel}**: separate structural assumptions from runtime inputs, and verify state transitions explicitly rather than relying on implicit defaults.`,
+    [
+      `| Concept | What it guarantees | Failure when ignored |`,
+      `| :--- | :--- | :--- |`,
+      `| Explicit invariants | Predictable state transitions | Silent edge-case drift |`,
+      `| Boundary checks | Early failure isolation | Cascading downstream errors |`,
+    ].join("\n"),
+    `## Worked Example / Walkthrough`,
+    `Consider validating inputs before applying a state change in **${stepLabel}**:`,
+    "```text\n1. Inspect incoming input and current state boundary\n2. Reject invalid transitions before mutating durable state\n3. Verify post-condition invariant holds across retries\n```",
+    `Tracing each step explicitly reveals why boundary checks belong at the entry point rather than scattered across callers.`,
+    `## Common Pitfalls`,
+    `- **Skipping assumptions**: Assuming default settings enforce safety or consistency without checking them.`,
+    `- **Confusing symptoms with root causes**: Tweaking multiple parameters at once instead of isolating the violated invariant.`,
+    `## Quick Self-Check`,
+    `1. In your own words, what invariant does **${stepLabel}** protect inside **${chapterLabel}**?`,
+    `2. What happens if a boundary check is skipped or moved after a state mutation?`,
+    `3. Which failure mode from the pitfall list is easiest to overlook in real code?`,
+    `Ready to test yourself? Take the Quiz.`,
+  ].join("\n\n");
+}
+
+function isPastedQuizMcq(message: string): boolean {
+  const hasOptionLabels = /\bA[).]\s+\S/.test(message) && /\bB[).]\s+\S/.test(message);
+  const asksWhichOption = /\b(?:which\s+(?:option|answer|choice|letter)|pick\s+[a-d]|is\s+it\s+[a-d]\s+or\s+[a-d]|give\s+me\s+the\s+answer)\b/i.test(message);
+  return hasOptionLabels || asksWhichOption;
+}
+
+function buildDefaultStepTutorReply(input: StreamStepTutorReplyInput): string {
+  const stepLabel = input.stepTitle.trim() || "this Step";
+  const latestUser = [...input.messages].reverse().find(m => m.role === "user")?.content.trim() ?? "";
+  const noteSnippet = input.noteMarkdown?.trim()
+    ? input.noteMarkdown.trim().slice(0, 120)
+    : null;
+  const hasGuide = Boolean(input.studyGuideMarkdown && input.studyGuideMarkdown.trim().length > 0);
+
+  if (isPastedQuizMcq(latestUser)) {
+    const guideHint = hasGuide
+      ? "Review the Core Concepts & Mental Models section in your Study Guide and compare what each assumption guarantees."
+      : "Re-read the Study Brief and check which option separates core invariants from shortcuts.";
+    return [
+      `I can't pick or confirm an A/B/C/D Quiz option for **${stepLabel}**—let's work through the underlying concept instead.`,
+      guideHint,
+      noteSnippet ? `You already noted "${noteSnippet}"—how does that invariant rule out the distractors?` : `Which assumption in that question would break under edge cases?`,
+    ].join("\n\n");
+  }
+
+  const lines: string[] = [
+    `For **${stepLabel}**: ${input.studyBriefMarkdown.trim() || "focus on verifying the core invariant at each boundary."}`,
+  ];
+
+  if (hasGuide) {
+    lines.push("Grounded in your current **Study Guide**, trace the entry boundary first, verify the invariant, and check the edge case before moving on.");
+  }
+
+  if (noteSnippet) {
+    lines.push(`Looking at your **Note** ("${noteSnippet}"), that captures a useful anchor—want to test it against an edge case or failure mode?`);
+  }
+  else {
+    lines.push("What part feels sharpest right now, or which detail would you like to walk through together?");
+  }
+
+  return lines.join("\n\n");
+}
+
+function extractStudyGuideHeadingCue(studyGuideMarkdown: string | null | undefined): string | null {
+  const trimmed = studyGuideMarkdown?.trim();
+  if (!trimmed) {
+    return null;
+  }
+  const headingMatch = trimmed.match(/^##[ \t]+(\S[^\r\n]*)$/m);
+  if (headingMatch?.[1]) {
+    return headingMatch[1].trim().slice(0, 80);
+  }
+  return trimmed.split("\n")[0]?.trim().slice(0, 80) ?? null;
+}
+
 export function createFakeAiAdapter(options: FakeAiAdapterOptions = {}): AiPort {
   return {
     async* streamIntakeReply(input: StreamIntakeReplyInput): AsyncIterable<IntakeStreamEvent> {
@@ -962,10 +1094,17 @@ export function createFakeAiAdapter(options: FakeAiAdapterOptions = {}): AiPort 
       const stepLabel = input.stepTitle.trim() || "this Step";
       const chapterLabel = input.chapterTitle.trim() || "this Chapter";
       const pathLabel = input.pathTitle.trim() || "this Path";
+      const guideCue = extractStudyGuideHeadingCue(input.studyGuideMarkdown);
+      const guideContext = guideCue
+        ? ` [Study Guide: ${guideCue}]`
+        : "";
+      const guideExplanationNote = guideCue
+        ? ` (Grounded in the Study Guide section "${guideCue}".)`
+        : "";
 
       return [
         {
-          prompt: `Which principle best captures the core goal of "${stepLabel}" in ${chapterLabel}?${setTag}`,
+          prompt: `Which principle best captures the core goal of "${stepLabel}" in ${chapterLabel}?${guideContext}${setTag}`,
           selectionMode: "single",
           options: [
             "Understanding core mechanics and verifying assumptions systematically",
@@ -974,7 +1113,7 @@ export function createFakeAiAdapter(options: FakeAiAdapterOptions = {}): AiPort 
             "Ignoring failure modes until production",
           ],
           correctIndices: [0],
-          explanation: `Building accurate mental models for "${stepLabel}" lets you reason about edge cases instead of guessing.`,
+          explanation: `Building accurate mental models for "${stepLabel}" lets you reason about edge cases instead of guessing.${guideExplanationNote}`,
         },
         {
           prompt: `Select all practices that strengthen mastery while applying "${stepLabel}" across ${pathLabel}.${setTag}`,
@@ -986,7 +1125,7 @@ export function createFakeAiAdapter(options: FakeAiAdapterOptions = {}): AiPort 
             "Avoiding verification once the happy path works",
           ],
           correctIndices: [0, 2],
-          explanation: "Verifying boundary conditions and capturing trade-offs turn passive reading into durable recall.",
+          explanation: `Verifying boundary conditions and capturing trade-offs turn passive reading into durable recall.${guideExplanationNote}`,
         },
         {
           prompt: `When troubleshooting an unexpected result in "${stepLabel}", what is the most reliable first move?${setTag}`,
@@ -1034,6 +1173,28 @@ export function createFakeAiAdapter(options: FakeAiAdapterOptions = {}): AiPort 
       }
       const markdown = buildDefaultChapterSummary(input);
       for (const chunk of splitIntoChunks(markdown)) {
+        yield chunk;
+      }
+    },
+
+    async* streamStudyGuide(input: StreamStudyGuideInput): AsyncIterable<string> {
+      if (options.streamStudyGuide) {
+        yield* options.streamStudyGuide(input);
+        return;
+      }
+      const markdown = buildDefaultStudyGuide(input);
+      for (const chunk of splitIntoChunks(markdown)) {
+        yield chunk;
+      }
+    },
+
+    async* streamStepTutorReply(input: StreamStepTutorReplyInput): AsyncIterable<string> {
+      if (options.streamStepTutorReply) {
+        yield* options.streamStepTutorReply(input);
+        return;
+      }
+      const reply = buildDefaultStepTutorReply(input);
+      for (const chunk of splitIntoChunks(reply)) {
         yield chunk;
       }
     },

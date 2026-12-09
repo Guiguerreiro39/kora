@@ -1,4 +1,4 @@
-import type { GeneratedQuizQuestion } from "@/core/ports/ai.port";
+import type { GeneratedQuizQuestion, StepTutorQuizStatus } from "@/core/ports/ai.port";
 
 export interface StepQuizRecord {
   id: string;
@@ -53,6 +53,8 @@ export interface QuizRepository {
   createQuiz: (input: CreateStepQuizInput) => Promise<StepQuizRecord>;
   findLatestAttemptForQuiz: (learnerId: string, quizId: string) => Promise<QuizAttemptRecord | null>;
   countAttemptsForStep: (learnerId: string, stepId: string) => Promise<number>;
+  /** Queries quiz_attempt summary ONLY (never reads step_quiz questions/options/answers). */
+  getQuizStatusSummaryForStep: (learnerId: string, stepId: string) => Promise<StepTutorQuizStatus>;
   recordAttemptAndOptionalCompletion: (
     input: RecordQuizAttemptInput,
   ) => Promise<RecordQuizAttemptOutput>;
