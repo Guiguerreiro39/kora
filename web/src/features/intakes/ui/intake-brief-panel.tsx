@@ -31,6 +31,7 @@ function hasPopulatedBrief(brief: IntakeBriefData | null | undefined): brief is 
     brief.experience ||
       brief.pace ||
       brief.focus ||
+      brief.structurePreference ||
       brief.goal ||
       brief.currentBaseline ||
       brief.inScope.length > 0 ||
@@ -124,6 +125,13 @@ export function IntakeBriefPanel({ brief, emptyLabel, className }: IntakeBriefPa
     );
   }
 
+  const structureLabel =
+    brief.structurePreference === "branching"
+      ? "Branching"
+      : brief.structurePreference === "linear"
+        ? "Linear"
+        : null;
+
   return (
     <section aria-label="Intake Brief" className={className}>
       <div className="border-rule flex items-baseline justify-between gap-2 border-b pb-2">
@@ -139,6 +147,7 @@ export function IntakeBriefPanel({ brief, emptyLabel, className }: IntakeBriefPa
         <BriefScalarRow label="Experience" value={brief.experience} />
         <BriefScalarRow label="Weekly pace" mono={isNumericPace(brief.pace)} value={brief.pace} />
         <BriefScalarRow label="Learning focus" value={brief.focus} />
+        <BriefScalarRow label="Structure" value={structureLabel} />
         <BriefProseBlock label="Goal" value={brief.goal} />
         <BriefProseBlock label="Baseline" value={brief.currentBaseline} />
         <BriefListBlock items={brief.inScope} label="In scope" />

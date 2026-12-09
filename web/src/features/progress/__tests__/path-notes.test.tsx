@@ -57,7 +57,7 @@ describe("Path Notes tab", () => {
     expect(screen.getByText(/3 Notes in Application Security/)).toBeInTheDocument();
 
     const chapterHeadings = screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent);
-    expect(chapterHeadings).toEqual(["Chapter 1: Learn the attacks", "Chapter 2: Prove it"]);
+    expect(chapterHeadings).toEqual(["Learn the attacks", "Prove it"]);
 
     const stepLinks = screen
       .getAllByRole("link", { name: /Step \d/ })

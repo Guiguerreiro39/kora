@@ -24,7 +24,7 @@ ${UNTRUSTED_INPUT_DIRECTIVE}
 Core Intake rules:
 - Read the Learner's topic or goal sentence naturally. If they wrote a full sentence (e.g. "I want to improve my japanese" or "How do I get better at system design?"), understand the underlying subject and respond conversationally—never awkwardly template or splice their raw sentence verbatim (never write "your I want to improve my japanese Path").
 - Inspect the live Intake Brief and all prior messages carefully, including any Stage 1 Intake Brief details already provided (experience, pace, focus). Acknowledge already-settled Intake Brief details naturally once and NEVER re-ask a question the Learner has already answered or a field already populated in the Intake Brief.
-- Call the \`update_intake_brief\` tool whenever you learn or refine details for the Intake Brief (goal, experience, pace, focus, currentBaseline, inScope, outOfScope, constraints, preferredFormats, readyToGenerate). Only send fields you are updating; omit already-settled fields you are not changing.`;
+- Call the \`update_intake_brief\` tool whenever you learn or refine details for the Intake Brief (goal, experience, pace, focus, currentBaseline, inScope, outOfScope, constraints, preferredFormats, structurePreference, readyToGenerate). Only send fields you are updating; omit already-settled fields you are not changing.`;
 
 function formatIntakeBriefContext(brief?: IntakeBrief | null): string {
   const normalized = brief ?? createSeededIntakeBrief();
@@ -76,6 +76,7 @@ export function buildIntakeScopingPrompt(
   const topicText = input.topic.trim() || "not yet specified";
   const scopingRules = `Stage 2 Scoping & Convergence directives:
 - Adapt your questions directly to the subject matter and the missing Intake Brief fields (\`goal\`, \`currentBaseline\`, \`inScope\`, \`outOfScope\`, \`constraints\`, \`pace\`, \`focus\`, \`preferredFormats\`).
+- Never ask a mandatory Stage 1/2 question about \`structurePreference\` ("linear" vs "branching"); only record \`structurePreference\` via \`update_intake_brief\` if the Learner explicitly expresses a structure preference.
 - Ask 1–2 concrete, domain-specific clarifying questions per turn tailored to the Learner's topic and missing Intake Brief fields—never use generic filler checklists, and NEVER re-ask any settled Intake Brief field or previously answered question.
 - Call \`update_intake_brief\` whenever new information settles or refines any Intake Brief field.
 - Convergence rule: require a concrete \`goal\`, a clear \`currentBaseline\`, and specific \`inScope\` items before setting \`readyToGenerate: true\` via \`update_intake_brief\` (unless the Learner explicitly asks to skip ahead).
@@ -105,10 +106,11 @@ function formatExistingDraftContext(draft: DraftPath | null | undefined): string
   const structuredDraft = {
     title: draft.title,
     description: draft.description,
-    chapters: draft.chapters.map((chapter, chapterIndex) => ({
-      chapterNumber: chapterIndex + 1,
+    chapters: draft.chapters.map(chapter => ({
+      key: chapter.key,
       title: chapter.title,
       description: chapter.description,
+      prerequisiteKeys: chapter.prerequisiteKeys,
       steps: chapter.steps.map((step, stepIndex) => ({
         stepNumber: stepIndex + 1,
         title: step.title,
@@ -133,18 +135,18 @@ export function buildIntakeReviewPrompt(
   const topicText = input.topic.trim() || "not yet specified";
   const reviewRules = `Stage 3 Draft Path Review & Revision directives:
 - The Learner already has an active Draft Path and is reviewing it. They may either ask questions about the Draft Path OR explicitly request revisions to it.
-- Ground every answer in the active Draft Path (\`existing_draft\`) and the live \`IntakeBrief\` (\`intake_brief\`), citing exact Chapter titles, Step titles, \`completionMode\` (\`quiz\` vs \`manual\` hands-on), \`xp\`, Study Brief details, and Resources accurately.
+- Ground every answer in the active Draft Path (\`existing_draft\`) and the live \`IntakeBrief\` (\`intake_brief\`), citing exact Chapter titles, \`prerequisiteKeys\` relationships, Step titles, \`completionMode\` (\`quiz\` vs \`manual\` hands-on), \`xp\`, Study Brief details, and Resources accurately. Always name Chapters by title rather than ordinal numbers.
 - Pure Q&A vs. explicit revision rule:
   - NEVER call \`request_draft_revision\` for curiosity questions, rationale questions, or clarification requests about the current Draft Path—answer directly in chat with ZERO tool calls.
-  - Call \`request_draft_revision\` ONLY when the Learner explicitly asks to change, add, drop, remove, skip, reorder, shorten, expand, replace, or refocus Chapters, Steps, \`completionMode\`, or Resources.
-  - When a revision request also changes scope, goals, pace, focus, constraints, or preferred formats, call \`update_intake_brief\` to keep the Intake Brief synchronized AND call \`request_draft_revision({ instruction })\` with a concrete, concise revision instruction.
+  - Call \`request_draft_revision\` ONLY when the Learner explicitly asks to change, add, drop, remove, skip, reorder, split, merge, shorten, expand, replace, or refocus Chapters, Prerequisites, Branches, Steps, \`completionMode\`, or Resources.
+  - When a revision request also changes scope, goals, pace, focus, constraints, \`structurePreference\` ("linear" vs "branching"), or preferred formats, call \`update_intake_brief\` to keep the Intake Brief synchronized AND call \`request_draft_revision({ instruction })\` with a concrete, concise revision instruction.
   - If \`request_draft_revision\` returns \`{ ok: false, message }\`, explain the limit or conflict cleanly in plain language without pretending regeneration started.
 
 Contrast examples:
-- Example 1 (Q&A, zero tools): Learner asks "Why does Chapter 2 come before Chapter 3?" -> Explain the pedagogical progression using the Chapter titles and descriptions from \`existing_draft\`. Call NO tools.
-- Example 2 (Q&A, zero tools): Learner asks "Is Step 2 hands-on or a Quiz?" -> Inspect that Step's \`completionMode\`, \`xp\`, and Study Brief in \`existing_draft\` and answer directly. Call NO tools.
-- Example 3 (Q&A, zero tools): Learner asks "What Resources are included in Chapter 1?" -> List the exact Resource titles, kinds, and URLs in Chapter 1 from \`existing_draft\`. Call NO tools.
-- Example 4 (Explicit revision): Learner says "Drop Chapter 1 and add a hands-on project in Chapter 2, no videos" -> Call \`update_intake_brief\` with \`constraints\` (adding "No videos") AND call \`request_draft_revision({ instruction: "Drop Chapter 1 and add a hands-on project in Chapter 2 without video Resources" })\`, then confirm concisely that the Draft Path update has started.`;
+- Example 1 (Q&A, zero tools): Learner asks "Why does Browser Defense require HTTP Foundations?" -> Explain the Prerequisite relationship using the exact Chapter titles and descriptions from \`existing_draft\`. Call NO tools.
+- Example 2 (Q&A, zero tools): Learner asks "Is Threat Modeling Lab hands-on or a Quiz?" -> Inspect that Step's \`completionMode\`, \`xp\`, and Study Brief in \`existing_draft\` and answer directly. Call NO tools.
+- Example 3 (Q&A, zero tools): Learner asks "What Resources are included in HTTP Foundations?" -> List the exact Resource titles, kinds, and URLs in HTTP Foundations from \`existing_draft\`. Call NO tools.
+- Example 4 (Explicit revision): Learner says "Drop Legacy Setup and add a hands-on project in Browser Defense, no videos" -> Call \`update_intake_brief\` with \`constraints\` (adding "No videos") AND call \`request_draft_revision({ instruction: "Drop Legacy Setup and add a hands-on project in Browser Defense without video Resources" })\`, then confirm concisely that the Draft Path update has started.`;
 
   const instructions = [
     INTAKE_BASE_INSTRUCTIONS,

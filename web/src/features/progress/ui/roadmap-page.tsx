@@ -2,7 +2,9 @@ import { useAuthSession } from "@/features/auth/api/session";
 import { LoadError } from "@/features/progress/ui/load-error";
 import { OverallProgress } from "@/features/progress/ui/overall-progress";
 import { PhaseSection } from "@/features/progress/ui/phase-section";
+import { SkillTreePathView } from "@/features/progress/ui/skill-tree-path-view";
 import { useGetApiV1PathsPathId } from "@/shared/api/generated/endpoints";
+import { hasBranchingTopology } from "@/shared/lib/skill-tree-layout";
 import {
   DEFAULT_SKELETON_DELAY_MS,
   SkeletonBar,
@@ -89,16 +91,36 @@ export function RoadmapPage({ pathId, openChapterIds, onToggleChapter }: Roadmap
 
   if (isError) {
     return (
-      <LoadError
-        onReload={() => {
-          void refetch();
-        }}
-      />
+      <div className="max-w-[var(--column)]">
+        <LoadError
+          onReload={() => {
+            void refetch();
+          }}
+        />
+      </div>
     );
   }
 
   if (isPending || !progress) {
-    return showSkeleton ? <RoadmapSkeleton /> : null;
+    return showSkeleton ? (
+      <div className="max-w-[var(--column)]">
+        <RoadmapSkeleton />
+      </div>
+    ) : null;
+  }
+
+  if (hasBranchingTopology(progress.chapters)) {
+    const requestedChapterId =
+      openChapterIds && openChapterIds.length > 0
+        ? (openChapterIds[openChapterIds.length - 1] ?? null)
+        : null;
+    return (
+      <SkillTreePathView
+        progress={progress}
+        requestedChapterId={requestedChapterId}
+        timeZone={timeZone}
+      />
+    );
   }
 
   const chapterWord = progress.chapters.length === 1 ? "Chapter" : "Chapters";
@@ -106,7 +128,7 @@ export function RoadmapPage({ pathId, openChapterIds, onToggleChapter }: Roadmap
   const lede = `${progress.chapters.length} ${chapterWord}, ${progress.totals.total} ${stepWord}.`;
 
   return (
-    <div className="content-reveal">
+    <div className="content-reveal max-w-[var(--column)]">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="text-ink text-xl font-semibold tracking-[-0.02em] text-balance md:text-2xl">

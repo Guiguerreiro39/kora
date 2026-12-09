@@ -21,11 +21,25 @@ function reasonFor(badge: BadgeView, chapters: readonly ChapterView[]): string {
     if (!chapter) {
       return badge.description;
     }
-    const nextChapter = chapter.number + 1;
-    const hasNext = chapters.some((entry) => entry.number === nextChapter);
     const stepWord = chapter.steps.length === 1 ? "Step" : "Steps";
-    const done = `All ${chapter.steps.length} ${stepWord} of Chapter ${chapter.number} are done.`;
-    return hasNext ? `${done} Chapter ${nextChapter} is next.` : done;
+    const done = `All ${chapter.steps.length} ${stepWord} of ${chapter.title} are done.`;
+    const completedSet = new Set(
+      chapters.filter((entry) => entry.done >= entry.total && entry.total > 0).map((e) => e.id),
+    );
+    const unlockedNext = chapters.filter(
+      (entry) =>
+        entry.id !== chapter.id &&
+        entry.done < entry.total &&
+        entry.prerequisiteChapterIds.includes(chapter.id) &&
+        entry.prerequisiteChapterIds.every((pid) => pid === chapter.id || completedSet.has(pid)),
+    );
+    if (unlockedNext.length === 1) {
+      return `${done} ${unlockedNext[0]!.title} is next.`;
+    }
+    if (unlockedNext.length >= 2) {
+      return `${done} ${unlockedNext.map((c) => c.title).join(" & ")} unlocked next.`;
+    }
+    return done;
   }
   if (rule.kind === "pathComplete") {
     return "Every Step in this Path is done.";

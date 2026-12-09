@@ -8,6 +8,8 @@
 export interface StepNavigationLink {
   id: string;
   number: number;
+  chapterId: string;
   chapterNumber: number;
+  chapterTitle: string;
   title: string;
 }

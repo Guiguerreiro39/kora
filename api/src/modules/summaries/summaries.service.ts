@@ -79,13 +79,7 @@ export function createChapterSummaryService(deps: ChapterSummaryServiceDeps) {
           const view = derivePathProgress(path, [path], completions, now());
           const targetChapter = view.chapters.find(chapter => chapter.id === chapterId);
           const reached = targetChapter
-            ? (
-                targetChapter.isCurrent
-                || targetChapter.done > 0
-                || targetChapter.steps.some(
-                  step => step.lockState === "unlocked" || step.completedAt !== null,
-                )
-              )
+            ? targetChapter.lockState === "unlocked" || targetChapter.done > 0
             : false;
 
           if (!reached) {

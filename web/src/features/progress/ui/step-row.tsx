@@ -18,6 +18,7 @@ export interface StepRowProps {
   step: StepView;
   state?: StepRowState;
   fromHome?: boolean;
+  chapterLocked?: boolean;
   timeZone?: string;
 }
 
@@ -36,6 +37,7 @@ export function StepRow({
   step,
   state = "todo",
   fromHome = false,
+  chapterLocked = false,
   timeZone = DEFAULT_TIME_ZONE,
 }: StepRowProps) {
   const { tick, untick, retry } = useCompletionActions(pathId);
@@ -208,6 +210,7 @@ export function StepRow({
               : step.completionMethod === "override"
                 ? ", Skipped quiz"
                 : ""}
+            {chapterLocked ? " · Saved" : ""}
           </span>
         ) : null}
         {isCurrent ? (

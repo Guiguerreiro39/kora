@@ -564,4 +564,138 @@ describe("chapter Summaries API", () => {
       await t.cleanup();
     }
   });
+
+  it("allows Chapter Summary generation on any unlocked Branch and preserves access on upstream-unticked Chapters with prior Completions", async () => {
+    const t = await createTestApp();
+    try {
+      const alice = await t.seedUser({ email: "alice-branch-summary@example.com" });
+      const path = await t.container.pathRepository.create({
+        learnerId: alice.user.id,
+        title: "Parallel Security",
+        description: "Branching Path",
+        chapters: [
+          {
+            key: "root",
+            orderIndex: 0,
+            title: "Core HTTP",
+            description: "",
+            prerequisiteKeys: [],
+            steps: [
+              {
+                orderIndex: 0,
+                title: "HTTP verbs",
+                studyBriefMarkdown: "Learn methods.",
+                xp: 50,
+                completionMode: "manual",
+                resources: [],
+              },
+            ],
+          },
+          {
+            key: "branch-a",
+            orderIndex: 1,
+            title: "Frontend XSS",
+            description: "",
+            prerequisiteKeys: ["root"],
+            steps: [
+              {
+                orderIndex: 0,
+                title: "DOM Escaping",
+                studyBriefMarkdown: "Escape sinks.",
+                xp: 50,
+                completionMode: "manual",
+                resources: [],
+              },
+              {
+                orderIndex: 1,
+                title: "CSP",
+                studyBriefMarkdown: "Lock scripts.",
+                xp: 50,
+                completionMode: "manual",
+                resources: [],
+              },
+            ],
+          },
+          {
+            key: "branch-b",
+            orderIndex: 2,
+            title: "Backend Auth",
+            description: "",
+            prerequisiteKeys: ["root"],
+            steps: [
+              {
+                orderIndex: 0,
+                title: "Session IDs",
+                studyBriefMarkdown: "Opaque tokens.",
+                xp: 50,
+                completionMode: "manual",
+                resources: [],
+              },
+            ],
+          },
+          {
+            key: "merge",
+            orderIndex: 3,
+            title: "Capstone Review",
+            description: "",
+            prerequisiteKeys: ["branch-a", "branch-b"],
+            steps: [
+              {
+                orderIndex: 0,
+                title: "Threat Model",
+                studyBriefMarkdown: "Audit flow.",
+                xp: 100,
+                completionMode: "manual",
+                resources: [],
+              },
+            ],
+          },
+        ],
+      });
+
+      const [rootCh, branchA, branchB, mergeCh] = path.chapters;
+      const rootStep = rootCh!.steps[0]!;
+      const branchAStep1 = branchA!.steps[0]!;
+
+      await t.app.request(`/api/v1/completions/${rootStep.id}`, {
+        method: "PUT",
+        headers: { ...alice.cookieHeaders, "content-type": "application/json" },
+        body: JSON.stringify({}),
+      });
+
+      // Branch B is unlocked (not isCurrent since Branch A comes first), so Summary generation succeeds!
+      const branchBRes = await t.app.request(`/api/v1/chapters/${branchB!.id}/summary`, {
+        method: "POST",
+        headers: alice.cookieHeaders,
+      });
+      expect(branchBRes.status).toBe(200);
+
+      // Merge Chapter is still locked & 0 completions -> 409
+      const mergeRes = await t.app.request(`/api/v1/chapters/${mergeCh!.id}/summary`, {
+        method: "POST",
+        headers: alice.cookieHeaders,
+      });
+      expect(mergeRes.status).toBe(409);
+
+      // Complete 1 step of Branch A, then untick rootStep -> Branch A is re-locked but has done=1, so Summary remains accessible!
+      await t.app.request(`/api/v1/completions/${branchAStep1.id}`, {
+        method: "PUT",
+        headers: { ...alice.cookieHeaders, "content-type": "application/json" },
+        body: JSON.stringify({}),
+      });
+      await t.app.request(`/api/v1/completions/${rootStep.id}`, {
+        method: "DELETE",
+        headers: alice.cookieHeaders,
+      });
+
+      const branchARes = await t.app.request(`/api/v1/chapters/${branchA!.id}/summary`, {
+        method: "POST",
+        headers: alice.cookieHeaders,
+      });
+      expect(branchARes.status).toBe(200);
+    }
+    finally {
+      await t.cleanup();
+    }
+  });
 });

@@ -4,6 +4,7 @@ export const PathStatusSchema = z.enum(["active", "archived"]).openapi("PathStat
 export const StepCompletionModeSchema = z.enum(["quiz", "manual"]).openapi("StepCompletionMode");
 export const CompletionMethodSchema = z.enum(["quiz", "manual", "override"]).openapi("CompletionMethod");
 export const StepLockStateSchema = z.enum(["unlocked", "locked"]).openapi("StepLockState");
+export const ChapterLockStateSchema = z.enum(["unlocked", "locked"]).openapi("ChapterLockState");
 
 export const ResourceViewSchema = z.object({
   id: z.string(),
@@ -29,10 +30,36 @@ export const StepViewSchema = z.object({
   completionMethod: CompletionMethodSchema.nullable(),
 }).openapi("StepView");
 
+export const ChapterReferenceSchema = z.object({
+  id: z.string(),
+  title: z.string(),
+}).openapi("ChapterReference");
+
+export const ChapterPrerequisiteSummarySchema = z.object({
+  id: z.string(),
+  title: z.string(),
+  completed: z.boolean(),
+}).openapi("ChapterPrerequisiteSummary");
+
+export const StepChapterTransitionKindSchema = z.enum([
+  "fork",
+  "waiting_on_prerequisites",
+  "other_branches_open",
+  "path_complete",
+]).openapi("StepChapterTransitionKind");
+
+export const StepChapterTransitionSchema = z.object({
+  kind: StepChapterTransitionKindSchema,
+  chapters: z.array(ChapterReferenceSchema),
+  targetChapters: z.array(ChapterReferenceSchema).optional(),
+}).openapi("StepChapterTransition");
+
 export const StepNavigationLinkSchema = z.object({
   id: z.string(),
   number: z.number().int(),
+  chapterId: z.string(),
   chapterNumber: z.number().int(),
+  chapterTitle: z.string(),
   title: z.string(),
 }).openapi("StepNavigationLink");
 
@@ -44,6 +71,9 @@ export const StepChapterSummarySchema = z.object({
   description: z.string(),
   done: z.number().int(),
   total: z.number().int(),
+  lockState: ChapterLockStateSchema,
+  prerequisiteChapterIds: z.array(z.string()),
+  prerequisites: z.array(ChapterPrerequisiteSummarySchema),
 }).openapi("StepChapterSummary");
 
 export const ChapterViewSchema = z.object({
@@ -56,6 +86,8 @@ export const ChapterViewSchema = z.object({
   done: z.number().int(),
   total: z.number().int(),
   isCurrent: z.boolean(),
+  lockState: ChapterLockStateSchema,
+  prerequisiteChapterIds: z.array(z.string()),
   summaryGeneratedAt: z.iso.datetime().nullable(),
   steps: z.array(StepViewSchema),
 }).openapi("ChapterView");
@@ -137,6 +169,7 @@ export const PathSummaryViewSchema = PathMetadataViewSchema.extend({
   xpTotal: z.number().int(),
   chapterCount: z.number().int(),
   currentStepTitle: z.string().nullable(),
+  openBranchCount: z.number().int(),
 }).openapi("PathSummaryView");
 
 export const PathListViewSchema = z.object({
@@ -151,6 +184,7 @@ export const PathProgressViewSchema = z.object({
   totals: PathTotalsSchema,
   learnerTotals: LearnerTotalsSchema,
   current: z.union([CurrentStepSchema, z.null()]),
+  activeFrontiers: z.array(CurrentStepSchema),
   streak: StreakViewSchema,
   badges: z.array(BadgeViewSchema),
 }).openapi("PathProgressView");
@@ -163,6 +197,7 @@ export const StepDetailViewSchema = z.object({
   studyGuideGeneratedAt: z.iso.datetime().nullable(),
   previousStep: z.union([StepNavigationLinkSchema, z.null()]),
   nextStep: z.union([StepNavigationLinkSchema, z.null()]),
+  chapterTransition: z.union([StepChapterTransitionSchema, z.null()]),
 }).openapi("StepDetailView");
 
 export const ListPathsQuerySchema = z.object({

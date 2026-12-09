@@ -6,6 +6,7 @@
  */
 import type { PathMetadataView } from './pathMetadataView.ts';
 import type { StepChapterSummary } from './stepChapterSummary.ts';
+import type { StepChapterTransition } from './stepChapterTransition.ts';
 import type { StepNavigationLink } from './stepNavigationLink.ts';
 import type { StepView } from './stepView.ts';
 
@@ -19,4 +20,5 @@ export interface StepDetailView {
   studyGuideGeneratedAt: string | null;
   previousStep: StepNavigationLink | null;
   nextStep: StepNavigationLink | null;
+  chapterTransition: StepChapterTransition | null;
 }

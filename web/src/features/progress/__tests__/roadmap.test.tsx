@@ -2,7 +2,11 @@ import { screen, waitFor, within } from "@testing-library/react";
 import { HttpResponse, http } from "msw";
 import { describe, expect, it, vi } from "vitest";
 import { installFakeProgressServer } from "@/test/fake-progress-server";
-import { completeProgressFixture, progressFixture } from "@/test/fixtures/progress.fixture";
+import {
+  branchingProgressFixture,
+  completeProgressFixture,
+  progressFixture,
+} from "@/test/fixtures/progress.fixture";
 import { server } from "@/test/msw-server";
 import { renderAppRoutes } from "@/test/render";
 
@@ -38,7 +42,7 @@ describe("Path outline view", () => {
     expect(ch1).not.toBeNull();
     expect(within(ch1 as HTMLElement).getByText("2/5")).toBeInTheDocument();
     expect(
-      within(ch1 as HTMLElement).getByRole("progressbar", { name: "Chapter 1 progress" }),
+      within(ch1 as HTMLElement).getByRole("progressbar", { name: "Learn the attacks progress" }),
     ).toHaveAttribute("aria-valuenow", "2");
 
     // Step 1 completed via sticky Quiz has non-untickable status indicator
@@ -232,5 +236,86 @@ describe("Path outline view", () => {
       await screen.findByRole("heading", { level: 1, name: "Application Security" }),
     ).toBeInTheDocument();
     expect(screen.queryByText("Loading Path plan")).not.toBeInTheDocument();
+  });
+
+  it("keeps linear Paths on the vertical accordion outline with no Skill Tree", async () => {
+    await renderPathOutline();
+
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Application Security" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Path skill tree" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("complementary", { name: "Chapter inspector" })).toBeNull();
+  });
+
+  it("renders Variant A Skill-Tree for branching Paths with inspector selection, dependency jumps, arrow navigation, mobile tiers, and upstream-untick preservation", async () => {
+    installFakeProgressServer([branchingProgressFixture]);
+    const view = await renderAppRoutes({
+      initialEntries: [`/paths/${branchingProgressFixture.path.id}/plan`],
+      user: learner,
+    });
+
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "AppSec Architecture" }),
+    ).toBeInTheDocument();
+
+    const tree = screen.getByRole("region", { name: "Path skill tree" });
+    const inspector = screen.getByRole("complementary", { name: "Chapter inspector" });
+
+    // Default selection focuses active frontier Chapter in single inspector
+    expect(
+      within(inspector).getByRole("heading", { level: 2, name: "Frontend XSS Defense" }),
+    ).toBeInTheDocument();
+
+    // Mobile collapsed tier headings appear cleanly alongside Choose any order indicator
+    expect(screen.getByRole("heading", { level: 2, name: "Foundation" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { level: 2, name: "Parallel Branches" }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 2, name: "Capstone" })).toBeInTheDocument();
+    expect(screen.getByText("Choose any order")).toBeInTheDocument();
+
+    // Selecting sibling parallel branch updates Inspector and Unlocks jump navigates to merge Capstone
+    const sqliNode = within(tree).getByRole("button", { name: /Backend API Hardening/i });
+    await view.user.click(sqliNode);
+    expect(
+      within(inspector).getByRole("heading", { level: 2, name: "Backend API Hardening" }),
+    ).toBeInTheDocument();
+
+    await view.user.click(
+      within(inspector).getByRole("button", { name: /Security Review Capstone/i }),
+    );
+    expect(
+      within(inspector).getByRole("heading", { level: 2, name: "Security Review Capstone" }),
+    ).toBeInTheDocument();
+    expect(within(inspector).getByText("Locked (0/2 Prerequisites complete)")).toBeInTheDocument();
+
+    // Roving keyboard navigation across layers & siblings
+    const xssNode = within(tree).getByRole("button", { name: /Frontend XSS Defense/i });
+    await view.user.click(xssNode);
+    xssNode.focus();
+    await view.user.keyboard("{ArrowRight}");
+    expect(sqliNode).toHaveFocus();
+    await view.user.keyboard("{ArrowDown}");
+    const capstoneNode = within(tree).getByRole("button", { name: /Security Review Capstone/i });
+    expect(capstoneNode).toHaveFocus();
+    await view.user.keyboard("{Home}");
+    const rootNode = within(tree).getByRole("button", { name: /HTTP Security Foundations/i });
+    expect(rootNode).toHaveFocus();
+
+    // Unticking upstream manual Step re-locks dependents while preserving prior Completions
+    await view.user.click(rootNode);
+    await view.user.click(
+      within(inspector).getByRole("checkbox", { name: "Untick “Harden session cookie flags”" }),
+    );
+    await view.user.click(xssNode);
+
+    expect(
+      await within(inspector).findByText("Locked (0/1 Prerequisites complete)"),
+    ).toBeInTheDocument();
+    expect(
+      within(inspector).getByText("1 prior Completion preserved until Prerequisites are restored."),
+    ).toBeInTheDocument();
+    expect(within(inspector).getByText(/Saved/)).toBeInTheDocument();
   });
 });

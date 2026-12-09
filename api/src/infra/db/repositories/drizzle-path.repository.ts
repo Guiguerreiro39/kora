@@ -16,7 +16,10 @@ import type {
 } from "@/modules/paths/paths.repository";
 import { and, asc, desc, eq, inArray } from "drizzle-orm";
 
+import { ValidationError } from "@/core/errors";
+import { validatePathChapterGraph } from "@/core/path-graph";
 import {
+  chapterPrerequisite as chapterPrerequisiteTable,
   chapter as chapterTable,
   completion as completionTable,
   path as pathTable,
@@ -40,13 +43,39 @@ async function hydratePaths(
     .orderBy(asc(chapterTable.orderIndex), asc(chapterTable.id));
 
   const chapterIds = chapterRows.map(row => row.id);
-  const stepRows = chapterIds.length > 0
-    ? await db
-        .select()
-        .from(stepTable)
-        .where(inArray(stepTable.chapterId, chapterIds))
-        .orderBy(asc(stepTable.orderIndex), asc(stepTable.id))
-    : [];
+  const [stepRows, prerequisiteRows] = chapterIds.length > 0
+    ? await Promise.all([
+        db
+          .select()
+          .from(stepTable)
+          .where(inArray(stepTable.chapterId, chapterIds))
+          .orderBy(asc(stepTable.orderIndex), asc(stepTable.id)),
+        db
+          .select()
+          .from(chapterPrerequisiteTable)
+          .where(inArray(chapterPrerequisiteTable.chapterId, chapterIds)),
+      ])
+    : [[], []];
+
+  const chapterOrderById = new Map(
+    chapterRows.map(row => [row.id, { orderIndex: row.orderIndex, id: row.id }]),
+  );
+  const prerequisitesByChapter = new Map<string, string[]>();
+  for (const row of prerequisiteRows) {
+    const list = prerequisitesByChapter.get(row.chapterId) ?? [];
+    list.push(row.prerequisiteChapterId);
+    prerequisitesByChapter.set(row.chapterId, list);
+  }
+  for (const list of prerequisitesByChapter.values()) {
+    list.sort((a, b) => {
+      const aMeta = chapterOrderById.get(a);
+      const bMeta = chapterOrderById.get(b);
+      if (aMeta && bMeta && aMeta.orderIndex !== bMeta.orderIndex) {
+        return aMeta.orderIndex - bMeta.orderIndex;
+      }
+      return a.localeCompare(b);
+    });
+  }
 
   const stepIds = stepRows.map(row => row.id);
   const resourceRows = stepIds.length > 0
@@ -98,6 +127,7 @@ async function hydratePaths(
       description: row.description,
       summaryMarkdown: row.summaryMarkdown,
       summaryGeneratedAt: row.summaryGeneratedAt,
+      prerequisiteChapterIds: prerequisitesByChapter.get(row.id) ?? [],
       steps: stepsByChapter.get(row.id) ?? [],
     });
     chaptersByPath.set(row.pathId, list);
@@ -164,11 +194,80 @@ export function createDrizzlePathRepository(db: AppDatabase): PathRepository {
     async create(input: CreatePathInput): Promise<PathRecord> {
       const pathId = input.id ?? crypto.randomUUID();
       const chapterValues: Array<typeof chapterTable.$inferInsert> = [];
+      const prerequisiteValues: Array<typeof chapterPrerequisiteTable.$inferInsert> = [];
       const stepValues: Array<typeof stepTable.$inferInsert> = [];
       const resourceValues: Array<typeof resourceTable.$inferInsert> = [];
 
-      for (const chapterInput of input.chapters) {
+      const idByKey = new Map<string, string>();
+      const preparedChapters = input.chapters.map((chapterInput) => {
         const chapterId = chapterInput.id ?? crypto.randomUUID();
+        if (chapterInput.key !== undefined) {
+          if (idByKey.has(chapterInput.key)) {
+            throw new ValidationError(`Duplicate chapter key "${chapterInput.key}"`, {
+              code: "INVALID_PATH_TOPOLOGY",
+            });
+          }
+          idByKey.set(chapterInput.key, chapterId);
+        }
+        return { chapterInput, chapterId };
+      });
+
+      const hasExplicitPrerequisites = preparedChapters.some(
+        ({ chapterInput }) =>
+          chapterInput.prerequisiteChapterIds !== undefined
+          || chapterInput.prerequisiteKeys !== undefined,
+      );
+
+      const resolvedPrerequisitesByChapterId = new Map<string, string[]>();
+      if (!hasExplicitPrerequisites) {
+        const sorted = [...preparedChapters].sort(
+          (a, b) =>
+            (a.chapterInput.orderIndex - b.chapterInput.orderIndex)
+            || a.chapterId.localeCompare(b.chapterId),
+        );
+        for (const [index, entry] of sorted.entries()) {
+          resolvedPrerequisitesByChapterId.set(
+            entry.chapterId,
+            index === 0 ? [] : [sorted[index - 1]!.chapterId],
+          );
+        }
+      }
+      else {
+        for (const { chapterInput, chapterId } of preparedChapters) {
+          const fromKeys = (chapterInput.prerequisiteKeys ?? []).map((prereqKey) => {
+            const targetId = idByKey.get(prereqKey);
+            if (!targetId) {
+              throw new ValidationError(
+                `Chapter "${chapterInput.title}" references unknown prerequisite key "${prereqKey}".`,
+                { code: "INVALID_PATH_TOPOLOGY" },
+              );
+            }
+            return targetId;
+          });
+          const combined = Array.from(
+            new Set([...(chapterInput.prerequisiteChapterIds ?? []), ...fromKeys]),
+          );
+          resolvedPrerequisitesByChapterId.set(chapterId, combined);
+        }
+      }
+
+      if (preparedChapters.length > 0) {
+        const graphValidation = validatePathChapterGraph(
+          preparedChapters.map(({ chapterInput, chapterId }) => ({
+            id: chapterId,
+            orderIndex: chapterInput.orderIndex,
+            prerequisiteChapterIds: resolvedPrerequisitesByChapterId.get(chapterId) ?? [],
+          })),
+        );
+        if (!graphValidation.ok) {
+          throw new ValidationError(graphValidation.issue.message, {
+            code: "INVALID_PATH_TOPOLOGY",
+            details: graphValidation.issue,
+          });
+        }
+      }
+
+      for (const { chapterInput, chapterId } of preparedChapters) {
         chapterValues.push({
           id: chapterId,
           pathId,
@@ -176,6 +275,13 @@ export function createDrizzlePathRepository(db: AppDatabase): PathRepository {
           title: chapterInput.title,
           description: chapterInput.description,
         });
+
+        for (const prerequisiteChapterId of resolvedPrerequisitesByChapterId.get(chapterId) ?? []) {
+          prerequisiteValues.push({
+            chapterId,
+            prerequisiteChapterId,
+          });
+        }
 
         for (const stepInput of chapterInput.steps) {
           const stepId = stepInput.id ?? crypto.randomUUID();
@@ -215,6 +321,9 @@ export function createDrizzlePathRepository(db: AppDatabase): PathRepository {
 
         if (chapterValues.length > 0) {
           await tx.insert(chapterTable).values(chapterValues);
+        }
+        if (prerequisiteValues.length > 0) {
+          await tx.insert(chapterPrerequisiteTable).values(prerequisiteValues);
         }
         if (stepValues.length > 0) {
           await tx.insert(stepTable).values(stepValues);

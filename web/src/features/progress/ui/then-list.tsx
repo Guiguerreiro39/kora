@@ -7,12 +7,13 @@ export interface ThenListProps {
   pathId: string;
   steps: StepView[];
   remainingLabel: string | null;
+  transitionCue?: string | null;
 }
 
-export function ThenList({ pathId, steps, remainingLabel }: ThenListProps) {
+export function ThenList({ pathId, steps, remainingLabel, transitionCue = null }: ThenListProps) {
   const headingId = React.useId();
 
-  if (steps.length === 0) {
+  if (steps.length === 0 && !transitionCue) {
     return null;
   }
 
@@ -38,14 +39,21 @@ export function ThenList({ pathId, steps, remainingLabel }: ThenListProps) {
           </span>
         ) : null}
       </div>
-      <ul className="list-none p-0">
-        {steps.map((step) => (
-          <StepRow key={step.id} fromHome pathId={pathId} step={step} />
-        ))}
-      </ul>
-      <div className="mt-2 flex justify-end">
+      {steps.length > 0 ? (
+        <ul className="list-none p-0">
+          {steps.map((step) => (
+            <StepRow key={step.id} fromHome pathId={pathId} step={step} />
+          ))}
+        </ul>
+      ) : null}
+      <div className="mt-2 flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+        {transitionCue ? (
+          <p className="text-graphite min-w-0 flex-1 text-sm text-pretty">{transitionCue}</p>
+        ) : (
+          <span />
+        )}
         <Link
-          className="text-graphite hover:text-ink decoration-rule-strong inline-flex min-h-9 items-center text-sm font-medium no-underline underline-offset-4 transition-colors duration-[var(--t-press)] ease-out hover:underline motion-reduce:transition-none"
+          className="text-graphite hover:text-ink decoration-rule-strong inline-flex min-h-9 shrink-0 items-center text-sm font-medium no-underline underline-offset-4 transition-colors duration-[var(--t-press)] ease-out hover:underline motion-reduce:transition-none"
           params={{ pathId }}
           to="/paths/$pathId/plan"
         >

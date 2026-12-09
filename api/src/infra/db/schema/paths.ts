@@ -1,5 +1,5 @@
 import { relations, sql } from "drizzle-orm";
-import { index, integer, pgTable, primaryKey, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
+import { check, index, integer, pgTable, primaryKey, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
 
 import { timestamps, uuidPk } from "../helpers";
 import { user } from "./auth";
@@ -43,6 +43,19 @@ export const chapter = pgTable("chapter", {
   summaryGeneratedAt: timestamp({ withTimezone: true, mode: "date" }),
 }, table => [
   index("chapter_path_order_idx").on(table.pathId, table.orderIndex),
+]);
+
+export const chapterPrerequisite = pgTable("chapter_prerequisite", {
+  chapterId: text()
+    .notNull()
+    .references(() => chapter.id, { onDelete: "cascade" }),
+  prerequisiteChapterId: text()
+    .notNull()
+    .references(() => chapter.id, { onDelete: "cascade" }),
+}, table => [
+  primaryKey({ columns: [table.chapterId, table.prerequisiteChapterId] }),
+  index("chapter_prerequisite_prereq_idx").on(table.prerequisiteChapterId),
+  check("chapter_prerequisite_no_self_loop", sql`${table.chapterId} <> ${table.prerequisiteChapterId}`),
 ]);
 
 export const step = pgTable("step", {
@@ -108,6 +121,21 @@ export const chapterRelations = relations(chapter, ({ one, many }) => ({
     references: [path.id],
   }),
   steps: many(step),
+  prerequisites: many(chapterPrerequisite, { relationName: "chapterPrerequisites" }),
+  dependents: many(chapterPrerequisite, { relationName: "chapterDependents" }),
+}));
+
+export const chapterPrerequisiteRelations = relations(chapterPrerequisite, ({ one }) => ({
+  chapter: one(chapter, {
+    fields: [chapterPrerequisite.chapterId],
+    references: [chapter.id],
+    relationName: "chapterPrerequisites",
+  }),
+  prerequisiteChapter: one(chapter, {
+    fields: [chapterPrerequisite.prerequisiteChapterId],
+    references: [chapter.id],
+    relationName: "chapterDependents",
+  }),
 }));
 
 export const stepRelations = relations(step, ({ one, many }) => ({

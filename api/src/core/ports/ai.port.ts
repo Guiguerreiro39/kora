@@ -1,5 +1,10 @@
 import { z } from "@hono/zod-openapi";
 
+import {
+  allocateUniqueChapterKey,
+  DRAFT_CHAPTER_KEY_REGEX,
+  validateDraftPathTopology,
+} from "@/core/path-graph";
 import { isSafeHttpsUrl } from "@/core/ports/url-reachability.port";
 
 export const AI_OPERATIONS = [
@@ -12,6 +17,10 @@ export const AI_OPERATIONS = [
 ] as const;
 
 export type AiOperation = (typeof AI_OPERATIONS)[number];
+
+export const STRUCTURE_PREFERENCES = ["linear", "branching"] as const;
+export type StructurePreference = (typeof STRUCTURE_PREFERENCES)[number];
+export const StructurePreferenceSchema = z.enum(STRUCTURE_PREFERENCES).openapi("StructurePreference");
 
 export const DraftResourceSchema = z.object({
   title: z.string().trim().min(1).max(200),
@@ -33,8 +42,16 @@ export const DraftStepSchema = z.object({
 }).openapi("DraftStep");
 
 export const DraftChapterSchema = z.object({
+  key: z.string().trim().regex(DRAFT_CHAPTER_KEY_REGEX, {
+    message: "Chapter key must be lowercase kebab-case",
+  }),
   title: z.string().trim().min(1).max(160),
   description: z.string().trim().max(600).default(""),
+  prerequisiteKeys: z.array(
+    z.string().trim().regex(DRAFT_CHAPTER_KEY_REGEX, {
+      message: "Prerequisite key must be lowercase kebab-case",
+    }),
+  ).max(12).default([]),
   steps: z.array(DraftStepSchema).min(1).max(20),
 }).openapi("DraftChapter");
 
@@ -51,7 +68,7 @@ export type DraftPath = z.infer<typeof DraftPathSchema>;
 
 /**
  * Unverified Draft Path returned directly from an AI model prior to
- * UrlReachabilityPort filtering (allows raw URL strings to be inspected & pruned).
+ * UrlReachabilityPort filtering and DAG topology validation.
  */
 export const RawDraftResourceSchema = z.object({
   title: z.string().trim().min(1).max(200),
@@ -68,8 +85,14 @@ export const RawDraftStepSchema = z.object({
 });
 
 export const RawDraftChapterSchema = z.object({
+  key: z.string().trim().regex(DRAFT_CHAPTER_KEY_REGEX, {
+    message: "Chapter key must be lowercase kebab-case",
+  }).describe("Unique kebab-case identifier for this Chapter within the Draft Path (preserve existing keys when revising)."),
   title: z.string().trim().min(1).max(160),
   description: z.string().trim().max(600).default(""),
+  prerequisiteKeys: z.array(
+    z.string().trim().min(1),
+  ).max(12).default([]).describe("Unique kebab-case keys of Prerequisite Chapters that must complete before this Chapter unlocks ([] for root Chapters)."),
   steps: z.array(RawDraftStepSchema).min(1).max(20),
 });
 
@@ -81,6 +104,85 @@ export const RawDraftPathSchema = z.object({
 
 export type RawDraftPath = z.infer<typeof RawDraftPathSchema>;
 
+/**
+ * Parses a stored `draftPathJson` payload while preserving backward compatibility
+ * for pre-Spec-3 linear drafts whose Chapters omit `key` and/or `prerequisiteKeys`.
+ * An explicit `prerequisiteKeys: []` always denotes a root Chapter.
+ */
+export function parseStoredDraftPath(raw: unknown): DraftPath | null {
+  if (!raw || typeof raw !== "object") {
+    return null;
+  }
+
+  const record = raw as { title?: unknown; description?: unknown; chapters?: unknown };
+  if (!Array.isArray(record.chapters)) {
+    return null;
+  }
+
+  const needsBackfill = record.chapters.some((chapter) => {
+    if (!chapter || typeof chapter !== "object") {
+      return true;
+    }
+    const ch = chapter as { key?: unknown; prerequisiteKeys?: unknown };
+    return (
+      typeof ch.key !== "string"
+      || !DRAFT_CHAPTER_KEY_REGEX.test(ch.key.trim())
+      || !Array.isArray(ch.prerequisiteKeys)
+    );
+  });
+
+  let normalizedCandidate: unknown = raw;
+  if (needsBackfill) {
+    const usedKeys = new Set<string>();
+    const assignedKeys: string[] = record.chapters.map((chapter, index) => {
+      if (!chapter || typeof chapter !== "object") {
+        return allocateUniqueChapterKey("", usedKeys, index + 1);
+      }
+      const ch = chapter as { key?: unknown; title?: unknown };
+      const rawKey = typeof ch.key === "string" ? ch.key.trim() : "";
+      if (rawKey && DRAFT_CHAPTER_KEY_REGEX.test(rawKey) && !usedKeys.has(rawKey)) {
+        usedKeys.add(rawKey);
+        return rawKey;
+      }
+      const title = typeof ch.title === "string" ? ch.title : "";
+      return allocateUniqueChapterKey(title, usedKeys, index + 1);
+    });
+
+    normalizedCandidate = {
+      ...record,
+      chapters: record.chapters.map((chapter, index) => {
+        if (!chapter || typeof chapter !== "object") {
+          return chapter;
+        }
+        const ch = chapter as Record<string, unknown>;
+        const key = assignedKeys[index]!;
+        const prerequisiteKeys = Array.isArray(ch.prerequisiteKeys)
+          ? ch.prerequisiteKeys
+          : index === 0
+            ? []
+            : [assignedKeys[index - 1]!];
+        return {
+          ...ch,
+          key,
+          prerequisiteKeys,
+        };
+      }),
+    };
+  }
+
+  const parsed = DraftPathSchema.safeParse(normalizedCandidate);
+  if (!parsed.success) {
+    return null;
+  }
+
+  const topology = validateDraftPathTopology(parsed.data.chapters);
+  if (!topology.ok) {
+    return null;
+  }
+
+  return parsed.data;
+}
+
 export const IntakeBriefSchema = z.object({
   experience: z.string().trim().min(1).max(100).nullable().default(null),
   pace: z.string().trim().min(1).max(100).nullable().default(null),
@@ -91,6 +193,7 @@ export const IntakeBriefSchema = z.object({
   outOfScope: z.array(z.string().trim().min(1).max(200)).max(12).default([]),
   constraints: z.array(z.string().trim().min(1).max(200)).max(12).default([]),
   preferredFormats: z.array(z.string().trim().min(1).max(100)).max(12).default([]),
+  structurePreference: StructurePreferenceSchema.nullable().default(null),
   readyToGenerate: z.boolean().default(false),
 }).openapi("IntakeBrief");
 
@@ -107,6 +210,7 @@ export const IntakeBriefPatchSchema = z.object({
   outOfScope: z.array(z.string().trim().min(1).max(200)).max(12).optional().describe("Array of topics/skills explicitly out of scope."),
   constraints: z.array(z.string().trim().min(1).max(200)).max(12).optional().describe("Array of practical constraints (e.g. time, tooling, format restrictions)."),
   preferredFormats: z.array(z.string().trim().min(1).max(100)).max(12).optional().describe("Array of preferred Resource formats (e.g. docs, labs, articles, videos, books)."),
+  structurePreference: StructurePreferenceSchema.nullable().optional().describe("Optional Path structure preference ('linear' or 'branching'), set only if the Learner explicitly expresses one."),
   readyToGenerate: z.boolean().optional().describe("Boolean indicating whether goal, currentBaseline, and inScope are concrete enough to generate a Draft Path."),
 });
 
@@ -148,11 +252,13 @@ export function createSeededIntakeBrief(seed?: {
   experience?: string | null;
   pace?: string | null;
   focus?: string | null;
+  structurePreference?: StructurePreference | null;
 }): IntakeBrief {
   return IntakeBriefSchema.parse({
     experience: normalizeOptionalBriefScalar(seed?.experience),
     pace: normalizeOptionalBriefScalar(seed?.pace),
     focus: normalizeOptionalBriefScalar(seed?.focus),
+    structurePreference: seed?.structurePreference ?? null,
   });
 }
 
@@ -180,6 +286,9 @@ export function mergeIntakeBrief(current: IntakeBrief | null | undefined, patch:
     preferredFormats: patch.preferredFormats !== undefined
       ? normalizeBriefList(patch.preferredFormats, 100)
       : base.preferredFormats,
+    structurePreference: patch.structurePreference !== undefined
+      ? patch.structurePreference
+      : base.structurePreference,
     readyToGenerate: patch.readyToGenerate !== undefined ? patch.readyToGenerate : base.readyToGenerate,
   });
 }

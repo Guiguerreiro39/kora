@@ -6,6 +6,8 @@ export const KORA_TONE_AND_STYLE_RULES = `Tone and style rules:
 export const KORA_GLOSSARY_RULES = `Kora domain vocabulary (use these exact capitalized terms and avoid synonyms):
 - Path (never "roadmap", "course", "curriculum", or "template")
 - Chapter (never "phase", "level", "module", or "stage")
+- Prerequisite (never "dependency", "blocker", or "parent")
+- Branch (never "track", "elective", or "optional path")
 - Step (never "task", "lesson", or "item")
 - Study Brief (never "lesson body", "textbook", or "article")
 - Study Guide (never "lesson", "textbook", "article", or "tutorial")

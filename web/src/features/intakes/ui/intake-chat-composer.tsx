@@ -6,6 +6,7 @@ const MAX_COMPOSER_HEIGHT_PX = 168;
 
 export interface IntakeChatComposerProps {
   id?: string;
+  inputRef?: React.RefObject<HTMLTextAreaElement | null>;
   value: string;
   onChange: (value: string) => void;
   onSubmit: (e: React.FormEvent) => void;
@@ -18,6 +19,7 @@ export interface IntakeChatComposerProps {
 
 export function IntakeChatComposer({
   id,
+  inputRef,
   value,
   onChange,
   onSubmit,
@@ -29,7 +31,8 @@ export function IntakeChatComposer({
 }: IntakeChatComposerProps) {
   const generatedId = React.useId();
   const inputId = id ?? generatedId;
-  const textareaRef = React.useRef<HTMLTextAreaElement | null>(null);
+  const internalRef = React.useRef<HTMLTextAreaElement | null>(null);
+  const textareaRef = inputRef ?? internalRef;
 
   const canSend = !disabled && !isSending && value.trim().length > 0;
 
@@ -44,7 +47,7 @@ export function IntakeChatComposer({
       const nextHeight = Math.min(el.scrollHeight, MAX_COMPOSER_HEIGHT_PX);
       el.style.height = `${nextHeight}px`;
     }
-  }, [value]);
+  }, [textareaRef, value]);
 
   return (
     <form className={cn("min-w-0", className)} onSubmit={onSubmit}>

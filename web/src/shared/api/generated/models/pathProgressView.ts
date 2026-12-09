@@ -18,6 +18,7 @@ export interface PathProgressView {
   totals: PathTotals;
   learnerTotals: LearnerTotals;
   current: CurrentStep | null;
+  activeFrontiers: CurrentStep[];
   streak: StreakView;
   badges: BadgeView[];
 }

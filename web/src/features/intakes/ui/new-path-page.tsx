@@ -17,12 +17,19 @@ import {
   useStartPathFromIntake,
 } from "@/features/intakes/api/intakes";
 import {
+  computeDraftPathDiff,
+  type DraftPathDiff,
+  resolveSelectedChapterKeyAfterRevision,
+} from "@/features/intakes/model/draft-path-diff";
+import {
+  BRANCHING_QUICK_REVISION_CHIPS,
   EMPTY_CONTEXT_SELECTION,
   EXPERIENCE_OPTIONS,
   FOCUS_OPTIONS,
   type IntakeContextSelection,
+  LINEAR_QUICK_REVISION_CHIPS,
   PACE_OPTIONS,
-  QUICK_REVISION_PROMPTS,
+  type QuickRevisionChip,
   STARTER_TOPICS,
 } from "@/features/intakes/model/intake-presets";
 import { DraftPathPreview } from "@/features/intakes/ui/draft-path-preview";
@@ -41,6 +48,8 @@ import {
   getGetApiV1IntakesIntakeIdQueryKey,
   getGetApiV1IntakesQueryKey,
 } from "@/shared/api/generated/endpoints";
+import type { StructurePreference } from "@/shared/api/generated/models/structurePreference";
+import { hasBranchingTopology } from "@/shared/lib/skill-tree-layout";
 import { cn } from "@/shared/lib/utils";
 import { Button } from "@/shared/ui/button";
 import {
@@ -181,6 +190,9 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
   const [errorMessage, setErrorMessage] = React.useState<string | null>(null);
   const [openerError, setOpenerError] = React.useState<string | null>(null);
   const [isRefineChatOpen, setIsRefineChatOpen] = React.useState(false);
+  const [draftDiff, setDraftDiff] = React.useState<DraftPathDiff | null>(null);
+  const [selectedChapterKey, setSelectedChapterKey] = React.useState<string | null>(null);
+  const [hasPendingSheetDiff, setHasPendingSheetDiff] = React.useState(false);
 
   const topicInputId = React.useId();
   const replyInputId = React.useId();
@@ -188,6 +200,79 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
   const isStreamingRef = React.useRef(false);
   const openerAttemptedForIdRef = React.useRef<Set<string>>(new Set());
   const openerInFlightIdRef = React.useRef<string | null>(null);
+  const pendingRevisionSnapshotRef = React.useRef<DraftPathData | null>(null);
+  const draftPathRef = React.useRef<DraftPathData | null>(null);
+  draftPathRef.current = draftPath;
+  const selectedChapterKeyRef = React.useRef<string | null>(null);
+  selectedChapterKeyRef.current = selectedChapterKey;
+  const isRefineChatOpenRef = React.useRef(false);
+  isRefineChatOpenRef.current = isRefineChatOpen;
+  const shouldFocusRefineComposerRef = React.useRef(false);
+  const refineComposerRef = React.useRef<HTMLTextAreaElement | null>(null);
+  const draftDiffRegionRef = React.useRef<HTMLDivElement | null>(null);
+
+  const clearRevisionDiffState = React.useCallback((options?: { preserveSelection?: boolean }) => {
+    pendingRevisionSnapshotRef.current = null;
+    setDraftDiff(null);
+    setHasPendingSheetDiff(false);
+    if (!options?.preserveSelection) {
+      setSelectedChapterKey(null);
+    }
+  }, []);
+
+  const applyDraftRevisionResult = React.useCallback(
+    (nextDraft: DraftPathData | null, options?: { clearIfUnchanged?: boolean }) => {
+      const previousDraft = pendingRevisionSnapshotRef.current;
+      pendingRevisionSnapshotRef.current = null;
+
+      if (!nextDraft) {
+        setSelectedChapterKey(null);
+        if (options?.clearIfUnchanged) {
+          setDraftDiff(null);
+          setHasPendingSheetDiff(false);
+        }
+        return;
+      }
+
+      if (previousDraft) {
+        const computedDiff = computeDraftPathDiff(previousDraft, nextDraft);
+        const hasChanges =
+          computedDiff !== null &&
+          (computedDiff.kind === "replaced" ||
+            computedDiff.hasChapterChanges ||
+            computedDiff.pathMetadataUpdated);
+
+        if (hasChanges && computedDiff) {
+          setDraftDiff(computedDiff);
+          setSelectedChapterKey(
+            resolveSelectedChapterKeyAfterRevision(
+              selectedChapterKeyRef.current,
+              nextDraft,
+              computedDiff,
+            ),
+          );
+          if (isRefineChatOpenRef.current) {
+            setHasPendingSheetDiff(true);
+          }
+          return;
+        }
+
+        setSelectedChapterKey(
+          resolveSelectedChapterKeyAfterRevision(selectedChapterKeyRef.current, nextDraft, null),
+        );
+        if (options?.clearIfUnchanged) {
+          setDraftDiff(null);
+          setHasPendingSheetDiff(false);
+        }
+        return;
+      }
+
+      setSelectedChapterKey(
+        resolveSelectedChapterKeyAfterRevision(selectedChapterKeyRef.current, nextDraft, null),
+      );
+    },
+    [],
+  );
 
   React.useEffect(() => {
     isStreamingRef.current = isStreaming;
@@ -228,9 +313,10 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
       setErrorMessage(null);
       setOpenerError(null);
       setIsRefineChatOpen(false);
+      clearRevisionDiffState();
       openerInFlightIdRef.current = null;
     }
-  }, [intakeId]);
+  }, [clearRevisionDiffState, intakeId]);
 
   // Sync topic prefill from URL query param when arriving via /new?topic=...
   React.useEffect(() => {
@@ -255,11 +341,22 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
     setMessages(fetched.messages);
     setDraftPath(fetched.draftPath);
     if (wasGenerating && fetched.generationStatus !== "generating") {
+      if (fetched.generationStatus === "failed") {
+        pendingRevisionSnapshotRef.current = null;
+      } else {
+        applyDraftRevisionResult(fetched.draftPath, { clearIfUnchanged: true });
+      }
       void queryClient.invalidateQueries({
         queryKey: getGetApiV1IntakesQueryKey({ status: "in_progress" }),
       });
+    } else if (fetched.generationStatus === "failed") {
+      pendingRevisionSnapshotRef.current = null;
+    } else if (fetched.draftPath) {
+      setSelectedChapterKey((prev) =>
+        resolveSelectedChapterKeyAfterRevision(prev, fetched.draftPath, null),
+      );
     }
-  }, [intakeId, loadedIntakeQuery.data, queryClient]);
+  }, [applyDraftRevisionResult, intakeId, loadedIntakeQuery.data, queryClient]);
 
   const currentIntakeId = intake?.id ?? intakeId;
   const isGeneratingCurrentIntake =
@@ -438,6 +535,7 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
         onDraft: (nextDraft, summary) => {
           if (controller.signal.aborted || activeIntakeIdRef.current !== targetIntakeId) return;
           setDraftPath(nextDraft);
+          applyDraftRevisionResult(nextDraft, { clearIfUnchanged: false });
           setVerificationSummary(summary ?? null);
         },
         onDone: ({ intake: updatedIntake, verificationSummary: summary }) => {
@@ -449,6 +547,11 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
           setDraftPath(updatedIntake.draftPath);
           if (summary) {
             setVerificationSummary(summary);
+          }
+          if (updatedIntake.generationStatus === "failed") {
+            pendingRevisionSnapshotRef.current = null;
+          } else if (updatedIntake.generationStatus !== "generating") {
+            applyDraftRevisionResult(updatedIntake.draftPath, { clearIfUnchanged: false });
           }
         },
         onStreamError: (streamErr) => {
@@ -462,6 +565,7 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
         activeIntakeIdRef.current === targetIntakeId &&
         !completed
       ) {
+        pendingRevisionSnapshotRef.current = null;
         if (!streamErrored) {
           setErrorMessage("Streaming reply ended unexpectedly. Please try again.");
         }
@@ -476,6 +580,7 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
         !(err instanceof DOMException && err.name === "AbortError") &&
         activeIntakeIdRef.current === targetIntakeId
       ) {
+        pendingRevisionSnapshotRef.current = null;
         setErrorMessage(formatErrorMessage(err, "Could not send your reply. Please try again."));
         setMessages((prev) => prev.filter((msg) => msg.id !== optimisticUserMessage.id));
         if (options.restoreReplyOnFailure) {
@@ -519,6 +624,7 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
       setMessages(created.messages);
       setDraftPath(created.draftPath);
       setVerificationSummary(null);
+      clearRevisionDiffState();
       setIsRefineChatOpen(false);
       await navigate({
         to: "/new",
@@ -536,6 +642,7 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
   async function handleResumeDraft(targetIntakeId: string) {
     setErrorMessage(null);
     setVerificationSummary(null);
+    clearRevisionDiffState();
     setIsRefineChatOpen(false);
     await navigate({
       to: "/new",
@@ -557,6 +664,7 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
         return;
       }
       if (returnToList) {
+        clearRevisionDiffState();
         setIsRefineChatOpen(false);
         await navigate({
           to: "/new",
@@ -574,6 +682,24 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
     }
   }
 
+  const handleRefineChapter = React.useCallback((chapter: DraftPathData["chapters"][number]) => {
+    const prefix = `Regarding "${chapter.title}": `;
+    shouldFocusRefineComposerRef.current = true;
+    setReplyInput(prefix);
+    setHasPendingSheetDiff(false);
+    setIsRefineChatOpen(true);
+    if (typeof window !== "undefined" && typeof window.requestAnimationFrame === "function") {
+      window.requestAnimationFrame(() => {
+        const el = refineComposerRef.current;
+        if (el) {
+          el.focus();
+          const len = prefix.length;
+          el.setSelectionRange(len, len);
+        }
+      });
+    }
+  }, []);
+
   async function handleSendReply(e: React.FormEvent) {
     e.preventDefault();
     if (intake?.status !== "in_progress" || isBusy) {
@@ -585,6 +711,7 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
       return;
     }
 
+    pendingRevisionSnapshotRef.current = draftPathRef.current;
     setReplyInput("");
     await streamLearnerMessage(intake.id, trimmed, {
       baseMessageCount: messages.length,
@@ -596,13 +723,17 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
     targetIntakeId: string,
     instruction?: string,
     fallbackMessage = "Could not generate a Draft Path. Please try again.",
+    structurePreference?: StructurePreference,
   ) {
     setErrorMessage(null);
+    pendingRevisionSnapshotRef.current = draftPathRef.current;
 
     try {
-      const accepted = await generateDraft.mutateAsync(
-        instruction ? { intakeId: targetIntakeId, instruction } : { intakeId: targetIntakeId },
-      );
+      const accepted = await generateDraft.mutateAsync({
+        intakeId: targetIntakeId,
+        ...(instruction ? { instruction } : {}),
+        ...(structurePreference ? { structurePreference } : {}),
+      });
       if (activeIntakeIdRef.current !== targetIntakeId) {
         return;
       }
@@ -611,22 +742,46 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
       setMessages(accepted.messages);
       setDraftPath(accepted.draftPath);
       setVerificationSummary(null);
+
+      if (accepted.generationStatus === "failed") {
+        pendingRevisionSnapshotRef.current = null;
+      } else if (accepted.generationStatus !== "generating") {
+        applyDraftRevisionResult(accepted.draftPath, { clearIfUnchanged: true });
+      }
     } catch (err) {
       if (activeIntakeIdRef.current !== targetIntakeId) {
         return;
       }
+      pendingRevisionSnapshotRef.current = null;
       setErrorMessage(formatErrorMessage(err, fallbackMessage));
     }
   }
 
-  async function handleQuickRevision(prompt: string) {
+  async function handleQuickRevision(chip: QuickRevisionChip) {
     if (intake?.status !== "in_progress" || !draftPath || isBusy) {
+      return;
+    }
+    if (chip.kind === "prefill") {
+      setReplyInput(chip.prefillText);
+      if (typeof window !== "undefined" && typeof window.requestAnimationFrame === "function") {
+        window.requestAnimationFrame(() => {
+          const el = refineComposerRef.current;
+          if (el) {
+            el.focus();
+            const len = chip.prefillText.length;
+            el.setSelectionRange(len, len);
+          }
+        });
+      } else {
+        refineComposerRef.current?.focus();
+      }
       return;
     }
     await requestDraftGeneration(
       intake.id,
-      prompt,
+      chip.instruction,
       "Could not revise the Draft Path. Please try again.",
+      chip.structurePreference,
     );
   }
 
@@ -653,6 +808,7 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
       if (activeIntakeIdRef.current !== targetIntakeId) {
         return;
       }
+      clearRevisionDiffState();
       setIsRefineChatOpen(false);
       await navigate({
         to: "/paths/$pathId",
@@ -1276,8 +1432,10 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
   }
 
   // Stage 3: Prominent Draft Path Review + Refine with chat slide-over Sheet
+  const isBranchingDraft = hasBranchingTopology(draftPath.chapters);
+
   return (
-    <main className="max-w-[720px] min-w-0 flex-1">
+    <main className={isBranchingDraft ? "min-w-0 flex-1" : "max-w-[720px] min-w-0 flex-1"}>
       <IntakeStepper stage={3} />
       <header className="border-rule flex flex-col gap-4 border-b pb-5 sm:flex-row sm:items-end sm:justify-between">
         <div className="min-w-0">
@@ -1384,8 +1542,18 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
 
       <div className="mt-6">
         <DraftPathPreview
+          diff={draftDiff}
+          diffRegionRef={draftDiffRegionRef}
           draftPath={draftPath}
+          isBusy={isBusy}
           isGenerating={false}
+          onDismissDiff={() => {
+            setDraftDiff(null);
+            setHasPendingSheetDiff(false);
+          }}
+          onRefineChapter={isReadOnly ? undefined : handleRefineChapter}
+          onSelectChapterKey={setSelectedChapterKey}
+          selectedChapterKey={selectedChapterKey}
           verificationSummary={verificationSummary}
         />
       </div>
@@ -1457,10 +1625,30 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
       ) : null}
 
       {/* Refine with chat slide-over Sheet */}
-      <Dialog onOpenChange={setIsRefineChatOpen} open={isRefineChatOpen}>
+      <Dialog
+        onOpenChange={(open) => {
+          setIsRefineChatOpen(open);
+          if (!open) {
+            setHasPendingSheetDiff(false);
+          }
+        }}
+        open={isRefineChatOpen}
+      >
         <DialogContent
           className="gap-0 overflow-hidden p-0 md:p-0"
           closeLabel="Close refinement chat"
+          onOpenAutoFocus={(event) => {
+            if (shouldFocusRefineComposerRef.current) {
+              event.preventDefault();
+              shouldFocusRefineComposerRef.current = false;
+              const el = refineComposerRef.current;
+              if (el) {
+                el.focus();
+                const len = el.value.length;
+                el.setSelectionRange(len, len);
+              }
+            }
+          }}
           variant="sheet"
         >
           <div className="flex h-full min-h-0 flex-col">
@@ -1505,6 +1693,30 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
               />
             ) : null}
 
+            {hasPendingSheetDiff && !isUpdatingDraft && !isReadOnly ? (
+              <div
+                className="border-rule bg-accent-wash mx-5 mt-3 flex shrink-0 items-center justify-between gap-3 rounded-md border px-3.5 py-2 text-xs md:mx-6"
+                role="status"
+              >
+                <span className="text-ink font-medium">Draft Path updated</span>
+                <Button
+                  className="h-7 shrink-0 px-2 text-xs md:h-7 md:text-xs"
+                  onClick={() => {
+                    setIsRefineChatOpen(false);
+                    setHasPendingSheetDiff(false);
+                    draftDiffRegionRef.current?.scrollIntoView?.({
+                      behavior: "smooth",
+                      block: "nearest",
+                    });
+                  }}
+                  type="button"
+                  variant="line"
+                >
+                  View changes
+                </Button>
+              </div>
+            ) : null}
+
             <section
               aria-label="Intake conversation"
               className="flex min-h-0 flex-1 flex-col px-5 md:px-6"
@@ -1522,17 +1734,20 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
                 <div className="space-y-1.5">
                   <p className="text-graphite text-xs">Quick revisions</p>
                   <div className="flex flex-wrap gap-1.5">
-                    {QUICK_REVISION_PROMPTS.map((prompt) => (
+                    {(isBranchingDraft
+                      ? BRANCHING_QUICK_REVISION_CHIPS
+                      : LINEAR_QUICK_REVISION_CHIPS
+                    ).map((chip) => (
                       <button
                         className="border-rule bg-paper text-graphite hover:border-rule-strong hover:bg-paper-2 hover:text-ink min-h-[var(--hit)] cursor-pointer rounded-md border px-2.5 text-xs transition-[color,background-color,border-color,transform] duration-[var(--t-press)] ease-out active:scale-[0.985] disabled:cursor-not-allowed disabled:opacity-45 motion-reduce:transition-none motion-reduce:active:scale-100 md:min-h-[36px]"
                         disabled={isBusy}
-                        key={prompt}
+                        key={chip.label}
                         onClick={() => {
-                          void handleQuickRevision(prompt);
+                          void handleQuickRevision(chip);
                         }}
                         type="button"
                       >
-                        {prompt}
+                        {chip.label}
                       </button>
                     ))}
                   </div>
@@ -1541,10 +1756,11 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
                 <IntakeChatComposer
                   disabled={isBusy}
                   id={replyInputId}
+                  inputRef={refineComposerRef}
                   isSending={isStreaming}
                   onChange={setReplyInput}
                   onSubmit={handleSendReply}
-                  placeholder="Ask a question or request a revision—e.g. “Why Chapter 2?” or “Add a hands-on project”…"
+                  placeholder="Ask a question or request a revision—e.g. “Add a parallel Branch” or “Add a hands-on project”…"
                   value={replyInput}
                 />
               </div>

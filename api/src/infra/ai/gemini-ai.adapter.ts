@@ -86,8 +86,10 @@ const GeminiDraftStepOutputSchema = z.object({
 });
 
 const GeminiDraftChapterOutputSchema = z.object({
+  key: z.string(),
   title: z.string(),
   description: z.string(),
+  prerequisiteKeys: z.array(z.string()),
   steps: z.array(GeminiDraftStepOutputSchema),
 });
 

@@ -4,6 +4,7 @@ import { createDb } from "@/infra/db/client";
 import { migrateDatabase } from "@/infra/db/migrate";
 import { createDrizzlePathRepository } from "@/infra/db/repositories/drizzle-path.repository";
 import {
+  chapterPrerequisite as chapterPrerequisiteTable,
   chapter as chapterTable,
   completion as completionTable,
   path as pathTable,
@@ -32,7 +33,7 @@ definePathRepositoryContract("Drizzle / PostgreSQL", async () => {
 });
 
 describe("drizzle PathRepository cascade integrity", () => {
-  it("leaves zero orphan chapter, step, resource, or completion rows when deleting a Path", async () => {
+  it("leaves zero orphan chapter, prerequisite, step, resource, or completion rows when deleting a Path", async () => {
     const env = parseEnv({ NODE_ENV: "test", DATABASE_URL: ":memory:" });
     const { db, close } = createDb(env);
     try {
@@ -49,9 +50,11 @@ describe("drizzle PathRepository cascade integrity", () => {
         description: "Verify FK cascades",
         chapters: [
           {
+            key: "ch-1",
             orderIndex: 0,
             title: "Chapter 1",
             description: "",
+            prerequisiteKeys: [],
             steps: [
               {
                 orderIndex: 0,
@@ -70,16 +73,35 @@ describe("drizzle PathRepository cascade integrity", () => {
               },
             ],
           },
+          {
+            key: "ch-2",
+            orderIndex: 1,
+            title: "Chapter 2",
+            description: "",
+            prerequisiteKeys: ["ch-1"],
+            steps: [
+              {
+                orderIndex: 0,
+                title: "Step 2",
+                studyBriefMarkdown: "Brief 2",
+                xp: 50,
+                completionMode: "manual",
+                resources: [],
+              },
+            ],
+          },
         ],
       });
 
       const stepId = created.chapters[0].steps[0].id;
       await repo.upsertCompletion(learner.id, stepId, new Date("2026-11-20T10:00:00.000Z"), "manual");
 
+      expect(await db.select().from(chapterPrerequisiteTable)).toHaveLength(1);
       expect(await repo.deleteForLearner(learner.id, created.id)).toBe(true);
 
       expect(await db.select().from(pathTable)).toEqual([]);
       expect(await db.select().from(chapterTable)).toEqual([]);
+      expect(await db.select().from(chapterPrerequisiteTable)).toEqual([]);
       expect(await db.select().from(stepTable)).toEqual([]);
       expect(await db.select().from(resourceTable)).toEqual([]);
       expect(await db.select().from(completionTable)).toEqual([]);

@@ -1134,4 +1134,181 @@ describe("paths and completions API", () => {
       ogImageUrl: null,
     });
   });
+
+  it("enforces DAG unlocking, activeFrontiers, chapterTransition, Chapter-title badges, and upstream-untick preservation over HTTP", async () => {
+    const ctx = await setup();
+    const alice = await ctx.seedUser({ email: "dag-alice@example.com" });
+
+    const created = await ctx.container.pathRepository.create({
+      learnerId: alice.user.id,
+      title: "Branching Path",
+      description: "Diamond DAG",
+      chapters: [
+        {
+          key: "foundations",
+          orderIndex: 0,
+          title: "HTTP Basics",
+          description: "",
+          prerequisiteKeys: [],
+          steps: [
+            {
+              orderIndex: 0,
+              title: "Requests",
+              studyBriefMarkdown: "Brief",
+              xp: 50,
+              completionMode: "manual",
+              resources: [],
+            },
+          ],
+        },
+        {
+          key: "xss-track",
+          orderIndex: 1,
+          title: "Browser Defense",
+          description: "",
+          prerequisiteKeys: ["foundations"],
+          steps: [
+            {
+              orderIndex: 0,
+              title: "CSP rules",
+              studyBriefMarkdown: "Brief",
+              xp: 50,
+              completionMode: "manual",
+              resources: [],
+            },
+            {
+              orderIndex: 1,
+              title: "Trusted Types",
+              studyBriefMarkdown: "Brief",
+              xp: 50,
+              completionMode: "manual",
+              resources: [],
+            },
+          ],
+        },
+        {
+          key: "api-track",
+          orderIndex: 2,
+          title: "API Auth",
+          description: "",
+          prerequisiteKeys: ["foundations"],
+          steps: [
+            {
+              orderIndex: 0,
+              title: "JWT checks",
+              studyBriefMarkdown: "Brief",
+              xp: 50,
+              completionMode: "manual",
+              resources: [],
+            },
+          ],
+        },
+        {
+          key: "capstone",
+          orderIndex: 3,
+          title: "Merge Capstone",
+          description: "",
+          prerequisiteKeys: ["xss-track", "api-track"],
+          steps: [
+            {
+              orderIndex: 0,
+              title: "Final Review",
+              studyBriefMarkdown: "Brief",
+              xp: 100,
+              completionMode: "manual",
+              resources: [],
+            },
+          ],
+        },
+      ],
+    });
+
+    const [rootCh, branchACh, branchBCh, mergeCh] = created.chapters;
+    const rootStep = rootCh!.steps[0]!;
+    const branchAStep1 = branchACh!.steps[0]!;
+    const branchAStep2 = branchACh!.steps[1]!;
+    const branchBStep1 = branchBCh!.steps[0]!;
+    const mergeStep = mergeCh!.steps[0]!;
+
+    // Complete root Step -> opens fork into Browser Defense & API Auth
+    const rootDoneRes = await ctx.app.request(`/api/v1/completions/${rootStep.id}`, {
+      method: "PUT",
+      headers: { ...alice.cookieHeaders, "content-type": "application/json" },
+      body: JSON.stringify({}),
+    });
+    expect(rootDoneRes.status).toBe(200);
+    const rootDoneBody = await rootDoneRes.json();
+    expect(rootDoneBody.view.activeFrontiers).toEqual([
+      { chapterId: branchACh!.id, stepId: branchAStep1.id },
+      { chapterId: branchBCh!.id, stepId: branchBStep1.id },
+    ]);
+    expect(rootDoneBody.view.badges.find((b: { id: string }) => b.id === `chapter-${branchACh!.id}`)).toMatchObject({
+      description: "Complete all 2 Steps in Browser Defense.",
+      ruleLabel: "Unlocks when you complete all 2 Steps in Browser Defense.",
+    });
+
+    const forkStepDetailRes = await ctx.app.request(`/api/v1/paths/${created.id}/steps/${rootStep.id}`, {
+      headers: alice.cookieHeaders,
+    });
+    expect(forkStepDetailRes.status).toBe(200);
+    expect((await forkStepDetailRes.json()).chapterTransition).toEqual({
+      kind: "fork",
+      chapters: [
+        { id: branchACh!.id, title: "Browser Defense" },
+        { id: branchBCh!.id, title: "API Auth" },
+      ],
+    });
+
+    // Path list summary reflects 2 open branches
+    const listRes = await ctx.app.request("/api/v1/paths", { headers: alice.cookieHeaders });
+    expect((await listRes.json()).paths[0]).toMatchObject({
+      id: created.id,
+      openBranchCount: 2,
+      currentStepTitle: "CSP rules",
+    });
+
+    // Complete API Auth and check waiting_on_prerequisites at end of API Auth
+    await ctx.app.request(`/api/v1/completions/${branchBStep1.id}`, {
+      method: "PUT",
+      headers: { ...alice.cookieHeaders, "content-type": "application/json" },
+      body: JSON.stringify({}),
+    });
+    const apiEndRes = await ctx.app.request(`/api/v1/paths/${created.id}/steps/${branchBStep1.id}`, {
+      headers: alice.cookieHeaders,
+    });
+    expect((await apiEndRes.json()).chapterTransition).toEqual({
+      kind: "waiting_on_prerequisites",
+      chapters: [{ id: branchACh!.id, title: "Browser Defense" }],
+      targetChapters: [{ id: mergeCh!.id, title: "Merge Capstone" }],
+    });
+
+    // Merge Capstone remains locked (strict AND)
+    const lockedMergeRes = await ctx.app.request(`/api/v1/completions/${mergeStep.id}`, {
+      method: "PUT",
+      headers: { ...alice.cookieHeaders, "content-type": "application/json" },
+      body: JSON.stringify({}),
+    });
+    expect(lockedMergeRes.status).toBe(409);
+
+    // Complete branchA Step 1, then untick root Step -> preserves branchA Step 1, re-locks branchA Step 2
+    await ctx.app.request(`/api/v1/completions/${branchAStep1.id}`, {
+      method: "PUT",
+      headers: { ...alice.cookieHeaders, "content-type": "application/json" },
+      body: JSON.stringify({}),
+    });
+    const untickRes = await ctx.app.request(`/api/v1/completions/${rootStep.id}`, {
+      method: "DELETE",
+      headers: alice.cookieHeaders,
+    });
+    expect(untickRes.status).toBe(200);
+    const untickBody = await untickRes.json();
+    const updatedBranchA = untickBody.view.chapters.find((c: { id: string }) => c.id === branchACh!.id);
+    expect(updatedBranchA.lockState).toBe("locked");
+    expect(updatedBranchA.done).toBe(1);
+    expect(updatedBranchA.steps.find((s: { id: string }) => s.id === branchAStep1.id)).toMatchObject({
+      lockState: "unlocked",
+    });
+    expect(updatedBranchA.steps.find((s: { id: string }) => s.id === branchAStep2.id).lockState).toBe("locked");
+    expect(untickBody.view.current).toEqual({ chapterId: rootCh!.id, stepId: rootStep.id });
+  });
 });

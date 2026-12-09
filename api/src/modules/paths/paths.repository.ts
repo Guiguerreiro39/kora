@@ -35,9 +35,12 @@ export interface CreateStepInput {
 
 export interface CreateChapterInput {
   id?: string;
+  key?: string;
   orderIndex: number;
   title: string;
   description: string;
+  prerequisiteChapterIds?: readonly string[];
+  prerequisiteKeys?: readonly string[];
   steps: readonly CreateStepInput[];
 }
 

@@ -11,9 +11,11 @@ export function buildAppSecSeedPath(learnerId: string): CreatePathInput {
     status: "active",
     chapters: [
       {
+        key: "learn-the-attacks",
         orderIndex: 0,
         title: "Learn the attacks",
         description: "Months 0 to 3 — Build core web vulnerability instincts through hands-on labs and OWASP standards.",
+        prerequisiteKeys: [],
         steps: [
           {
             orderIndex: 0,
@@ -471,9 +473,11 @@ export function buildAppSecSeedPath(learnerId: string): CreatePathInput {
         ],
       },
       {
+        key: "prove-it",
         orderIndex: 1,
         title: "Prove it",
         description: "Months 3 to 6 — Validate practical skill through BSCP certification, bug bounties, write-ups, and Semgrep rules.",
+        prerequisiteKeys: ["learn-the-attacks"],
         steps: [
           {
             orderIndex: 0,
@@ -606,9 +610,11 @@ export function buildAppSecSeedPath(learnerId: string): CreatePathInput {
         ],
       },
       {
+        key: "get-the-title",
         orderIndex: 2,
         title: "Get the title",
         description: "Months 6 to 12 — Apply AppSec engineering at work and transition into a dedicated security role.",
+        prerequisiteKeys: ["prove-it"],
         steps: [
           {
             orderIndex: 0,
@@ -692,9 +698,11 @@ export function buildAppSecSeedPath(learnerId: string): CreatePathInput {
         ],
       },
       {
+        key: "if-still-blocked",
         orderIndex: 3,
         title: "If still blocked",
         description: "Months 12 to 15 — Expand the search surface and deepen offensive and cloud credentials.",
+        prerequisiteKeys: ["get-the-title"],
         steps: [
           {
             orderIndex: 0,

@@ -74,6 +74,7 @@ describe("step learning API (Study Guides & Step Tutor)", () => {
         outOfScope: ["SSLv3"],
         constraints: ["No video lectures"],
         preferredFormats: ["docs", "lab"],
+        structurePreference: null,
         readyToGenerate: true,
       });
       intakeId = intake.id;

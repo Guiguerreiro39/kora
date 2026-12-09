@@ -2,12 +2,13 @@ import type { IntakeBrief } from "@/core/ports/ai.port";
 import { describe, expect, it } from "vitest";
 
 import { ConflictError } from "@/core/errors";
-
+import { hasBranchingTopology, validateDraftPathTopology } from "@/core/path-graph";
 import {
   createSeededIntakeBrief,
   DraftPathSchema,
   GeneratedQuizQuestionsSchema,
   mergeIntakeBrief,
+  parseStoredDraftPath,
 } from "@/core/ports/ai.port";
 import { createFakeAiAdapter } from "@/infra/ai/fake-ai.adapter";
 import { createGeminiAiAdapter } from "@/infra/ai/gemini-ai.adapter";
@@ -169,8 +170,10 @@ describe("aI adapters", () => {
       description: "Learn SQL with practical queries.",
       chapters: [
         {
+          key: "queries",
           title: "Queries",
           description: "Basic SELECT queries",
+          prerequisiteKeys: [],
           steps: [
             {
               title: "Filtering with WHERE",
@@ -404,8 +407,10 @@ describe("aI adapters", () => {
       description: "Master browser and CDN cache headers.",
       chapters: [
         {
+          key: "cache-control-directives",
           title: "Cache-Control Directives",
           description: "Understand max-age, stale-while-revalidate, and ETag validation.",
+          prerequisiteKeys: [],
           steps: [
             {
               title: "Configure Cache-Control for static vs dynamic assets",
@@ -1056,8 +1061,10 @@ describe("aI adapters", () => {
           description: "Diagnose and tune queries.",
           chapters: [
             {
+              key: "execution-plans",
               title: "Execution Plans",
               description: "Reading EXPLAIN ANALYZE.",
+              prerequisiteKeys: [],
               steps: [
                 {
                   title: "Inspect seq vs index scans",
@@ -1138,8 +1145,10 @@ describe("aI adapters", () => {
       description: "Handshake mechanics and certificate verification.",
       chapters: [
         {
+          key: "handshake-mechanics",
           title: "Handshake Mechanics",
           description: "Trace ClientHello, ServerHello, and key schedule.",
+          prerequisiteKeys: [],
           steps: [
             {
               title: "Map the TLS 1.3 handshake",
@@ -1158,8 +1167,10 @@ describe("aI adapters", () => {
           ],
         },
         {
+          key: "certificate-validation-lab",
           title: "Certificate Validation Lab",
           description: "Verify X.509 chains hands-on.",
+          prerequisiteKeys: ["handshake-mechanics"],
           steps: [
             {
               title: "Verify an X.509 chain with OpenSSL",
@@ -1547,5 +1558,124 @@ describe("aI adapters", () => {
     finally {
       globalThis.fetch = origFetch;
     }
+  });
+
+  it("fakeAiAdapter emits branching DAGs for branching topics/preferences, keeps Distributed Consensus linear, and preserves keys across revisions", async () => {
+    const ai = createFakeAiAdapter();
+
+    // Naturally sequential topic stays linear when structurePreference is unset
+    const consensusDraft = await ai.generateDraftPath({
+      topic: "Distributed Consensus",
+      brief: createSeededIntakeBrief(),
+      messages: [],
+    });
+    expect(hasBranchingTopology(consensusDraft.chapters)).toBe(false);
+    expect(validateDraftPathTopology(consensusDraft.chapters).ok).toBe(true);
+
+    // Branching topic emits valid diamond DAG automatically
+    const appsecDraft = await ai.generateDraftPath({
+      topic: "Application Security",
+      brief: createSeededIntakeBrief(),
+      messages: [],
+    });
+    expect(hasBranchingTopology(appsecDraft.chapters)).toBe(true);
+    expect(validateDraftPathTopology(appsecDraft.chapters).ok).toBe(true);
+
+    // Explicit structurePreference overrides default
+    const forcedLinear = await ai.generateDraftPath({
+      topic: "Application Security",
+      brief: { ...createSeededIntakeBrief(), structurePreference: "linear" },
+      messages: [],
+    });
+    expect(hasBranchingTopology(forcedLinear.chapters)).toBe(false);
+
+    const forcedBranching = await ai.generateDraftPath({
+      topic: "Distributed Consensus",
+      brief: { ...createSeededIntakeBrief(), structurePreference: "branching" },
+      messages: [],
+    });
+    expect(hasBranchingTopology(forcedBranching.chapters)).toBe(true);
+
+    // Incremental revision preserves existing keys and adds parallel branch cleanly
+    const parsedInitial = DraftPathSchema.parse(appsecDraft);
+    const expanded = await ai.generateDraftPath({
+      topic: "Application Security",
+      brief: { ...createSeededIntakeBrief(), structurePreference: "branching" },
+      messages: [{ role: "user", content: "Add a parallel Branch covering Container Security" }],
+      existingDraft: parsedInitial,
+      instruction: "Add a parallel Branch covering Container Security",
+    });
+    expect(validateDraftPathTopology(expanded.chapters).ok).toBe(true);
+    const initialKeys = parsedInitial.chapters.map(c => c.key);
+    expect(expanded.chapters.slice(0, initialKeys.length).map(c => c.key)).toEqual(initialKeys);
+    expect(expanded.chapters[expanded.chapters.length - 1]!.title).toBe("Container Security");
+  });
+
+  it("parseStoredDraftPath deserializes pre-Spec-3 drafts cleanly as linear while keeping explicit empty prerequisites as roots", () => {
+    const legacyDraft = {
+      title: "Legacy Path",
+      description: "Pre-Spec-3 draft without key or prerequisiteKeys",
+      chapters: [
+        {
+          title: "First Stage",
+          description: "",
+          steps: [
+            {
+              title: "Step 1",
+              studyBriefMarkdown: "Read core basics thoroughly.",
+              xp: 50,
+              completionMode: "quiz",
+              resources: [],
+            },
+          ],
+        },
+        {
+          title: "Second Stage",
+          description: "",
+          steps: [
+            {
+              title: "Step 2",
+              studyBriefMarkdown: "Practice applying core concepts.",
+              xp: 50,
+              completionMode: "manual",
+              resources: [],
+            },
+          ],
+        },
+      ],
+    };
+
+    const parsedLegacy = parseStoredDraftPath(legacyDraft);
+    expect(parsedLegacy).not.toBeNull();
+    expect(parsedLegacy?.chapters.map(c => ({ key: c.key, prereqs: c.prerequisiteKeys }))).toEqual([
+      { key: "first-stage", prereqs: [] },
+      { key: "second-stage", prereqs: ["first-stage"] },
+    ]);
+
+    // Explicit prerequisiteKeys: [] stays root even in a multi-chapter DraftPath
+    const multiRootDraft = {
+      title: "Multi Root",
+      description: "Explicit parallel roots",
+      chapters: [
+        {
+          key: "track-a",
+          title: "Track A",
+          description: "",
+          prerequisiteKeys: [],
+          steps: legacyDraft.chapters[0]!.steps,
+        },
+        {
+          key: "track-b",
+          title: "Track B",
+          description: "",
+          prerequisiteKeys: [],
+          steps: legacyDraft.chapters[1]!.steps,
+        },
+      ],
+    };
+
+    const parsedMultiRoot = parseStoredDraftPath(multiRootDraft);
+    expect(parsedMultiRoot).not.toBeNull();
+    expect(parsedMultiRoot?.chapters.map(c => c.prerequisiteKeys)).toEqual([[], []]);
   });
 });

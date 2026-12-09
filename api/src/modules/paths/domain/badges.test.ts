@@ -18,6 +18,7 @@ function makePath(): PathRecord {
         orderIndex: 0,
         title: "Ownership",
         description: "Borrow checker basics",
+        prerequisiteChapterIds: [],
         steps: [
           {
             id: "s-1",
@@ -44,6 +45,7 @@ function makePath(): PathRecord {
         orderIndex: 1,
         title: "Async",
         description: "Futures and Tokio",
+        prerequisiteChapterIds: ["ch-1"],
         steps: [
           {
             id: "s-3",
@@ -70,7 +72,7 @@ function makeCompletion(stepId: string, iso: string): CompletionRecord {
 }
 
 describe("derivePathBadges", () => {
-  it("generates deterministic First Step, per-Chapter, and Path Complete badges with all locked initially", () => {
+  it("generates deterministic First Step, per-Chapter, and Path Complete badges with Chapter titles and locked state initially", () => {
     const badges = derivePathBadges(makePath(), new Map());
 
     expect(badges.map(b => ({ id: b.id, name: b.name, glyph: b.glyph, rule: b.rule }))).toEqual([
@@ -79,6 +81,15 @@ describe("derivePathBadges", () => {
       { id: "chapter-ch-2", name: "Async", glyph: "numeral", rule: { kind: "chapterComplete", chapterId: "ch-2" } },
       { id: "path-complete", name: "Path Complete", glyph: "award", rule: { kind: "pathComplete" } },
     ]);
+
+    expect(badges[1]).toMatchObject({
+      description: "Complete all 2 Steps in Ownership.",
+      ruleLabel: "Unlocks when you complete all 2 Steps in Ownership.",
+    });
+    expect(badges[2]).toMatchObject({
+      description: "Complete all 1 Step in Async.",
+      ruleLabel: "Unlocks when you complete all 1 Step in Async.",
+    });
 
     expect(badges.every(b => b.earnedAt === null)).toBe(true);
     expect(badges[0].progress).toBeNull();

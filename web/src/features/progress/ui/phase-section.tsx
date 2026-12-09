@@ -95,7 +95,7 @@ export function PhaseSection({
           className="col-span-full mt-1"
           compact={!isOpen}
           done={chapter.done}
-          label={`Chapter ${chapter.number} progress`}
+          label={`${chapter.title} progress`}
           showCount={false}
           total={chapter.total}
         />

@@ -20,6 +20,7 @@
     "eval": "cross-env NODE_ENV=test vitest run --project eval",
     "eval:intake": "cross-env NODE_ENV=test vitest run --project eval src/eval/intake.eval.ts",
     "eval:step": "cross-env NODE_ENV=test vitest run --project eval src/eval/step-learning.eval.ts",
+    "eval:branching": "cross-env NODE_ENV=test vitest run --project eval src/eval/branching.eval.ts",
     "build": "node -e \"import('node:fs').then(fs => fs.rmSync('dist', { recursive: true, force: true }))\" && tsc -p tsconfig.build.json && tsc-alias -p tsconfig.build.json",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "tsx src/infra/db/migrate.ts",

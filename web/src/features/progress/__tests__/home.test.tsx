@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import type { PathProgressView } from "@/shared/api/generated/models/pathProgressView";
 import { installFakeProgressServer } from "@/test/fake-progress-server";
 import {
+  branchingProgressFixture,
   completeProgressFixture,
   emptyProgressFixture,
   progressFixture,
@@ -52,9 +53,13 @@ describe("Path Today view", () => {
     expect(
       await screen.findByRole("heading", { level: 1, name: "Learn the attacks" }),
     ).toBeInTheDocument();
-    expect(screen.getByText(/Chapter 1 of 2/)).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "Months 0 to 3 — Master core OWASP web vulnerabilities through hands-on labs.",
+      ),
+    ).toBeInTheDocument();
 
-    const bar = screen.getByRole("progressbar", { name: "Chapter 1 progress" });
+    const bar = screen.getByRole("progressbar", { name: "Learn the attacks progress" });
     expect(bar).toHaveAttribute("aria-valuemin", "0");
     expect(bar).toHaveAttribute("aria-valuemax", "5");
     expect(bar).toHaveAttribute("aria-valuenow", "2");
@@ -83,7 +88,7 @@ describe("Path Today view", () => {
     expect(screen.getByRole("button", { name: "Skip quiz & mark complete" })).toBeEnabled();
 
     expect(screen.getByRole("heading", { name: "Up next" })).toBeInTheDocument();
-    expect(screen.getByText("2 left in Chapter 1")).toBeInTheDocument();
+    expect(screen.getByText("2 left in Learn the attacks")).toBeInTheDocument();
     expect(screen.getByText("Apprentice labs: XXE injection")).toBeInTheDocument();
     expect(screen.getByText("Run OWASP Juice Shop")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "View full Path" })).toHaveAttribute(
@@ -328,5 +333,64 @@ describe("Path Today view", () => {
     expect(link).toHaveTextContent("Video");
     expect(document.querySelector("iframe")).toBeNull();
     expect(screen.queryByRole("button", { name: /Play video:/i })).toBeNull();
+  });
+
+  it("hides Also unlocked on single-branch Paths and pivots cleanly via ?chapter= on branching Paths", async () => {
+    await renderToday();
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Learn the attacks" }),
+    ).toBeVisible();
+    expect(screen.queryByRole("region", { name: "Also unlocked" })).not.toBeInTheDocument();
+  });
+
+  it("shows Also unlocked sibling Branches, focuses via ?chapter=, and clears stale/completed ?chapter= params", async () => {
+    installFakeProgressServer([branchingProgressFixture]);
+    const view = await renderAppRoutes({
+      initialEntries: [`/paths/${branchingProgressFixture.path.id}`],
+      user: learner,
+    });
+
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Frontend XSS Defense" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { level: 2, name: "Enforce Content Security Policy" }),
+    ).toBeInTheDocument();
+
+    const siblingsSection = screen.getByRole("region", { name: "Also unlocked" });
+    const sqliPivot = within(siblingsSection).getByRole("button", {
+      name: /Backend API Hardening/i,
+    });
+    expect(sqliPivot).toHaveTextContent("0/2");
+    expect(within(siblingsSection).getByRole("link", { name: "Skill tree" })).toHaveAttribute(
+      "href",
+      `/paths/${branchingProgressFixture.path.id}/plan`,
+    );
+
+    await view.user.click(sqliPivot);
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Backend API Hardening" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { level: 2, name: "Parameterize SQL queries" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("Security Review Capstone also requires Frontend XSS Defense."),
+    ).toBeInTheDocument();
+    await waitFor(() => {
+      expect(view.router.state.location.searchStr).toBe("?chapter=ch-sqli-defense");
+    });
+
+    // Loading a completed or unknown ?chapter= auto-clears back to the primary frontier
+    const completedView = await renderAppRoutes({
+      initialEntries: [`/paths/${branchingProgressFixture.path.id}?chapter=ch-http-basics`],
+      user: learner,
+    });
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Frontend XSS Defense" }),
+    ).toBeInTheDocument();
+    await waitFor(() => {
+      expect(completedView.router.state.location.searchStr).toBe("");
+    });
   });
 });

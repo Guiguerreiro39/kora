@@ -4,8 +4,10 @@
  * Kora
  * OpenAPI spec version: 1.0.0
  */
+import type { StructurePreference } from './structurePreference.ts';
 
 export interface GenerateDraftPathBody {
   /** @maxLength 1000 */
   instruction?: string;
+  structurePreference?: StructurePreference | null;
 }

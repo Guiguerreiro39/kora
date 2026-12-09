@@ -4,6 +4,8 @@
  * Kora
  * OpenAPI spec version: 1.0.0
  */
+import type { ChapterLockState } from './chapterLockState.ts';
+import type { ChapterPrerequisiteSummary } from './chapterPrerequisiteSummary.ts';
 
 export interface StepChapterSummary {
   id: string;
@@ -13,4 +15,7 @@ export interface StepChapterSummary {
   description: string;
   done: number;
   total: number;
+  lockState: ChapterLockState;
+  prerequisiteChapterIds: string[];
+  prerequisites: ChapterPrerequisiteSummary[];
 }

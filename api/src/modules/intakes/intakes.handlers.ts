@@ -197,7 +197,10 @@ export function createIntakesHandlers({ intakeService, aiQuota }: IntakesHandler
     const accepted = await intakeService.generateDraftPath(
       user.id,
       intakeId,
-      parsedBody?.instruction,
+      {
+        instruction: parsedBody?.instruction,
+        structurePreference: parsedBody?.structurePreference,
+      },
     );
     return c.json(accepted, 202);
   };

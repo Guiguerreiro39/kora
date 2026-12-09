@@ -14,4 +14,5 @@ export type PathSummaryView = PathMetadataView & ({
   chapterCount: number;
   /** @nullable */
   currentStepTitle: string | null;
+  openBranchCount: number;
 });

@@ -17,6 +17,78 @@ export const QUICK_REVISION_PROMPTS = [
   "Focus more on fundamentals",
 ] as const;
 
+export type QuickRevisionChip =
+  | {
+      kind: "generate";
+      label: string;
+      instruction: string;
+      structurePreference?: "linear" | "branching";
+    }
+  | {
+      kind: "prefill";
+      label: string;
+      prefillText: string;
+    };
+
+export const LINEAR_QUICK_REVISION_CHIPS: readonly QuickRevisionChip[] = [
+  {
+    kind: "generate",
+    label: "Split into parallel Branches",
+    instruction:
+      "Reorganize independent subjects into parallel Branches where prerequisites allow, keeping a clear prerequisite DAG",
+    structurePreference: "branching",
+  },
+  {
+    kind: "generate",
+    label: "Make it more hands-on",
+    instruction: "Make it more hands-on",
+  },
+  {
+    kind: "generate",
+    label: "Shorten to 3 Chapters",
+    instruction: "Shorten to 3 Chapters",
+  },
+  {
+    kind: "generate",
+    label: "Add a capstone Step",
+    instruction: "Add a capstone Step",
+  },
+  {
+    kind: "generate",
+    label: "Focus more on fundamentals",
+    instruction: "Focus more on fundamentals",
+  },
+];
+
+export const BRANCHING_QUICK_REVISION_CHIPS: readonly QuickRevisionChip[] = [
+  {
+    kind: "generate",
+    label: "Make it linear instead",
+    instruction: "Flatten all Chapters into a strict sequential linear progression",
+    structurePreference: "linear",
+  },
+  {
+    kind: "prefill",
+    label: "Add a parallel Branch",
+    prefillText: "Add a parallel Branch covering ",
+  },
+  {
+    kind: "generate",
+    label: "Make it more hands-on",
+    instruction: "Make it more hands-on",
+  },
+  {
+    kind: "generate",
+    label: "Shorten to 3 Chapters",
+    instruction: "Shorten to 3 Chapters",
+  },
+  {
+    kind: "generate",
+    label: "Focus more on fundamentals",
+    instruction: "Focus more on fundamentals",
+  },
+];
+
 export type ExperienceOption = (typeof EXPERIENCE_OPTIONS)[number];
 export type PaceOption = (typeof PACE_OPTIONS)[number];
 export type FocusOption = (typeof FOCUS_OPTIONS)[number];

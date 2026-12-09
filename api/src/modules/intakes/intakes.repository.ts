@@ -40,6 +40,7 @@ export interface StartGenerationInput {
   intakeId: string;
   startedAt: Date;
   maxConcurrentForLearner: number;
+  brief?: IntakeBrief;
 }
 
 export interface RecoverStaleGenerationsInput {
