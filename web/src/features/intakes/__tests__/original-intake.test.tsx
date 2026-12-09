@@ -161,7 +161,7 @@ describe("Original Intake on a started Path", () => {
     );
   });
 
-  it("uses Today's two-column layout with natural page transcript flow and a sticky right rail for prompt, status, created, messages, and persisted Intake Brief", async () => {
+  it("locks the viewport with a contained scrollable transcript, wide right rail, and compact Intake details sheet", async () => {
     const intakeWithBrief = {
       id: "intake-original-opts",
       topic: "I want to improve my japanese",
@@ -216,13 +216,21 @@ describe("Original Intake on a started Path", () => {
     ]);
     registerIntake(async () => HttpResponse.json(intakeWithBrief));
 
-    const { container } = await renderAppRoutes({
+    const { container, user } = await renderAppRoutes({
       initialEntries: ["/paths/path-rust/intake"],
       user: learner,
     });
 
     const summary = await screen.findByRole("complementary", { name: /intake context summary/i });
-    expect(summary).toHaveClass("wide:sticky", "wide:w-[var(--ledger)]");
+    expect(summary).toHaveClass(
+      "hidden",
+      "wide:block",
+      "wide:min-h-0",
+      "wide:w-[var(--ledger)]",
+      "wide:flex-none",
+      "wide:overflow-y-auto",
+      "wide:overscroll-contain",
+    );
     expect(within(summary).getByText("Original prompt")).toBeInTheDocument();
     expect(within(summary).getByText("I want to improve my japanese")).toBeInTheDocument();
     expect(within(summary).getByText("Status")).toBeInTheDocument();
@@ -245,15 +253,24 @@ describe("Original Intake on a started Path", () => {
     expect(within(briefSection).getByText("Listening comprehension")).toBeInTheDocument();
     expect(within(briefSection).getByText("Ready")).toBeInTheDocument();
 
-    const layoutGrid = container.querySelector('[data-slot="original-intake-layout"]');
-    expect(layoutGrid).not.toBeNull();
-    expect(layoutGrid).toHaveClass(
-      "wide:grid-cols-[minmax(0,var(--column))_var(--ledger)]",
-      "wide:gap-x-12",
+    const lockedMain = container.querySelector('main[data-viewport-lock="always"]');
+    expect(lockedMain).not.toBeNull();
+    expect(lockedMain).toHaveClass("flex", "min-h-0", "flex-1", "flex-col");
+
+    const layoutRow = container.querySelector('[data-slot="original-intake-layout"]');
+    expect(layoutRow).not.toBeNull();
+    expect(layoutRow).toHaveClass(
+      "flex",
+      "min-h-0",
+      "flex-1",
+      "flex-col",
+      "wide:flex-row",
+      "wide:gap-12",
     );
 
     const transcript = container.querySelector('[data-slot="original-intake-transcript"]');
     expect(transcript).not.toBeNull();
+    expect(transcript).toHaveClass("flex", "min-h-0", "flex-1", "flex-col");
     expect(
       within(transcript as HTMLElement).getByText("Conversation transcript"),
     ).toBeInTheDocument();
@@ -262,12 +279,14 @@ describe("Original Intake on a started Path", () => {
       within(transcript as HTMLElement).queryByText("Step 1 preferences"),
     ).not.toBeInTheDocument();
 
-    // Natural page scrolling: no fixed 60dvh inner scroll box and no overflow-y-auto container
-    expect(transcript?.querySelector('[data-slot="intake-message-scroll"]')).toBeNull();
-    const naturalFlow = transcript?.querySelector('[data-slot="intake-message-flow"]');
-    expect(naturalFlow).not.toBeNull();
-    expect(naturalFlow?.className).not.toContain("60dvh");
-    expect(naturalFlow?.className).not.toContain("overflow-y-auto");
+    // Contained transcript scroll starting at message 1 (scrollTop === 0, autoScroll disabled)
+    expect(transcript?.querySelector('[data-slot="intake-message-flow"]')).toBeNull();
+    const messageScroll = transcript?.querySelector(
+      '[data-slot="intake-message-scroll"]',
+    ) as HTMLElement | null;
+    expect(messageScroll).not.toBeNull();
+    expect(messageScroll).toHaveClass("min-h-0", "flex-1", "overflow-y-auto", "overscroll-contain");
+    expect(messageScroll?.scrollTop).toBe(0);
 
     // Glossary-compliant subtitle and numeric-only font-mono on Weekly pace
     expect(
@@ -276,6 +295,35 @@ describe("Original Intake on a started Path", () => {
       ),
     ).toBeInTheDocument();
     expect(within(briefSection).getByText("5–8h")).toHaveClass("font-mono");
+
+    // Compact <1120px Intake details sheet stays closed by default and opens on click
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    const detailsTrigger = screen.getByRole("button", { name: "Intake details" });
+    expect(detailsTrigger).toHaveClass("wide:hidden");
+
+    await user.click(detailsTrigger);
+
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByRole("heading", { name: "Intake details" })).toBeInTheDocument();
+    expect(
+      within(dialog).getByText(
+        "Original prompt, metadata, and Intake Brief captured before this Path started.",
+      ),
+    ).toBeInTheDocument();
+    expect(within(dialog).getByText("Original prompt")).toBeInTheDocument();
+    expect(within(dialog).getByText("I want to improve my japanese")).toBeInTheDocument();
+    expect(within(dialog).getByText("Status")).toBeInTheDocument();
+    expect(within(dialog).getByText("Started")).toBeInTheDocument();
+    expect(within(dialog).getByText("Created")).toBeInTheDocument();
+    expect(within(dialog).getByText("Dec 1, 2026")).toBeInTheDocument();
+    expect(within(dialog).getByText("Messages")).toBeInTheDocument();
+    expect(within(dialog).getByText("3")).toBeInTheDocument();
+    expect(within(dialog).getByRole("region", { name: "Intake Brief" })).toBeInTheDocument();
+
+    await user.click(within(dialog).getByRole("button", { name: "Close intake details" }));
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
   });
 
   it("does not apply font-mono to free-form prose in IntakeBriefPanel pace", async () => {
@@ -309,5 +357,54 @@ describe("Original Intake on a started Path", () => {
 
     const paceValue = await screen.findByText("Evenings when I have energy");
     expect(paceValue).not.toHaveClass("font-mono");
+  });
+
+  it("closes the Intake details sheet when navigating to a different intakeId", async () => {
+    const secondIntake = {
+      ...completedIntake,
+      id: "intake-original-2",
+      topic: "Application security",
+      messages: [
+        {
+          id: "msg-o2-0",
+          role: "assistant" as const,
+          content: "Which application security topics do you want to prioritize?",
+          orderIndex: 0,
+          createdAt: "2026-12-02T10:00:00.000Z",
+        },
+      ],
+    };
+
+    installFakeProgressServer([
+      { ...progressFixture, path: { ...progressFixture.path, intakeId: secondIntake.id } },
+      { ...rustPathFixture, path: { ...rustPathFixture.path, intakeId: completedIntake.id } },
+    ]);
+    registerIntake(async ({ params }) => {
+      if (params.intakeId === completedIntake.id) {
+        return HttpResponse.json(completedIntake);
+      }
+      if (params.intakeId === secondIntake.id) {
+        return HttpResponse.json(secondIntake);
+      }
+      return honoErrorResponse(404, "NOT_FOUND", "Intake not found");
+    });
+
+    const { router, user } = await renderAppRoutes({
+      initialEntries: ["/paths/path-rust/intake"],
+      user: learner,
+    });
+
+    await user.click(await screen.findByRole("button", { name: "Intake details" }));
+    expect(await screen.findByRole("dialog")).toBeInTheDocument();
+
+    await router.navigate({
+      to: "/paths/$pathId/intake",
+      params: { pathId: "path-appsec" },
+    });
+
+    expect(
+      await screen.findByText("Which application security topics do you want to prioritize?"),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 });
