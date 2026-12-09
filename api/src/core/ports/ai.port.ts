@@ -79,23 +79,163 @@ export const RawDraftPathSchema = z.object({
 
 export type RawDraftPath = z.infer<typeof RawDraftPathSchema>;
 
+export const IntakeBriefSchema = z.object({
+  experience: z.string().trim().min(1).max(100).nullable().default(null),
+  pace: z.string().trim().min(1).max(100).nullable().default(null),
+  focus: z.string().trim().min(1).max(100).nullable().default(null),
+  goal: z.string().trim().min(1).max(400).nullable().default(null),
+  currentBaseline: z.string().trim().min(1).max(400).nullable().default(null),
+  inScope: z.array(z.string().trim().min(1).max(200)).max(12).default([]),
+  outOfScope: z.array(z.string().trim().min(1).max(200)).max(12).default([]),
+  constraints: z.array(z.string().trim().min(1).max(200)).max(12).default([]),
+  preferredFormats: z.array(z.string().trim().min(1).max(100)).max(12).default([]),
+  readyToGenerate: z.boolean().default(false),
+}).openapi("IntakeBrief");
+
+export type IntakeBrief = z.infer<typeof IntakeBriefSchema>;
+
+// Flat patch schema for Gemini tool calling (no .superRefine() so AI SDK v7 JSON Schema conversion succeeds).
+export const IntakeBriefPatchSchema = z.object({
+  experience: z.string().trim().min(1).max(100).nullable().optional().describe("Single concise string for experience level (e.g. Beginner, Intermediate, Advanced)."),
+  pace: z.string().trim().min(1).max(100).nullable().optional().describe("Single concise string for weekly time commitment (e.g. 5-8h)."),
+  focus: z.string().trim().min(1).max(100).nullable().optional().describe("Single concise string for learning focus (e.g. Hands-on, Conceptual, Balanced)."),
+  goal: z.string().trim().min(1).max(400).nullable().optional().describe("Single concise string summarizing the Learner's end goal (must be a string, not an array)."),
+  currentBaseline: z.string().trim().min(1).max(400).nullable().optional().describe("Single concise string summarizing the Learner's current background/baseline (must be a string, not an array)."),
+  inScope: z.array(z.string().trim().min(1).max(200)).max(12).optional().describe("Array of topics/skills explicitly in scope."),
+  outOfScope: z.array(z.string().trim().min(1).max(200)).max(12).optional().describe("Array of topics/skills explicitly out of scope."),
+  constraints: z.array(z.string().trim().min(1).max(200)).max(12).optional().describe("Array of practical constraints (e.g. time, tooling, format restrictions)."),
+  preferredFormats: z.array(z.string().trim().min(1).max(100)).max(12).optional().describe("Array of preferred Resource formats (e.g. docs, labs, articles, videos, books)."),
+  readyToGenerate: z.boolean().optional().describe("Boolean indicating whether goal, currentBaseline, and inScope are concrete enough to generate a Draft Path."),
+});
+
+export type IntakeBriefPatch = z.infer<typeof IntakeBriefPatchSchema>;
+
+function normalizeOptionalBriefScalar(value: string | null | undefined): string | null {
+  if (typeof value !== "string") {
+    return null;
+  }
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
+function normalizeBriefList(items: readonly string[] | undefined, maxItemLen: number): string[] {
+  if (!items || items.length === 0) {
+    return [];
+  }
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const raw of items) {
+    const trimmed = raw.trim().slice(0, maxItemLen);
+    if (!trimmed) {
+      continue;
+    }
+    const key = trimmed.toLowerCase();
+    if (seen.has(key)) {
+      continue;
+    }
+    seen.add(key);
+    result.push(trimmed);
+    if (result.length >= 12) {
+      break;
+    }
+  }
+  return result;
+}
+
+export function createSeededIntakeBrief(seed?: {
+  experience?: string | null;
+  pace?: string | null;
+  focus?: string | null;
+}): IntakeBrief {
+  return IntakeBriefSchema.parse({
+    experience: normalizeOptionalBriefScalar(seed?.experience),
+    pace: normalizeOptionalBriefScalar(seed?.pace),
+    focus: normalizeOptionalBriefScalar(seed?.focus),
+  });
+}
+
+export function mergeIntakeBrief(current: IntakeBrief | null | undefined, patch: IntakeBriefPatch): IntakeBrief {
+  const base = current ?? createSeededIntakeBrief();
+  const resolveScalar = (
+    patchValue: string | null | undefined,
+    existingValue: string | null,
+  ): string | null => {
+    if (patchValue === undefined) {
+      return existingValue;
+    }
+    return normalizeOptionalBriefScalar(patchValue);
+  };
+
+  return IntakeBriefSchema.parse({
+    experience: resolveScalar(patch.experience, base.experience),
+    pace: resolveScalar(patch.pace, base.pace),
+    focus: resolveScalar(patch.focus, base.focus),
+    goal: resolveScalar(patch.goal, base.goal),
+    currentBaseline: resolveScalar(patch.currentBaseline, base.currentBaseline),
+    inScope: patch.inScope !== undefined ? normalizeBriefList(patch.inScope, 200) : base.inScope,
+    outOfScope: patch.outOfScope !== undefined ? normalizeBriefList(patch.outOfScope, 200) : base.outOfScope,
+    constraints: patch.constraints !== undefined ? normalizeBriefList(patch.constraints, 200) : base.constraints,
+    preferredFormats: patch.preferredFormats !== undefined
+      ? normalizeBriefList(patch.preferredFormats, 100)
+      : base.preferredFormats,
+    readyToGenerate: patch.readyToGenerate !== undefined ? patch.readyToGenerate : base.readyToGenerate,
+  });
+}
+
 export interface IntakeConversationMessage {
   role: "user" | "assistant";
   content: string;
 }
 
+export type IntakeStreamPhase = "opener" | "scoping" | "review";
+
+export type TriggerGenerationToolResult
+  = | { ok: true; generationStatus: "generating" }
+    | { ok: false; code: string; message: string };
+
+export type IntakeStreamEvent
+  = | { type: "chunk"; delta: string }
+    | { type: "brief"; brief: IntakeBrief };
+
 export interface StreamIntakeReplyInput {
+  phase: IntakeStreamPhase;
   topic: string;
+  brief?: IntakeBrief | null;
   messages: readonly IntakeConversationMessage[];
   existingDraft?: DraftPath | null;
+  onUpdateBrief?: (patch: IntakeBriefPatch) => Promise<IntakeBrief>;
+  onTriggerDraftGeneration?: (args?: { reason?: string }) => Promise<TriggerGenerationToolResult>;
+  onRequestDraftRevision?: (args: { instruction: string }) => Promise<TriggerGenerationToolResult>;
+  signal?: AbortSignal;
+}
+
+export interface RetrievedResourceSource {
+  title: string;
+  url: string;
+}
+
+export interface ResourceDossier {
+  summaryText: string;
+  sources: RetrievedResourceSource[];
+}
+
+export interface RetrieveDraftResourcesInput {
+  topic: string;
+  brief?: IntakeBrief | null;
+  messages: readonly IntakeConversationMessage[];
+  existingDraft?: DraftPath | null;
+  instruction?: string;
+  retryFeedback?: string;
   signal?: AbortSignal;
 }
 
 export interface GenerateDraftPathInput {
   topic: string;
+  brief?: IntakeBrief | null;
   messages: readonly IntakeConversationMessage[];
   existingDraft?: DraftPath | null;
   instruction?: string;
+  resourceDossier?: ResourceDossier;
   retryFeedback?: string;
   signal?: AbortSignal;
 }
@@ -165,7 +305,8 @@ export interface StreamChapterSummaryInput {
 }
 
 export interface AiPort {
-  streamIntakeReply: (input: StreamIntakeReplyInput) => AsyncIterable<string>;
+  streamIntakeReply: (input: StreamIntakeReplyInput) => AsyncIterable<IntakeStreamEvent>;
+  retrieveDraftResources: (input: RetrieveDraftResourcesInput) => Promise<ResourceDossier>;
   generateDraftPath: (input: GenerateDraftPathInput) => Promise<RawDraftPath>;
   generateQuiz: (input: GenerateQuizInput) => Promise<GeneratedQuizQuestion[]>;
   streamChapterSummary: (input: StreamChapterSummaryInput) => AsyncIterable<string>;

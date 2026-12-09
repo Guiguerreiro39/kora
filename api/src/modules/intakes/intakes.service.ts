@@ -9,20 +9,30 @@ import type {
 } from "./intakes.repository";
 import type { AiQuotaReservation, AiQuotaService } from "@/core/ai-quota";
 import type { ActiveIntakeGeneration, IntakeGenerationRegistry } from "@/core/intake-generation-registry";
-import type { AiPort, DraftPath, RawDraftPath } from "@/core/ports/ai.port";
+import type {
+  AiPort,
+  DraftPath,
+  IntakeBrief,
+  IntakeBriefPatch,
+  IntakeConversationMessage,
+  RawDraftPath,
+  ResourceDossier,
+  TriggerGenerationToolResult,
+} from "@/core/ports/ai.port";
 import type { UrlReachabilityPort } from "@/core/ports/url-reachability.port";
 import {
   AppError,
   ConflictError,
   NotFoundError,
+  RateLimitError,
   ServiceUnavailableError,
   ValidationError,
 } from "@/core/errors";
 import { createIntakeGenerationRegistry } from "@/core/intake-generation-registry";
-import { DraftPathSchema } from "@/core/ports/ai.port";
+import { createSeededIntakeBrief, DraftPathSchema, mergeIntakeBrief } from "@/core/ports/ai.port";
 import { isSafeHttpsUrl } from "@/core/ports/url-reachability.port";
+import { wrapUntrustedInput } from "@/infra/ai/prompts/shared";
 
-const AUTO_GENERATE_USER_TURN_THRESHOLD = 4;
 export const DEFAULT_PER_ATTEMPT_TIMEOUT_MS = 180_000;
 export const DEFAULT_STALE_GENERATION_MS = 600_000;
 export const MAX_GENERATION_ATTEMPTS = 3;
@@ -54,6 +64,7 @@ export interface IntakeView {
   id: string;
   topic: string;
   status: IntakeStatus;
+  brief: IntakeBrief | null;
   draftPath: DraftPath | null;
   generationStatus: IntakeGenerationStatus;
   generationAttempts: number;
@@ -104,6 +115,7 @@ export function serializeIntake(record: IntakeRecord): IntakeView {
     id: record.id,
     topic: record.topic,
     status: record.status,
+    brief: record.brief,
     draftPath: record.draftPath,
     generationStatus: record.generationStatus,
     generationAttempts: record.generationAttempts,
@@ -137,209 +149,6 @@ export interface CreateIntakeOptions {
   experience?: string;
   pace?: string;
   focus?: string;
-}
-
-type TopicIntentKind = "empty" | "improve" | "learn" | "prepare" | "build" | "general" | "topic" | "sentence";
-
-interface ParsedTopicIntent {
-  kind: TopicIntentKind;
-  subject: string;
-}
-
-const PROPER_LANGUAGE_WORDS = new Set([
-  "arabic",
-  "chinese",
-  "dutch",
-  "english",
-  "french",
-  "german",
-  "greek",
-  "hebrew",
-  "hindi",
-  "italian",
-  "japanese",
-  "korean",
-  "latin",
-  "mandarin",
-  "polish",
-  "portuguese",
-  "russian",
-  "spanish",
-  "swedish",
-  "turkish",
-  "vietnamese",
-]);
-
-function formatExtractedSubject(raw: string): string {
-  const cleaned = raw.trim().replace(/^my\s+/i, "").replace(/[.!?]+$/g, "").trim();
-  if (!cleaned) {
-    return "";
-  }
-  const words = cleaned.split(/\s+/);
-  if (words.length === 1 && cleaned === cleaned.toLowerCase()) {
-    return cleaned.charAt(0).toUpperCase() + cleaned.slice(1);
-  }
-  return words
-    .map((word) => {
-      const lower = word.toLowerCase();
-      if (PROPER_LANGUAGE_WORDS.has(lower) && word === lower) {
-        return word.charAt(0).toUpperCase() + word.slice(1);
-      }
-      return word;
-    })
-    .join(" ");
-}
-
-const IMPROVE_INTENT_RE = /^(?:(?:i(?:'d| would)? (?:want|like|love|need) to|i(?:'m| am) (?:trying|looking|hoping) to|help me|can you help me|how (?:do i|can i|to)) )?(?:improve|get better at|level up(?: (?:in|at|on))?|brush up on|sharpen|strengthen|practice|work on) (?:my )?(\S.*)$/i;
-const LEARN_INTENT_RE = /^(?:(?:i(?:'d| would)? (?:want|like|love|need) to|i(?:'m| am) (?:trying|looking|hoping) to|help me|teach me|can you (?:help me|teach me)|how (?:do i|can i|to)) )?(?:learn(?: about| how to)?|study|understand|master|pick up|dive into|explore|get into|start learning) (\S.*)$/i;
-const PREPARE_INTENT_RE = /^(?:(?:i(?:'d| would)? (?:want|like|love|need) to|i(?:'m| am) (?:trying|looking|hoping) to|help me|can you help me) )?(?:prepare|prep|study) for (\S.*)$/i;
-const BUILD_INTENT_RE = /^(?:(?:i(?:'d| would)? (?:want|like|love|need) to|i(?:'m| am) (?:trying|looking|hoping) to|help me|teach me|how (?:do i|can i|to)) )?(?:build|create|write) (\S.*)$/i;
-const GENERAL_LEAD_IN_RE = /^(?:i(?:'d| would)? (?:want|like|love|need) to|i(?:'m| am) (?:trying|looking|hoping) to|help me with|teach me(?: about)?) (\S.*)$/i;
-const CONVERSATIONAL_SENTENCE_RE = /\b(?:i|i'm|i'd|i've|my|me|we|our)\b|^(?:how|what|why|can|could|should)\b|\?$/i;
-
-export function parseTopicIntent(rawTopic: string): ParsedTopicIntent {
-  const cleaned = rawTopic.trim().replace(/\s+/g, " ").replace(/[.!]+$/g, "").trim();
-  if (!cleaned) {
-    return { kind: "empty", subject: "" };
-  }
-
-  const improveMatch = cleaned.match(IMPROVE_INTENT_RE);
-  if (improveMatch?.[1]) {
-    const subject = formatExtractedSubject(improveMatch[1]);
-    if (subject) {
-      return { kind: "improve", subject };
-    }
-  }
-
-  const prepareMatch = cleaned.match(PREPARE_INTENT_RE);
-  if (prepareMatch?.[1]) {
-    const subject = formatExtractedSubject(prepareMatch[1]);
-    if (subject) {
-      return { kind: "prepare", subject };
-    }
-  }
-
-  const buildMatch = cleaned.match(BUILD_INTENT_RE);
-  if (buildMatch?.[1]) {
-    const subject = formatExtractedSubject(buildMatch[1]);
-    if (subject) {
-      return { kind: "build", subject };
-    }
-  }
-
-  const learnMatch = cleaned.match(LEARN_INTENT_RE);
-  if (learnMatch?.[1]) {
-    const subject = formatExtractedSubject(learnMatch[1]);
-    if (subject) {
-      return { kind: "learn", subject };
-    }
-  }
-
-  const generalMatch = cleaned.match(GENERAL_LEAD_IN_RE);
-  if (generalMatch?.[1]) {
-    const subject = formatExtractedSubject(generalMatch[1]);
-    if (subject && subject.length <= 55 && !/\b(?:i|i'm|i'd|my|we|our)\b/i.test(subject)) {
-      return { kind: "general", subject };
-    }
-    return { kind: "sentence", subject: "" };
-  }
-
-  if (cleaned.length > 65 || CONVERSATIONAL_SENTENCE_RE.test(cleaned)) {
-    return { kind: "sentence", subject: "" };
-  }
-
-  return { kind: "topic", subject: formatExtractedSubject(cleaned) };
-}
-
-function joinNaturalList(parts: string[]): string {
-  if (parts.length === 0) {
-    return "";
-  }
-  if (parts.length === 1) {
-    return parts[0]!;
-  }
-  if (parts.length === 2) {
-    return `${parts[0]} and ${parts[1]}`;
-  }
-  return `${parts.slice(0, -1).join(", ")}, and ${parts[parts.length - 1]}`;
-}
-
-export function buildInitialAssistantPrompt(
-  topic: string,
-  context?: { experience?: string; pace?: string; focus?: string },
-): string {
-  const parsed = parseTopicIntent(topic);
-  const experience = context?.experience?.trim() || "";
-  const pace = context?.pace?.trim() || "";
-  const focus = context?.focus?.trim() || "";
-
-  const contextParts: string[] = [];
-  if (experience) {
-    contextParts.push(`${experience} experience`);
-  }
-  if (pace) {
-    contextParts.push(`${pace} per week`);
-  }
-  if (focus) {
-    contextParts.push(`a ${focus} focus`);
-  }
-  const contextClause = contextParts.length > 0
-    ? `, tailored for ${joinNaturalList(contextParts)}`
-    : "";
-
-  if (parsed.kind === "empty") {
-    if (contextParts.length > 0) {
-      return `Got it—we'll tailor this Path for ${joinNaturalList(contextParts)}. What topic or goal would you like to learn?`;
-    }
-    return "What topic would you like to learn? Tell me the subject and your current background so I can tailor your Path.";
-  }
-
-  let opener: string;
-  switch (parsed.kind) {
-    case "improve":
-      opener = `Got it—let's build a Path to help you improve your ${parsed.subject}`;
-      break;
-    case "learn":
-      opener = `Got it—let's design a Path for ${parsed.subject}`;
-      break;
-    case "prepare":
-      opener = `Got it—let's build a Path to help you prepare for ${parsed.subject}`;
-      break;
-    case "build":
-      opener = `Got it—let's design a Path to help you build ${parsed.subject}`;
-      break;
-    case "general":
-      opener = `Got it—let's design a Path around ${parsed.subject}`;
-      break;
-    case "sentence":
-      opener = "Got it—that's a clear goal to work from";
-      break;
-    case "topic":
-    default:
-      opener = `Let's design your ${parsed.subject} Path`;
-      break;
-  }
-
-  let question: string;
-  if (experience) {
-    question = parsed.kind === "prepare"
-      ? "Which areas feel most challenging right now, and what target or timeline are you working toward?"
-      : "What concrete outcome or milestone do you want to reach by the end of this Path?";
-  }
-  else if (parsed.kind === "prepare") {
-    question = "What is your current background, and what target or timeline are you working toward?";
-  }
-  else if (parsed.kind === "build") {
-    question = "What is your current background, and what do you want the finished result to cover?";
-  }
-  else if (parsed.kind === "topic") {
-    question = "What is your current background with it, and what do you want to be able to do once you finish?";
-  }
-  else {
-    question = "Where are you starting from right now, and what concrete outcome do you want to reach?";
-  }
-
-  return `${opener}${contextClause}. ${question}`;
 }
 
 type DroppedUrlReason = "root-domain homepage" | "unreachable" | "invalid-url";
@@ -525,17 +334,18 @@ function buildVerificationRetryFeedback(candidate: VerifiedDraftCandidate): stri
 
   for (const report of candidate.stepReports) {
     if (report.keptCount === 0 || report.droppedEntries.length > 0) {
+      const wrappedStepTitle = wrapUntrustedInput("step_title", report.stepTitle);
       if (report.droppedEntries.length > 0) {
         const droppedDesc = report.droppedEntries
-          .map(entry => `${entry.url} (${entry.reason})`)
+          .map(entry => `${wrapUntrustedInput("rejected_url", entry.url)} (${entry.reason})`)
           .join(", ");
         issues.push(
-          `Step "${report.stepTitle}" (${report.keptCount} valid Resources left): dropped ${droppedDesc}.`,
+          `Step ${wrappedStepTitle} (${report.keptCount} valid Resources left): dropped ${droppedDesc}.`,
         );
       }
       else {
         issues.push(
-          `Step "${report.stepTitle}" has 0 valid Resources. Provide at least 1 verifiable deep-linked HTTPS Resource.`,
+          `Step ${wrappedStepTitle} has 0 valid Resources. Provide at least 1 verifiable deep-linked HTTPS Resource.`,
         );
       }
     }
@@ -546,6 +356,36 @@ function buildVerificationRetryFeedback(candidate: VerifiedDraftCandidate): stri
   );
 
   return issues.join("\n");
+}
+
+function buildSchemaValidationRetryFeedback(err: unknown): string {
+  if (err instanceof AppError && err.code === "DRAFT_PATH_INVALID" && Array.isArray(err.details)) {
+    const issueLines = err.details
+      .slice(0, 6)
+      .map((issue) => {
+        if (issue && typeof issue === "object") {
+          const path = Array.isArray((issue as { path?: unknown }).path)
+            ? (issue as { path: unknown[] }).path.join(".")
+            : "";
+          const msg = (issue as { message?: unknown }).message;
+          const wrappedMsg = wrapUntrustedInput("validation_error", String(msg));
+          return path ? `- ${wrapUntrustedInput("validation_path", path)}: ${wrappedMsg}` : `- ${wrappedMsg}`;
+        }
+        return `- ${wrapUntrustedInput("validation_error", String(issue))}`;
+      });
+
+    return [
+      "Prior Draft Path output failed schema validation after Resource verification:",
+      ...issueLines,
+      "Fix every schema issue (valid title, description, 1-12 Chapters, 1-20 Steps per Chapter, studyBriefMarkdown >= 10 chars, XP 25-250, valid https:// URLs strictly from the Step 1 Resource dossier).",
+    ].join("\n");
+  }
+
+  const causeMsg = err instanceof Error && err.cause instanceof Error
+    ? ` (${wrapUntrustedInput("validation_cause", err.cause.message)})`
+    : "";
+  const message = wrapUntrustedInput("validation_error", err instanceof Error ? err.message : "Invalid Draft Path schema");
+  return `Prior Draft Path output failed structured schema validation: ${message}${causeMsg}. Return a valid Draft Path matching the schema strictly and using ONLY URLs from the Step 1 Resource dossier.`;
 }
 
 function extractHttpStatus(err: unknown): number | undefined {
@@ -693,7 +533,12 @@ export function createIntakeService(deps: IntakeServiceDeps) {
   function startBackgroundGeneration(
     intake: IntakeRecord,
     reservation: AiQuotaReservation,
-    instruction?: string,
+    options: {
+      instruction?: string;
+      topicOverride?: string;
+      messagesOverride?: IntakeConversationMessage[];
+      briefOverride?: IntakeBrief | null;
+    } = {},
   ): void {
     const controller = new AbortController();
     let quotaSettled = false;
@@ -721,8 +566,12 @@ export function createIntakeService(deps: IntakeServiceDeps) {
     };
 
     const run = async () => {
+      const topic = options.topicOverride ?? intake.topic;
+      const brief = options.briefOverride !== undefined ? options.briefOverride : intake.brief;
+      const messages = options.messagesOverride ?? intake.messages.map(m => ({ role: m.role, content: m.content }));
       let lastErr: unknown;
       let bestCandidate: VerifiedDraftCandidate | null = null;
+      const cachedDossier: { current: ResourceDossier | null } = { current: null };
       let retryFeedback: string | undefined;
 
       try {
@@ -744,11 +593,25 @@ export function createIntakeService(deps: IntakeServiceDeps) {
           try {
             const verified = await raceWithAbort(
               (async () => {
+                if (!cachedDossier.current) {
+                  cachedDossier.current = await deps.ai.retrieveDraftResources({
+                    topic,
+                    brief,
+                    messages,
+                    existingDraft: intake.draftPath,
+                    instruction: options.instruction,
+                    retryFeedback,
+                    signal: attemptSignal,
+                  });
+                }
+
                 const rawDraft = await deps.ai.generateDraftPath({
-                  topic: intake.topic,
-                  messages: intake.messages.map(m => ({ role: m.role, content: m.content })),
+                  topic,
+                  brief,
+                  messages,
                   existingDraft: intake.draftPath,
-                  instruction,
+                  instruction: options.instruction,
+                  resourceDossier: cachedDossier.current,
                   retryFeedback,
                   signal: attemptSignal,
                 });
@@ -767,6 +630,7 @@ export function createIntakeService(deps: IntakeServiceDeps) {
             }
 
             if (attempt < MAX_GENERATION_ATTEMPTS && hasVerificationQualityFailure(verified)) {
+              cachedDossier.current = null;
               retryFeedback = buildVerificationRetryFeedback(verified);
               continue;
             }
@@ -778,6 +642,12 @@ export function createIntakeService(deps: IntakeServiceDeps) {
             lastErr = err;
             if (!isRetryableGenerationError(err, controller.signal)) {
               break;
+            }
+            if (cachedDossier.current && cachedDossier.current.sources.length === 0) {
+              cachedDossier.current = null;
+            }
+            if (err instanceof AppError && (err.code === "AI_INVALID_OUTPUT" || err.code === "DRAFT_PATH_INVALID")) {
+              retryFeedback = buildSchemaValidationRetryFeedback(err);
             }
           }
           finally {
@@ -840,7 +710,13 @@ export function createIntakeService(deps: IntakeServiceDeps) {
   async function enqueueBackgroundGeneration(
     learnerId: string,
     intakeId: string,
-    options: { existingReservation?: AiQuotaReservation; instruction?: string } = {},
+    options: {
+      existingReservation?: AiQuotaReservation;
+      instruction?: string;
+      topicOverride?: string;
+      messagesOverride?: IntakeConversationMessage[];
+      briefOverride?: IntakeBrief | null;
+    } = {},
   ): Promise<IntakeView> {
     let reservation = options.existingReservation;
     try {
@@ -884,7 +760,12 @@ export function createIntakeService(deps: IntakeServiceDeps) {
         );
       }
 
-      startBackgroundGeneration(started, reservation, options.instruction);
+      startBackgroundGeneration(started, reservation, {
+        instruction: options.instruction,
+        topicOverride: options.topicOverride,
+        messagesOverride: options.messagesOverride,
+        briefOverride: options.briefOverride,
+      });
       return serializeIntake(started);
     }
     catch (err) {
@@ -911,14 +792,18 @@ export function createIntakeService(deps: IntakeServiceDeps) {
         ? { topic: topicOrOptions }
         : (topicOrOptions ?? {});
       const topic = (options.topic ?? "").trim();
+      if (!topic) {
+        throw new ValidationError("Topic is required");
+      }
+      const brief = createSeededIntakeBrief({
+        experience: options.experience,
+        pace: options.pace,
+        focus: options.focus,
+      });
       const record = await deps.intakeRepository.create({
         learnerId,
         topic,
-        initialAssistantMessage: buildInitialAssistantPrompt(topic, {
-          experience: options.experience,
-          pace: options.pace,
-          focus: options.focus,
-        }),
+        brief,
       });
       return serializeIntake(record);
     },
@@ -967,51 +852,176 @@ export function createIntakeService(deps: IntakeServiceDeps) {
       return serializeIntake(discarded);
     },
 
+    async prepareOpenerStream(learnerId: string, intakeId: string) {
+      const existing = await requireActiveAndIdleIntake(learnerId, intakeId);
+      if (existing.messages.length > 0) {
+        return {
+          alreadyOpened: true as const,
+          intake: serializeIntake(existing),
+        };
+      }
+
+      const chatReservation = await deps.aiQuota.reserveSlot(learnerId, "intake_chat");
+      let latestBrief = existing.brief ?? createSeededIntakeBrief();
+      let quotaReleased = false;
+      let briefMutationChain: Promise<unknown> = Promise.resolve();
+
+      const releaseChatQuota = async () => {
+        if (quotaReleased) {
+          return;
+        }
+        quotaReleased = true;
+        await deps.aiQuota.releaseSlot(chatReservation.eventId).catch(() => {});
+      };
+
+      const onUpdateBrief = (patch: IntakeBriefPatch): Promise<IntakeBrief> => {
+        const run = briefMutationChain.then(async () => {
+          const updated = await deps.intakeRepository.patchBrief(learnerId, intakeId, patch);
+          if (!updated) {
+            await requireActiveIntake(learnerId, intakeId);
+            latestBrief = mergeIntakeBrief(latestBrief, patch);
+            return latestBrief;
+          }
+          latestBrief = updated.brief ?? mergeIntakeBrief(latestBrief, patch);
+          return latestBrief;
+        });
+        briefMutationChain = run.catch(() => {});
+        return run;
+      };
+
+      return {
+        alreadyOpened: false as const,
+        intakeId,
+        learnerId,
+        streamEvents: (signal?: AbortSignal) => deps.ai.streamIntakeReply({
+          phase: "opener",
+          topic: existing.topic,
+          brief: latestBrief,
+          messages: [],
+          onUpdateBrief,
+          signal,
+        }),
+        releaseChatQuota,
+        finalizeOpenerMessage: async (
+          assistantContent: string,
+        ): Promise<{ message: IntakeMessageView | null; intake: IntakeView } | null> => {
+          const trimmed = assistantContent.trim();
+          if (trimmed.length === 0) {
+            await releaseChatQuota();
+            return null;
+          }
+
+          const inserted = await deps.intakeRepository.appendOpenerMessageIfEmpty(intakeId, trimmed);
+          if (!inserted) {
+            await releaseChatQuota();
+          }
+          const refreshed = await requireOwnedIntake(learnerId, intakeId);
+          const serialized = serializeIntake(refreshed);
+          return {
+            message: inserted ? serializeMessage(inserted) : (serialized.messages[0] ?? null),
+            intake: serialized,
+          };
+        },
+      };
+    },
+
     async prepareMessageStream(learnerId: string, intakeId: string, rawContent: string) {
       const content = rawContent.trim();
       const existing = await requireActiveAndIdleIntake(learnerId, intakeId);
-      const shouldRefineDraft = existing.draftPath !== null;
+      const isReviewPhase = existing.draftPath !== null;
 
-      // Atomically reserve quotas BEFORE streaming starts so callers get a clean 429 JSON error
-      // and concurrent callers cannot bypass limits.
+      // Atomically reserve intake_chat quota BEFORE streaming starts so callers get a clean 429 JSON error
+      // and concurrent callers cannot bypass limits. Stage 3 draft_path quota is reserved only when
+      // request_draft_revision executes via enqueueBackgroundGeneration.
       const chatReservation = await deps.aiQuota.reserveSlot(learnerId, "intake_chat");
-      let draftReservation: AiQuotaReservation | undefined;
-      if (shouldRefineDraft) {
-        try {
-          draftReservation = await deps.aiQuota.reserveSlot(learnerId, "draft_path");
-        }
-        catch (err) {
-          await deps.aiQuota.releaseSlot(chatReservation.eventId).catch(() => {});
-          throw err;
-        }
-      }
 
-      let resolvedTopic = existing.topic;
-      let userMessage: IntakeMessageRecord;
-      try {
-        if (!resolvedTopic) {
-          resolvedTopic = content.slice(0, 160);
-          await deps.intakeRepository.updateTopic(learnerId, intakeId, resolvedTopic);
-        }
-        userMessage = await deps.intakeRepository.appendMessage(intakeId, "user", content);
-      }
-      catch (err) {
-        await deps.aiQuota.releaseSlot(chatReservation.eventId).catch(() => {});
-        if (draftReservation) {
-          await deps.aiQuota.releaseSlot(draftReservation.eventId).catch(() => {});
-        }
-        throw err;
-      }
-
-      const conversation = [
+      const topicNeedsUpdate = !existing.topic;
+      const resolvedTopic = existing.topic || content.slice(0, 160);
+      const conversation: IntakeConversationMessage[] = [
         ...existing.messages.map(m => ({ role: m.role, content: m.content })),
-        { role: "user" as const, content: userMessage.content },
+        { role: "user" as const, content },
       ];
 
-      const userTurnCount = conversation.filter(m => m.role === "user").length;
-      const shouldAutoGenerateDraft = !shouldRefineDraft && userTurnCount >= AUTO_GENERATE_USER_TURN_THRESHOLD;
-      const shouldGenerateDraft = shouldRefineDraft || shouldAutoGenerateDraft;
-      let draftReservationConsumed = false;
+      let generationTriggered = false;
+      let lastToolRejectionMessage: string | null = null;
+      let quotaReleased = false;
+      let latestBrief = existing.brief ?? createSeededIntakeBrief();
+      let briefMutationChain: Promise<unknown> = Promise.resolve();
+      let generationMutationChain: Promise<TriggerGenerationToolResult> = Promise.resolve({
+        ok: true,
+        generationStatus: "generating",
+      });
+
+      const releaseChatQuota = async () => {
+        if (quotaReleased) {
+          return;
+        }
+        quotaReleased = true;
+        await deps.aiQuota.releaseSlot(chatReservation.eventId).catch(() => {});
+      };
+
+      const onUpdateBrief = (patch: IntakeBriefPatch): Promise<IntakeBrief> => {
+        const run = briefMutationChain.then(async () => {
+          const updated = await deps.intakeRepository.patchBrief(learnerId, intakeId, patch);
+          if (!updated) {
+            await requireActiveIntake(learnerId, intakeId);
+            latestBrief = mergeIntakeBrief(latestBrief, patch);
+            return latestBrief;
+          }
+          latestBrief = updated.brief ?? mergeIntakeBrief(latestBrief, patch);
+          return latestBrief;
+        });
+        briefMutationChain = run.catch(() => {});
+        return run;
+      };
+
+      const enqueueFromTool = (instruction?: string): Promise<TriggerGenerationToolResult> => {
+        const run = generationMutationChain.catch(() => {}).then(async (): Promise<TriggerGenerationToolResult> => {
+          if (generationTriggered) {
+            return { ok: true, generationStatus: "generating" };
+          }
+
+          await briefMutationChain;
+
+          try {
+            const started = await enqueueBackgroundGeneration(learnerId, intakeId, {
+              instruction,
+              topicOverride: resolvedTopic,
+              messagesOverride: conversation,
+              briefOverride: latestBrief,
+            });
+            generationTriggered = true;
+            return {
+              ok: true,
+              generationStatus: started.generationStatus === "generating" ? "generating" : "generating",
+            };
+          }
+          catch (err) {
+            if (err instanceof RateLimitError) {
+              lastToolRejectionMessage = err.message;
+              return { ok: false, code: err.code, message: err.message };
+            }
+            if (
+              err instanceof ConflictError
+              && (err.code === "MAX_CONCURRENT_GENERATIONS" || err.code === "GENERATION_IN_PROGRESS")
+            ) {
+              lastToolRejectionMessage = err.message;
+              return { ok: false, code: err.code, message: err.message };
+            }
+            throw err;
+          }
+        });
+        generationMutationChain = run;
+        return run;
+      };
+
+      const onTriggerDraftGeneration = isReviewPhase
+        ? undefined
+        : () => enqueueFromTool();
+
+      const onRequestDraftRevision = isReviewPhase
+        ? (args: { instruction: string }) => enqueueFromTool(args.instruction.trim() || content)
+        : undefined;
 
       return {
         intakeId,
@@ -1019,36 +1029,36 @@ export function createIntakeService(deps: IntakeServiceDeps) {
         topic: resolvedTopic,
         existingDraft: existing.draftPath,
         conversation,
-        shouldRefineDraft,
-        shouldAutoGenerateDraft,
-        shouldGenerateDraft,
-        streamChunks: (signal?: AbortSignal) => deps.ai.streamIntakeReply({
+        streamEvents: (signal?: AbortSignal) => deps.ai.streamIntakeReply({
+          phase: isReviewPhase ? "review" : "scoping",
           topic: resolvedTopic,
+          brief: latestBrief,
           messages: conversation,
           existingDraft: existing.draftPath,
+          onUpdateBrief,
+          onTriggerDraftGeneration,
+          onRequestDraftRevision,
           signal,
         }),
-        releaseChatQuota: async () => {
-          await deps.aiQuota.releaseSlot(chatReservation.eventId).catch(() => {});
-        },
-        releaseUnusedDraftQuota: async () => {
-          if (draftReservation && !draftReservationConsumed) {
-            draftReservationConsumed = true;
-            await deps.aiQuota.releaseSlot(draftReservation.eventId).catch(() => {});
-          }
-        },
+        releaseChatQuota,
         finalizeAssistantMessage: async (assistantContent: string): Promise<IntakeView> => {
-          const text = assistantContent.trim() || "Ready to generate your Draft Path whenever you are.";
-          await deps.intakeRepository.appendMessage(intakeId, "assistant", text);
+          const fallbackText = isReviewPhase
+            ? (generationTriggered
+                ? "I have started updating your Draft Path now."
+                : (lastToolRejectionMessage ?? "Your Draft Path is ready to review. Ask any questions or let me know what you would like to change."))
+            : (generationTriggered
+                ? "I have started generating your Draft Path now."
+                : (lastToolRejectionMessage ?? "Ready to generate your Draft Path whenever you are."));
+          const text = assistantContent.trim() || fallbackText;
+          if (topicNeedsUpdate) {
+            await deps.intakeRepository.updateTopic(learnerId, intakeId, resolvedTopic);
+          }
+          await deps.intakeRepository.appendMessages(intakeId, [
+            { role: "user", content },
+            { role: "assistant", content: text },
+          ]);
           const refreshed = await requireOwnedIntake(learnerId, intakeId);
           return serializeIntake(refreshed);
-        },
-        enqueueDraftGeneration: async (): Promise<IntakeView> => {
-          draftReservationConsumed = true;
-          return enqueueBackgroundGeneration(learnerId, intakeId, {
-            existingReservation: draftReservation,
-            instruction: shouldRefineDraft ? content : undefined,
-          });
         },
       };
     },

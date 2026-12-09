@@ -29,8 +29,12 @@ _Avoid_: Content, material, link
 ### Creation
 
 **Intake**:
-A short adaptive conversation where the **Learner** states what they want to learn and refines a **Draft Path** before starting it.
+An adaptive AI conversation where the **Learner** clarifies goals into an **Intake Brief**, confirms readiness, and reviews or revises a **Draft Path** before starting it.
 _Avoid_: Onboarding, wizard, prompt
+
+**Intake Brief**:
+The structured summary of a **Learner**'s topic, starting baseline, target scope, constraints, and readiness state captured during an **Intake** to guide **Draft Path** generation.
+_Avoid_: Intake metadata, preferences, intake context, onboarding profile
 
 **Draft Path**:
 An uncommitted **Path** preview generated asynchronously during an **Intake** — tracked through generating, ready, and failed states — that can be inspected and revised before the **Learner** confirms and starts it.

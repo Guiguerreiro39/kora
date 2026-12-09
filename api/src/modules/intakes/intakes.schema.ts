@@ -1,6 +1,6 @@
 import { z } from "@hono/zod-openapi";
 
-import { AI_OPERATIONS, DraftPathSchema } from "@/core/ports/ai.port";
+import { AI_OPERATIONS, DraftPathSchema, IntakeBriefSchema } from "@/core/ports/ai.port";
 
 export const IntakeStatusSchema = z.enum(["in_progress", "completed", "discarded"]).openapi("IntakeStatus");
 export const IntakeGenerationStatusSchema = z.enum(["idle", "generating", "failed"]).openapi("IntakeGenerationStatus");
@@ -49,6 +49,7 @@ export const IntakeViewSchema = z.object({
   id: z.string(),
   topic: z.string(),
   status: IntakeStatusSchema,
+  brief: IntakeBriefSchema.nullable(),
   draftPath: DraftPathSchema.nullable(),
   generationStatus: IntakeGenerationStatusSchema,
   generationAttempts: z.number().int(),
@@ -60,7 +61,7 @@ export const IntakeViewSchema = z.object({
 }).openapi("IntakeView");
 
 export const CreateIntakeBodySchema = z.object({
-  topic: z.string().trim().max(300).optional(),
+  topic: z.string().trim().min(1, "Topic is required").max(300),
   experience: z.string().trim().max(100).optional(),
   pace: z.string().trim().max(100).optional(),
   focus: z.string().trim().max(100).optional(),

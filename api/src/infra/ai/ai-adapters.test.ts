@@ -1,6 +1,14 @@
+import type { IntakeBrief } from "@/core/ports/ai.port";
 import { describe, expect, it } from "vitest";
 
-import { DraftPathSchema, GeneratedQuizQuestionsSchema } from "@/core/ports/ai.port";
+import { ConflictError } from "@/core/errors";
+
+import {
+  createSeededIntakeBrief,
+  DraftPathSchema,
+  GeneratedQuizQuestionsSchema,
+  mergeIntakeBrief,
+} from "@/core/ports/ai.port";
 import { createFakeAiAdapter } from "@/infra/ai/fake-ai.adapter";
 import { createGeminiAiAdapter } from "@/infra/ai/gemini-ai.adapter";
 
@@ -9,14 +17,17 @@ describe("aI adapters", () => {
     const ai = createFakeAiAdapter();
 
     const chunks: string[] = [];
-    for await (const delta of ai.streamIntakeReply({
+    for await (const event of ai.streamIntakeReply({
+      phase: "scoping",
       topic: "Rust systems programming",
       messages: [
         { role: "assistant", content: "What is your current experience with Rust?" },
         { role: "user", content: "I know TypeScript well and want to build CLI tools." },
       ],
     })) {
-      chunks.push(delta);
+      if (event.type === "chunk") {
+        chunks.push(event.delta);
+      }
     }
 
     expect(chunks.length).toBeGreaterThan(1);
@@ -73,8 +84,17 @@ describe("aI adapters", () => {
 
   it("geminiAiAdapter rejects calls cleanly with 503 when GOOGLE_GENERATIVE_AI_API_KEY is missing", async () => {
     const ai = createGeminiAiAdapter({
-      model: "gemini-2.5-flash",
+      fastModel: "gemini-3.5-flash-lite",
+      strongModel: "gemini-4-hydrogen",
       apiKey: undefined,
+    });
+
+    await expect(ai.retrieveDraftResources({
+      topic: "Distributed Systems",
+      messages: [{ role: "user", content: "Beginner level" }],
+    })).rejects.toMatchObject({
+      status: 503,
+      code: "AI_NOT_CONFIGURED",
     });
 
     await expect(ai.generateDraftPath({
@@ -143,8 +163,8 @@ describe("aI adapters", () => {
     expect(parsedV2[0].prompt).not.toBe(parsedV1[0].prompt);
   });
 
-  it("geminiAiAdapter parses valid JSON (raw or outer-fenced) containing embedded Markdown code fences", async () => {
-    const validDraftJsonWithCodeFences = JSON.stringify({
+  it("geminiAiAdapter two-step pipeline routes retrieveDraftResources to fastModel+googleSearch and generateDraftPath to strongModel+Output.object", async () => {
+    const validDraft = {
       title: "SQL Fundamentals",
       description: "Learn SQL with practical queries.",
       chapters: [
@@ -169,88 +189,216 @@ describe("aI adapters", () => {
           ],
         },
       ],
-    }, null, 2);
+    };
 
-    const payloads = [
-      validDraftJsonWithCodeFences,
-      `\`\`\`json\n${validDraftJsonWithCodeFences}\n\`\`\``,
-    ];
-
+    const capturedCalls: Array<{ url: string; body: Record<string, unknown> }> = [];
     const origFetch = globalThis.fetch;
+
     try {
-      for (const payload of payloads) {
-        globalThis.fetch = (async () => new Response(JSON.stringify({
+      globalThis.fetch = (async (input, init) => {
+        const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+        const body = typeof init?.body === "string" ? JSON.parse(init.body) as Record<string, unknown> : {};
+        capturedCalls.push({ url, body });
+
+        if (url.includes("gemini-3.5-flash-lite")) {
+          return new Response(JSON.stringify({
+            candidates: [
+              {
+                content: {
+                  role: "model",
+                  parts: [{ text: "Candidate Resource dossier:\n- SQLite SELECT Docs: https://sqlite.org/lang_select.html" }],
+                },
+                finishReason: "STOP",
+                groundingMetadata: {
+                  webSearchQueries: ["sqlite select docs"],
+                  groundingChunks: [
+                    { web: { uri: "https://sqlite.org/lang_select.html", title: "SQLite SELECT Docs" } },
+                    { web: { uri: "https://sqlite.org/lang_select.html", title: "Duplicate SQLite Docs" } },
+                    { web: { uri: "http://insecure.example.com/sql", title: "Insecure HTTP" } },
+                    { web: { uri: "https://www.postgresql.org/docs/current/tutorial-select.html", title: "PostgreSQL SELECT" } },
+                  ],
+                },
+              },
+            ],
+            usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 30, totalTokenCount: 40 },
+          }), { status: 200, headers: { "content-type": "application/json" } });
+        }
+
+        return new Response(JSON.stringify({
           candidates: [
             {
               content: {
                 role: "model",
-                parts: [{ text: payload }],
+                parts: [{ text: JSON.stringify(validDraft) }],
               },
               finishReason: "STOP",
             },
           ],
           usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 50, totalTokenCount: 60 },
-        }), { status: 200, headers: { "content-type": "application/json" } })) as typeof fetch;
+        }), { status: 200, headers: { "content-type": "application/json" } });
+      }) as typeof fetch;
 
-        const adapter = createGeminiAiAdapter({ apiKey: "fake-key", model: "gemini-2.5-flash" });
-        const parsed = await adapter.generateDraftPath({
-          topic: "SQL",
-          messages: [{ role: "user", content: "Teach me SQL" }],
-        });
-        expect(parsed.title).toBe("SQL Fundamentals");
-        expect(parsed.chapters[0]?.steps).toHaveLength(2);
-      }
+      const adapter = createGeminiAiAdapter({
+        apiKey: "fake-key",
+        fastModel: "gemini-3.5-flash-lite",
+        strongModel: "gemini-4-hydrogen",
+      });
+
+      const brief = createSeededIntakeBrief({
+        experience: "Beginner",
+        pace: "3h/week",
+        focus: "Hands-on",
+      });
+      brief.goal = "Write analytical SQL queries";
+
+      // Explicit Step 1 call uses fastModel + googleSearch and no Output.object
+      const dossier = await adapter.retrieveDraftResources({
+        topic: "SQL",
+        brief,
+        messages: [{ role: "user", content: "Teach me SQL" }],
+      });
+
+      expect(dossier.summaryText).toContain("SQLite SELECT Docs");
+      expect(dossier.sources).toEqual([
+        { title: "SQLite SELECT Docs", url: "https://sqlite.org/lang_select.html" },
+        { title: "PostgreSQL SELECT", url: "https://www.postgresql.org/docs/current/tutorial-select.html" },
+      ]);
+      expect(capturedCalls).toHaveLength(1);
+      expect(capturedCalls[0]!.url).toContain("gemini-3.5-flash-lite");
+      expect(JSON.stringify(capturedCalls[0]!.body.tools)).toContain("googleSearch");
+      expect((capturedCalls[0]!.body.generationConfig as Record<string, unknown> | undefined)?.responseMimeType).toBeUndefined();
+
+      // Explicit Step 2 call with pre-retrieved dossier skips Step 1 and uses strongModel + Output.object (no search tool)
+      const parsed = await adapter.generateDraftPath({
+        topic: "SQL",
+        brief,
+        messages: [{ role: "user", content: "Teach me SQL" }],
+        resourceDossier: dossier,
+      });
+
+      expect(parsed.title).toBe("SQL Fundamentals");
+      expect(parsed.chapters[0]?.steps).toHaveLength(2);
+      expect(parsed.chapters[0]?.steps[0]?.studyBriefMarkdown).toContain("```sql");
+      expect(capturedCalls).toHaveLength(2);
+      expect(capturedCalls[1]!.url).toContain("gemini-4-hydrogen");
+      expect(capturedCalls[1]!.body.tools).toBeUndefined();
+      const step2GenConfig = capturedCalls[1]!.body.generationConfig as Record<string, unknown>;
+      expect(step2GenConfig.responseMimeType).toBe("application/json");
+      expect(step2GenConfig.responseJsonSchema).toBeDefined();
+
+      // Calling generateDraftPath without resourceDossier automatically runs Step 1 then Step 2
+      const autoParsed = await adapter.generateDraftPath({
+        topic: "SQL",
+        brief,
+        messages: [{ role: "user", content: "Teach me SQL" }],
+      });
+      expect(autoParsed.title).toBe("SQL Fundamentals");
+      expect(capturedCalls).toHaveLength(4);
+      expect(capturedCalls[2]!.url).toContain("gemini-3.5-flash-lite");
+      expect(capturedCalls[3]!.url).toContain("gemini-4-hydrogen");
     }
     finally {
       globalThis.fetch = origFetch;
     }
   });
 
-  it("fakeAiAdapter handles natural goal sentences cleanly and avoids redundant questions when Step 1 preferences exist", async () => {
-    const ai = createFakeAiAdapter();
+  it("geminiAiAdapter throws 503 AI_INVALID_OUTPUT when Step 2 Output.object fails schema validation", async () => {
+    const origFetch = globalThis.fetch;
+    try {
+      globalThis.fetch = (async () => new Response(JSON.stringify({
+        candidates: [
+          {
+            content: {
+              role: "model",
+              parts: [{ text: "{\"title\":\"Broken\",\"chapters\":[]}" }],
+            },
+            finishReason: "STOP",
+          },
+        ],
+        usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 20, totalTokenCount: 30 },
+      }), { status: 200, headers: { "content-type": "application/json" } })) as typeof fetch;
 
-    // Natural sentence prompt should extract "Japanese" rather than splicing "I want to improve my japanese"
-    const draft = await ai.generateDraftPath({
-      topic: "I want to improve my japanese",
-      messages: [
-        {
-          role: "assistant",
-          content: "Got it—let's build a Path to help you improve your Japanese, tailored for Intermediate experience, 5–8h per week, and a Hands-on focus. What concrete outcome or milestone do you want to reach by the end of this Path?",
-        },
-        {
-          role: "user",
-          content: "I want to pass JLPT N3 and hold everyday conversations.",
-        },
-      ],
-    });
-    expect(draft.title).toBe("Japanese");
-    expect(draft.description).not.toContain("I want to improve my japanese");
+      const adapter = createGeminiAiAdapter({
+        apiKey: "fake-key",
+        fastModel: "gemini-3.5-flash-lite",
+        strongModel: "gemini-4-hydrogen",
+      });
 
-    // When experience, pace, and focus were already provided, fake AI skips asking hours/week or focus
-    const chunks: string[] = [];
-    for await (const delta of ai.streamIntakeReply({
-      topic: "I want to improve my japanese",
-      messages: [
-        {
-          role: "assistant",
-          content: "Got it—let's build a Path to help you improve your Japanese, tailored for Intermediate experience, 5–8h per week, and a Hands-on focus. What concrete outcome or milestone do you want to reach by the end of this Path?",
+      await expect(adapter.generateDraftPath({
+        topic: "SQL",
+        messages: [{ role: "user", content: "Teach me SQL" }],
+        resourceDossier: {
+          summaryText: "SQLite SELECT docs",
+          sources: [{ title: "SQLite Docs", url: "https://sqlite.org/lang_select.html" }],
         },
-        {
-          role: "user",
-          content: "I want to pass JLPT N3 and hold everyday conversations.",
-        },
-      ],
-    })) {
-      chunks.push(delta);
+      })).rejects.toMatchObject({
+        status: 503,
+        code: "AI_INVALID_OUTPUT",
+      });
     }
-
-    const reply = chunks.join("");
-    expect(reply).not.toContain("I want to improve my japanese");
-    expect(reply).not.toMatch(/how many hours per week/i);
-    expect(reply).toMatch(/resource styles/i);
+    finally {
+      globalThis.fetch = origFetch;
+    }
   });
 
-  it("geminiAiAdapter mandates narrow Steps, Resource-linked Study Briefs, deep-linked URLs (with lab exemption), and forwards retryFeedback", async () => {
+  it("fakeAiAdapter supports phase: opener with IntakeBrief seeding and avoids re-asking settled fields", async () => {
+    const ai = createFakeAiAdapter();
+    let currentBrief = createSeededIntakeBrief({
+      experience: "Intermediate",
+      pace: "5–8h",
+      focus: "Hands-on",
+    });
+
+    const openerChunks: string[] = [];
+    const briefUpdates: IntakeBrief[] = [];
+    for await (const event of ai.streamIntakeReply({
+      phase: "opener",
+      topic: "Conversational Japanese",
+      brief: currentBrief,
+      messages: [],
+      onUpdateBrief: async (patch) => {
+        currentBrief = mergeIntakeBrief(currentBrief, patch);
+        return currentBrief;
+      },
+    })) {
+      if (event.type === "brief") {
+        briefUpdates.push(event.brief);
+      }
+      else {
+        openerChunks.push(event.delta);
+      }
+    }
+
+    const openerText = openerChunks.join("");
+    expect(briefUpdates.length).toBeGreaterThanOrEqual(1);
+    expect(currentBrief.goal).toBe("Conversational Japanese");
+    expect(openerText).toContain("Conversational Japanese");
+    expect(openerText).toContain("Intermediate experience");
+    expect(openerText).toContain("5–8h per week");
+    expect(openerText).toContain("Hands-on focus");
+
+    // Scoping turn reads settled experience, pace, and focus from input.brief without re-asking hours/week
+    const scopingChunks: string[] = [];
+    for await (const event of ai.streamIntakeReply({
+      phase: "scoping",
+      topic: "Conversational Japanese",
+      brief: currentBrief,
+      messages: [
+        { role: "assistant", content: openerText },
+        { role: "user", content: "I want to pass JLPT N3 and hold everyday conversations." },
+      ],
+    })) {
+      if (event.type === "chunk") {
+        scopingChunks.push(event.delta);
+      }
+    }
+
+    const reply = scopingChunks.join("");
+    expect(reply).not.toMatch(/how many hours per week/i);
+    expect(reply).not.toMatch(/hands-on practice, conceptual depth/i);
+  });
+
+  it("geminiAiAdapter mandates narrow Steps, Resource-linked Study Briefs, dossier URL restriction, and forwards brief and retryFeedback", async () => {
     const validDraftJson = JSON.stringify({
       title: "HTTP Caching",
       description: "Master browser and CDN cache headers.",
@@ -271,10 +419,12 @@ describe("aI adapters", () => {
       ],
     });
 
+    const capturedUrls: string[] = [];
     const capturedBodies: string[] = [];
     const origFetch = globalThis.fetch;
     try {
-      globalThis.fetch = (async (_input, init) => {
+      globalThis.fetch = (async (input, init) => {
+        capturedUrls.push(typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url);
         capturedBodies.push(typeof init?.body === "string" ? init.body : "");
         return new Response(JSON.stringify({
           candidates: [
@@ -290,24 +440,59 @@ describe("aI adapters", () => {
         }), { status: 200, headers: { "content-type": "application/json" } });
       }) as typeof fetch;
 
-      const adapter = createGeminiAiAdapter({ apiKey: "fake-key", model: "gemini-2.5-flash" });
+      const adapter = createGeminiAiAdapter({
+        apiKey: "fake-key",
+        fastModel: "gemini-3.5-flash-lite",
+        strongModel: "gemini-4-hydrogen",
+      });
+      const brief = createSeededIntakeBrief({
+        experience: "Intermediate",
+        pace: "4h/week",
+        focus: "Hands-on",
+      });
+      brief.goal = "Eliminate origin cache misses";
+
       await adapter.generateDraftPath({
         topic: "HTTP Caching",
+        brief,
         messages: [{ role: "user", content: "I know basic HTTP." }],
+        resourceDossier: {
+          summaryText: "MDN Cache-Control reference",
+          sources: [
+            {
+              title: "MDN Cache-Control",
+              url: "https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Cache-Control",
+            },
+          ],
+        },
         retryFeedback: "Step \"Configure Cache-Control\" had 0 valid Resources because https://developer.mozilla.org/ was rejected as a root-domain homepage.",
       });
 
+      expect(capturedUrls).toHaveLength(1);
+      expect(capturedUrls[0]).toContain("gemini-4-hydrogen");
       expect(capturedBodies).toHaveLength(1);
       const requestPayload = capturedBodies[0]!;
+      const parsedBody = JSON.parse(requestPayload) as Record<string, unknown>;
+      expect(parsedBody.systemInstruction).toBeDefined();
+      expect(parsedBody.generationConfig).not.toMatchObject({ temperature: expect.anything() });
       expect(requestPayload).toMatch(/narrowly scoped|concrete/i);
       expect(requestPayload).toMatch(/studyBriefMarkdown/i);
-      expect(requestPayload).toMatch(/homepage|landing page/i);
-      expect(requestPayload).toMatch(/lab/i);
+      expect(requestPayload).toMatch(/strictly restrict every Resource URL/i);
+      expect(requestPayload).toMatch(/Eliminate origin cache misses/);
       expect(requestPayload).toContain("Step \\\"Configure Cache-Control\\\" had 0 valid Resources because https://developer.mozilla.org/ was rejected as a root-domain homepage.");
     }
     finally {
       globalThis.fetch = origFetch;
     }
+
+    const brief = createSeededIntakeBrief({
+      experience: "Intermediate",
+      pace: "4h/week",
+      focus: "Hands-on",
+    });
+    brief.goal = "Master CDN caching headers";
+    brief.inScope = ["Cache-Control", "ETag"];
+    brief.outOfScope = ["Service Workers"];
 
     const receivedFeedbacks: Array<string | undefined> = [];
     const fakeAi = createFakeAiAdapter({
@@ -316,12 +501,834 @@ describe("aI adapters", () => {
         return createFakeAiAdapter().generateDraftPath(input);
       },
     });
+    const dossier = await fakeAi.retrieveDraftResources({
+      topic: "HTTP Caching",
+      brief,
+      messages: [{ role: "user", content: "Intermediate" }],
+    });
+    expect(dossier.sources.length).toBeGreaterThanOrEqual(4);
+    expect(dossier.summaryText).toContain("Master CDN caching headers");
+    expect(dossier.summaryText).toContain("Cache-Control");
+
     const draft = await fakeAi.generateDraftPath({
       topic: "HTTP Caching",
+      brief,
       messages: [{ role: "user", content: "Intermediate" }],
+      resourceDossier: dossier,
       retryFeedback: "Replace dead URL in Step 1",
     });
     expect(receivedFeedbacks).toEqual(["Replace dead URL in Step 1"]);
-    expect(DraftPathSchema.parse(draft).chapters.length).toBeGreaterThanOrEqual(2);
+    const parsedDraft = DraftPathSchema.parse(draft);
+    expect(parsedDraft.chapters.length).toBeGreaterThanOrEqual(2);
+    expect(parsedDraft.description).toContain("Master CDN caching headers");
+    expect(parsedDraft.description).toContain("Cache-Control");
+    expect(parsedDraft.description).toContain("Service Workers");
+  });
+
+  it("geminiAiAdapter routes streaming calls to fastModel via result.stream and instructions", async () => {
+    const capturedUrls: string[] = [];
+    const capturedBodies: Array<Record<string, unknown>> = [];
+    const origFetch = globalThis.fetch;
+
+    const sseBody = (chunks: string[]) => {
+      const encoder = new TextEncoder();
+      return new ReadableStream({
+        start(controller) {
+          for (const chunk of chunks) {
+            const payload = JSON.stringify({
+              candidates: [{ content: { role: "model", parts: [{ text: chunk }] } }],
+            });
+            controller.enqueue(encoder.encode(`data: ${payload}\n\n`));
+          }
+          const finalPayload = JSON.stringify({
+            candidates: [{ content: { role: "model", parts: [{ text: "" }] }, finishReason: "STOP" }],
+            usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 10, totalTokenCount: 20 },
+          });
+          controller.enqueue(encoder.encode(`data: ${finalPayload}\n\n`));
+          controller.close();
+        },
+      });
+    };
+
+    try {
+      globalThis.fetch = (async (input, init) => {
+        capturedUrls.push(typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url);
+        capturedBodies.push(typeof init?.body === "string" ? JSON.parse(init.body) as Record<string, unknown> : {});
+        return new Response(sseBody(["Hello ", "Learner."]), {
+          status: 200,
+          headers: { "content-type": "text/event-stream" },
+        });
+      }) as typeof fetch;
+
+      const adapter = createGeminiAiAdapter({
+        apiKey: "fake-key",
+        fastModel: "gemini-3.5-flash-lite",
+        strongModel: "gemini-4-hydrogen",
+      });
+
+      const intakeChunks: string[] = [];
+      for await (const event of adapter.streamIntakeReply({
+        phase: "scoping",
+        topic: "PostgreSQL",
+        messages: [{ role: "user", content: "I know basic SQL." }],
+      })) {
+        if (event.type === "chunk") {
+          intakeChunks.push(event.delta);
+        }
+      }
+
+      const summaryChunks: string[] = [];
+      for await (const delta of adapter.streamChapterSummary({
+        pathTitle: "PostgreSQL",
+        chapterTitle: "Indexing",
+        chapterDescription: "B-Tree basics",
+        steps: [{ title: "Create Index", studyBriefMarkdown: "Create a B-Tree index." }],
+      })) {
+        summaryChunks.push(delta);
+      }
+
+      expect(intakeChunks.join("")).toBe("Hello Learner.");
+      expect(summaryChunks.join("")).toBe("Hello Learner.");
+      expect(capturedUrls).toHaveLength(2);
+      expect(capturedUrls[0]).toContain("gemini-3.5-flash-lite");
+      expect(capturedUrls[1]).toContain("gemini-3.5-flash-lite");
+
+      for (const body of capturedBodies) {
+        expect(body.systemInstruction).toBeDefined();
+        const genConfig = (body.generationConfig ?? {}) as Record<string, unknown>;
+        expect(genConfig.temperature).toBeUndefined();
+        expect(genConfig.topP).toBeUndefined();
+        expect(genConfig.topK).toBeUndefined();
+      }
+    }
+    finally {
+      globalThis.fetch = origFetch;
+    }
+  });
+
+  it("geminiAiAdapter routes generateQuiz to strongModel with Output.object and validates semantic constraints", async () => {
+    const validQuizPayload = {
+      questions: [
+        {
+          prompt: "Q1?",
+          selectionMode: "single",
+          options: ["A", "B", "C", "D"],
+          correctIndices: [0],
+          explanation: "A is right.",
+        },
+        {
+          prompt: "Q2?",
+          selectionMode: "multi",
+          options: ["A", "B", "C", "D"],
+          correctIndices: [0, 2],
+          explanation: "A and C are right.",
+        },
+        {
+          prompt: "Q3?",
+          selectionMode: "single",
+          options: ["A", "B", "C", "D"],
+          correctIndices: [1],
+          explanation: "B is right.",
+        },
+        {
+          prompt: "Q4?",
+          selectionMode: "multi",
+          options: ["A", "B", "C", "D"],
+          correctIndices: [1, 3],
+          explanation: "B and D are right.",
+        },
+      ],
+    };
+
+    const invalidSemanticQuizPayload = {
+      questions: [
+        {
+          ...validQuizPayload.questions[0],
+          selectionMode: "single",
+          correctIndices: [0, 1], // Invalid: single-select with 2 indices
+        },
+        validQuizPayload.questions[1],
+        validQuizPayload.questions[2],
+        validQuizPayload.questions[3],
+      ],
+    };
+
+    const capturedUrls: string[] = [];
+    const capturedBodies: Array<Record<string, unknown>> = [];
+    let responsePayload: unknown = validQuizPayload;
+    const origFetch = globalThis.fetch;
+
+    try {
+      globalThis.fetch = (async (input, init) => {
+        capturedUrls.push(typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url);
+        capturedBodies.push(typeof init?.body === "string" ? JSON.parse(init.body) as Record<string, unknown> : {});
+        return new Response(JSON.stringify({
+          candidates: [
+            {
+              content: {
+                role: "model",
+                parts: [{ text: JSON.stringify(responsePayload) }],
+              },
+              finishReason: "STOP",
+            },
+          ],
+          usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 50, totalTokenCount: 60 },
+        }), { status: 200, headers: { "content-type": "application/json" } });
+      }) as typeof fetch;
+
+      const adapter = createGeminiAiAdapter({
+        apiKey: "fake-key",
+        fastModel: "gemini-3.5-flash-lite",
+        strongModel: "gemini-4-hydrogen",
+      });
+
+      const questions = await adapter.generateQuiz({
+        pathTitle: "Distributed Systems",
+        chapterTitle: "Consensus",
+        stepTitle: "Raft leader election",
+        studyBriefMarkdown: "Randomized election timeouts prevent split votes.",
+        version: 1,
+      });
+
+      expect(questions).toHaveLength(4);
+      expect(capturedUrls[0]).toContain("gemini-4-hydrogen");
+      const genConfig = capturedBodies[0]!.generationConfig as Record<string, unknown>;
+      expect(genConfig.responseMimeType).toBe("application/json");
+      expect(genConfig.responseJsonSchema).toBeDefined();
+      expect(genConfig.temperature).toBeUndefined();
+      expect(genConfig.topP).toBeUndefined();
+      expect(genConfig.topK).toBeUndefined();
+
+      responsePayload = invalidSemanticQuizPayload;
+      await expect(adapter.generateQuiz({
+        pathTitle: "Distributed Systems",
+        chapterTitle: "Consensus",
+        stepTitle: "Raft leader election",
+        studyBriefMarkdown: "Randomized election timeouts prevent split votes.",
+        version: 2,
+      })).rejects.toMatchObject({
+        status: 503,
+        code: "AI_INVALID_OUTPUT",
+      });
+    }
+    finally {
+      globalThis.fetch = origFetch;
+    }
+  });
+
+  it("geminiAiAdapter exposes update_intake_brief tool on streamIntakeReply and emits brief events alongside text chunks", async () => {
+    const capturedBodies: Array<Record<string, unknown>> = [];
+    const origFetch = globalThis.fetch;
+    let callIndex = 0;
+
+    const sseBody = (parts: Array<Record<string, unknown>>, finishReason: string) => {
+      const encoder = new TextEncoder();
+      return new ReadableStream({
+        start(controller) {
+          const payload = JSON.stringify({
+            candidates: [{ content: { role: "model", parts }, finishReason }],
+            usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 10, totalTokenCount: 20 },
+          });
+          controller.enqueue(encoder.encode(`data: ${payload}\n\n`));
+          controller.close();
+        },
+      });
+    };
+
+    try {
+      globalThis.fetch = (async (_input, init) => {
+        capturedBodies.push(typeof init?.body === "string" ? JSON.parse(init.body) as Record<string, unknown> : {});
+        callIndex += 1;
+        if (callIndex === 1) {
+          return new Response(
+            sseBody([
+              {
+                functionCall: {
+                  name: "update_intake_brief",
+                  args: {
+                    goal: "Optimize slow PostgreSQL queries with EXPLAIN ANALYZE",
+                    inScope: ["B-Tree indexes"],
+                  },
+                },
+              },
+            ], "STOP"),
+            { status: 200, headers: { "content-type": "text/event-stream" } },
+          );
+        }
+        return new Response(
+          sseBody([{ text: "What workload patterns cause the slowest queries?" }], "STOP"),
+          { status: 200, headers: { "content-type": "text/event-stream" } },
+        );
+      }) as typeof fetch;
+
+      const adapter = createGeminiAiAdapter({
+        apiKey: "fake-key",
+        fastModel: "gemini-3.5-flash-lite",
+        strongModel: "gemini-4-hydrogen",
+      });
+
+      let persistedBrief = createSeededIntakeBrief({ experience: "Intermediate" });
+      const events: Array<{ type: string }> = [];
+      const chunks: string[] = [];
+
+      for await (const event of adapter.streamIntakeReply({
+        phase: "opener",
+        topic: "PostgreSQL tuning",
+        brief: persistedBrief,
+        messages: [],
+        onUpdateBrief: async (patch) => {
+          persistedBrief = mergeIntakeBrief(persistedBrief, patch);
+          return persistedBrief;
+        },
+      })) {
+        events.push(event);
+        if (event.type === "chunk") {
+          chunks.push(event.delta);
+        }
+      }
+
+      expect(capturedBodies.length).toBeGreaterThanOrEqual(2);
+      const firstBodyTools = JSON.stringify(capturedBodies[0]!.tools);
+      expect(firstBodyTools).toContain("update_intake_brief");
+      expect(firstBodyTools).not.toContain("trigger_draft_generation");
+      expect(events.some(e => e.type === "brief")).toBe(true);
+      expect(persistedBrief.experience).toBe("Intermediate");
+      expect(persistedBrief.goal).toBe("Optimize slow PostgreSQL queries with EXPLAIN ANALYZE");
+      expect(persistedBrief.inScope).toEqual(["B-Tree indexes"]);
+      expect(chunks.join("")).toBe("What workload patterns cause the slowest queries?");
+    }
+    finally {
+      globalThis.fetch = origFetch;
+    }
+  });
+
+  it("geminiAiAdapter exposes phase-scoped tools on scoping, invokes onTriggerDraftGeneration, and never replays raw tool parts", async () => {
+    const capturedBodies: Array<Record<string, unknown>> = [];
+    const origFetch = globalThis.fetch;
+    let callIndex = 0;
+
+    const sseBody = (parts: Array<Record<string, unknown>>, finishReason: string) => {
+      const encoder = new TextEncoder();
+      return new ReadableStream({
+        start(controller) {
+          const payload = JSON.stringify({
+            candidates: [{ content: { role: "model", parts }, finishReason }],
+            usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 10, totalTokenCount: 20 },
+          });
+          controller.enqueue(encoder.encode(`data: ${payload}\n\n`));
+          controller.close();
+        },
+      });
+    };
+
+    try {
+      globalThis.fetch = (async (_input, init) => {
+        capturedBodies.push(typeof init?.body === "string" ? JSON.parse(init.body) as Record<string, unknown> : {});
+        callIndex += 1;
+        if (callIndex === 1) {
+          return new Response(
+            sseBody([
+              {
+                functionCall: {
+                  name: "trigger_draft_generation",
+                  args: { reason: "Learner confirmed readiness" },
+                },
+              },
+            ], "STOP"),
+            { status: 200, headers: { "content-type": "text/event-stream" } },
+          );
+        }
+        return new Response(
+          sseBody([{ text: "I could not start generation because you already have 2 active generations." }], "STOP"),
+          { status: 200, headers: { "content-type": "text/event-stream" } },
+        );
+      }) as typeof fetch;
+
+      const adapter = createGeminiAiAdapter({
+        apiKey: "fake-key",
+        fastModel: "gemini-3.5-flash-lite",
+        strongModel: "gemini-4-hydrogen",
+      });
+
+      const triggerCalls: Array<{ reason?: string }> = [];
+      const chunks: string[] = [];
+
+      for await (const event of adapter.streamIntakeReply({
+        phase: "scoping",
+        topic: "PostgreSQL tuning",
+        brief: {
+          ...createSeededIntakeBrief({ experience: "Intermediate" }),
+          goal: "Optimize slow queries",
+          currentBaseline: "Writes SQL daily",
+          inScope: ["EXPLAIN ANALYZE"],
+          readyToGenerate: true,
+        },
+        messages: [
+          { role: "assistant", content: "Ready whenever you are." },
+          { role: "user", content: "Looks good, go ahead." },
+        ],
+        onTriggerDraftGeneration: async (args) => {
+          triggerCalls.push(args ?? {});
+          return {
+            ok: false,
+            code: "MAX_CONCURRENT_GENERATIONS",
+            message: "You already have 2 Draft Paths generating.",
+          };
+        },
+      })) {
+        if (event.type === "chunk") {
+          chunks.push(event.delta);
+        }
+      }
+
+      expect(triggerCalls).toEqual([{ reason: "Learner confirmed readiness" }]);
+      expect(chunks.join("")).toContain("2 active generations");
+
+      const firstTools = JSON.stringify(capturedBodies[0]!.tools);
+      expect(firstTools).toContain("update_intake_brief");
+      expect(firstTools).toContain("trigger_draft_generation");
+      expect(firstTools).not.toContain("request_draft_revision");
+
+      // Only text messages + serialized IntakeBrief in systemInstruction on the initial request
+      const firstRequestContents = JSON.stringify(capturedBodies[0]!.contents);
+      expect(firstRequestContents).not.toContain("functionCall");
+      expect(JSON.stringify(capturedBodies[0]!.systemInstruction)).toContain("Optimize slow queries");
+    }
+    finally {
+      globalThis.fetch = origFetch;
+    }
+  });
+
+  it("fakeAiAdapter handles Stage 2 scoping convergence, scope pivots, non-auto turn 4, and chat-triggered generation + errors", async () => {
+    const ai = createFakeAiAdapter();
+    let brief = createSeededIntakeBrief();
+    let triggerCount = 0;
+
+    const runTurn = async (messages: Array<{ role: "user" | "assistant"; content: string }>, triggerError?: { code: string; message: string }) => {
+      const chunks: string[] = [];
+      const briefEvents: IntakeBrief[] = [];
+      for await (const event of ai.streamIntakeReply({
+        phase: "scoping",
+        topic: "PostgreSQL internals",
+        brief,
+        messages,
+        onUpdateBrief: async (patch) => {
+          brief = mergeIntakeBrief(brief, patch);
+          return brief;
+        },
+        onTriggerDraftGeneration: async () => {
+          triggerCount += 1;
+          if (triggerError) {
+            return { ok: false, ...triggerError };
+          }
+          return { ok: true, generationStatus: "generating" };
+        },
+      })) {
+        if (event.type === "brief") {
+          briefEvents.push(event.brief);
+        }
+        else {
+          chunks.push(event.delta);
+        }
+      }
+      return { reply: chunks.join(""), briefEvents };
+    };
+
+    const messages: Array<{ role: "user" | "assistant"; content: string }> = [
+      { role: "assistant", content: "What is your background with PostgreSQL internals?" },
+    ];
+
+    // Turn 1: baseline only -> readyToGenerate stays false
+    messages.push({ role: "user", content: "I use Postgres daily at work, writing SQL." });
+    const t1 = await runTurn(messages);
+    messages.push({ role: "assistant", content: t1.reply });
+    expect(brief.currentBaseline).toContain("Postgres daily");
+    expect(brief.readyToGenerate).toBe(false);
+    expect(triggerCount).toBe(0);
+
+    // Turn 2: goal + inScope + outOfScope -> converges to readyToGenerate: true
+    messages.push({ role: "user", content: "I want to diagnose slow queries and understand MVCC and vacuum, skip replication." });
+    const t2 = await runTurn(messages);
+    messages.push({ role: "assistant", content: t2.reply });
+    expect(brief.goal).toContain("diagnose slow queries");
+    expect(brief.inScope.length).toBeGreaterThan(0);
+    expect(brief.outOfScope).toContain("replication");
+    expect(brief.readyToGenerate).toBe(true);
+    expect(t2.reply).toMatch(/recap/i);
+    expect(triggerCount).toBe(0);
+
+    // Turn 3 & Turn 4: pace + formats/constraints -> Turn 4 NEVER auto-triggers generation
+    messages.push({ role: "user", content: "About 4 hours a week, evenings only." });
+    const t3 = await runTurn(messages);
+    messages.push({ role: "assistant", content: t3.reply });
+    expect(brief.pace).toContain("4 hours");
+    expect(brief.constraints.some(c => /evenings/i.test(c))).toBe(true);
+    expect(triggerCount).toBe(0);
+
+    messages.push({ role: "user", content: "Official docs and hands-on labs please." });
+    const t4 = await runTurn(messages);
+    messages.push({ role: "assistant", content: t4.reply });
+    expect(brief.preferredFormats).toEqual(expect.arrayContaining(["docs", "labs"]));
+    expect(triggerCount).toBe(0);
+
+    // Turn 5: major scope pivot flips readyToGenerate back to false
+    messages.push({ role: "user", content: "Actually, switch to Redis caching and eviction policies instead." });
+    const t5 = await runTurn(messages);
+    messages.push({ role: "assistant", content: t5.reply });
+    expect(brief.readyToGenerate).toBe(false);
+    expect(triggerCount).toBe(0);
+
+    // Turn 6: explicit confirmation with limit error explains limit cleanly without throwing
+    messages.push({ role: "user", content: "Looks good, go ahead." });
+    const t6 = await runTurn(messages, {
+      code: "AI_QUOTA_EXCEEDED",
+      message: "Daily Draft Path quota reached (1/1).",
+    });
+    expect(triggerCount).toBe(1);
+    expect(t6.reply).toContain("Daily Draft Path quota reached (1/1).");
+  });
+
+  it("geminiAiAdapter routes phase: review to buildIntakeReviewPrompt and exposes only request_draft_revision + update_intake_brief", async () => {
+    const capturedBodies: Array<Record<string, unknown>> = [];
+    const origFetch = globalThis.fetch;
+    let callIndex = 0;
+
+    const sseBody = (parts: Array<Record<string, unknown>>, finishReason: string) => {
+      const encoder = new TextEncoder();
+      return new ReadableStream({
+        start(controller) {
+          const payload = JSON.stringify({
+            candidates: [{ content: { role: "model", parts }, finishReason }],
+            usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 10, totalTokenCount: 20 },
+          });
+          controller.enqueue(encoder.encode(`data: ${payload}\n\n`));
+          controller.close();
+        },
+      });
+    };
+
+    try {
+      globalThis.fetch = (async (_input, init) => {
+        capturedBodies.push(typeof init?.body === "string" ? JSON.parse(init.body) as Record<string, unknown> : {});
+        callIndex += 1;
+        if (callIndex === 1) {
+          return new Response(
+            sseBody([
+              {
+                functionCall: {
+                  name: "update_intake_brief",
+                  args: { constraints: ["No videos"] },
+                },
+              },
+              {
+                functionCall: {
+                  name: "request_draft_revision",
+                  args: { instruction: "Drop Chapter 1 and remove video Resources" },
+                },
+              },
+            ], "STOP"),
+            { status: 200, headers: { "content-type": "text/event-stream" } },
+          );
+        }
+        return new Response(
+          sseBody([{ text: "I could not start that revision because Daily Draft Path quota reached (1/1)." }], "STOP"),
+          { status: 200, headers: { "content-type": "text/event-stream" } },
+        );
+      }) as typeof fetch;
+
+      const adapter = createGeminiAiAdapter({
+        apiKey: "fake-key",
+        fastModel: "gemini-3.5-flash-lite",
+        strongModel: "gemini-4-hydrogen",
+      });
+
+      let persistedBrief = createSeededIntakeBrief({ experience: "Intermediate" });
+      const revisionCalls: Array<{ instruction: string }> = [];
+      const chunks: string[] = [];
+      const briefEvents: IntakeBrief[] = [];
+
+      for await (const event of adapter.streamIntakeReply({
+        phase: "review",
+        topic: "PostgreSQL tuning",
+        brief: persistedBrief,
+        existingDraft: {
+          title: "PostgreSQL Query Tuning",
+          description: "Diagnose and tune queries.",
+          chapters: [
+            {
+              title: "Execution Plans",
+              description: "Reading EXPLAIN ANALYZE.",
+              steps: [
+                {
+                  title: "Inspect seq vs index scans",
+                  studyBriefMarkdown: "Run EXPLAIN ANALYZE on a sample query.",
+                  xp: 50,
+                  completionMode: "quiz",
+                  resources: [
+                    {
+                      title: "PG EXPLAIN docs",
+                      url: "https://www.postgresql.org/docs/current/using-explain.html",
+                      kind: "docs",
+                      ogImageUrl: null,
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+        messages: [
+          { role: "assistant", content: "Here is your Draft Path." },
+          { role: "user", content: "Drop Chapter 1 and use no videos." },
+        ],
+        onUpdateBrief: async (patch) => {
+          persistedBrief = mergeIntakeBrief(persistedBrief, patch);
+          return persistedBrief;
+        },
+        onRequestDraftRevision: async (args) => {
+          revisionCalls.push(args);
+          return {
+            ok: false,
+            code: "AI_QUOTA_EXCEEDED",
+            message: "Daily Draft Path quota reached (1/1).",
+          };
+        },
+      })) {
+        if (event.type === "brief") {
+          briefEvents.push(event.brief);
+        }
+        else {
+          chunks.push(event.delta);
+        }
+      }
+
+      expect(capturedBodies.length).toBeGreaterThanOrEqual(2);
+      const firstTools = JSON.stringify(capturedBodies[0]!.tools);
+      expect(firstTools).toContain("update_intake_brief");
+      expect(firstTools).toContain("request_draft_revision");
+      expect(firstTools).not.toContain("trigger_draft_generation");
+
+      const systemText = JSON.stringify(capturedBodies[0]!.systemInstruction);
+      expect(systemText).toContain("existing_draft");
+      expect(systemText).toContain("PostgreSQL Query Tuning");
+      expect(systemText).toContain("Inspect seq vs index scans");
+
+      expect(briefEvents).toHaveLength(1);
+      expect(persistedBrief.constraints).toEqual(["No videos"]);
+      expect(revisionCalls).toEqual([{ instruction: "Drop Chapter 1 and remove video Resources" }]);
+      expect(chunks.join("")).toContain("Daily Draft Path quota reached (1/1).");
+    }
+    finally {
+      globalThis.fetch = origFetch;
+    }
+  });
+
+  it("fakeAiAdapter distinguishes Stage 3 Q&A (zero tools, grounded in existingDraft) from explicit revisions", async () => {
+    const ai = createFakeAiAdapter();
+    let brief: IntakeBrief = {
+      ...createSeededIntakeBrief({ experience: "Intermediate", focus: "Balanced" }),
+      goal: "Master TLS 1.3",
+      currentBaseline: "Knows HTTP basics",
+      inScope: ["TLS handshakes", "Certificates"],
+      readyToGenerate: true,
+    };
+
+    const existingDraft = {
+      title: "TLS 1.3 Deep Dive",
+      description: "Handshake mechanics and certificate verification.",
+      chapters: [
+        {
+          title: "Handshake Mechanics",
+          description: "Trace ClientHello, ServerHello, and key schedule.",
+          steps: [
+            {
+              title: "Map the TLS 1.3 handshake",
+              studyBriefMarkdown: "Read RFC 8446 section 2 and trace 1-RTT handshake messages.",
+              xp: 50,
+              completionMode: "quiz" as const,
+              resources: [
+                {
+                  title: "RFC 8446 TLS 1.3",
+                  url: "https://datatracker.ietf.org/doc/html/rfc8446",
+                  kind: "docs",
+                  ogImageUrl: null,
+                },
+              ],
+            },
+          ],
+        },
+        {
+          title: "Certificate Validation Lab",
+          description: "Verify X.509 chains hands-on.",
+          steps: [
+            {
+              title: "Verify an X.509 chain with OpenSSL",
+              studyBriefMarkdown: "Inspect leaf, intermediate, and root certificates in a lab.",
+              xp: 125,
+              completionMode: "manual" as const,
+              resources: [
+                {
+                  title: "OpenSSL Verify Guide",
+                  url: "https://docs.openssl.org/master/man1/openssl-verify/",
+                  kind: "lab",
+                  ogImageUrl: null,
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    };
+
+    let briefUpdates = 0;
+    const revisionCalls: string[] = [];
+
+    const runReviewTurn = async (
+      userText: string,
+      revisionError?: { code: string; message: string },
+    ) => {
+      const chunks: string[] = [];
+      const emittedBriefs: IntakeBrief[] = [];
+      for await (const event of ai.streamIntakeReply({
+        phase: "review",
+        topic: "TLS 1.3",
+        brief,
+        existingDraft,
+        messages: [
+          { role: "assistant", content: "Here is your TLS 1.3 Draft Path." },
+          { role: "user", content: userText },
+        ],
+        onUpdateBrief: async (patch) => {
+          briefUpdates += 1;
+          brief = mergeIntakeBrief(brief, patch);
+          return brief;
+        },
+        onRequestDraftRevision: async ({ instruction }) => {
+          revisionCalls.push(instruction);
+          if (revisionError) {
+            return { ok: false, ...revisionError };
+          }
+          return { ok: true, generationStatus: "generating" };
+        },
+      })) {
+        if (event.type === "brief") {
+          emittedBriefs.push(event.brief);
+        }
+        else {
+          chunks.push(event.delta);
+        }
+      }
+      return { reply: chunks.join(""), emittedBriefs };
+    };
+
+    // Q&A 1: Why does Chapter 2 follow Chapter 1?
+    const qa1 = await runReviewTurn("Why does Chapter 2 come after Chapter 1?");
+    expect(qa1.reply).toContain("Handshake Mechanics");
+    expect(qa1.reply).toContain("Certificate Validation Lab");
+
+    // Q&A 2: Is Step 2 hands-on or a Quiz?
+    const qa2 = await runReviewTurn("Is Step 2 hands-on or a Quiz?");
+    expect(qa2.reply).toContain("Verify an X.509 chain with OpenSSL");
+    expect(qa2.reply).toMatch(/manual|hands-on/i);
+
+    // Q&A 3: What Resources are included?
+    const qa3 = await runReviewTurn("What Resources are included in Chapter 1?");
+    expect(qa3.reply).toContain("RFC 8446 TLS 1.3");
+
+    // Q&A 4: Contains "skip" inside a "why" question -> still pure Q&A
+    const qa4 = await runReviewTurn("Why did we skip TLS 1.2 renegotiation?");
+    expect(qa4.reply.length).toBeGreaterThan(15);
+
+    expect(briefUpdates).toBe(0);
+    expect(revisionCalls).toEqual([]);
+
+    // Explicit revision request -> updates brief (where relevant) + calls onRequestDraftRevision
+    const rev1 = await runReviewTurn("Drop Chapter 1 and make it more hands-on, no videos");
+    expect(revisionCalls).toEqual(["Drop Chapter 1 and make it more hands-on, no videos"]);
+    expect(briefUpdates).toBe(1);
+    expect(rev1.emittedBriefs).toHaveLength(1);
+    expect(brief.focus).toBe("Hands-on");
+    expect(brief.constraints.some(c => /no videos/i.test(c))).toBe(true);
+    expect(rev1.reply).toContain("TLS 1.3 Deep Dive");
+
+    // Explicit revision hitting limit error -> explains cleanly without throwing
+    const revErr = await runReviewTurn("Add a capstone Step", {
+      code: "MAX_CONCURRENT_GENERATIONS",
+      message: "You already have 2 Draft Paths generating.",
+    });
+    expect(revisionCalls).toHaveLength(2);
+    expect(revErr.reply).toContain("You already have 2 Draft Paths generating.");
+  });
+
+  it("geminiAiAdapter propagates tool-error stream parts as thrown errors from streamIntakeReply", async () => {
+    const origFetch = globalThis.fetch;
+    let callIndex = 0;
+
+    const sseBody = (parts: Array<Record<string, unknown>>, finishReason: string) => {
+      const encoder = new TextEncoder();
+      return new ReadableStream({
+        start(controller) {
+          const payload = JSON.stringify({
+            candidates: [{ content: { role: "model", parts }, finishReason }],
+            usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 10, totalTokenCount: 20 },
+          });
+          controller.enqueue(encoder.encode(`data: ${payload}\n\n`));
+          controller.close();
+        },
+      });
+    };
+
+    try {
+      globalThis.fetch = (async () => {
+        callIndex += 1;
+        if (callIndex === 1) {
+          return new Response(
+            sseBody([
+              {
+                functionCall: {
+                  name: "update_intake_brief",
+                  args: { goal: "Learn Rust" },
+                },
+              },
+            ], "STOP"),
+            { status: 200, headers: { "content-type": "text/event-stream" } },
+          );
+        }
+        return new Response(
+          sseBody([{ text: "Fallback text that must never be reached." }], "STOP"),
+          { status: 200, headers: { "content-type": "text/event-stream" } },
+        );
+      }) as typeof fetch;
+
+      const adapter = createGeminiAiAdapter({
+        apiKey: "fake-key",
+        fastModel: "gemini-3.5-flash-lite",
+        strongModel: "gemini-4-hydrogen",
+      });
+
+      const consume = async () => {
+        for await (const _ of adapter.streamIntakeReply({
+          phase: "scoping",
+          topic: "Rust",
+          messages: [{ role: "user", content: "I want to build CLI tools." }],
+          onUpdateBrief: async () => {
+            throw new ConflictError("Intake is already discarded and cannot be modified", {
+              code: "INTAKE_NOT_ACTIVE",
+            });
+          },
+        })) {
+          // noop
+        }
+      };
+
+      await expect(consume()).rejects.toMatchObject({
+        constructor: ConflictError,
+        code: "INTAKE_NOT_ACTIVE",
+      });
+      expect(callIndex).toBe(1);
+    }
+    finally {
+      globalThis.fetch = origFetch;
+    }
   });
 });

@@ -100,13 +100,14 @@ const RawEnvSchema = z.object({
   LEARNER_PASSWORD: z.preprocess(emptyToUndefined, z.string().min(12).optional()),
   INVITE_CODE: z.preprocess(emptyToUndefined, z.string().trim().min(1).optional()),
   AI_PROVIDER: z.preprocess(emptyToUndefined, AiProviderSchema.default("google")),
-  AI_MODEL: z.preprocess(emptyToUndefined, z.string().trim().min(1).default("gemini-2.5-flash")),
+  AI_MODEL_FAST: z.preprocess(emptyToUndefined, z.string().trim().min(1).default("gemini-3.5-flash-lite")),
+  AI_MODEL_STRONG: z.preprocess(emptyToUndefined, z.string().trim().min(1).default("gemini-4-hydrogen")),
   AI_MODE: z.preprocess(emptyToUndefined, AiModeSchema.optional()),
   GOOGLE_GENERATIVE_AI_API_KEY: z.preprocess(emptyToUndefined, z.string().trim().min(1).optional()),
   URL_REACHABILITY_TIMEOUT_MS: z.preprocess(emptyToUndefined, z.coerce.number().int().positive().default(4000)),
   URL_REACHABILITY_CONCURRENCY: z.preprocess(emptyToUndefined, z.coerce.number().int().positive().max(20).default(6)),
   AI_QUOTA_WINDOW_MINUTES: z.preprocess(emptyToUndefined, z.coerce.number().int().positive().default(1440)),
-  AI_QUOTA_INTAKE_CHAT_LIMIT: z.preprocess(emptyToUndefined, z.coerce.number().int().positive().default(40)),
+  AI_QUOTA_INTAKE_CHAT_LIMIT: z.preprocess(emptyToUndefined, z.coerce.number().int().positive().default(60)),
   AI_QUOTA_DRAFT_PATH_LIMIT: z.preprocess(emptyToUndefined, z.coerce.number().int().positive().default(10)),
   AI_QUOTA_QUIZ_GENERATE_LIMIT: z.preprocess(emptyToUndefined, z.coerce.number().int().positive().default(30)),
   AI_QUOTA_CHAPTER_SUMMARY_LIMIT: z.preprocess(emptyToUndefined, z.coerce.number().int().positive().default(20)),
@@ -131,7 +132,8 @@ export interface Env {
   LEARNER_PASSWORD?: string;
   INVITE_CODE?: string;
   AI_PROVIDER: z.infer<typeof AiProviderSchema>;
-  AI_MODEL: string;
+  AI_MODEL_FAST: string;
+  AI_MODEL_STRONG: string;
   AI_MODE: z.infer<typeof AiModeSchema>;
   GOOGLE_GENERATIVE_AI_API_KEY?: string;
   URL_REACHABILITY_TIMEOUT_MS: number;
@@ -255,7 +257,8 @@ export const EnvSchema = RawEnvSchema.transform((input, ctx): Env => {
     LEARNER_PASSWORD: input.LEARNER_PASSWORD,
     INVITE_CODE: input.INVITE_CODE,
     AI_PROVIDER: input.AI_PROVIDER,
-    AI_MODEL: input.AI_MODEL,
+    AI_MODEL_FAST: input.AI_MODEL_FAST,
+    AI_MODEL_STRONG: input.AI_MODEL_STRONG,
     AI_MODE: aiMode,
     GOOGLE_GENERATIVE_AI_API_KEY: input.GOOGLE_GENERATIVE_AI_API_KEY,
     URL_REACHABILITY_TIMEOUT_MS: input.URL_REACHABILITY_TIMEOUT_MS,

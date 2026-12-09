@@ -28,6 +28,7 @@ export const intake = pgTable("intake", {
     .references(() => user.id, { onDelete: "cascade" }),
   topic: text().notNull().default(""),
   status: text({ enum: INTAKE_STATUSES }).notNull().default("in_progress"),
+  briefJson: text(),
   draftPathJson: text(),
   generationStatus: text({ enum: GENERATION_STATUSES }).notNull().default("idle"),
   generationAttempts: integer().notNull().default(0),

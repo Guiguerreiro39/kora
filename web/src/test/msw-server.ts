@@ -85,8 +85,8 @@ function defaultAiQuotasHandler() {
         operation: "intake_chat",
         label: "Intake chat turns",
         used: 0,
-        limit: 40,
-        remaining: 40,
+        limit: 60,
+        remaining: 60,
         resetAt: null,
       },
       {

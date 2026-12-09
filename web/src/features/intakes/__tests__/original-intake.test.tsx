@@ -17,6 +17,7 @@ const completedIntake = {
   id: "intake-original-1",
   topic: "Rust systems",
   status: "completed" as const,
+  brief: null,
   draftPath: null,
   generationStatus: "idle" as const,
   generationAttempts: 0,
@@ -160,11 +161,23 @@ describe("Original Intake on a started Path", () => {
     );
   });
 
-  it("uses Today's two-column layout with natural page transcript flow and a sticky right rail for prompt, status, created, messages, and Step 1 preferences", async () => {
-    const intakeWithOptions = {
+  it("uses Today's two-column layout with natural page transcript flow and a sticky right rail for prompt, status, created, messages, and persisted Intake Brief", async () => {
+    const intakeWithBrief = {
       id: "intake-original-opts",
       topic: "I want to improve my japanese",
       status: "completed" as const,
+      brief: {
+        experience: "Intermediate",
+        pace: "5–8h",
+        focus: "Hands-on",
+        goal: "Hold everyday conversations and pass JLPT N3",
+        currentBaseline: "Know hiragana, katakana, and basic N4 grammar",
+        inScope: ["Listening comprehension", "Conversation drills"],
+        outOfScope: ["Classical kanji calligraphy"],
+        constraints: ["No paid textbooks"],
+        preferredFormats: ["Audio dialogs", "Short drills"],
+        readyToGenerate: true,
+      },
       draftPath: null,
       generationStatus: "idle" as const,
       generationAttempts: 0,
@@ -174,14 +187,14 @@ describe("Original Intake on a started Path", () => {
         {
           id: "msg-opt-0",
           role: "assistant" as const,
-          content: "Got it—let's build a Path to help you improve your Japanese.",
+          content: "Let's build a Path to help you improve your Japanese.",
           orderIndex: 0,
           createdAt: "2026-12-01T10:00:00.000Z",
         },
         {
           id: "msg-opt-1",
           role: "user" as const,
-          content: "Experience: Intermediate. Weekly pace: 5–8h. Learning focus: Hands-on.",
+          content: "I want to focus on listening comprehension and everyday conversation.",
           orderIndex: 1,
           createdAt: "2026-12-01T10:01:00.000Z",
         },
@@ -199,9 +212,9 @@ describe("Original Intake on a started Path", () => {
 
     installFakeProgressServer([
       progressFixture,
-      { ...rustPathFixture, path: { ...rustPathFixture.path, intakeId: intakeWithOptions.id } },
+      { ...rustPathFixture, path: { ...rustPathFixture.path, intakeId: intakeWithBrief.id } },
     ]);
-    registerIntake(async () => HttpResponse.json(intakeWithOptions));
+    registerIntake(async () => HttpResponse.json(intakeWithBrief));
 
     const { container } = await renderAppRoutes({
       initialEntries: ["/paths/path-rust/intake"],
@@ -218,13 +231,19 @@ describe("Original Intake on a started Path", () => {
     expect(within(summary).getByText("Dec 1, 2026")).toBeInTheDocument();
     expect(within(summary).getByText("Messages")).toBeInTheDocument();
     expect(within(summary).getByText("3")).toBeInTheDocument();
-    expect(within(summary).getByText("Step 1 preferences")).toBeInTheDocument();
-    expect(within(summary).getByText("Experience")).toBeInTheDocument();
-    expect(within(summary).getByText("Intermediate")).toBeInTheDocument();
-    expect(within(summary).getByText("Weekly pace")).toBeInTheDocument();
-    expect(within(summary).getByText("5–8h")).toBeInTheDocument();
-    expect(within(summary).getByText("Learning focus")).toBeInTheDocument();
-    expect(within(summary).getByText("Hands-on")).toBeInTheDocument();
+
+    const briefSection = within(summary).getByRole("region", { name: "Intake Brief" });
+    expect(within(briefSection).getByText("Experience")).toBeInTheDocument();
+    expect(within(briefSection).getByText("Intermediate")).toBeInTheDocument();
+    expect(within(briefSection).getByText("Weekly pace")).toBeInTheDocument();
+    expect(within(briefSection).getByText("5–8h")).toBeInTheDocument();
+    expect(within(briefSection).getByText("Learning focus")).toBeInTheDocument();
+    expect(within(briefSection).getByText("Hands-on")).toBeInTheDocument();
+    expect(
+      within(briefSection).getByText("Hold everyday conversations and pass JLPT N3"),
+    ).toBeInTheDocument();
+    expect(within(briefSection).getByText("Listening comprehension")).toBeInTheDocument();
+    expect(within(briefSection).getByText("Ready")).toBeInTheDocument();
 
     const layoutGrid = container.querySelector('[data-slot="original-intake-layout"]');
     expect(layoutGrid).not.toBeNull();
@@ -239,7 +258,9 @@ describe("Original Intake on a started Path", () => {
       within(transcript as HTMLElement).getByText("Conversation transcript"),
     ).toBeInTheDocument();
     expect(within(transcript as HTMLElement).getByText("3 messages")).toBeInTheDocument();
-    expect(within(transcript as HTMLElement).getByText("Step 1 preferences")).toBeInTheDocument();
+    expect(
+      within(transcript as HTMLElement).queryByText("Step 1 preferences"),
+    ).not.toBeInTheDocument();
 
     // Natural page scrolling: no fixed 60dvh inner scroll box and no overflow-y-auto container
     expect(transcript?.querySelector('[data-slot="intake-message-scroll"]')).toBeNull();
@@ -247,5 +268,46 @@ describe("Original Intake on a started Path", () => {
     expect(naturalFlow).not.toBeNull();
     expect(naturalFlow?.className).not.toContain("60dvh");
     expect(naturalFlow?.className).not.toContain("overflow-y-auto");
+
+    // Glossary-compliant subtitle and numeric-only font-mono on Weekly pace
+    expect(
+      screen.getByText(
+        "Your topic, Intake Brief, and conversation as captured before this Path started.",
+      ),
+    ).toBeInTheDocument();
+    expect(within(briefSection).getByText("5–8h")).toHaveClass("font-mono");
+  });
+
+  it("does not apply font-mono to free-form prose in IntakeBriefPanel pace", async () => {
+    const prosePaceIntake = {
+      ...completedIntake,
+      id: "intake-prose-pace",
+      brief: {
+        experience: "Beginner",
+        pace: "Evenings when I have energy",
+        focus: "Balanced",
+        goal: "Learn Rust",
+        currentBaseline: null,
+        inScope: [],
+        outOfScope: [],
+        constraints: [],
+        preferredFormats: [],
+        readyToGenerate: false,
+      },
+    };
+
+    installFakeProgressServer([
+      progressFixture,
+      { ...rustPathFixture, path: { ...rustPathFixture.path, intakeId: prosePaceIntake.id } },
+    ]);
+    registerIntake(async () => HttpResponse.json(prosePaceIntake));
+
+    await renderAppRoutes({
+      initialEntries: ["/paths/path-rust/intake"],
+      user: learner,
+    });
+
+    const paceValue = await screen.findByText("Evenings when I have energy");
+    expect(paceValue).not.toHaveClass("font-mono");
   });
 });

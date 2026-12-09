@@ -1016,7 +1016,7 @@ describe("New Path Intake flow", () => {
     expect(starterChip).toHaveAttribute("aria-pressed", "true");
   });
 
-  it("sends selected Stage 1 context options directly on intake creation so Kora tailors its first message without an extra turn", async () => {
+  it("seeds Intake Brief on creation, automatically triggers idempotent Turn 1 opener SSE, and renders live brief updates", async () => {
     const intakeId = "intake-context-1";
     const createBodies: Array<{
       topic?: string;
@@ -1024,34 +1024,67 @@ describe("New Path Intake flow", () => {
       pace?: string;
       focus?: string;
     }> = [];
+    let openerPostCount = 0;
     let messagePostCount = 0;
+
+    const seededBrief = {
+      experience: "Intermediate",
+      pace: "5–8h",
+      focus: "Hands-on",
+      goal: null as string | null,
+      currentBaseline: null as string | null,
+      inScope: [] as string[],
+      outOfScope: [] as string[],
+      constraints: [] as string[],
+      preferredFormats: [] as string[],
+      readyToGenerate: false,
+    };
 
     const createdIntake = {
       id: intakeId,
       topic: "Kubernetes security",
       status: "in_progress" as const,
+      brief: seededBrief,
       draftPath: null,
       generationStatus: "idle" as const,
       generationAttempts: 0,
       generationError: null,
       generationStartedAt: null,
+      messages: [] as Array<{
+        id: string;
+        role: "assistant" | "user";
+        content: string;
+        orderIndex: number;
+        createdAt: string;
+      }>,
+      createdAt: "2026-12-03T19:00:00.000Z",
+      updatedAt: "2026-12-03T19:00:00.000Z",
+    };
+
+    const openedBrief = {
+      ...seededBrief,
+      goal: "Harden Kubernetes clusters and RBAC",
+      inScope: ["Pod security", "RBAC"],
+    };
+
+    const openedIntake = {
+      ...createdIntake,
+      brief: openedBrief,
       messages: [
         {
           id: "msg-c-0",
           role: "assistant" as const,
           content:
-            "Let's design your Kubernetes security Path, tailored for Intermediate experience, 5–8h per week, and a Hands-on focus. What concrete outcome or milestone do you want to reach by the end of this Path?",
+            "Let's design your Kubernetes security Path, tailored for Intermediate experience, 5–8h per week, and a Hands-on focus. What clusters do you operate?",
           orderIndex: 0,
-          createdAt: "2026-12-03T19:00:00.000Z",
+          createdAt: "2026-12-03T19:00:01.000Z",
         },
       ],
-      createdAt: "2026-12-03T19:00:00.000Z",
-      updatedAt: "2026-12-03T19:00:00.000Z",
     };
 
     registerAllOrigins("get", "/api/v1/intakes", async () => HttpResponse.json({ intakes: [] }));
     registerAllOrigins("get", `/api/v1/intakes/${intakeId}`, async () =>
-      HttpResponse.json(createdIntake),
+      HttpResponse.json(openerPostCount > 0 ? openedIntake : createdIntake),
     );
     registerAllOrigins("post", "/api/v1/intakes", async ({ request }) => {
       createBodies.push(
@@ -1064,6 +1097,35 @@ describe("New Path Intake flow", () => {
       );
       return HttpResponse.json(createdIntake, { status: 201 });
     });
+    registerAllOrigins("post", `/api/v1/intakes/${intakeId}/opener`, async () => {
+      openerPostCount += 1;
+      const encoder = new TextEncoder();
+      const stream = new ReadableStream({
+        start(controller) {
+          controller.enqueue(
+            encoder.encode(`event: brief\ndata: ${JSON.stringify({ brief: openedBrief })}\n\n`),
+          );
+          controller.enqueue(
+            encoder.encode(
+              `event: chunk\ndata: ${JSON.stringify({ delta: openedIntake.messages[0].content })}\n\n`,
+            ),
+          );
+          controller.enqueue(
+            encoder.encode(
+              `event: done\ndata: ${JSON.stringify({
+                message: openedIntake.messages[0],
+                intake: openedIntake,
+              })}\n\n`,
+            ),
+          );
+          controller.close();
+        },
+      });
+      return new HttpResponse(stream, {
+        status: 200,
+        headers: { "content-type": "text/event-stream; charset=utf-8" },
+      });
+    });
     registerAllOrigins("post", `/api/v1/intakes/${intakeId}/messages`, async () => {
       messagePostCount += 1;
       return HttpResponse.json({}, { status: 500 });
@@ -1073,6 +1135,13 @@ describe("New Path Intake flow", () => {
       initialEntries: ["/new"],
       user: learner,
     });
+
+    // Submitting empty Stage 1 topic shows inline alert without calling POST /api/v1/intakes
+    await user.click(await screen.findByRole("button", { name: /start intake/i }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      /enter a topic or goal to start your intake/i,
+    );
+    expect(createBodies).toEqual([]);
 
     await user.click(await screen.findByRole("button", { name: "Kubernetes security" }));
 
@@ -1097,11 +1166,15 @@ describe("New Path Intake flow", () => {
       await screen.findByText(/tailored for intermediate experience, 5–8h per week/i),
     ).toBeInTheDocument();
 
-    // Context preferences appear as hairline badges in the Clarify header
-    const preferences = screen.getByLabelText(/selected preferences/i);
-    expect(within(preferences).getByText("Intermediate")).toBeInTheDocument();
-    expect(within(preferences).getByText("5–8h")).toBeInTheDocument();
-    expect(within(preferences).getByText("Hands-on")).toBeInTheDocument();
+    // Right rail renders live Intake Brief updated via SSE brief event
+    const briefRegion = screen.getByRole("region", { name: "Intake Brief" });
+    expect(within(briefRegion).getByText("Intermediate")).toBeInTheDocument();
+    expect(within(briefRegion).getByText("5–8h")).toBeInTheDocument();
+    expect(within(briefRegion).getByText("Hands-on")).toBeInTheDocument();
+    expect(
+      within(briefRegion).getByText("Harden Kubernetes clusters and RBAC"),
+    ).toBeInTheDocument();
+    expect(within(briefRegion).getByText("Pod security")).toBeInTheDocument();
 
     expect(createBodies).toEqual([
       {
@@ -1111,6 +1184,7 @@ describe("New Path Intake flow", () => {
         focus: "Hands-on",
       },
     ]);
+    expect(openerPostCount).toBe(1);
     expect(messagePostCount).toBe(0);
   });
 
@@ -1286,78 +1360,42 @@ describe("New Path Intake flow", () => {
       title: "Hands-On Rust Async Internals",
     };
 
+    let messageCalls = 0;
+    const generatePayloads: Array<{ instruction?: string }> = [];
+    let currentIntake: Omit<typeof stage2Intake, "draftPath"> & {
+      draftPath: typeof sampleDraftPath | null;
+    } = {
+      ...stage2Intake,
+    };
+
     registerAllOrigins("get", "/api/v1/intakes", async () => HttpResponse.json({ intakes: [] }));
     registerAllOrigins("get", `/api/v1/intakes/${intakeId}`, async () =>
-      HttpResponse.json(stage2Intake),
+      HttpResponse.json(currentIntake),
     );
-    registerAllOrigins("post", `/api/v1/intakes/${intakeId}/generate`, async () =>
-      HttpResponse.json(
-        {
-          ...stage2Intake,
-          draftPath: sampleDraftPath,
-          generationStatus: "idle",
-          generationAttempts: 1,
-          generationError: null,
-          generationStartedAt: null,
-        },
-        { status: 202 },
-      ),
-    );
+    registerAllOrigins("post", `/api/v1/intakes/${intakeId}/generate`, async ({ request }) => {
+      const raw = await request.text();
+      const body = raw.trim() ? (JSON.parse(raw) as { instruction?: string }) : {};
+      generatePayloads.push(body);
+      const nextDraft = body.instruction ? revisedDraft : sampleDraftPath;
+      currentIntake = {
+        ...stage2Intake,
+        draftPath: nextDraft,
+        generationStatus: "idle",
+        generationAttempts: 1,
+        generationError: null,
+        generationStartedAt: null,
+      };
+      return HttpResponse.json(currentIntake, { status: 202 });
+    });
     registerAllOrigins("post", `/api/v1/intakes/${intakeId}/messages`, async ({ request }) => {
+      messageCalls += 1;
       const body = (await request.json()) as { content: string };
       sentPrompts.push(body.content);
-      const updatedIntake = {
-        ...stage2Intake,
-        draftPath: revisedDraft,
-        messages: [
-          ...stage2Intake.messages,
-          {
-            id: "msg-rc-1",
-            role: "user" as const,
-            content: body.content,
-            orderIndex: 1,
-            createdAt: "2026-12-03T19:02:00.000Z",
-          },
-          {
-            id: "msg-rc-2",
-            role: "assistant" as const,
-            content: "Updated the Draft Path to include more hands-on labs.",
-            orderIndex: 2,
-            createdAt: "2026-12-03T19:02:02.000Z",
-          },
-        ],
-      };
-      const encoder = new TextEncoder();
-      const stream = new ReadableStream({
-        start(controller) {
-          controller.enqueue(
-            encoder.encode(
-              `event: chunk\ndata: ${JSON.stringify({ delta: updatedIntake.messages[2].content })}\n\n`,
-            ),
-          );
-          controller.enqueue(
-            encoder.encode(
-              `event: draft\ndata: ${JSON.stringify({
-                draftPath: revisedDraft,
-                verificationSummary: { checked: 2, kept: 2, dropped: 0 },
-              })}\n\n`,
-            ),
-          );
-          controller.enqueue(
-            encoder.encode(
-              `event: done\ndata: ${JSON.stringify({
-                message: updatedIntake.messages[2],
-                intake: updatedIntake,
-              })}\n\n`,
-            ),
-          );
-          controller.close();
-        },
-      });
-      return new HttpResponse(stream, {
-        status: 200,
-        headers: { "content-type": "text/event-stream; charset=utf-8" },
-      });
+      return honoErrorResponse(
+        500,
+        "UNEXPECTED",
+        "Should not call /messages on quick-revision chip",
+      );
     });
 
     const { user } = await renderAppRoutes({
@@ -1394,14 +1432,13 @@ describe("New Path Intake flow", () => {
     expect(screen.getByRole("button", { name: "Shorten to 3 Chapters" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Add a capstone Step" })).toBeInTheDocument();
 
-    // Clicking a quick-revision chip sends the refinement request via SSE
+    // Clicking a quick-revision chip calls POST /generate directly with instruction without calling /messages
     await user.click(quickRevisionChip);
 
-    expect(
-      await screen.findByText(/updated the draft path to include more hands-on labs/i),
-    ).toBeInTheDocument();
-    expect(screen.getByText("Hands-On Rust Async Internals")).toBeInTheDocument();
-    expect(sentPrompts).toEqual(["Make it more hands-on"]);
+    expect(await screen.findByText("Hands-On Rust Async Internals")).toBeInTheDocument();
+    expect(generatePayloads).toEqual([{}, { instruction: "Make it more hands-on" }]);
+    expect(messageCalls).toBe(0);
+    expect(sentPrompts).toEqual([]);
   });
 
   it("renders a 300ms-delayed layout-matched static skeleton instead of plain loading text when resuming an Intake", async () => {
@@ -1759,12 +1796,24 @@ describe("New Path Intake flow", () => {
     expect(container.querySelector('[data-slot="draft-path-generating"]')).toBeNull();
   });
 
-  it("renders Stage 2 Clarify in Today's two-column layout with conversation/composer in main and preferences, message count, and actions in the right rail", async () => {
+  it("renders Stage 2 Clarify in Today's two-column layout with conversation/composer in main and Intake Brief, message count, and actions in the right rail", async () => {
     const intakeId = "intake-clarify-2col";
     const clarifyIntake = {
       id: intakeId,
       topic: "Kubernetes security",
       status: "in_progress" as const,
+      brief: {
+        experience: "Intermediate",
+        pace: "5–8h",
+        focus: "Hands-on",
+        goal: "Secure multi-tenant Kubernetes clusters",
+        currentBaseline: "Runs EKS workloads in staging",
+        inScope: ["Network policies", "RBAC"],
+        outOfScope: [],
+        constraints: [],
+        preferredFormats: ["Labs"],
+        readyToGenerate: false,
+      },
       draftPath: null,
       generationStatus: "idle" as const,
       generationAttempts: 0,
@@ -1811,19 +1860,22 @@ describe("New Path Intake flow", () => {
     expect(main.querySelector('[data-slot="intake-message-flow"]')).not.toBeNull();
     expect(within(main).getByLabelText(/your reply/i)).toBeInTheDocument();
 
-    // Right rail / inline footer: message count, selected preferences, Generate Draft Path, All drafts, Discard draft
+    // Right rail / inline footer: message count, Intake Brief, Generate Draft Path, All drafts, Discard draft
     const rail = screen.getByRole("complementary", { name: /intake summary/i });
     expect(rail).toHaveClass("wide:sticky", "wide:w-[var(--ledger)]", "wide:flex-none");
     expect(within(rail).getByText("Messages")).toBeInTheDocument();
     expect(within(rail).getByText("1")).toBeInTheDocument();
 
-    const prefs = within(rail).getByRole("list", { name: /selected preferences/i });
-    expect(within(prefs).getByText("Experience")).toBeInTheDocument();
-    expect(within(prefs).getByText("Intermediate")).toBeInTheDocument();
-    expect(within(prefs).getByText("Weekly pace")).toBeInTheDocument();
-    expect(within(prefs).getByText("5–8h")).toBeInTheDocument();
-    expect(within(prefs).getByText("Learning focus")).toBeInTheDocument();
-    expect(within(prefs).getByText("Hands-on")).toBeInTheDocument();
+    const briefSection = within(rail).getByRole("region", { name: "Intake Brief" });
+    expect(within(briefSection).getByText("Experience")).toBeInTheDocument();
+    expect(within(briefSection).getByText("Intermediate")).toBeInTheDocument();
+    expect(within(briefSection).getByText("Weekly pace")).toBeInTheDocument();
+    expect(within(briefSection).getByText("5–8h")).toBeInTheDocument();
+    expect(within(briefSection).getByText("Learning focus")).toBeInTheDocument();
+    expect(within(briefSection).getByText("Hands-on")).toBeInTheDocument();
+    expect(
+      within(briefSection).getByText("Secure multi-tenant Kubernetes clusters"),
+    ).toBeInTheDocument();
 
     const actions = within(rail).getByRole("region", { name: /intake actions/i });
     expect(within(actions).getByRole("button", { name: /generate draft path/i })).toBeEnabled();
@@ -1836,6 +1888,103 @@ describe("New Path Intake flow", () => {
       expect(router.state.location.pathname).toBe("/new");
       expect(router.state.location.search).toEqual({});
     });
+  });
+
+  it("recovers from Turn 1 opener failure with a Retry opening message button while keeping the composer enabled", async () => {
+    const intakeId = "intake-opener-fail-1";
+    let openerCalls = 0;
+
+    const emptyIntake = {
+      id: intakeId,
+      topic: "Distributed consensus",
+      status: "in_progress" as const,
+      brief: {
+        experience: "Beginner",
+        pace: null,
+        focus: null,
+        goal: null,
+        currentBaseline: null,
+        inScope: [],
+        outOfScope: [],
+        constraints: [],
+        preferredFormats: [],
+        readyToGenerate: false,
+      },
+      draftPath: null,
+      generationStatus: "idle" as const,
+      generationAttempts: 0,
+      generationError: null,
+      generationStartedAt: null,
+      messages: [],
+      createdAt: "2026-12-05T10:00:00.000Z",
+      updatedAt: "2026-12-05T10:00:00.000Z",
+    };
+
+    const openedIntake = {
+      ...emptyIntake,
+      messages: [
+        {
+          id: "msg-retry-0",
+          role: "assistant" as const,
+          content: "Let's design your Distributed consensus Path. What systems have you built?",
+          orderIndex: 0,
+          createdAt: "2026-12-05T10:00:05.000Z",
+        },
+      ],
+    };
+
+    registerAllOrigins("get", "/api/v1/intakes", async () => HttpResponse.json({ intakes: [] }));
+    registerAllOrigins("get", `/api/v1/intakes/${intakeId}`, async () =>
+      HttpResponse.json(openerCalls >= 2 ? openedIntake : emptyIntake),
+    );
+    registerAllOrigins("post", `/api/v1/intakes/${intakeId}/opener`, async () => {
+      openerCalls += 1;
+      if (openerCalls === 1) {
+        return honoErrorResponse(503, "AI_UNAVAILABLE", "Temporary AI outage");
+      }
+      const encoder = new TextEncoder();
+      const stream = new ReadableStream({
+        start(controller) {
+          controller.enqueue(
+            encoder.encode(
+              `event: chunk\ndata: ${JSON.stringify({ delta: openedIntake.messages[0].content })}\n\n`,
+            ),
+          );
+          controller.enqueue(
+            encoder.encode(
+              `event: done\ndata: ${JSON.stringify({
+                message: openedIntake.messages[0],
+                intake: openedIntake,
+              })}\n\n`,
+            ),
+          );
+          controller.close();
+        },
+      });
+      return new HttpResponse(stream, {
+        status: 200,
+        headers: { "content-type": "text/event-stream; charset=utf-8" },
+      });
+    });
+
+    const { user } = await renderAppRoutes({
+      initialEntries: [`/new?intakeId=${intakeId}`],
+      user: learner,
+    });
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(/temporary ai outage/i);
+    const retryBtn = within(alert).getByRole("button", { name: /retry opening message/i });
+    expect(retryBtn).toBeEnabled();
+
+    // Composer remains enabled even when Turn 1 opener fails
+    expect(screen.getByLabelText(/your reply/i)).toBeEnabled();
+
+    await user.click(retryBtn);
+    expect(await screen.findByText(/what systems have you built\?/i)).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /retry opening message/i }),
+    ).not.toBeInTheDocument();
   });
 
   it("preserves busy and disabled states on Stage 2 Clarify rail actions while discarding and handles read-only Intakes cleanly", async () => {
@@ -2294,7 +2443,7 @@ describe("Async Draft Path polling and failure recovery on /new", () => {
     expect(pollACount).toBe(countBeforeSwitch);
   });
 
-  it("transitions from turn-4 SSE done (generationStatus: 'generating') into 3s polling and Stage 3 Review Draft Path", async () => {
+  it("transitions from chat-triggered SSE done (generationStatus: 'generating') into 3s polling and Stage 3 Review Draft Path", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const intakeId = "intake-turn4-async";
     let getCount = 0;
@@ -3134,5 +3283,535 @@ describe("Async Draft Path polling and failure recovery on /new", () => {
       await screen.findByRole("heading", { level: 1, name: "Intake: Kubernetes Security" }),
     ).toBeInTheDocument();
     expect(await screen.findByText(/Building your Draft Path/i)).toBeInTheDocument();
+  });
+
+  it("promotes inline and right-rail Generate Draft Path CTAs when readyToGenerate is true and keeps right-rail escape hatch when false", async () => {
+    const intakeId = "intake-ready-cta-1";
+    let step = 0;
+
+    const baseBrief = {
+      experience: "Intermediate",
+      pace: "5–8h",
+      focus: "Hands-on",
+      goal: "Master Kubernetes network policies",
+      currentBaseline: null as string | null,
+      inScope: [] as string[],
+      outOfScope: [] as string[],
+      constraints: [] as string[],
+      preferredFormats: [] as string[],
+      readyToGenerate: false,
+    };
+
+    const initialIntake = {
+      id: intakeId,
+      topic: "Kubernetes network policies",
+      status: "in_progress" as const,
+      brief: baseBrief,
+      draftPath: null,
+      generationStatus: "idle" as const,
+      generationAttempts: 0,
+      generationError: null,
+      generationStartedAt: null,
+      messages: [] as Array<{
+        id: string;
+        role: "user" | "assistant";
+        content: string;
+        orderIndex: number;
+        createdAt: string;
+      }>,
+      createdAt: "2026-12-05T10:00:00.000Z",
+      updatedAt: "2026-12-05T10:00:00.000Z",
+    };
+
+    const openedIntake = {
+      ...initialIntake,
+      messages: [
+        {
+          id: "msg-r-0",
+          role: "assistant" as const,
+          content: "What clusters and CNI plugins do you run today?",
+          orderIndex: 0,
+          createdAt: "2026-12-05T10:00:01.000Z",
+        },
+      ],
+    };
+
+    const readyBrief = {
+      ...baseBrief,
+      currentBaseline: "Runs EKS with AWS VPC CNI",
+      inScope: ["Cilium", "NetworkPolicy egress rules"],
+      readyToGenerate: true,
+    };
+
+    const readyIntake = {
+      ...openedIntake,
+      brief: readyBrief,
+      messages: [
+        ...openedIntake.messages,
+        {
+          id: "msg-r-1",
+          role: "user" as const,
+          content: "I run EKS and want Cilium and egress rules.",
+          orderIndex: 1,
+          createdAt: "2026-12-05T10:01:00.000Z",
+        },
+        {
+          id: "msg-r-2",
+          role: "assistant" as const,
+          content:
+            "Scope recap: Cilium and egress rules on EKS. Ready to generate whenever you are.",
+          orderIndex: 2,
+          createdAt: "2026-12-05T10:01:02.000Z",
+        },
+      ],
+    };
+
+    const pivotedBrief = {
+      ...readyBrief,
+      goal: "Switch to Envoy gateway routing",
+      inScope: ["Envoy Gateway"],
+      readyToGenerate: false,
+    };
+
+    const pivotedIntake = {
+      ...readyIntake,
+      brief: pivotedBrief,
+      messages: [
+        ...readyIntake.messages,
+        {
+          id: "msg-r-3",
+          role: "user" as const,
+          content: "Actually, switch to Envoy gateway instead.",
+          orderIndex: 3,
+          createdAt: "2026-12-05T10:02:00.000Z",
+        },
+        {
+          id: "msg-r-4",
+          role: "assistant" as const,
+          content: "Understood—what Envoy gateway features do you want to cover?",
+          orderIndex: 4,
+          createdAt: "2026-12-05T10:02:02.000Z",
+        },
+      ],
+    };
+
+    let generateCalls = 0;
+
+    registerAllOrigins("get", "/api/v1/intakes", async () => HttpResponse.json({ intakes: [] }));
+    registerAllOrigins("get", `/api/v1/intakes/${intakeId}`, async () => {
+      if (step === 0) return HttpResponse.json(initialIntake);
+      if (step === 1) return HttpResponse.json(readyIntake);
+      return HttpResponse.json(pivotedIntake);
+    });
+    registerAllOrigins("post", `/api/v1/intakes/${intakeId}/opener`, async () => {
+      // Fail Turn 1 opener once to inspect messages.length === 0 disabled state cleanly
+      return honoErrorResponse(503, "AI_UNAVAILABLE", "Temporary error");
+    });
+    registerAllOrigins("post", `/api/v1/intakes/${intakeId}/messages`, async () => {
+      step += 1;
+      const target = step === 1 ? readyIntake : pivotedIntake;
+      const latestAssistant = target.messages.at(-1);
+      if (!latestAssistant) {
+        throw new Error("Expected assistant message");
+      }
+      const encoder = new TextEncoder();
+      const stream = new ReadableStream({
+        start(controller) {
+          controller.enqueue(
+            encoder.encode(`event: brief\ndata: ${JSON.stringify({ brief: target.brief })}\n\n`),
+          );
+          controller.enqueue(
+            encoder.encode(
+              `event: chunk\ndata: ${JSON.stringify({ delta: latestAssistant.content })}\n\n`,
+            ),
+          );
+          controller.enqueue(
+            encoder.encode(
+              `event: done\ndata: ${JSON.stringify({ message: latestAssistant, intake: target })}\n\n`,
+            ),
+          );
+          controller.close();
+        },
+      });
+      return new HttpResponse(stream, {
+        status: 200,
+        headers: { "content-type": "text/event-stream; charset=utf-8" },
+      });
+    });
+    registerAllOrigins("post", `/api/v1/intakes/${intakeId}/generate`, async () => {
+      generateCalls += 1;
+      return HttpResponse.json(
+        {
+          ...readyIntake,
+          draftPath: sampleDraftPath,
+          generationStatus: "idle",
+          generationAttempts: 1,
+          generationError: null,
+          generationStartedAt: null,
+        },
+        { status: 202 },
+      );
+    });
+
+    const { container, user } = await renderAppRoutes({
+      initialEntries: [`/new?intakeId=${intakeId}`],
+      user: learner,
+    });
+
+    // Before Turn 1 has any messages, right-rail Generate Draft Path is line variant and disabled
+    const rail = await screen.findByRole("complementary", { name: /intake summary/i });
+    const railGenerateBtnBefore = within(rail).getByRole("button", {
+      name: /generate draft path/i,
+    });
+    expect(railGenerateBtnBefore).toBeDisabled();
+    expect(railGenerateBtnBefore).toHaveClass("border-rule-strong");
+    expect(container.querySelector('[data-slot="intake-ready-cta"]')).toBeNull();
+
+    // Turn 1 reply sets readyToGenerate: true -> inline primary CTA appears + rail promotes to variant="go"
+    await user.type(
+      screen.getByLabelText(/your reply/i),
+      "I run EKS and want Cilium and egress rules.",
+    );
+    await user.click(screen.getByRole("button", { name: /^send$/i }));
+
+    expect(await screen.findByText(/scope recap/i)).toBeInTheDocument();
+    const inlineCta = container.querySelector('[data-slot="intake-ready-cta"]') as HTMLElement;
+    expect(inlineCta).not.toBeNull();
+    const inlineBtn = within(inlineCta).getByRole("button", { name: /generate draft path/i });
+    expect(inlineBtn).toBeEnabled();
+    expect(inlineBtn).toHaveClass("bg-accent");
+
+    const railGenerateBtnReady = within(rail).getByRole("button", {
+      name: /generate draft path/i,
+    });
+    expect(railGenerateBtnReady).toBeEnabled();
+    expect(railGenerateBtnReady).toHaveClass("bg-accent");
+    expect(within(rail).getByText("Ready")).toBeInTheDocument();
+
+    // Scope pivot flips readyToGenerate back to false -> inline CTA disappears, rail reverts to line variant (enabled since messages.length > 0)
+    await user.type(
+      screen.getByLabelText(/your reply/i),
+      "Actually, switch to Envoy gateway instead.",
+    );
+    await user.click(screen.getByRole("button", { name: /^send$/i }));
+
+    expect(
+      await screen.findByText(/what envoy gateway features do you want to cover\?/i),
+    ).toBeInTheDocument();
+    expect(container.querySelector('[data-slot="intake-ready-cta"]')).toBeNull();
+    const railGenerateBtnPivoted = within(rail).getByRole("button", {
+      name: /generate draft path/i,
+    });
+    expect(railGenerateBtnPivoted).toBeEnabled();
+    expect(railGenerateBtnPivoted).toHaveClass("border-rule-strong");
+    expect(railGenerateBtnPivoted).not.toHaveClass("bg-accent");
+    expect(within(rail).queryByText("Ready")).not.toBeInTheDocument();
+
+    // Escape hatch works when clicked
+    await user.click(railGenerateBtnPivoted);
+    await waitFor(() => {
+      expect(generateCalls).toBe(1);
+    });
+  });
+
+  it("does not show DraftPathRefiningBanner during Stage 3 Q&A streaming and surfaces quick-revision /generate errors cleanly", async () => {
+    const intakeId = "intake-stage3-qa-vs-chip";
+    let releaseQaStream!: () => void;
+    const qaGate = new Promise<void>((resolve) => {
+      releaseQaStream = resolve;
+    });
+    let generateCalls = 0;
+
+    const stage3Intake = {
+      id: intakeId,
+      topic: "Rust async internals",
+      status: "in_progress" as const,
+      draftPath: sampleDraftPath,
+      generationStatus: "idle" as const,
+      generationAttempts: 1,
+      generationError: null,
+      generationStartedAt: null,
+      messages: [
+        {
+          id: "m-qa-0",
+          role: "assistant" as const,
+          content: "Here is your Draft Path.",
+          orderIndex: 0,
+          createdAt: "2026-12-05T12:00:00.000Z",
+        },
+      ],
+      createdAt: "2026-12-05T12:00:00.000Z",
+      updatedAt: "2026-12-05T12:00:00.000Z",
+    };
+
+    const afterQaIntake = {
+      ...stage3Intake,
+      messages: [
+        ...stage3Intake.messages,
+        {
+          id: "m-qa-1",
+          role: "user" as const,
+          content: "Is Step 2 hands-on or a Quiz?",
+          orderIndex: 1,
+          createdAt: "2026-12-05T12:01:00.000Z",
+        },
+        {
+          id: "m-qa-2",
+          role: "assistant" as const,
+          content: "Step 2 uses manual completion so you build an executor hands-on.",
+          orderIndex: 2,
+          createdAt: "2026-12-05T12:01:02.000Z",
+        },
+      ],
+    };
+
+    registerAllOrigins("get", "/api/v1/intakes", async () => HttpResponse.json({ intakes: [] }));
+    registerAllOrigins("get", `/api/v1/intakes/${intakeId}`, async () =>
+      HttpResponse.json(stage3Intake),
+    );
+    registerAllOrigins("post", `/api/v1/intakes/${intakeId}/messages`, async () => {
+      const encoder = new TextEncoder();
+      const stream = new ReadableStream({
+        async start(controller) {
+          controller.enqueue(
+            encoder.encode('event: chunk\ndata: {"delta":"Step 2 uses manual completion "}\n\n'),
+          );
+          await qaGate;
+          controller.enqueue(
+            encoder.encode(
+              'event: chunk\ndata: {"delta":"so you build an executor hands-on."}\n\n',
+            ),
+          );
+          controller.enqueue(
+            encoder.encode(
+              `event: done\ndata: ${JSON.stringify({
+                message: afterQaIntake.messages[2],
+                intake: afterQaIntake,
+              })}\n\n`,
+            ),
+          );
+          controller.close();
+        },
+      });
+      return new HttpResponse(stream, {
+        status: 200,
+        headers: { "content-type": "text/event-stream; charset=utf-8" },
+      });
+    });
+    registerAllOrigins("post", `/api/v1/intakes/${intakeId}/generate`, async () => {
+      generateCalls += 1;
+      return honoErrorResponse(
+        429,
+        "AI_QUOTA_EXCEEDED",
+        "AI quota reached for Draft Path generations (1/1).",
+      );
+    });
+
+    const { user } = await renderAppRoutes({
+      initialEntries: [`/new?intakeId=${intakeId}`],
+      user: learner,
+    });
+
+    expect(await screen.findByText("Rust Async Internals")).toBeInTheDocument();
+
+    const [openRefineBtn] = screen.getAllByRole("button", { name: /refine with chat/i });
+    await user.click(openRefineBtn as HTMLElement);
+
+    // Sheet invites both questions and revisions
+    expect(
+      screen.getByPlaceholderText(/ask a question or request a revision/i),
+    ).toBeInTheDocument();
+
+    // Ask a Stage 3 Q&A question
+    await user.type(screen.getByLabelText(/your reply/i), "Is Step 2 hands-on or a Quiz?");
+    await user.click(screen.getByRole("button", { name: /^send$/i }));
+
+    // While Q&A reply is actively streaming, DraftPathRefiningBanner ("Updating Draft Path…") MUST NOT appear
+    expect(await screen.findByText(/step 2 uses manual completion/i)).toBeInTheDocument();
+    expect(
+      document.querySelector('[data-slot="draft-path-refining-banner"]'),
+    ).not.toBeInTheDocument();
+
+    releaseQaStream();
+    expect(
+      await screen.findByText("Step 2 uses manual completion so you build an executor hands-on."),
+    ).toBeInTheDocument();
+    expect(
+      document.querySelector('[data-slot="draft-path-refining-banner"]'),
+    ).not.toBeInTheDocument();
+    expect(generateCalls).toBe(0);
+
+    // Quick-revision chip calls POST /generate directly and surfaces errors cleanly inside the sheet
+    await user.click(screen.getByRole("button", { name: "Add a capstone Step" }));
+    expect(generateCalls).toBe(1);
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(/quota reached/i);
+  });
+
+  it("rolls back optimistic user message, restores composer input, and shows an error on abrupt SSE EOF without done/error", async () => {
+    const intakeId = "intake-abrupt-eof-1";
+    const initialIntake = {
+      id: intakeId,
+      topic: "Rust lifetimes",
+      status: "in_progress" as const,
+      brief: null,
+      draftPath: null,
+      generationStatus: "idle" as const,
+      generationAttempts: 0,
+      generationError: null,
+      generationStartedAt: null,
+      messages: [
+        {
+          id: "msg-eof-0",
+          role: "assistant" as const,
+          content: "What is your Rust background?",
+          orderIndex: 0,
+          createdAt: "2026-12-05T10:00:00.000Z",
+        },
+      ],
+      createdAt: "2026-12-05T10:00:00.000Z",
+      updatedAt: "2026-12-05T10:00:00.000Z",
+    };
+
+    registerAllOrigins("get", "/api/v1/intakes", async () => HttpResponse.json({ intakes: [] }));
+    registerAllOrigins("get", `/api/v1/intakes/${intakeId}`, async () =>
+      HttpResponse.json(initialIntake),
+    );
+    registerAllOrigins("post", `/api/v1/intakes/${intakeId}/messages`, async () => {
+      const encoder = new TextEncoder();
+      const stream = new ReadableStream({
+        start(controller) {
+          controller.enqueue(encoder.encode('event: chunk\ndata: {"delta":"Partial token "}\n\n'));
+          controller.close();
+        },
+      });
+      return new HttpResponse(stream, {
+        status: 200,
+        headers: { "content-type": "text/event-stream; charset=utf-8" },
+      });
+    });
+
+    const { user } = await renderAppRoutes({
+      initialEntries: [`/new?intakeId=${intakeId}`],
+      user: learner,
+    });
+
+    const composer = await screen.findByLabelText(/your reply/i);
+    await user.type(composer, "I use TypeScript daily and want to learn lifetimes.");
+    await user.click(screen.getByRole("button", { name: /^send$/i }));
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(/streaming reply ended unexpectedly/i);
+    expect(
+      screen.queryByText("I use TypeScript daily and want to learn lifetimes.", {
+        selector: "div, p, span",
+      }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByLabelText(/your reply/i)).toHaveValue(
+      "I use TypeScript daily and want to learn lifetimes.",
+    );
+  });
+
+  it("re-attempts Turn 1 opener cleanly after failing and navigating via All drafts -> Resume", async () => {
+    const intakeId = "intake-opener-resume-retry";
+    let openerCalls = 0;
+
+    const emptyIntake = {
+      id: intakeId,
+      topic: "Distributed consensus",
+      status: "in_progress" as const,
+      brief: null,
+      draftPath: null,
+      generationStatus: "idle" as const,
+      generationAttempts: 0,
+      generationError: null,
+      generationStartedAt: null,
+      messages: [],
+      createdAt: "2026-12-05T10:00:00.000Z",
+      updatedAt: "2026-12-05T10:00:00.000Z",
+    };
+
+    const openedIntake = {
+      ...emptyIntake,
+      messages: [
+        {
+          id: "msg-resumed-0",
+          role: "assistant" as const,
+          content: "Welcome back! What distributed systems concepts have you explored?",
+          orderIndex: 0,
+          createdAt: "2026-12-05T10:01:00.000Z",
+        },
+      ],
+    };
+
+    registerAllOrigins("get", "/api/v1/intakes", async () =>
+      HttpResponse.json({
+        intakes: [
+          {
+            id: intakeId,
+            topic: emptyIntake.topic,
+            status: "in_progress",
+            messageCount: openerCalls >= 2 ? 1 : 0,
+            hasDraftPath: false,
+            draftPathTitle: null,
+            generationStatus: "idle",
+            generationAttempts: 0,
+            generationError: null,
+            generationStartedAt: null,
+            createdAt: emptyIntake.createdAt,
+            updatedAt: emptyIntake.updatedAt,
+          },
+        ],
+      }),
+    );
+    registerAllOrigins("get", `/api/v1/intakes/${intakeId}`, async () =>
+      HttpResponse.json(openerCalls >= 2 ? openedIntake : emptyIntake),
+    );
+    registerAllOrigins("post", `/api/v1/intakes/${intakeId}/opener`, async () => {
+      openerCalls += 1;
+      if (openerCalls === 1) {
+        return honoErrorResponse(503, "AI_UNAVAILABLE", "Temporary AI outage");
+      }
+      const encoder = new TextEncoder();
+      const stream = new ReadableStream({
+        start(controller) {
+          controller.enqueue(
+            encoder.encode(
+              `event: chunk\ndata: ${JSON.stringify({ delta: openedIntake.messages[0].content })}\n\n`,
+            ),
+          );
+          controller.enqueue(
+            encoder.encode(
+              `event: done\ndata: ${JSON.stringify({
+                message: openedIntake.messages[0],
+                intake: openedIntake,
+              })}\n\n`,
+            ),
+          );
+          controller.close();
+        },
+      });
+      return new HttpResponse(stream, {
+        status: 200,
+        headers: { "content-type": "text/event-stream; charset=utf-8" },
+      });
+    });
+
+    const { user } = await renderAppRoutes({
+      initialEntries: [`/new?intakeId=${intakeId}`],
+      user: learner,
+    });
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(/temporary ai outage/i);
+    expect(openerCalls).toBe(1);
+
+    await user.click(screen.getByRole("button", { name: /all drafts/i }));
+    const resumeBtn = await screen.findByRole("button", { name: /^resume$/i });
+    await user.click(resumeBtn);
+
+    expect(
+      await screen.findByText("Welcome back! What distributed systems concepts have you explored?"),
+    ).toBeInTheDocument();
+    expect(openerCalls).toBe(2);
   });
 });

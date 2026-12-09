@@ -69,9 +69,13 @@ const stubIntakeRepository: IntakeRepository = {
   findByIdForLearner: async () => null,
   listByLearner: async () => [],
   updateTopic: async () => {},
+  updateBrief: async () => null,
+  patchBrief: async () => null,
   appendMessage: async () => {
     throw new Error("Not implemented");
   },
+  appendMessages: async () => [],
+  appendOpenerMessageIfEmpty: async () => null,
   saveDraftPath: async () => null,
   startGeneration: async () => null,
   updateGenerationAttempt: async () => {},

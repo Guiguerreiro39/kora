@@ -7,7 +7,6 @@ export interface IntakeMessageListProps {
   messages: readonly IntakeMessageData[];
   isStreaming?: boolean;
   streamingReply?: string | null;
-  contextMessageId?: string | null;
   showTimestamps?: boolean;
   autoScroll?: boolean;
   scrollMode?: "contained" | "natural";
@@ -32,7 +31,6 @@ export function IntakeMessageList({
   messages,
   isStreaming = false,
   streamingReply = null,
-  contextMessageId = null,
   showTimestamps = false,
   autoScroll = true,
   scrollMode = "contained",
@@ -63,7 +61,6 @@ export function IntakeMessageList({
       <ol aria-live="polite" className="space-y-4">
         {messages.map((msg) => {
           const isAssistant = msg.role === "assistant";
-          const isContextMsg = contextMessageId !== null && msg.id === contextMessageId;
           const timeLabel = showTimestamps ? formatMessageTime(msg.createdAt) : null;
 
           if (isAssistant) {
@@ -91,14 +88,7 @@ export function IntakeMessageList({
             <li className="min-w-0" key={msg.id}>
               <div className="border-rule bg-paper-2 rounded-md border px-3.5 py-2.5">
                 <div className="flex items-baseline justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <span className="text-graphite text-xs font-medium">You</span>
-                    {isContextMsg ? (
-                      <span className="border-rule bg-paper text-pencil rounded-md border px-1.5 py-0.5 text-xs">
-                        Step 1 preferences
-                      </span>
-                    ) : null}
-                  </div>
+                  <span className="text-graphite text-xs font-medium">You</span>
                   {timeLabel ? (
                     <time
                       className="text-pencil font-mono text-xs tabular-nums"

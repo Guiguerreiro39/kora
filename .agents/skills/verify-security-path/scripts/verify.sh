@@ -402,6 +402,15 @@ drive_intake_and_start() {
   local run_dir="$1"
   ensure_fresh_session
 
+  local empty_topic_code=""
+  empty_topic_code="$(curl -sS -b "$FRESH_COOKIE_JAR" -X POST \
+    -H "Content-Type: application/json" \
+    -d '{"topic":"   "}' \
+    -o "${run_dir}/intake-empty-topic.json" \
+    -w '%{http_code}' \
+    "${API_URL}/api/v1/intakes")" || return 1
+  [[ "$empty_topic_code" == "422" ]] || { echo "FAIL: POST /api/v1/intakes with empty topic returned ${empty_topic_code} (expected 422)" >&2; return 1; }
+
   local create_code=""
   create_code="$(curl -sS -b "$FRESH_COOKIE_JAR" -X POST \
     -H "Content-Type: application/json" \
@@ -412,18 +421,106 @@ drive_intake_and_start() {
   [[ "$create_code" == "201" ]] || { echo "FAIL: POST /api/v1/intakes returned ${create_code}" >&2; return 1; }
 
   local intake_id=""
-  intake_id="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["id"])' "${run_dir}/intake-create.json")"
+  intake_id="$(python3 - "${run_dir}/intake-create.json" <<'PY'
+import json, sys
+from pathlib import Path
+created = json.loads(Path(sys.argv[1]).read_text())
+assert len(created["messages"]) == 0, created
+brief = created.get("brief")
+assert brief is not None, created
+assert brief["experience"] == "Intermediate", brief
+assert brief["pace"] == "5–8h", brief
+assert brief["focus"] == "Balanced", brief
+print(created["id"])
+PY
+)"
 
-  local msg_code=""
-  msg_code="$(curl -sS -b "$FRESH_COOKIE_JAR" -X POST \
-    -H "Content-Type: application/json" \
+  local opener_code=""
+  opener_code="$(curl -sS -b "$FRESH_COOKIE_JAR" -X POST \
     -H "Accept: text/event-stream" \
-    -d '{"content":"Focus on Raft quorum and leader election."}' \
-    -o "${run_dir}/intake-message.sse" \
+    -o "${run_dir}/intake-opener.sse" \
     -w '%{http_code}' \
-    "${API_URL}/api/v1/intakes/${intake_id}/messages")" || return 1
-  [[ "$msg_code" == "200" ]] || { echo "FAIL: POST /api/v1/intakes/:id/messages returned ${msg_code}" >&2; return 1; }
-  grep -q 'event: done' "${run_dir}/intake-message.sse" || { echo "FAIL: intake SSE missing done event" >&2; return 1; }
+    "${API_URL}/api/v1/intakes/${intake_id}/opener")" || return 1
+  [[ "$opener_code" == "200" ]] || { echo "FAIL: POST /api/v1/intakes/:id/opener returned ${opener_code}" >&2; return 1; }
+  grep -q 'event: chunk' "${run_dir}/intake-opener.sse" || { echo "FAIL: intake opener SSE missing chunk event" >&2; return 1; }
+  grep -q 'event: brief' "${run_dir}/intake-opener.sse" || { echo "FAIL: intake opener SSE missing brief event" >&2; return 1; }
+  grep -q 'event: done' "${run_dir}/intake-opener.sse" || { echo "FAIL: intake opener SSE missing done event" >&2; return 1; }
+
+  local opener_repeat_code=""
+  opener_repeat_code="$(curl -sS -b "$FRESH_COOKIE_JAR" -X POST \
+    -H "Accept: text/event-stream" \
+    -o "${run_dir}/intake-opener-repeat.sse" \
+    -w '%{http_code}' \
+    "${API_URL}/api/v1/intakes/${intake_id}/opener")" || return 1
+  [[ "$opener_repeat_code" == "200" ]] || { echo "FAIL: repeat POST /api/v1/intakes/:id/opener returned ${opener_repeat_code}" >&2; return 1; }
+  grep -q 'event: done' "${run_dir}/intake-opener-repeat.sse" || { echo "FAIL: repeat intake opener SSE missing done event" >&2; return 1; }
+
+  local after_opener_code=""
+  after_opener_code="$(curl -sS -b "$FRESH_COOKIE_JAR" -o "${run_dir}/intake-after-opener.json" -w '%{http_code}' "${API_URL}/api/v1/intakes/${intake_id}")" || return 1
+  [[ "$after_opener_code" == "200" ]] || { echo "FAIL: GET /api/v1/intakes/:id after opener returned ${after_opener_code}" >&2; return 1; }
+
+  python3 - "${run_dir}/intake-after-opener.json" <<'PY'
+import json, sys
+from pathlib import Path
+intake = json.loads(Path(sys.argv[1]).read_text())
+assert len(intake["messages"]) == 1, intake
+assert intake["messages"][0]["role"] == "assistant", intake
+assert intake["brief"]["goal"] == "Distributed Consensus", intake["brief"]
+PY
+
+  local -a stage2_turns=(
+    "I have 3 years of backend Go experience and never used consensus protocols."
+    "I want to understand Raft leader election and log replication, and avoid Paxos proofs."
+    "I prefer official docs and interactive labs."
+    "Use free resources only and evenings only."
+  )
+  local turn_idx=0
+  for turn_text in "${stage2_turns[@]}"; do
+    turn_idx=$((turn_idx + 1))
+    local msg_code=""
+    local payload=""
+    payload="$(python3 -c 'import json,sys; print(json.dumps({"content": sys.argv[1]}))' "$turn_text")"
+    msg_code="$(curl -sS -b "$FRESH_COOKIE_JAR" -X POST \
+      -H "Content-Type: application/json" \
+      -H "Accept: text/event-stream" \
+      -d "$payload" \
+      -o "${run_dir}/intake-message-${turn_idx}.sse" \
+      -w '%{http_code}' \
+      "${API_URL}/api/v1/intakes/${intake_id}/messages")" || return 1
+    [[ "$msg_code" == "200" ]] || { echo "FAIL: Stage 2 turn ${turn_idx} POST /messages returned ${msg_code}" >&2; return 1; }
+    grep -q 'event: brief' "${run_dir}/intake-message-${turn_idx}.sse" || { echo "FAIL: Stage 2 turn ${turn_idx} SSE missing brief event" >&2; return 1; }
+    grep -q 'event: done' "${run_dir}/intake-message-${turn_idx}.sse" || { echo "FAIL: Stage 2 turn ${turn_idx} SSE missing done event" >&2; return 1; }
+  done
+
+  local after_turn4_code=""
+  after_turn4_code="$(curl -sS -b "$FRESH_COOKIE_JAR" -o "${run_dir}/intake-after-turn4.json" -w '%{http_code}' "${API_URL}/api/v1/intakes/${intake_id}")" || return 1
+  [[ "$after_turn4_code" == "200" ]] || { echo "FAIL: GET /api/v1/intakes/:id after turn 4 returned ${after_turn4_code}" >&2; return 1; }
+
+  local intake_quota_code=""
+  intake_quota_code="$(curl -sS -b "$FRESH_COOKIE_JAR" -o "${run_dir}/intake-quotas.json" -w '%{http_code}' "${API_URL}/api/v1/ai/quotas")" || return 1
+  [[ "$intake_quota_code" == "200" ]] || { echo "FAIL: GET /api/v1/ai/quotas returned ${intake_quota_code}" >&2; return 1; }
+
+  python3 - "${run_dir}/intake-after-turn4.json" "${run_dir}/intake-quotas.json" <<'PY'
+import json, os, sys
+from pathlib import Path
+intake = json.loads(Path(sys.argv[1]).read_text())
+assert len(intake["messages"]) == 9, intake
+assert intake["generationStatus"] == "idle", intake
+assert intake["draftPath"] is None, intake
+brief = intake["brief"]
+assert brief["readyToGenerate"] is True, brief
+assert brief["currentBaseline"], brief
+assert "Raft leader election" in brief["inScope"], brief
+assert "Paxos proofs" in brief["outOfScope"], brief
+assert "docs" in brief["preferredFormats"], brief
+assert "free resources only" in brief["constraints"], brief
+
+quotas = json.loads(Path(sys.argv[2]).read_text())
+by_op = {q["operation"]: q for q in quotas["quotas"]}
+expected_limit = int(os.environ.get("AI_QUOTA_INTAKE_CHAT_LIMIT", "60"))
+assert by_op["intake_chat"]["limit"] == expected_limit, by_op["intake_chat"]
+assert by_op["intake_chat"]["used"] >= 5, by_op["intake_chat"]
+PY
 
   local gen_code=""
   gen_code="$(curl -sS -b "$FRESH_COOKIE_JAR" -X POST \
@@ -496,6 +593,33 @@ for ch in polled["draftPath"]["chapters"]:
 matching = [item for item in listed.get("intakes", []) if item["id"] == intake_id]
 assert len(matching) == 1, listed
 assert matching[0]["generationStatus"] == "idle" and matching[0]["hasDraftPath"] is True, matching[0]
+PY
+
+  # Stage 3 Q&A via /messages must reply grounded in Draft Path while keeping generationStatus == "idle"
+  local qa_code=""
+  qa_code="$(curl -sS -b "$FRESH_COOKIE_JAR" -X POST \
+    -H "Content-Type: application/json" \
+    -H "Accept: text/event-stream" \
+    -d '{"content":"Why is Chapter 1 first, and is Step 1 a quiz?"}' \
+    -o "${run_dir}/intake-stage3-qa.sse" \
+    -w '%{http_code}' \
+    "${API_URL}/api/v1/intakes/${intake_id}/messages")" || return 1
+  [[ "$qa_code" == "200" ]] || { echo "FAIL: Stage 3 Q&A POST /messages returned ${qa_code}" >&2; return 1; }
+  grep -q 'event: done' "${run_dir}/intake-stage3-qa.sse" || { echo "FAIL: Stage 3 Q&A SSE missing done event" >&2; return 1; }
+  grep -q 'Foundations of Distributed Consensus' "${run_dir}/intake-stage3-qa.sse" || { echo "FAIL: Stage 3 Q&A reply not grounded in Step 1" >&2; return 1; }
+
+  local after_qa_code=""
+  after_qa_code="$(curl -sS -b "$FRESH_COOKIE_JAR" -o "${run_dir}/intake-after-stage3-qa.json" -w '%{http_code}' "${API_URL}/api/v1/intakes/${intake_id}")" || return 1
+  [[ "$after_qa_code" == "200" ]] || { echo "FAIL: GET /api/v1/intakes/:id after Stage 3 Q&A returned ${after_qa_code}" >&2; return 1; }
+
+  python3 - "${run_dir}/intake-poll.json" "${run_dir}/intake-after-stage3-qa.json" <<'PY'
+import json, sys
+from pathlib import Path
+before = json.loads(Path(sys.argv[1]).read_text())
+after = json.loads(Path(sys.argv[2]).read_text())
+assert after["generationStatus"] == "idle", after
+assert after["draftPath"] == before["draftPath"], after
+assert len(after["messages"]) == len(before["messages"]) + 2, after
 PY
 
   local start_code=""
