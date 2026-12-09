@@ -231,7 +231,7 @@ describe("Quick Switcher (⌘K / Ctrl+K) and keyboard shortcut guards", () => {
     expect(screen.getByRole("alertdialog")).toBeInTheDocument();
   });
 
-  it("lists started Draft Paths under a Draft Paths group with status badges and navigates to /new?intakeId=<id> on selection", async () => {
+  it("lists all unfinished Intakes under a Drafts group with Clarifying/Generating/Ready/Failed badges and navigates to /new?intakeId=<id> on selection", async () => {
     installFakeProgressServer([progressFixture]);
     const intakesPayload = {
       intakes: [
@@ -350,23 +350,36 @@ describe("Quick Switcher (⌘K / Ctrl+K) and keyboard shortcut guards", () => {
     fireEvent.keyDown(window, { key: "k", metaKey: true });
 
     const dialog = await screen.findByRole("dialog", { name: /quick switcher/i });
+    expect(dialog).toHaveAccessibleDescription(/Drafts/i);
     const listbox = within(dialog).getByRole("listbox");
 
-    expect(within(listbox).getByText("Draft Paths")).toBeInTheDocument();
+    expect(within(listbox).getByText("Drafts")).toBeInTheDocument();
+    expect(within(listbox).queryByText("Draft Paths")).not.toBeInTheDocument();
     expect(
-      within(listbox).getByRole("option", { name: /Distributed Consensus.*Generating/i }),
+      within(listbox).getByRole("option", {
+        name: /Distributed Consensus.*Draft Path.*Generating/i,
+      }),
     ).toBeInTheDocument();
     expect(
-      within(listbox).getByRole("option", { name: /TLS Internals.*Ready/i }),
+      within(listbox).getByRole("option", { name: /TLS Internals.*Draft Path.*Ready/i }),
     ).toBeInTheDocument();
     expect(
-      within(listbox).getByRole("option", { name: /eBPF Tracing.*Failed/i }),
+      within(listbox).getByRole("option", { name: /eBPF Tracing.*Draft Path.*Failed/i }),
     ).toBeInTheDocument();
     expect(
-      within(listbox).queryByRole("option", { name: /Pre-gen Clarify Only/i }),
-    ).not.toBeInTheDocument();
+      within(listbox).getByRole("option", {
+        name: /Pre-gen Clarify Only.*Intake draft.*Clarifying/i,
+      }),
+    ).toBeInTheDocument();
 
     const input = within(dialog).getByRole("combobox", { name: /jump to/i });
+    await user.type(input, "clarifying");
+    expect(within(listbox).getAllByRole("option")).toHaveLength(1);
+    expect(
+      within(listbox).getByRole("option", { name: /Pre-gen Clarify Only.*Clarifying/i }),
+    ).toBeInTheDocument();
+
+    await user.clear(input);
     await user.type(input, "TLS Internals");
     await user.keyboard("{Enter}");
 

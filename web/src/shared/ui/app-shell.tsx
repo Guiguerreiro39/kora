@@ -18,7 +18,13 @@ import {
   DialogTitle,
 } from "@/shared/ui/dialog";
 import { Spinner } from "@/shared/ui/loader";
-import { type DraftPathNavItem, QuickSwitcher } from "@/shared/ui/quick-switcher";
+import {
+  type DraftNavStatus,
+  type DraftPathNavItem,
+  getDraftNavStatus,
+  getDraftStatusLabel,
+  QuickSwitcher,
+} from "@/shared/ui/quick-switcher";
 import { Wordmark } from "@/shared/ui/wordmark";
 
 export type { DraftPathNavItem };
@@ -139,7 +145,24 @@ function SearchIcon({ className }: IconProps) {
   );
 }
 
-function DraftStatusIcon({ status }: { status: DraftPathNavItem["generationStatus"] }) {
+function DraftStatusIcon({ status }: { status: DraftNavStatus }) {
+  if (status === "clarifying") {
+    return (
+      <svg
+        aria-hidden="true"
+        className="text-pencil size-4 shrink-0"
+        data-status="clarifying"
+        fill="none"
+        stroke="currentColor"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        strokeWidth={1.6}
+        viewBox="0 0 24 24"
+      >
+        <path d="M21 12a8 8 0 0 1-8 8H5l-2 2v-6a8 8 0 1 1 18-4Z" />
+      </svg>
+    );
+  }
   if (status === "generating") {
     return <Spinner className="shrink-0" data-status="generating" size="sm" tone="accent" />;
   }
@@ -177,12 +200,6 @@ function DraftStatusIcon({ status }: { status: DraftPathNavItem["generationStatu
       <path d="m14 6 4 4" />
     </svg>
   );
-}
-
-function getDraftStatusLabel(status: DraftPathNavItem["generationStatus"]): string {
-  if (status === "generating") return "Generating";
-  if (status === "failed") return "Failed";
-  return "Ready";
 }
 
 export function AppShell({ children, draftPaths = [], className }: AppShellProps) {
@@ -277,7 +294,7 @@ export function AppShell({ children, draftPaths = [], className }: AppShellProps
             >
               <span className="max-w-[140px] truncate">
                 {activePaths.find((item) => item.id === resolvedPathId)?.title ??
-                  (activePaths.length > 0 ? "Paths" : "Draft Paths")}
+                  (activePaths.length > 0 ? "Paths" : "Drafts")}
               </span>
               <svg
                 aria-hidden="true"
@@ -388,11 +405,12 @@ export function AppShell({ children, draftPaths = [], className }: AppShellProps
                 className="border-rule mt-2 border-t pt-2.5"
               >
                 <h2 className="text-pencil px-2 pb-1 text-xs font-medium" id={draftPathsHeadingId}>
-                  Draft Paths
+                  Drafts
                 </h2>
                 <div className="flex flex-col gap-0.5">
                   {draftPaths.map((draft) => {
-                    const statusLabel = getDraftStatusLabel(draft.generationStatus);
+                    const status = getDraftNavStatus(draft);
+                    const statusLabel = getDraftStatusLabel(status);
                     return (
                       <Link
                         key={draft.id}
@@ -403,7 +421,7 @@ export function AppShell({ children, draftPaths = [], className }: AppShellProps
                         title={`${draft.title} (${statusLabel})`}
                         to="/new"
                       >
-                        <DraftStatusIcon status={draft.generationStatus} />
+                        <DraftStatusIcon status={status} />
                         <span className="min-w-0 flex-1 truncate">{draft.title}</span>
                         <span className="sr-only">({statusLabel})</span>
                       </Link>
@@ -621,9 +639,10 @@ export function AppShell({ children, draftPaths = [], className }: AppShellProps
                     activePaths.length > 0 && "border-rule mt-2 border-t pt-2.5",
                   )}
                 >
-                  <div className="text-pencil px-2.5 pb-0.5 text-xs font-medium">Draft Paths</div>
+                  <div className="text-pencil px-2.5 pb-0.5 text-xs font-medium">Drafts</div>
                   {draftPaths.map((draft) => {
-                    const statusLabel = getDraftStatusLabel(draft.generationStatus);
+                    const status = getDraftNavStatus(draft);
+                    const statusLabel = getDraftStatusLabel(status);
                     return (
                       <Link
                         key={draft.id}
@@ -636,14 +655,12 @@ export function AppShell({ children, draftPaths = [], className }: AppShellProps
                         search={{ intakeId: draft.id }}
                         to="/new"
                       >
-                        <DraftStatusIcon status={draft.generationStatus} />
+                        <DraftStatusIcon status={status} />
                         <span className="min-w-0 flex-1 truncate">{draft.title}</span>
                         <span
                           className={cn(
                             "shrink-0 text-xs",
-                            draft.generationStatus === "failed"
-                              ? "text-alarm font-medium"
-                              : "text-pencil",
+                            status === "failed" ? "text-alarm font-medium" : "text-pencil",
                           )}
                         >
                           {statusLabel}

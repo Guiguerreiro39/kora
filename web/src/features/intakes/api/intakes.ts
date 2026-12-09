@@ -78,15 +78,6 @@ export const startPathContract = defineContract({
   dataSchema: PostApiV1IntakesIntakeIdStart201Response,
 });
 
-export function isStartedDraftPath(intake: IntakeSummaryData): boolean {
-  return (
-    intake.status === "in_progress" &&
-    (intake.hasDraftPath ||
-      intake.generationStatus === "generating" ||
-      intake.generationStatus === "failed")
-  );
-}
-
 export function useActiveIntakes(
   options: {
     enabled?: boolean;
