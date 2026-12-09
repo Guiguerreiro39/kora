@@ -94,11 +94,13 @@ function formatSharedDraftContext(
 function formatResourceDossier(dossier: ResourceDossier): string {
   const enumeratedSources = dossier.sources.length > 0
     ? dossier.sources
-        .map((source, index) => `${index + 1}. ${source.title} — ${source.url}`)
+        .map((source, index) => `${index + 1}. ${wrapUntrustedInput("source_title", source.title)} — ${wrapUntrustedInput("source_url", source.url)}`)
         .join("\n")
     : "(No grounded URL metadata entries were returned separately; use only verified https:// URLs directly present in the dossier summary below.)";
 
-  const summary = dossier.summaryText.trim() || "(No summary text provided.)";
+  const summary = dossier.summaryText.trim()
+    ? wrapUntrustedInput("search_dossier_notes", dossier.summaryText.trim())
+    : "(No summary text provided.)";
 
   return [
     "Step 1 Candidate Resource Dossier (ONLY use Resource URLs from this dossier):",

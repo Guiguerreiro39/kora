@@ -1,6 +1,8 @@
 import type { IntakeBrief } from "@/core/ports/ai.port";
 import { describe, expect, it } from "vitest";
 
+import { ConflictError } from "@/core/errors";
+
 import {
   createSeededIntakeBrief,
   DraftPathSchema,
@@ -1256,5 +1258,77 @@ describe("aI adapters", () => {
     });
     expect(revisionCalls).toHaveLength(2);
     expect(revErr.reply).toContain("You already have 2 Draft Paths generating.");
+  });
+
+  it("geminiAiAdapter propagates tool-error stream parts as thrown errors from streamIntakeReply", async () => {
+    const origFetch = globalThis.fetch;
+    let callIndex = 0;
+
+    const sseBody = (parts: Array<Record<string, unknown>>, finishReason: string) => {
+      const encoder = new TextEncoder();
+      return new ReadableStream({
+        start(controller) {
+          const payload = JSON.stringify({
+            candidates: [{ content: { role: "model", parts }, finishReason }],
+            usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 10, totalTokenCount: 20 },
+          });
+          controller.enqueue(encoder.encode(`data: ${payload}\n\n`));
+          controller.close();
+        },
+      });
+    };
+
+    try {
+      globalThis.fetch = (async () => {
+        callIndex += 1;
+        if (callIndex === 1) {
+          return new Response(
+            sseBody([
+              {
+                functionCall: {
+                  name: "update_intake_brief",
+                  args: { goal: "Learn Rust" },
+                },
+              },
+            ], "STOP"),
+            { status: 200, headers: { "content-type": "text/event-stream" } },
+          );
+        }
+        return new Response(
+          sseBody([{ text: "Fallback text that must never be reached." }], "STOP"),
+          { status: 200, headers: { "content-type": "text/event-stream" } },
+        );
+      }) as typeof fetch;
+
+      const adapter = createGeminiAiAdapter({
+        apiKey: "fake-key",
+        fastModel: "gemini-3.5-flash-lite",
+        strongModel: "gemini-4-hydrogen",
+      });
+
+      const consume = async () => {
+        for await (const _ of adapter.streamIntakeReply({
+          phase: "scoping",
+          topic: "Rust",
+          messages: [{ role: "user", content: "I want to build CLI tools." }],
+          onUpdateBrief: async () => {
+            throw new ConflictError("Intake is already discarded and cannot be modified", {
+              code: "INTAKE_NOT_ACTIVE",
+            });
+          },
+        })) {
+          // noop
+        }
+      };
+
+      await expect(consume()).rejects.toMatchObject({
+        constructor: ConflictError,
+        code: "INTAKE_NOT_ACTIVE",
+      });
+      expect(callIndex).toBe(1);
+    }
+    finally {
+      globalThis.fetch = origFetch;
+    }
   });
 });

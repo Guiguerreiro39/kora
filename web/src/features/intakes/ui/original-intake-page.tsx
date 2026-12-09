@@ -38,7 +38,11 @@ function formatIntakeStatus(status: string): string {
 
 export function OriginalIntakePage({ pathId, intakeId }: OriginalIntakePageProps) {
   const intakeQuery = useIntake(intakeId);
-  const showSkeleton = useDelayedPending(intakeQuery.isPending);
+  const intake = intakeQuery.data;
+  const isWaitingForIntake = !intake || intake.id !== intakeId;
+  const showSkeleton = useDelayedPending(
+    !intakeQuery.isError && (intakeQuery.isPending || isWaitingForIntake),
+  );
 
   if (intakeQuery.isError) {
     return (
@@ -60,8 +64,7 @@ export function OriginalIntakePage({ pathId, intakeId }: OriginalIntakePageProps
     );
   }
 
-  const intake = intakeQuery.data;
-  if (!intake) {
+  if (isWaitingForIntake) {
     if (!showSkeleton) {
       return <main className="max-w-[var(--column)] min-w-0 flex-1" />;
     }
@@ -132,7 +135,7 @@ export function OriginalIntakePage({ pathId, intakeId }: OriginalIntakePageProps
             </span>
           </div>
           <p className="text-graphite mt-1.5 text-sm text-pretty">
-            Your goals and preferences as captured before this Path started.
+            Your topic, Intake Brief, and conversation as captured before this Path started.
           </p>
         </header>
 

@@ -126,4 +126,46 @@ describe("drizzle IntakeRepository", () => {
       await close();
     }
   });
+
+  it("merges concurrent patchBrief calls atomically without clobbering sibling fields", async () => {
+    const env = parseEnv({ NODE_ENV: "test", DATABASE_URL: ":memory:" });
+    const { db, close } = createDb(env);
+
+    try {
+      await migrateDatabase(db);
+      const repo = createDrizzleIntakeRepository(db);
+      const [learner] = await db
+        .insert(userTable)
+        .values({ name: "Patch Brief Learner", email: "patch-brief@example.com" })
+        .returning({ id: userTable.id });
+
+      const created = await repo.create({
+        learnerId: learner.id,
+        topic: "Distributed Systems",
+        brief: createSeededIntakeBrief({ experience: "Intermediate" }),
+      });
+
+      await Promise.all([
+        repo.patchBrief(learner.id, created.id, { goal: "Understand Raft consensus" }),
+        repo.patchBrief(learner.id, created.id, { pace: "5–8h", focus: "Hands-on" }),
+        repo.patchBrief(learner.id, created.id, { inScope: ["Leader election", "Log replication"] }),
+      ]);
+
+      const reloaded = await repo.findByIdForLearner(learner.id, created.id);
+      expect(reloaded?.brief).toMatchObject({
+        experience: "Intermediate",
+        goal: "Understand Raft consensus",
+        pace: "5–8h",
+        focus: "Hands-on",
+        inScope: ["Leader election", "Log replication"],
+      });
+
+      await repo.discard(learner.id, created.id);
+      const afterDiscard = await repo.patchBrief(learner.id, created.id, { goal: "Ignored" });
+      expect(afterDiscard).toBeNull();
+    }
+    finally {
+      await close();
+    }
+  });
 });

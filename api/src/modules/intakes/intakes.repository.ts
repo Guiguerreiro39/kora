@@ -1,4 +1,4 @@
-import type { DraftPath, IntakeBrief } from "@/core/ports/ai.port";
+import type { DraftPath, IntakeBrief, IntakeBriefPatch } from "@/core/ports/ai.port";
 
 export type IntakeStatus = "in_progress" | "completed" | "discarded";
 export type IntakeGenerationStatus = "idle" | "generating" | "failed";
@@ -68,11 +68,16 @@ export interface IntakeRepository {
   listByLearner: (learnerId: string, status?: IntakeStatus) => Promise<IntakeRecord[]>;
   updateTopic: (learnerId: string, intakeId: string, topic: string) => Promise<void>;
   updateBrief: (learnerId: string, intakeId: string, brief: IntakeBrief) => Promise<IntakeRecord | null>;
+  patchBrief: (learnerId: string, intakeId: string, patch: IntakeBriefPatch) => Promise<IntakeRecord | null>;
   appendMessage: (
     intakeId: string,
     role: IntakeMessageRole,
     content: string,
   ) => Promise<IntakeMessageRecord>;
+  appendMessages: (
+    intakeId: string,
+    messages: ReadonlyArray<{ role: IntakeMessageRole; content: string }>,
+  ) => Promise<IntakeMessageRecord[]>;
   appendOpenerMessageIfEmpty: (
     intakeId: string,
     content: string,

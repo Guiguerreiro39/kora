@@ -3647,4 +3647,171 @@ describe("Async Draft Path polling and failure recovery on /new", () => {
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent(/quota reached/i);
   });
+
+  it("rolls back optimistic user message, restores composer input, and shows an error on abrupt SSE EOF without done/error", async () => {
+    const intakeId = "intake-abrupt-eof-1";
+    const initialIntake = {
+      id: intakeId,
+      topic: "Rust lifetimes",
+      status: "in_progress" as const,
+      brief: null,
+      draftPath: null,
+      generationStatus: "idle" as const,
+      generationAttempts: 0,
+      generationError: null,
+      generationStartedAt: null,
+      messages: [
+        {
+          id: "msg-eof-0",
+          role: "assistant" as const,
+          content: "What is your Rust background?",
+          orderIndex: 0,
+          createdAt: "2026-12-05T10:00:00.000Z",
+        },
+      ],
+      createdAt: "2026-12-05T10:00:00.000Z",
+      updatedAt: "2026-12-05T10:00:00.000Z",
+    };
+
+    registerAllOrigins("get", "/api/v1/intakes", async () => HttpResponse.json({ intakes: [] }));
+    registerAllOrigins("get", `/api/v1/intakes/${intakeId}`, async () =>
+      HttpResponse.json(initialIntake),
+    );
+    registerAllOrigins("post", `/api/v1/intakes/${intakeId}/messages`, async () => {
+      const encoder = new TextEncoder();
+      const stream = new ReadableStream({
+        start(controller) {
+          controller.enqueue(encoder.encode('event: chunk\ndata: {"delta":"Partial token "}\n\n'));
+          controller.close();
+        },
+      });
+      return new HttpResponse(stream, {
+        status: 200,
+        headers: { "content-type": "text/event-stream; charset=utf-8" },
+      });
+    });
+
+    const { user } = await renderAppRoutes({
+      initialEntries: [`/new?intakeId=${intakeId}`],
+      user: learner,
+    });
+
+    const composer = await screen.findByLabelText(/your reply/i);
+    await user.type(composer, "I use TypeScript daily and want to learn lifetimes.");
+    await user.click(screen.getByRole("button", { name: /^send$/i }));
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(/streaming reply ended unexpectedly/i);
+    expect(
+      screen.queryByText("I use TypeScript daily and want to learn lifetimes.", {
+        selector: "div, p, span",
+      }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByLabelText(/your reply/i)).toHaveValue(
+      "I use TypeScript daily and want to learn lifetimes.",
+    );
+  });
+
+  it("re-attempts Turn 1 opener cleanly after failing and navigating via All drafts -> Resume", async () => {
+    const intakeId = "intake-opener-resume-retry";
+    let openerCalls = 0;
+
+    const emptyIntake = {
+      id: intakeId,
+      topic: "Distributed consensus",
+      status: "in_progress" as const,
+      brief: null,
+      draftPath: null,
+      generationStatus: "idle" as const,
+      generationAttempts: 0,
+      generationError: null,
+      generationStartedAt: null,
+      messages: [],
+      createdAt: "2026-12-05T10:00:00.000Z",
+      updatedAt: "2026-12-05T10:00:00.000Z",
+    };
+
+    const openedIntake = {
+      ...emptyIntake,
+      messages: [
+        {
+          id: "msg-resumed-0",
+          role: "assistant" as const,
+          content: "Welcome back! What distributed systems concepts have you explored?",
+          orderIndex: 0,
+          createdAt: "2026-12-05T10:01:00.000Z",
+        },
+      ],
+    };
+
+    registerAllOrigins("get", "/api/v1/intakes", async () =>
+      HttpResponse.json({
+        intakes: [
+          {
+            id: intakeId,
+            topic: emptyIntake.topic,
+            status: "in_progress",
+            messageCount: openerCalls >= 2 ? 1 : 0,
+            hasDraftPath: false,
+            draftPathTitle: null,
+            generationStatus: "idle",
+            generationAttempts: 0,
+            generationError: null,
+            generationStartedAt: null,
+            createdAt: emptyIntake.createdAt,
+            updatedAt: emptyIntake.updatedAt,
+          },
+        ],
+      }),
+    );
+    registerAllOrigins("get", `/api/v1/intakes/${intakeId}`, async () =>
+      HttpResponse.json(openerCalls >= 2 ? openedIntake : emptyIntake),
+    );
+    registerAllOrigins("post", `/api/v1/intakes/${intakeId}/opener`, async () => {
+      openerCalls += 1;
+      if (openerCalls === 1) {
+        return honoErrorResponse(503, "AI_UNAVAILABLE", "Temporary AI outage");
+      }
+      const encoder = new TextEncoder();
+      const stream = new ReadableStream({
+        start(controller) {
+          controller.enqueue(
+            encoder.encode(
+              `event: chunk\ndata: ${JSON.stringify({ delta: openedIntake.messages[0].content })}\n\n`,
+            ),
+          );
+          controller.enqueue(
+            encoder.encode(
+              `event: done\ndata: ${JSON.stringify({
+                message: openedIntake.messages[0],
+                intake: openedIntake,
+              })}\n\n`,
+            ),
+          );
+          controller.close();
+        },
+      });
+      return new HttpResponse(stream, {
+        status: 200,
+        headers: { "content-type": "text/event-stream; charset=utf-8" },
+      });
+    });
+
+    const { user } = await renderAppRoutes({
+      initialEntries: [`/new?intakeId=${intakeId}`],
+      user: learner,
+    });
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(/temporary ai outage/i);
+    expect(openerCalls).toBe(1);
+
+    await user.click(screen.getByRole("button", { name: /all drafts/i }));
+    const resumeBtn = await screen.findByRole("button", { name: /^resume$/i });
+    await user.click(resumeBtn);
+
+    expect(
+      await screen.findByText("Welcome back! What distributed systems concepts have you explored?"),
+    ).toBeInTheDocument();
+    expect(openerCalls).toBe(2);
+  });
 });
