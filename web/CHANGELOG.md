@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.1.7](https://github.com/Guiguerreiro39/security-path/compare/web-v0.1.6...web-v0.1.7) (2026-12-09)
+
+
+### Features
+
+* add branching paths DAG, skill-tree view, and Stage 3 preview ([4ada8ba](https://github.com/Guiguerreiro39/security-path/commit/4ada8ba6e7d1b108ed316ffaad0dd4e40f423210))
+* **ai:** cut over to ai sdk v7, semantic model tiers, typed prompts, and intake_chat quota 60 ([723202a](https://github.com/Guiguerreiro39/security-path/commit/723202a2e4e3f632e5ece6f810b602ae3eef8bbb))
+* branching paths with chapter prerequisite DAG, skill-tree view, and Stage 3 preview ([2eaa625](https://github.com/Guiguerreiro39/security-path/commit/2eaa6252668905637f29f130ebd4674c00885fe5))
+* **intakes:** add conversational Intake Brief, explicit convergence, and two-step Draft Path synthesis ([a6bfe0b](https://github.com/Guiguerreiro39/security-path/commit/a6bfe0b47e7bb72283904b2b216e53e5feaa77de))
+* **intakes:** add stage 2 adaptive scoping and chat-triggered generation ([0d6df40](https://github.com/Guiguerreiro39/security-path/commit/0d6df40eb253a82e59d2f374472e21438dbab413))
+* **intakes:** persist intake brief, live right rail, and idempotent turn 1 opener ([d5b3304](https://github.com/Guiguerreiro39/security-path/commit/d5b33042baafbbf98a9491a64d03447cceb81fa5))
+* **intakes:** support stage 3 Q&A, tool-triggered revisions, and direct quick chips ([2cdb1b4](https://github.com/Guiguerreiro39/security-path/commit/2cdb1b454564748af9888093e59ebd3187f155a8))
+* **step-learning:** add on-demand Study Guides, Step Tutor, and Companion Rail ([b5462d4](https://github.com/Guiguerreiro39/security-path/commit/b5462d46aa20a6fdab71987c6bb7fc4305fffcad))
+* **web:** add interactive study guide, companion tutor rail, and collapsible resources ([d3b88d3](https://github.com/Guiguerreiro39/security-path/commit/d3b88d3776ffddb39505493837cb5fc0fdebca17))
+
+
+### Bug Fixes
+
+* **intakes:** resolve interrogate audit findings for streaming, brief atomicity, and SSE recovery ([5f1e910](https://github.com/Guiguerreiro39/security-path/commit/5f1e910bd44c07b9d7bc842754895364d3cb61e7))
+
 ## [0.1.6](https://github.com/Guiguerreiro39/security-path/compare/web-v0.1.5...web-v0.1.6) (2026-12-05)
 
 
