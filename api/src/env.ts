@@ -111,6 +111,8 @@ const RawEnvSchema = z.object({
   AI_QUOTA_DRAFT_PATH_LIMIT: z.preprocess(emptyToUndefined, z.coerce.number().int().positive().default(10)),
   AI_QUOTA_QUIZ_GENERATE_LIMIT: z.preprocess(emptyToUndefined, z.coerce.number().int().positive().default(30)),
   AI_QUOTA_CHAPTER_SUMMARY_LIMIT: z.preprocess(emptyToUndefined, z.coerce.number().int().positive().default(20)),
+  AI_QUOTA_STUDY_GUIDE_LIMIT: z.preprocess(emptyToUndefined, z.coerce.number().int().positive().default(30)),
+  AI_QUOTA_STEP_TUTOR_LIMIT: z.preprocess(emptyToUndefined, z.coerce.number().int().positive().default(100)),
 });
 
 export interface Env {
@@ -143,6 +145,8 @@ export interface Env {
   AI_QUOTA_DRAFT_PATH_LIMIT: number;
   AI_QUOTA_QUIZ_GENERATE_LIMIT: number;
   AI_QUOTA_CHAPTER_SUMMARY_LIMIT: number;
+  AI_QUOTA_STUDY_GUIDE_LIMIT: number;
+  AI_QUOTA_STEP_TUTOR_LIMIT: number;
 }
 
 export interface EnvOverrides extends Partial<Record<keyof Env, string | number | boolean | string[] | undefined>> {}
@@ -268,6 +272,8 @@ export const EnvSchema = RawEnvSchema.transform((input, ctx): Env => {
     AI_QUOTA_DRAFT_PATH_LIMIT: input.AI_QUOTA_DRAFT_PATH_LIMIT,
     AI_QUOTA_QUIZ_GENERATE_LIMIT: input.AI_QUOTA_QUIZ_GENERATE_LIMIT,
     AI_QUOTA_CHAPTER_SUMMARY_LIMIT: input.AI_QUOTA_CHAPTER_SUMMARY_LIMIT,
+    AI_QUOTA_STUDY_GUIDE_LIMIT: input.AI_QUOTA_STUDY_GUIDE_LIMIT,
+    AI_QUOTA_STEP_TUTOR_LIMIT: input.AI_QUOTA_STEP_TUTOR_LIMIT,
   };
 });
 

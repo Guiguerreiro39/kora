@@ -160,6 +160,7 @@ interface DroppedResourceEntry {
 
 interface StepVerificationReport {
   stepTitle: string;
+  completionMode: "quiz" | "manual";
   keptCount: number;
   droppedEntries: DroppedResourceEntry[];
 }
@@ -169,6 +170,7 @@ interface VerifiedDraftCandidate {
   verificationSummary: UrlVerificationSummary;
   stepReports: StepVerificationReport[];
   zeroResourceStepCount: number;
+  zeroResourceManualStepCount: number;
   keptRatio: number;
   droppedRatio: number;
 }
@@ -265,6 +267,7 @@ async function verifyAndValidateDraftPath(
 
         stepReports.push({
           stepTitle: step.title,
+          completionMode: step.completionMode,
           keptCount: verifiedResources.length,
           droppedEntries,
         });
@@ -289,6 +292,9 @@ async function verifyAndValidateDraftPath(
   }
 
   const zeroResourceStepCount = stepReports.filter(r => r.keptCount === 0).length;
+  const zeroResourceManualStepCount = stepReports.filter(
+    r => r.completionMode === "manual" && r.keptCount === 0,
+  ).length;
   const keptRatio = checked > 0 ? kept / checked : 0;
   const droppedRatio = checked > 0 ? dropped / checked : 0;
 
@@ -297,13 +303,18 @@ async function verifyAndValidateDraftPath(
     verificationSummary: { checked, kept, dropped },
     stepReports,
     zeroResourceStepCount,
+    zeroResourceManualStepCount,
     keptRatio,
     droppedRatio,
   };
 }
 
 function hasVerificationQualityFailure(candidate: VerifiedDraftCandidate): boolean {
-  return candidate.zeroResourceStepCount > 0 || candidate.droppedRatio > MAX_DROPPED_URL_RATIO;
+  return (
+    candidate.zeroResourceManualStepCount > 0
+    || candidate.verificationSummary.kept === 0
+    || candidate.droppedRatio > MAX_DROPPED_URL_RATIO
+  );
 }
 
 function isBetterDraftCandidate(
@@ -313,8 +324,13 @@ function isBetterDraftCandidate(
   if (!currentBest) {
     return true;
   }
-  if (next.zeroResourceStepCount !== currentBest.zeroResourceStepCount) {
-    return next.zeroResourceStepCount < currentBest.zeroResourceStepCount;
+  const nextHasKept = next.verificationSummary.kept > 0;
+  const currentHasKept = currentBest.verificationSummary.kept > 0;
+  if (nextHasKept !== currentHasKept) {
+    return nextHasKept;
+  }
+  if (next.zeroResourceManualStepCount !== currentBest.zeroResourceManualStepCount) {
+    return next.zeroResourceManualStepCount < currentBest.zeroResourceManualStepCount;
   }
   if (next.keptRatio !== currentBest.keptRatio) {
     return next.keptRatio > currentBest.keptRatio;
@@ -325,6 +341,12 @@ function isBetterDraftCandidate(
 function buildVerificationRetryFeedback(candidate: VerifiedDraftCandidate): string {
   const issues: string[] = [];
 
+  if (candidate.verificationSummary.kept === 0) {
+    issues.push(
+      "The Draft Path has 0 surviving Resources across all Steps. Provide reachable, deep-linked https:// Resources grounded in real labs, sandboxes, or docs.",
+    );
+  }
+
   if (candidate.verificationSummary.checked > 0 && candidate.droppedRatio > MAX_DROPPED_URL_RATIO) {
     const pct = Math.round(candidate.droppedRatio * 100);
     issues.push(
@@ -333,7 +355,11 @@ function buildVerificationRetryFeedback(candidate: VerifiedDraftCandidate): stri
   }
 
   for (const report of candidate.stepReports) {
-    if (report.keptCount === 0 || report.droppedEntries.length > 0) {
+    const needsStepFeedback
+      = report.droppedEntries.length > 0
+        || (report.keptCount === 0
+          && (report.completionMode === "manual" || candidate.verificationSummary.kept === 0));
+    if (needsStepFeedback) {
       const wrappedStepTitle = wrapUntrustedInput("step_title", report.stepTitle);
       if (report.droppedEntries.length > 0) {
         const droppedDesc = report.droppedEntries
@@ -345,7 +371,7 @@ function buildVerificationRetryFeedback(candidate: VerifiedDraftCandidate): stri
       }
       else {
         issues.push(
-          `Step ${wrappedStepTitle} has 0 valid Resources. Provide at least 1 verifiable deep-linked HTTPS Resource.`,
+          `Step ${wrappedStepTitle} (${report.completionMode}) has 0 valid Resources. Provide at least 1 verifiable deep-linked HTTPS Resource.`,
         );
       }
     }
