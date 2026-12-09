@@ -10,6 +10,7 @@ import {
   getIntakeRoute,
   listIntakesRoute,
   postIntakeMessageRoute,
+  postIntakeOpenerRoute,
   startPathFromIntakeRoute,
 } from "./intakes.routes";
 import { createIntakeService } from "./intakes.service";
@@ -40,6 +41,7 @@ export function createIntakesModule(deps: IntakesModuleDeps) {
     .openapi(listIntakesRoute, handlers.listIntakes)
     .openapi(createIntakeRoute, handlers.createIntake)
     .openapi(getIntakeRoute, handlers.getIntake)
+    .openapi(postIntakeOpenerRoute, handlers.postIntakeOpener)
     .openapi(postIntakeMessageRoute, handlers.postIntakeMessage)
     .openapi(generateDraftPathRoute, handlers.generateDraftPath)
     .openapi(discardIntakeRoute, handlers.discardIntake)

@@ -1,4 +1,4 @@
-import type { DraftPath } from "@/core/ports/ai.port";
+import type { DraftPath, IntakeBrief } from "@/core/ports/ai.port";
 
 export type IntakeStatus = "in_progress" | "completed" | "discarded";
 export type IntakeGenerationStatus = "idle" | "generating" | "failed";
@@ -18,6 +18,7 @@ export interface IntakeRecord {
   learnerId: string;
   topic: string;
   status: IntakeStatus;
+  brief: IntakeBrief | null;
   draftPath: DraftPath | null;
   generationStatus: IntakeGenerationStatus;
   generationAttempts: number;
@@ -31,7 +32,7 @@ export interface IntakeRecord {
 export interface CreateIntakeInput {
   learnerId: string;
   topic: string;
-  initialAssistantMessage: string;
+  brief: IntakeBrief;
 }
 
 export interface StartGenerationInput {
@@ -66,11 +67,16 @@ export interface IntakeRepository {
   findByIdForLearner: (learnerId: string, intakeId: string) => Promise<IntakeRecord | null>;
   listByLearner: (learnerId: string, status?: IntakeStatus) => Promise<IntakeRecord[]>;
   updateTopic: (learnerId: string, intakeId: string, topic: string) => Promise<void>;
+  updateBrief: (learnerId: string, intakeId: string, brief: IntakeBrief) => Promise<IntakeRecord | null>;
   appendMessage: (
     intakeId: string,
     role: IntakeMessageRole,
     content: string,
   ) => Promise<IntakeMessageRecord>;
+  appendOpenerMessageIfEmpty: (
+    intakeId: string,
+    content: string,
+  ) => Promise<IntakeMessageRecord | null>;
   saveDraftPath: (
     learnerId: string,
     intakeId: string,

@@ -60,7 +60,7 @@ export const createIntakeRoute = createRoute({
   security: AUTH_SECURITY,
   request: {
     body: {
-      required: false,
+      required: true,
       content: {
         "application/json": {
           schema: CreateIntakeBodySchema,
@@ -70,7 +70,7 @@ export const createIntakeRoute = createRoute({
   },
   responses: {
     201: {
-      description: "Newly created Intake with initial assistant turn",
+      description: "Newly created Intake with seeded Intake Brief",
       content: {
         "application/json": {
           schema: IntakeViewSchema,
@@ -99,6 +99,27 @@ export const getIntakeRoute = createRoute({
       },
     },
     ...createErrorResponses(401, 404),
+  },
+});
+
+export const postIntakeOpenerRoute = createRoute({
+  method: "post",
+  path: "/intakes/{intakeId}/opener",
+  tags: ["Intakes"],
+  security: AUTH_SECURITY,
+  request: {
+    params: IntakeIdParamsSchema,
+  },
+  responses: {
+    200: {
+      description: "Server-Sent Events stream of Turn 1 AI opener chunks, Intake Brief updates, and persisted Intake",
+      content: {
+        "text/event-stream": {
+          schema: z.string(),
+        },
+      },
+    },
+    ...createErrorResponses(401, 404, 409, 429, 503),
   },
 });
 

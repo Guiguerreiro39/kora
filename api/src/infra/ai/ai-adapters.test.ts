@@ -1,6 +1,12 @@
+import type { IntakeBrief } from "@/core/ports/ai.port";
 import { describe, expect, it } from "vitest";
 
-import { DraftPathSchema, GeneratedQuizQuestionsSchema } from "@/core/ports/ai.port";
+import {
+  createSeededIntakeBrief,
+  DraftPathSchema,
+  GeneratedQuizQuestionsSchema,
+  mergeIntakeBrief,
+} from "@/core/ports/ai.port";
 import { createFakeAiAdapter } from "@/infra/ai/fake-ai.adapter";
 import { createGeminiAiAdapter } from "@/infra/ai/gemini-ai.adapter";
 
@@ -9,14 +15,17 @@ describe("aI adapters", () => {
     const ai = createFakeAiAdapter();
 
     const chunks: string[] = [];
-    for await (const delta of ai.streamIntakeReply({
+    for await (const event of ai.streamIntakeReply({
+      phase: "scoping",
       topic: "Rust systems programming",
       messages: [
         { role: "assistant", content: "What is your current experience with Rust?" },
         { role: "user", content: "I know TypeScript well and want to build CLI tools." },
       ],
     })) {
-      chunks.push(delta);
+      if (event.type === "chunk") {
+        chunks.push(event.delta);
+      }
     }
 
     expect(chunks.length).toBeGreaterThan(1);
@@ -211,48 +220,61 @@ describe("aI adapters", () => {
     }
   });
 
-  it("fakeAiAdapter handles natural goal sentences cleanly and avoids redundant questions when Step 1 preferences exist", async () => {
+  it("fakeAiAdapter supports phase: opener with IntakeBrief seeding and avoids re-asking settled fields", async () => {
     const ai = createFakeAiAdapter();
-
-    // Natural sentence prompt should extract "Japanese" rather than splicing "I want to improve my japanese"
-    const draft = await ai.generateDraftPath({
-      topic: "I want to improve my japanese",
-      messages: [
-        {
-          role: "assistant",
-          content: "Got it—let's build a Path to help you improve your Japanese, tailored for Intermediate experience, 5–8h per week, and a Hands-on focus. What concrete outcome or milestone do you want to reach by the end of this Path?",
-        },
-        {
-          role: "user",
-          content: "I want to pass JLPT N3 and hold everyday conversations.",
-        },
-      ],
+    let currentBrief = createSeededIntakeBrief({
+      experience: "Intermediate",
+      pace: "5–8h",
+      focus: "Hands-on",
     });
-    expect(draft.title).toBe("Japanese");
-    expect(draft.description).not.toContain("I want to improve my japanese");
 
-    // When experience, pace, and focus were already provided, fake AI skips asking hours/week or focus
-    const chunks: string[] = [];
-    for await (const delta of ai.streamIntakeReply({
-      topic: "I want to improve my japanese",
-      messages: [
-        {
-          role: "assistant",
-          content: "Got it—let's build a Path to help you improve your Japanese, tailored for Intermediate experience, 5–8h per week, and a Hands-on focus. What concrete outcome or milestone do you want to reach by the end of this Path?",
-        },
-        {
-          role: "user",
-          content: "I want to pass JLPT N3 and hold everyday conversations.",
-        },
-      ],
+    const openerChunks: string[] = [];
+    const briefUpdates: IntakeBrief[] = [];
+    for await (const event of ai.streamIntakeReply({
+      phase: "opener",
+      topic: "Conversational Japanese",
+      brief: currentBrief,
+      messages: [],
+      onUpdateBrief: async (patch) => {
+        currentBrief = mergeIntakeBrief(currentBrief, patch);
+        return currentBrief;
+      },
     })) {
-      chunks.push(delta);
+      if (event.type === "brief") {
+        briefUpdates.push(event.brief);
+      }
+      else {
+        openerChunks.push(event.delta);
+      }
     }
 
-    const reply = chunks.join("");
-    expect(reply).not.toContain("I want to improve my japanese");
+    const openerText = openerChunks.join("");
+    expect(briefUpdates.length).toBeGreaterThanOrEqual(1);
+    expect(currentBrief.goal).toBe("Conversational Japanese");
+    expect(openerText).toContain("Conversational Japanese");
+    expect(openerText).toContain("Intermediate experience");
+    expect(openerText).toContain("5–8h per week");
+    expect(openerText).toContain("Hands-on focus");
+
+    // Scoping turn reads settled experience, pace, and focus from input.brief without re-asking hours/week
+    const scopingChunks: string[] = [];
+    for await (const event of ai.streamIntakeReply({
+      phase: "scoping",
+      topic: "Conversational Japanese",
+      brief: currentBrief,
+      messages: [
+        { role: "assistant", content: openerText },
+        { role: "user", content: "I want to pass JLPT N3 and hold everyday conversations." },
+      ],
+    })) {
+      if (event.type === "chunk") {
+        scopingChunks.push(event.delta);
+      }
+    }
+
+    const reply = scopingChunks.join("");
     expect(reply).not.toMatch(/how many hours per week/i);
-    expect(reply).toMatch(/resource styles/i);
+    expect(reply).not.toMatch(/hands-on practice, conceptual depth/i);
   });
 
   it("geminiAiAdapter mandates narrow Steps, Resource-linked Study Briefs, deep-linked URLs (with lab exemption), and forwards retryFeedback", async () => {
@@ -383,11 +405,14 @@ describe("aI adapters", () => {
       });
 
       const intakeChunks: string[] = [];
-      for await (const delta of adapter.streamIntakeReply({
+      for await (const event of adapter.streamIntakeReply({
+        phase: "scoping",
         topic: "PostgreSQL",
         messages: [{ role: "user", content: "I know basic SQL." }],
       })) {
-        intakeChunks.push(delta);
+        if (event.type === "chunk") {
+          intakeChunks.push(event.delta);
+        }
       }
 
       const summaryChunks: string[] = [];
@@ -523,6 +548,91 @@ describe("aI adapters", () => {
         status: 503,
         code: "AI_INVALID_OUTPUT",
       });
+    }
+    finally {
+      globalThis.fetch = origFetch;
+    }
+  });
+
+  it("geminiAiAdapter exposes update_intake_brief tool on streamIntakeReply and emits brief events alongside text chunks", async () => {
+    const capturedBodies: Array<Record<string, unknown>> = [];
+    const origFetch = globalThis.fetch;
+    let callIndex = 0;
+
+    const sseBody = (parts: Array<Record<string, unknown>>, finishReason: string) => {
+      const encoder = new TextEncoder();
+      return new ReadableStream({
+        start(controller) {
+          const payload = JSON.stringify({
+            candidates: [{ content: { role: "model", parts }, finishReason }],
+            usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 10, totalTokenCount: 20 },
+          });
+          controller.enqueue(encoder.encode(`data: ${payload}\n\n`));
+          controller.close();
+        },
+      });
+    };
+
+    try {
+      globalThis.fetch = (async (_input, init) => {
+        capturedBodies.push(typeof init?.body === "string" ? JSON.parse(init.body) as Record<string, unknown> : {});
+        callIndex += 1;
+        if (callIndex === 1) {
+          return new Response(
+            sseBody([
+              {
+                functionCall: {
+                  name: "update_intake_brief",
+                  args: {
+                    goal: "Optimize slow PostgreSQL queries with EXPLAIN ANALYZE",
+                    inScope: ["B-Tree indexes"],
+                  },
+                },
+              },
+            ], "STOP"),
+            { status: 200, headers: { "content-type": "text/event-stream" } },
+          );
+        }
+        return new Response(
+          sseBody([{ text: "What workload patterns cause the slowest queries?" }], "STOP"),
+          { status: 200, headers: { "content-type": "text/event-stream" } },
+        );
+      }) as typeof fetch;
+
+      const adapter = createGeminiAiAdapter({
+        apiKey: "fake-key",
+        fastModel: "gemini-3.5-flash-lite",
+        strongModel: "gemini-4-hydrogen",
+      });
+
+      let persistedBrief = createSeededIntakeBrief({ experience: "Intermediate" });
+      const events: Array<{ type: string }> = [];
+      const chunks: string[] = [];
+
+      for await (const event of adapter.streamIntakeReply({
+        phase: "opener",
+        topic: "PostgreSQL tuning",
+        brief: persistedBrief,
+        messages: [],
+        onUpdateBrief: async (patch) => {
+          persistedBrief = mergeIntakeBrief(persistedBrief, patch);
+          return persistedBrief;
+        },
+      })) {
+        events.push(event);
+        if (event.type === "chunk") {
+          chunks.push(event.delta);
+        }
+      }
+
+      expect(capturedBodies.length).toBeGreaterThanOrEqual(2);
+      const firstBodyTools = JSON.stringify(capturedBodies[0]!.tools);
+      expect(firstBodyTools).toContain("update_intake_brief");
+      expect(events.some(e => e.type === "brief")).toBe(true);
+      expect(persistedBrief.experience).toBe("Intermediate");
+      expect(persistedBrief.goal).toBe("Optimize slow PostgreSQL queries with EXPLAIN ANALYZE");
+      expect(persistedBrief.inScope).toEqual(["B-Tree indexes"]);
+      expect(chunks.join("")).toBe("What workload patterns cause the slowest queries?");
     }
     finally {
       globalThis.fetch = origFetch;

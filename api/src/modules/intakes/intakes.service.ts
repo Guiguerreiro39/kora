@@ -9,7 +9,7 @@ import type {
 } from "./intakes.repository";
 import type { AiQuotaReservation, AiQuotaService } from "@/core/ai-quota";
 import type { ActiveIntakeGeneration, IntakeGenerationRegistry } from "@/core/intake-generation-registry";
-import type { AiPort, DraftPath, RawDraftPath } from "@/core/ports/ai.port";
+import type { AiPort, DraftPath, IntakeBrief, IntakeBriefPatch, RawDraftPath } from "@/core/ports/ai.port";
 import type { UrlReachabilityPort } from "@/core/ports/url-reachability.port";
 import {
   AppError,
@@ -19,7 +19,7 @@ import {
   ValidationError,
 } from "@/core/errors";
 import { createIntakeGenerationRegistry } from "@/core/intake-generation-registry";
-import { DraftPathSchema } from "@/core/ports/ai.port";
+import { createSeededIntakeBrief, DraftPathSchema, mergeIntakeBrief } from "@/core/ports/ai.port";
 import { isSafeHttpsUrl } from "@/core/ports/url-reachability.port";
 
 const AUTO_GENERATE_USER_TURN_THRESHOLD = 4;
@@ -54,6 +54,7 @@ export interface IntakeView {
   id: string;
   topic: string;
   status: IntakeStatus;
+  brief: IntakeBrief | null;
   draftPath: DraftPath | null;
   generationStatus: IntakeGenerationStatus;
   generationAttempts: number;
@@ -104,6 +105,7 @@ export function serializeIntake(record: IntakeRecord): IntakeView {
     id: record.id,
     topic: record.topic,
     status: record.status,
+    brief: record.brief,
     draftPath: record.draftPath,
     generationStatus: record.generationStatus,
     generationAttempts: record.generationAttempts,
@@ -137,209 +139,6 @@ export interface CreateIntakeOptions {
   experience?: string;
   pace?: string;
   focus?: string;
-}
-
-type TopicIntentKind = "empty" | "improve" | "learn" | "prepare" | "build" | "general" | "topic" | "sentence";
-
-interface ParsedTopicIntent {
-  kind: TopicIntentKind;
-  subject: string;
-}
-
-const PROPER_LANGUAGE_WORDS = new Set([
-  "arabic",
-  "chinese",
-  "dutch",
-  "english",
-  "french",
-  "german",
-  "greek",
-  "hebrew",
-  "hindi",
-  "italian",
-  "japanese",
-  "korean",
-  "latin",
-  "mandarin",
-  "polish",
-  "portuguese",
-  "russian",
-  "spanish",
-  "swedish",
-  "turkish",
-  "vietnamese",
-]);
-
-function formatExtractedSubject(raw: string): string {
-  const cleaned = raw.trim().replace(/^my\s+/i, "").replace(/[.!?]+$/g, "").trim();
-  if (!cleaned) {
-    return "";
-  }
-  const words = cleaned.split(/\s+/);
-  if (words.length === 1 && cleaned === cleaned.toLowerCase()) {
-    return cleaned.charAt(0).toUpperCase() + cleaned.slice(1);
-  }
-  return words
-    .map((word) => {
-      const lower = word.toLowerCase();
-      if (PROPER_LANGUAGE_WORDS.has(lower) && word === lower) {
-        return word.charAt(0).toUpperCase() + word.slice(1);
-      }
-      return word;
-    })
-    .join(" ");
-}
-
-const IMPROVE_INTENT_RE = /^(?:(?:i(?:'d| would)? (?:want|like|love|need) to|i(?:'m| am) (?:trying|looking|hoping) to|help me|can you help me|how (?:do i|can i|to)) )?(?:improve|get better at|level up(?: (?:in|at|on))?|brush up on|sharpen|strengthen|practice|work on) (?:my )?(\S.*)$/i;
-const LEARN_INTENT_RE = /^(?:(?:i(?:'d| would)? (?:want|like|love|need) to|i(?:'m| am) (?:trying|looking|hoping) to|help me|teach me|can you (?:help me|teach me)|how (?:do i|can i|to)) )?(?:learn(?: about| how to)?|study|understand|master|pick up|dive into|explore|get into|start learning) (\S.*)$/i;
-const PREPARE_INTENT_RE = /^(?:(?:i(?:'d| would)? (?:want|like|love|need) to|i(?:'m| am) (?:trying|looking|hoping) to|help me|can you help me) )?(?:prepare|prep|study) for (\S.*)$/i;
-const BUILD_INTENT_RE = /^(?:(?:i(?:'d| would)? (?:want|like|love|need) to|i(?:'m| am) (?:trying|looking|hoping) to|help me|teach me|how (?:do i|can i|to)) )?(?:build|create|write) (\S.*)$/i;
-const GENERAL_LEAD_IN_RE = /^(?:i(?:'d| would)? (?:want|like|love|need) to|i(?:'m| am) (?:trying|looking|hoping) to|help me with|teach me(?: about)?) (\S.*)$/i;
-const CONVERSATIONAL_SENTENCE_RE = /\b(?:i|i'm|i'd|i've|my|me|we|our)\b|^(?:how|what|why|can|could|should)\b|\?$/i;
-
-export function parseTopicIntent(rawTopic: string): ParsedTopicIntent {
-  const cleaned = rawTopic.trim().replace(/\s+/g, " ").replace(/[.!]+$/g, "").trim();
-  if (!cleaned) {
-    return { kind: "empty", subject: "" };
-  }
-
-  const improveMatch = cleaned.match(IMPROVE_INTENT_RE);
-  if (improveMatch?.[1]) {
-    const subject = formatExtractedSubject(improveMatch[1]);
-    if (subject) {
-      return { kind: "improve", subject };
-    }
-  }
-
-  const prepareMatch = cleaned.match(PREPARE_INTENT_RE);
-  if (prepareMatch?.[1]) {
-    const subject = formatExtractedSubject(prepareMatch[1]);
-    if (subject) {
-      return { kind: "prepare", subject };
-    }
-  }
-
-  const buildMatch = cleaned.match(BUILD_INTENT_RE);
-  if (buildMatch?.[1]) {
-    const subject = formatExtractedSubject(buildMatch[1]);
-    if (subject) {
-      return { kind: "build", subject };
-    }
-  }
-
-  const learnMatch = cleaned.match(LEARN_INTENT_RE);
-  if (learnMatch?.[1]) {
-    const subject = formatExtractedSubject(learnMatch[1]);
-    if (subject) {
-      return { kind: "learn", subject };
-    }
-  }
-
-  const generalMatch = cleaned.match(GENERAL_LEAD_IN_RE);
-  if (generalMatch?.[1]) {
-    const subject = formatExtractedSubject(generalMatch[1]);
-    if (subject && subject.length <= 55 && !/\b(?:i|i'm|i'd|my|we|our)\b/i.test(subject)) {
-      return { kind: "general", subject };
-    }
-    return { kind: "sentence", subject: "" };
-  }
-
-  if (cleaned.length > 65 || CONVERSATIONAL_SENTENCE_RE.test(cleaned)) {
-    return { kind: "sentence", subject: "" };
-  }
-
-  return { kind: "topic", subject: formatExtractedSubject(cleaned) };
-}
-
-function joinNaturalList(parts: string[]): string {
-  if (parts.length === 0) {
-    return "";
-  }
-  if (parts.length === 1) {
-    return parts[0]!;
-  }
-  if (parts.length === 2) {
-    return `${parts[0]} and ${parts[1]}`;
-  }
-  return `${parts.slice(0, -1).join(", ")}, and ${parts[parts.length - 1]}`;
-}
-
-export function buildInitialAssistantPrompt(
-  topic: string,
-  context?: { experience?: string; pace?: string; focus?: string },
-): string {
-  const parsed = parseTopicIntent(topic);
-  const experience = context?.experience?.trim() || "";
-  const pace = context?.pace?.trim() || "";
-  const focus = context?.focus?.trim() || "";
-
-  const contextParts: string[] = [];
-  if (experience) {
-    contextParts.push(`${experience} experience`);
-  }
-  if (pace) {
-    contextParts.push(`${pace} per week`);
-  }
-  if (focus) {
-    contextParts.push(`a ${focus} focus`);
-  }
-  const contextClause = contextParts.length > 0
-    ? `, tailored for ${joinNaturalList(contextParts)}`
-    : "";
-
-  if (parsed.kind === "empty") {
-    if (contextParts.length > 0) {
-      return `Got it—we'll tailor this Path for ${joinNaturalList(contextParts)}. What topic or goal would you like to learn?`;
-    }
-    return "What topic would you like to learn? Tell me the subject and your current background so I can tailor your Path.";
-  }
-
-  let opener: string;
-  switch (parsed.kind) {
-    case "improve":
-      opener = `Got it—let's build a Path to help you improve your ${parsed.subject}`;
-      break;
-    case "learn":
-      opener = `Got it—let's design a Path for ${parsed.subject}`;
-      break;
-    case "prepare":
-      opener = `Got it—let's build a Path to help you prepare for ${parsed.subject}`;
-      break;
-    case "build":
-      opener = `Got it—let's design a Path to help you build ${parsed.subject}`;
-      break;
-    case "general":
-      opener = `Got it—let's design a Path around ${parsed.subject}`;
-      break;
-    case "sentence":
-      opener = "Got it—that's a clear goal to work from";
-      break;
-    case "topic":
-    default:
-      opener = `Let's design your ${parsed.subject} Path`;
-      break;
-  }
-
-  let question: string;
-  if (experience) {
-    question = parsed.kind === "prepare"
-      ? "Which areas feel most challenging right now, and what target or timeline are you working toward?"
-      : "What concrete outcome or milestone do you want to reach by the end of this Path?";
-  }
-  else if (parsed.kind === "prepare") {
-    question = "What is your current background, and what target or timeline are you working toward?";
-  }
-  else if (parsed.kind === "build") {
-    question = "What is your current background, and what do you want the finished result to cover?";
-  }
-  else if (parsed.kind === "topic") {
-    question = "What is your current background with it, and what do you want to be able to do once you finish?";
-  }
-  else {
-    question = "Where are you starting from right now, and what concrete outcome do you want to reach?";
-  }
-
-  return `${opener}${contextClause}. ${question}`;
 }
 
 type DroppedUrlReason = "root-domain homepage" | "unreachable" | "invalid-url";
@@ -911,14 +710,18 @@ export function createIntakeService(deps: IntakeServiceDeps) {
         ? { topic: topicOrOptions }
         : (topicOrOptions ?? {});
       const topic = (options.topic ?? "").trim();
+      if (!topic) {
+        throw new ValidationError("Topic is required");
+      }
+      const brief = createSeededIntakeBrief({
+        experience: options.experience,
+        pace: options.pace,
+        focus: options.focus,
+      });
       const record = await deps.intakeRepository.create({
         learnerId,
         topic,
-        initialAssistantMessage: buildInitialAssistantPrompt(topic, {
-          experience: options.experience,
-          pace: options.pace,
-          focus: options.focus,
-        }),
+        brief,
       });
       return serializeIntake(record);
     },
@@ -967,6 +770,75 @@ export function createIntakeService(deps: IntakeServiceDeps) {
       return serializeIntake(discarded);
     },
 
+    async prepareOpenerStream(learnerId: string, intakeId: string) {
+      const existing = await requireActiveAndIdleIntake(learnerId, intakeId);
+      if (existing.messages.length > 0) {
+        return {
+          alreadyOpened: true as const,
+          intake: serializeIntake(existing),
+        };
+      }
+
+      const chatReservation = await deps.aiQuota.reserveSlot(learnerId, "intake_chat");
+      let latestBrief = existing.brief ?? createSeededIntakeBrief();
+      let quotaReleased = false;
+
+      const releaseChatQuota = async () => {
+        if (quotaReleased) {
+          return;
+        }
+        quotaReleased = true;
+        await deps.aiQuota.releaseSlot(chatReservation.eventId).catch(() => {});
+      };
+
+      const onUpdateBrief = async (patch: IntakeBriefPatch): Promise<IntakeBrief> => {
+        latestBrief = mergeIntakeBrief(latestBrief, patch);
+        const updated = await deps.intakeRepository.updateBrief(learnerId, intakeId, latestBrief);
+        if (!updated) {
+          await requireActiveIntake(learnerId, intakeId);
+        }
+        if (updated?.brief) {
+          latestBrief = updated.brief;
+        }
+        return latestBrief;
+      };
+
+      return {
+        alreadyOpened: false as const,
+        intakeId,
+        learnerId,
+        streamEvents: (signal?: AbortSignal) => deps.ai.streamIntakeReply({
+          phase: "opener",
+          topic: existing.topic,
+          brief: latestBrief,
+          messages: [],
+          onUpdateBrief,
+          signal,
+        }),
+        releaseChatQuota,
+        finalizeOpenerMessage: async (
+          assistantContent: string,
+        ): Promise<{ message: IntakeMessageView | null; intake: IntakeView } | null> => {
+          const trimmed = assistantContent.trim();
+          if (trimmed.length === 0) {
+            await releaseChatQuota();
+            return null;
+          }
+
+          const inserted = await deps.intakeRepository.appendOpenerMessageIfEmpty(intakeId, trimmed);
+          if (!inserted) {
+            await releaseChatQuota();
+          }
+          const refreshed = await requireOwnedIntake(learnerId, intakeId);
+          const serialized = serializeIntake(refreshed);
+          return {
+            message: inserted ? serializeMessage(inserted) : (serialized.messages[0] ?? null),
+            intake: serialized,
+          };
+        },
+      };
+    },
+
     async prepareMessageStream(learnerId: string, intakeId: string, rawContent: string) {
       const content = rawContent.trim();
       const existing = await requireActiveAndIdleIntake(learnerId, intakeId);
@@ -1012,6 +884,19 @@ export function createIntakeService(deps: IntakeServiceDeps) {
       const shouldAutoGenerateDraft = !shouldRefineDraft && userTurnCount >= AUTO_GENERATE_USER_TURN_THRESHOLD;
       const shouldGenerateDraft = shouldRefineDraft || shouldAutoGenerateDraft;
       let draftReservationConsumed = false;
+      let latestBrief = existing.brief ?? createSeededIntakeBrief();
+
+      const onUpdateBrief = async (patch: IntakeBriefPatch): Promise<IntakeBrief> => {
+        latestBrief = mergeIntakeBrief(latestBrief, patch);
+        const updated = await deps.intakeRepository.updateBrief(learnerId, intakeId, latestBrief);
+        if (!updated) {
+          await requireActiveIntake(learnerId, intakeId);
+        }
+        if (updated?.brief) {
+          latestBrief = updated.brief;
+        }
+        return latestBrief;
+      };
 
       return {
         intakeId,
@@ -1022,10 +907,13 @@ export function createIntakeService(deps: IntakeServiceDeps) {
         shouldRefineDraft,
         shouldAutoGenerateDraft,
         shouldGenerateDraft,
-        streamChunks: (signal?: AbortSignal) => deps.ai.streamIntakeReply({
+        streamEvents: (signal?: AbortSignal) => deps.ai.streamIntakeReply({
+          phase: shouldRefineDraft ? "review" : "scoping",
           topic: resolvedTopic,
+          brief: latestBrief,
           messages: conversation,
           existingDraft: existing.draftPath,
+          onUpdateBrief,
           signal,
         }),
         releaseChatQuota: async () => {

@@ -5,6 +5,7 @@
  * OpenAPI spec version: 1.0.0
  */
 import type { DraftPath } from './draftPath.ts';
+import type { IntakeBrief } from './intakeBrief.ts';
 import type { IntakeGenerationStatus } from './intakeGenerationStatus.ts';
 import type { IntakeMessageView } from './intakeMessageView.ts';
 import type { IntakeStatus } from './intakeStatus.ts';
@@ -13,6 +14,7 @@ export interface IntakeView {
   id: string;
   topic: string;
   status: IntakeStatus;
+  brief: IntakeBrief | null;
   draftPath: DraftPath | null;
   generationStatus: IntakeGenerationStatus;
   generationAttempts: number;
