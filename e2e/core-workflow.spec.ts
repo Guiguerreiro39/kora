@@ -118,7 +118,7 @@ test("the Learner completes guided 3-stage Intake, async Draft Path background g
     page.getByRole("heading", { level: 1, name: "Start your first Path" }),
   ).toBeVisible();
 
-  // 2. Guided 3-stage New Path Intake (URL topic prefill, context chips, collapsible Draft Path, Start Path)
+  // 2. Guided 3-stage New Path Intake (URL topic prefill, context chips, Turn 1 auto-opener, live Intake Brief, no turn-4 auto-trigger, explicit convergence, Stage 3 Q&A & revision, Start Path)
   await page
     .getByRole("link", { name: "SQL & Database Internals" })
     .click();
@@ -136,7 +136,7 @@ test("the Learner completes guided 3-stage Intake, async Draft Path background g
   await expect(topicInput).toHaveValue("SQL & Database Internals");
   await topicInput.fill(topic);
 
-  // Select Stage 1 optional context chips (sent on Intake creation so Kora tailors its first message)
+  // Select Stage 1 optional context chips (sent on Intake creation so Kora tailors its Turn 1 opener)
   const intermediateChip = page.getByRole("button", {
     name: "Intermediate",
     exact: true,
@@ -153,7 +153,38 @@ test("the Learner completes guided 3-stage Intake, async Draft Path background g
   await expect(paceChip).toHaveAttribute("aria-pressed", "true");
   await expect(focusChip).toHaveAttribute("aria-pressed", "true");
 
+  const createIntakePromise = page.waitForResponse(
+    (res) =>
+      res.url().endsWith("/api/v1/intakes") &&
+      res.request().method() === "POST",
+  );
+  const openerResponsePromise = page.waitForResponse(
+    (res) =>
+      res.url().includes("/api/v1/intakes/") &&
+      res.url().endsWith("/opener") &&
+      res.request().method() === "POST",
+  );
+
   await page.getByRole("button", { name: "Start Intake" }).click();
+
+  const createIntakeResponse = await createIntakePromise;
+  expect(createIntakeResponse.status()).toBe(201);
+  const createdIntake = (await createIntakeResponse.json()) as {
+    id: string;
+    messages: unknown[];
+    brief: {
+      experience: string | null;
+      pace: string | null;
+      focus: string | null;
+    } | null;
+  };
+  expect(createdIntake.messages).toHaveLength(0);
+  expect(createdIntake.brief?.experience).toBe("Intermediate");
+  expect(createdIntake.brief?.pace).toBe("5–8h");
+  expect(createdIntake.brief?.focus).toBe("Balanced");
+
+  const openerResponse = await openerResponsePromise;
+  expect(openerResponse.status()).toBe(200);
 
   await expect(
     page.getByRole("heading", { level: 1, name: `Intake: ${topic}` }),
@@ -162,7 +193,7 @@ test("the Learner completes guided 3-stage Intake, async Draft Path background g
     stepper.locator('li[aria-current="step"]'),
   ).toContainText("Clarify");
 
-  // Stage 1 Intake Brief values shown in right rail + Kora's tailored Turn 1 opening message
+  // Stage 1 Intake Brief values shown in right rail + Kora's auto-streamed Turn 1 opener
   const intakeBrief = page.getByRole("region", {
     name: "Intake Brief",
   });
@@ -175,7 +206,9 @@ test("the Learner completes guided 3-stage Intake, async Draft Path background g
     ),
   ).toBeVisible();
   await expect(
-    page.getByText(/What is your current background with it, and what concrete outcome do you want to reach\?/i),
+    page.getByText(
+      /What is your current background with it, and what concrete outcome do you want to reach\?/i,
+    ),
   ).toBeVisible();
 
   // Desktop Stage 2 Clarify uses Today-style two-column layout (main chat column + sticky right rail)
@@ -193,6 +226,85 @@ test("the Learner completes guided 3-stage Intake, async Draft Path background g
     expect(railBox!.x).toBeGreaterThanOrEqual(chatBox!.x + chatBox!.width);
   }
 
+  // Stage 2 clarifying turns: verify live Intake Brief updates via SSE and NO turn-4 silent auto-trigger
+  const stage2GenerateRequests: string[] = [];
+  const trackStage2Generate = (req: import("@playwright/test").Request) => {
+    if (
+      req.method() === "POST" &&
+      /\/api\/v1\/intakes\/[^/]+\/generate$/.test(req.url())
+    ) {
+      stage2GenerateRequests.push(req.url());
+    }
+  };
+  page.on("request", trackStage2Generate);
+
+  const composerInput = page.getByRole("textbox", { name: "Your reply" });
+  const composerSend = page.getByRole("button", { name: "Send" });
+  const sendStage2Turn = async (text: string) => {
+    const msgResponsePromise = page.waitForResponse(
+      (res) =>
+        res.url().includes(`/api/v1/intakes/${createdIntake.id}/messages`) &&
+        res.request().method() === "POST",
+    );
+    await composerInput.fill(text);
+    await composerSend.click();
+    const msgResponse = await msgResponsePromise;
+    expect(msgResponse.status()).toBe(200);
+    await expect(composerInput).toBeEnabled();
+    return msgResponse;
+  };
+
+  // Turn 1: Baseline -> live update in Intake Brief
+  const baselineText =
+    "I have 3 years of backend Go experience and never used consensus protocols.";
+  await sendStage2Turn(baselineText);
+  await expect(intakeBrief).toContainText(baselineText);
+  await expect(
+    page.getByText(/Which specific subtopics or skills in Distributed Consensus/i),
+  ).toBeVisible();
+
+  // Turn 2: Goal + In scope + Out of scope -> brief.readyToGenerate flips to true, promoting Generate Draft Path CTA
+  const goalAndScopeText =
+    "I want to understand Raft leader election and log replication, and avoid Paxos proofs.";
+  await sendStage2Turn(goalAndScopeText);
+  await expect(intakeBrief).toContainText(goalAndScopeText);
+  await expect(intakeBrief).toContainText("Raft leader election");
+  await expect(intakeBrief).toContainText("log replication");
+  await expect(intakeBrief).toContainText("Paxos proofs");
+  await expect(intakeBrief).toContainText("Ready");
+
+  const readyCta = page.locator('[data-slot="intake-ready-cta"]');
+  await expect(readyCta).toBeVisible();
+  await expect(readyCta).toContainText("Scope ready");
+  const intakeActions = page.getByRole("region", { name: "Intake actions" });
+  const rightRailGenerateButton = intakeActions.getByRole("button", {
+    name: "Generate Draft Path",
+  });
+  await expect(rightRailGenerateButton).toHaveClass(/bg-accent/);
+
+  // Turn 3: Preferred formats -> live update in Intake Brief
+  await sendStage2Turn("I prefer official docs and interactive labs.");
+  await expect(intakeBrief).toContainText("docs");
+  await expect(intakeBrief).toContainText("labs");
+
+  // Turn 4: Constraints -> still NO silent auto-trigger on turn 4; generationStatus stays "idle"
+  const turn4Response = await sendStage2Turn(
+    "Use free resources only and evenings only.",
+  );
+  await expect(intakeBrief).toContainText("free resources only");
+  await expect(intakeBrief).toContainText("evenings only");
+  const turn4SseBody = await turn4Response.text();
+  expect(turn4SseBody).toContain('"generationStatus":"idle"');
+  expect(turn4SseBody).toContain('"draftPath":null');
+  expect(stage2GenerateRequests).toEqual([]);
+  await expect(
+    page.locator('[data-slot="draft-path-generating"]'),
+  ).toHaveCount(0);
+  await expect(
+    page.locator('[data-slot="clarify-rail"] dl > div > dd').first(),
+  ).toHaveText("9");
+  page.off("request", trackStage2Generate);
+
   // Hold GET /api/v1/intakes* in "generating" briefly so offline AI_MODE=fake deterministically exercises
   // the generating view, sidebar Draft Paths transition, and off-screen HUD "Review" notification.
   let holdGenerating = true;
@@ -206,12 +318,14 @@ test("the Learner completes guided 3-stage Intake, async Draft Path background g
     const res = await route.fetch();
     const json = (await res.json()) as Record<string, unknown>;
     if (Array.isArray(json.intakes)) {
-      json.intakes = (json.intakes as Array<Record<string, unknown>>).map((item) => ({
-        ...item,
-        generationStatus: "generating",
-        hasDraftPath: false,
-        draftPathTitle: null,
-      }));
+      json.intakes = (json.intakes as Array<Record<string, unknown>>).map(
+        (item) => ({
+          ...item,
+          generationStatus: "generating",
+          hasDraftPath: false,
+          draftPathTitle: null,
+        }),
+      );
     } else if ("generationStatus" in json) {
       json.generationStatus = "generating";
       json.draftPath = null;
@@ -219,17 +333,20 @@ test("the Learner completes guided 3-stage Intake, async Draft Path background g
     await route.fulfill({ response: res, json });
   });
 
-  // Generate Draft Path from Clarify Intake actions bar -> returns 202 Accepted
-  const intakeActions = page.getByRole("region", { name: "Intake actions" });
+  // Explicit convergence: click promoted inline CTA (desktop) or promoted right-rail button (mobile) -> 202 Accepted
   const generateResponsePromise = page.waitForResponse(
     (res) =>
       res.url().includes("/api/v1/intakes/") &&
       res.url().endsWith("/generate") &&
       res.request().method() === "POST",
   );
-  await intakeActions
-    .getByRole("button", { name: "Generate Draft Path" })
-    .click();
+  if (!isMobile) {
+    await readyCta
+      .getByRole("button", { name: "Generate Draft Path" })
+      .click();
+  } else {
+    await rightRailGenerateButton.click();
+  }
   const generateResponse = await generateResponsePromise;
   expect(generateResponse.status()).toBe(202);
   const generateBody = (await generateResponse.json()) as {
@@ -333,6 +450,109 @@ test("the Learner completes guided 3-stage Intake, async Draft Path background g
 
   await ch2Toggle.click();
   await expect(ch2Toggle).toHaveAttribute("aria-expanded", "true");
+
+  // Stage 3 Q&A (no regeneration) & explicit Revision
+  await intakeActions
+    .getByRole("button", { name: "Refine with chat" })
+    .click();
+  const refineDialog = page.getByRole("dialog", { name: "Refine Draft Path" });
+  await expect(refineDialog).toBeVisible();
+
+  const stage3QaGenerateRequests: string[] = [];
+  const trackStage3QaGenerate = (req: import("@playwright/test").Request) => {
+    if (
+      req.method() === "POST" &&
+      /\/api\/v1\/intakes\/[^/]+\/generate$/.test(req.url())
+    ) {
+      stage3QaGenerateRequests.push(req.url());
+    }
+  };
+  page.on("request", trackStage3QaGenerate);
+
+  const refineInput = refineDialog.getByRole("textbox", { name: "Your reply" });
+  const refineSend = refineDialog.getByRole("button", { name: "Send" });
+  const stage3Question = "Why is Chapter 1 first, and is Step 1 a quiz?";
+  const qaResponsePromise = page.waitForResponse(
+    (res) =>
+      res.url().includes(`/api/v1/intakes/${createdIntake.id}/messages`) &&
+      res.request().method() === "POST",
+  );
+  await refineInput.fill(stage3Question);
+  await refineSend.click();
+  const qaResponse = await qaResponsePromise;
+  expect(qaResponse.status()).toBe(200);
+  await expect(refineInput).toBeEnabled();
+  const qaSseBody = await qaResponse.text();
+  expect(qaSseBody).toContain('"generationStatus":"idle"');
+  expect(stage3QaGenerateRequests).toEqual([]);
+  page.off("request", trackStage3QaGenerate);
+
+  await expect(
+    refineDialog.getByText(
+      new RegExp(
+        `Step "Foundations of ${topic}" in Chapter 1 \\(Core Mental Models\\) uses completionMode quiz`,
+      ),
+    ),
+  ).toBeVisible();
+  await expect(
+    page.locator('[data-slot="draft-path-refining-banner"]'),
+  ).toHaveCount(0);
+  await expect(intakeActions).toContainText("2 Chapters, 4 Steps");
+
+  // Stage 3 revision: chat request on desktop (request_draft_revision), quick-revision chip on mobile (POST /generate 202)
+  if (!isMobile) {
+    const revChatPromise = page.waitForResponse(
+      (res) =>
+        res.url().includes(`/api/v1/intakes/${createdIntake.id}/messages`) &&
+        res.request().method() === "POST",
+    );
+    await refineInput.fill("Add a hands-on project");
+    await refineSend.click();
+    const revChatRes = await revChatPromise;
+    expect(revChatRes.status()).toBe(200);
+    await expect(
+      refineDialog.getByText(
+        new RegExp(
+          `Understood—I am updating your ${topic} Draft Path based on your request now.`,
+        ),
+      ),
+    ).toBeVisible();
+  } else {
+    const quickRevPromise = page.waitForResponse(
+      (res) =>
+        res.url().includes(`/api/v1/intakes/${createdIntake.id}/generate`) &&
+        res.request().method() === "POST",
+    );
+    await refineDialog
+      .getByRole("button", { name: "Make it more hands-on" })
+      .click();
+    const quickRevRes = await quickRevPromise;
+    expect(quickRevRes.status()).toBe(202);
+    const quickRevBody = (await quickRevRes.json()) as {
+      generationStatus: string;
+    };
+    expect(quickRevBody.generationStatus).toBe("generating");
+    await expect(
+      refineDialog.locator('[data-slot="draft-path-refining-banner"]'),
+    ).toBeVisible();
+  }
+
+  await refineDialog
+    .getByRole("button", { name: "Close refinement chat" })
+    .click();
+  await expect(refineDialog).toBeHidden();
+
+  await expect(intakeActions).toContainText("2 Chapters, 5 Steps", {
+    timeout: 10_000,
+  });
+  if ((await ch2Toggle.getAttribute("aria-expanded")) !== "true") {
+    await ch2Toggle.click();
+  }
+  await expect(
+    draftPreview.getByRole("button", {
+      name: /Hands-on project: Applied Practice/,
+    }),
+  ).toBeVisible();
 
   await intakeActions.getByRole("button", { name: "Start Path" }).click();
 
@@ -654,7 +874,7 @@ test("the Learner completes guided 3-stage Intake, async Draft Path background g
   ).toBeVisible();
 
   const pathProgress = page.getByRole("progressbar", { name: "Path progress" });
-  await expect(pathProgress).toHaveAttribute("aria-valuetext", "1/4 Steps");
+  await expect(pathProgress).toHaveAttribute("aria-valuetext", "1/5 Steps");
   await expect(
     page.getByRole("img", { name: `“${step1Title}” completed via Quiz` }),
   ).toBeVisible();
@@ -664,17 +884,17 @@ test("the Learner completes guided 3-stage Intake, async Draft Path background g
   ).toBeVisible();
 
   // Expand collapsed Chapter 2 and verify ?open= persists across reload
-  const showCh2Steps = page.getByRole("button", { name: "Show 2 Steps" });
+  const showCh2Steps = page.getByRole("button", { name: "Show 3 Steps" });
   await expect(showCh2Steps).toHaveAttribute("aria-expanded", "false");
   await showCh2Steps.click();
   await expect(page).toHaveURL(/[?&]open=/);
   await expect(
-    page.getByRole("button", { name: "Hide 2 Steps" }),
+    page.getByRole("button", { name: "Hide 3 Steps" }),
   ).toHaveAttribute("aria-expanded", "true");
 
   await page.reload();
   await expect(
-    page.getByRole("button", { name: "Hide 2 Steps" }),
+    page.getByRole("button", { name: "Hide 3 Steps" }),
   ).toHaveAttribute("aria-expanded", "true");
 
   // Confirm Today view reflects persisted XP (50 XP) and active weekly Streak
@@ -728,7 +948,7 @@ test("the Learner completes guided 3-stage Intake, async Draft Path background g
     page.getByRole("button", { name: "Regenerate" }),
   ).toBeVisible();
 
-  // 8. Navigate to Original Intake (/paths/$pathId/intake) and verify two-column layout on desktop
+  // 8. Navigate to Original Intake (/paths/$pathId/intake) and verify persisted Intake Brief & transcript
   await pathTabs.getByRole("link", { name: "Original Intake" }).click();
   await expect(
     page.getByRole("heading", { level: 1, name: "Original Intake" }),
@@ -739,13 +959,29 @@ test("the Learner completes guided 3-stage Intake, async Draft Path background g
   });
   await expect(intakeSummary).toContainText(topic);
   await expect(intakeSummary).toContainText("Started");
-  await expect(intakeSummary).toContainText("Intermediate");
+  const persistedBrief = intakeSummary.getByRole("region", {
+    name: "Intake Brief",
+  });
+  await expect(persistedBrief).toContainText("Intermediate");
+  await expect(persistedBrief).toContainText("5–8h");
+  await expect(persistedBrief).toContainText("Balanced");
+  await expect(persistedBrief).toContainText(goalAndScopeText);
+  await expect(persistedBrief).toContainText(baselineText);
+  await expect(persistedBrief).toContainText("Raft leader election");
+  await expect(persistedBrief).toContainText("Paxos proofs");
+  await expect(persistedBrief).toContainText("free resources only");
+  await expect(persistedBrief).toContainText("docs");
+
+  const intakeTranscript = page.locator(
+    '[data-slot="original-intake-transcript"]',
+  );
+  await expect(intakeTranscript).toContainText(
+    /tailored for Intermediate experience, 5–8h per week, and a Balanced focus/i,
+  );
+  await expect(intakeTranscript).toContainText(stage3Question);
 
   if (!isMobile) {
     const intakeLayout = page.locator('[data-slot="original-intake-layout"]');
-    const intakeTranscript = page.locator(
-      '[data-slot="original-intake-transcript"]',
-    );
     await expect(intakeLayout).toBeVisible();
     await expect(intakeTranscript).toBeVisible();
     const transcriptBox = await intakeTranscript.boundingBox();
@@ -805,10 +1041,13 @@ test("Quick Switcher, Settings Timezone combobox, Appearance zero-FOUC dark relo
     page.getByRole("heading", { level: 1, name: `Intake: ${pathTopic}` }),
   ).toBeVisible();
 
+  // Exercise explicit chat confirmation ("Looks good, go ahead") to trigger Draft Path generation
+  const replyBox = page.getByRole("textbox", { name: "Your reply" });
+  await expect(replyBox).toBeEnabled({ timeout: 10_000 });
+  await replyBox.fill("Looks good, go ahead");
+  await page.getByRole("button", { name: "Send" }).click();
+
   const intakeActions = page.getByRole("region", { name: "Intake actions" });
-  await intakeActions
-    .getByRole("button", { name: "Generate Draft Path" })
-    .click();
   const startPathButton = intakeActions.getByRole("button", {
     name: "Start Path",
   });
