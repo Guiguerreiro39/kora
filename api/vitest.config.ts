@@ -15,7 +15,7 @@ export default defineConfig({
       provider: "v8",
       reporter: ["text", "lcov"],
       include: ["src/**/*.ts"],
-      exclude: ["src/**/*.test.ts", "src/infra/db/migrations/**"],
+      exclude: ["src/**/*.test.ts", "src/eval/**/*.eval.ts", "src/infra/db/migrations/**"],
     },
     projects: [
       {
@@ -23,7 +23,18 @@ export default defineConfig({
         test: {
           name: "unit",
           include: ["src/**/*.test.ts"],
+          exclude: ["**/node_modules/**", "**/dist/**", "src/eval/**/*.eval.ts"],
           environment: "node",
+        },
+      },
+      {
+        extends: true,
+        test: {
+          name: "eval",
+          include: ["src/eval/**/*.eval.ts"],
+          environment: "node",
+          testTimeout: 180_000,
+          fileParallelism: false,
         },
       },
     ],
