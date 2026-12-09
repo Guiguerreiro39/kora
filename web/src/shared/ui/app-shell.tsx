@@ -278,7 +278,7 @@ export function AppShell({ children, draftPaths = [], className }: AppShellProps
         Skip to main content
       </a>
 
-      <aside className="bg-paper border-rule md:bg-paper-2 sticky top-0 z-10 flex h-[52px] items-center justify-between gap-2 border-b px-4 md:h-dvh md:w-[var(--sidebar)] md:shrink-0 md:flex-col md:items-stretch md:justify-start md:gap-5 md:self-start md:border-r md:border-b-0 md:px-3 md:py-5">
+      <aside className="bg-paper border-rule md:bg-paper-2 sticky top-0 z-10 flex h-[52px] shrink-0 items-center justify-between gap-2 border-b px-4 md:h-dvh md:w-[var(--sidebar)] md:flex-col md:items-stretch md:justify-start md:gap-5 md:self-start md:border-r md:border-b-0 md:px-3 md:py-5">
         <div className="flex min-w-0 items-center gap-2 md:block">
           <Wordmark />
           {activePaths.length > 0 || draftPaths.length > 0 ? (
@@ -694,10 +694,14 @@ export function AppShell({ children, draftPaths = [], className }: AppShellProps
       <div
         ref={contentRef}
         className="min-w-0 flex-1 pb-[calc(var(--tabbar)+var(--s-10)+env(safe-area-inset-bottom))] md:pb-12"
+        data-slot="app-shell-main"
         id="main-content"
         tabIndex={-1}
       >
-        <div className="mx-auto max-w-[calc(var(--column)+var(--ledger)+48px+64px)] px-4 pt-5 md:px-8 md:pt-10">
+        <div
+          className="mx-auto max-w-[calc(var(--column)+var(--ledger)+48px+64px)] px-4 pt-5 md:px-8 md:pt-10"
+          data-slot="app-shell-inner"
+        >
           {children}
         </div>
       </div>

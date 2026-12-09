@@ -4209,13 +4209,29 @@ describe("Async Draft Path polling and failure recovery on /new", () => {
       });
     });
 
-    const { user } = await renderAppRoutes({
+    const { container, user } = await renderAppRoutes({
       initialEntries: [`/new?intakeId=${intakeId}`],
       user: learner,
     });
 
     const tree = await screen.findByRole("region", { name: "Draft Path skill tree" });
     const inspector = screen.getByRole("complementary", { name: "Draft Chapter inspector" });
+
+    // Stage 3 Draft Path stays document-scroll while matching wide inspector overflow containment
+    expect(container.querySelector("[data-viewport-lock]")).toBeNull();
+    expect(inspector).toHaveClass(
+      "w-full",
+      "wide:sticky",
+      "wide:top-8",
+      "wide:max-h-[calc(100dvh-5rem)]",
+      "wide:overflow-x-hidden",
+      "wide:overflow-y-auto",
+      "wide:overscroll-contain",
+    );
+    expect(inspector).not.toHaveClass("max-w-[var(--column)]");
+    const stepList = inspector.querySelector("ol");
+    expect(stepList).toHaveClass("min-w-0");
+    expect(stepList?.querySelector("li")).toHaveClass("min-w-0");
 
     // Select Frontend XSS Defense -> click "Refine this Chapter" -> sheet opens with prefilled & focused composer
     const xssNode = within(tree).getByRole("button", { name: /Frontend XSS Defense/i });

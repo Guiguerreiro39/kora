@@ -64,7 +64,7 @@ function PathPlanRoute() {
   );
 
   return (
-    <main className="min-w-0 flex-1">
+    <main className="min-w-0 flex-1" data-slot="path-plan-main">
       <RoadmapPage
         onToggleChapter={handleToggleChapter}
         openChapterIds={openChapterIds}

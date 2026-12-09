@@ -18,7 +18,7 @@ function PathLayoutRoute() {
   );
 
   return (
-    <div className="min-w-0">
+    <div className="min-w-0" data-slot="path-layout">
       {isStepRoute ? null : <PathTabs pathId={pathId} />}
       <Outlet />
     </div>

@@ -287,7 +287,7 @@ function DraftChapterInspector({
   return (
     <div className="flex min-w-0 flex-col gap-3">
       {hideHeader ? (
-        <div className="space-y-1">
+        <div className="min-w-0 space-y-1">
           {node.changeNote ? (
             <p className="text-accent text-xs font-medium text-pretty">{node.changeNote}</p>
           ) : null}
@@ -297,8 +297,8 @@ function DraftChapterInspector({
           <p className="text-pencil font-mono text-xs font-medium tabular-nums">{countXpSummary}</p>
         </div>
       ) : (
-        <div className="flex flex-col gap-1.5">
-          <div className="flex items-start justify-between gap-2">
+        <div className="flex min-w-0 flex-col gap-1.5">
+          <div className="flex min-w-0 items-start justify-between gap-2">
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
                 <DraftNodeStatusIcon isRoot={node.prerequisiteKeys.length === 0} />
@@ -330,7 +330,7 @@ function DraftChapterInspector({
 
       <DraftPrerequisiteStrip byKey={byKey} node={node} onSelectChapterKey={onSelectChapterKey} />
 
-      <ol className="border-rule divide-y divide-[var(--rule)] border-t">
+      <ol className="border-rule min-w-0 divide-y divide-[var(--rule)] border-t">
         {chapter.steps.map((step, stepIdx) => {
           const stepId = `${chapter.key}:${stepIdx}`;
           const isStepOpen = openSteps.has(stepId);
@@ -338,11 +338,14 @@ function DraftChapterInspector({
           const resourceCount = step.resources?.length ?? 0;
 
           return (
-            <li key={`${chapter.key}-${step.title}-${step.completionMode}-${step.xp}`}>
+            <li
+              key={`${chapter.key}-${step.title}-${step.completionMode}-${step.xp}`}
+              className="min-w-0"
+            >
               <button
                 aria-controls={panelId}
                 aria-expanded={isStepOpen}
-                className="hover:bg-paper-2 grid min-h-[var(--hit)] w-full cursor-pointer grid-cols-[18px_28px_1fr_auto] items-baseline gap-2 rounded-md px-1 py-2.5 text-left transition-colors duration-[var(--t-press)] ease-out motion-reduce:transition-none"
+                className="hover:bg-paper-2 grid min-h-[var(--hit)] w-full min-w-0 cursor-pointer grid-cols-[18px_28px_1fr_auto] items-baseline gap-2 rounded-md px-1 py-2.5 text-left transition-colors duration-[var(--t-press)] ease-out motion-reduce:transition-none"
                 onClick={() => {
                   toggleStep(stepIdx);
                 }}
@@ -369,7 +372,7 @@ function DraftChapterInspector({
               </button>
 
               <DisclosurePanel id={panelId} open={isStepOpen}>
-                <div className="border-rule ml-[54px] space-y-2.5 border-l pt-1 pb-3 pl-3">
+                <div className="border-rule ml-[54px] min-w-0 space-y-2.5 border-l pt-1 pb-3 pl-3">
                   {step.studyBriefMarkdown ? (
                     <MarkdownContent
                       className="text-graphite text-sm"
@@ -377,14 +380,14 @@ function DraftChapterInspector({
                     />
                   ) : null}
                   {resourceCount > 0 ? (
-                    <ul className="space-y-1">
+                    <ul className="min-w-0 space-y-1">
                       {step.resources.map((res) => {
                         const safeHref = isSafeExternalUrl(res.url) ? res.url.trim() : null;
                         return (
-                          <li key={`${res.url}-${res.title}`} className="text-xs">
+                          <li key={`${res.url}-${res.title}`} className="min-w-0 text-xs">
                             {safeHref ? (
                               <a
-                                className="text-ink decoration-rule-strong hover:decoration-ink inline-flex flex-wrap items-baseline gap-1.5 underline underline-offset-[3px]"
+                                className="text-ink decoration-rule-strong hover:decoration-ink inline-flex max-w-full flex-wrap items-baseline gap-1.5 break-words underline underline-offset-[3px]"
                                 href={safeHref}
                                 rel="noreferrer noopener"
                                 target="_blank"
@@ -735,7 +738,7 @@ export function DraftSkillTreePreview({
 
         <aside
           aria-label="Draft Chapter inspector"
-          className="border-ink wide:border-rule wide:sticky wide:top-8 wide:max-h-[calc(100dvh-5rem)] wide:w-[340px] wide:max-w-none wide:shrink-0 wide:self-start wide:overflow-y-auto wide:border-t-0 wide:border-l wide:pt-0 wide:pl-6 max-w-[var(--column)] border-t pt-6"
+          className="border-ink wide:border-rule wide:sticky wide:top-8 wide:max-h-[calc(100dvh-5rem)] wide:w-[340px] wide:shrink-0 wide:self-start wide:overflow-x-hidden wide:overflow-y-auto wide:overscroll-contain wide:border-t-0 wide:border-l wide:pt-0 wide:pl-6 w-full border-t pt-6"
         >
           <DraftChapterInspector
             byKey={byKey}
