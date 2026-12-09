@@ -21,8 +21,8 @@ describe("Settings AI Quotas section", () => {
             operation: "intake_chat",
             label: "Intake chat turns",
             used: 6,
-            limit: 40,
-            remaining: 34,
+            limit: 60,
+            remaining: 54,
             resetAt: "2026-12-04T19:00:00.000Z",
           },
           {
@@ -66,7 +66,7 @@ describe("Settings AI Quotas section", () => {
 
     expect(await screen.findByRole("heading", { name: /ai usage/i })).toBeInTheDocument();
     expect(await screen.findByText("Intake chat turns")).toBeInTheDocument();
-    expect(screen.getByText("6/40")).toBeInTheDocument();
+    expect(screen.getByText("6/60")).toBeInTheDocument();
     expect(screen.getByText("Draft Path generations")).toBeInTheDocument();
     expect(screen.getByText("2/10")).toBeInTheDocument();
     expect(screen.getByText("Quiz generations")).toBeInTheDocument();
@@ -88,8 +88,8 @@ describe("Settings AI Quotas section", () => {
             operation: "intake_chat",
             label: "Intake chat turns",
             used: 3,
-            limit: 40,
-            remaining: 37,
+            limit: 60,
+            remaining: 57,
             resetAt: null,
           },
         ],

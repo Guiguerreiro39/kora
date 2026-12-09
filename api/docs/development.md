@@ -78,7 +78,7 @@ Key testing utilities and patterns ([ADR-0011](./adr/0011-testing-strategy-and-c
 
 ## Environment variable reference
 
-All 28 environment variables validated by `EnvSchema` in [src/env.ts](../src/env.ts):
+All 29 environment variables validated by `EnvSchema` in [src/env.ts](../src/env.ts):
 
 ### Core and HTTP
 
@@ -116,19 +116,20 @@ All 28 environment variables validated by `EnvSchema` in [src/env.ts](../src/env
 
 ### AI, URL verification, and quotas
 
-| Variable                         | Type / values    | Default                                | Notes                                                             |
-| -------------------------------- | ---------------- | -------------------------------------- | ----------------------------------------------------------------- |
-| `AI_PROVIDER`                    | `google`         | `google`                               | Generative AI provider                                            |
-| `AI_MODEL`                       | Non-empty string | `gemini-2.5-flash`                     | Model identifier used for Intake, Draft Path, Quiz, and Summaries |
-| `AI_MODE`                        | `live \| fake`   | `fake` (`test`), `live` (`dev`/`prod`) | `fake` is rejected when `NODE_ENV=production`                     |
-| `GOOGLE_GENERATIVE_AI_API_KEY`   | Non-empty string | Unset                                  | Server-side Gemini API key (required for live AI routes)          |
-| `URL_REACHABILITY_TIMEOUT_MS`    | Positive integer | `4000`                                 | Per-URL reachability check timeout during Path drafting           |
-| `URL_REACHABILITY_CONCURRENCY`   | Integer `1..20`  | `6`                                    | Max concurrent URL reachability checks                            |
-| `AI_QUOTA_WINDOW_MINUTES`        | Positive integer | `1440`                                 | Rolling window size for per-Learner AI quotas                     |
-| `AI_QUOTA_INTAKE_CHAT_LIMIT`     | Positive integer | `40`                                   | Max Intake chat messages per window                               |
-| `AI_QUOTA_DRAFT_PATH_LIMIT`      | Positive integer | `10`                                   | Max Draft Path generations per window                             |
-| `AI_QUOTA_QUIZ_GENERATE_LIMIT`   | Positive integer | `30`                                   | Max Quiz generations per window                                   |
-| `AI_QUOTA_CHAPTER_SUMMARY_LIMIT` | Positive integer | `20`                                   | Max Chapter Summary generations per window                        |
+| Variable                         | Type / values    | Default                                | Notes                                                            |
+| -------------------------------- | ---------------- | -------------------------------------- | ---------------------------------------------------------------- |
+| `AI_PROVIDER`                    | `google`         | `google`                               | Generative AI provider                                           |
+| `AI_MODEL_FAST`                  | Non-empty string | `gemini-3.5-flash-lite`                | Fast model identifier used for Intake chat and Chapter Summaries |
+| `AI_MODEL_STRONG`                | Non-empty string | `gemini-4-hydrogen`                    | Strong model identifier used for Draft Path and Quiz generation  |
+| `AI_MODE`                        | `live \| fake`   | `fake` (`test`), `live` (`dev`/`prod`) | `fake` is rejected when `NODE_ENV=production`                    |
+| `GOOGLE_GENERATIVE_AI_API_KEY`   | Non-empty string | Unset                                  | Server-side Gemini API key (required for live AI routes)         |
+| `URL_REACHABILITY_TIMEOUT_MS`    | Positive integer | `4000`                                 | Per-URL reachability check timeout during Path drafting          |
+| `URL_REACHABILITY_CONCURRENCY`   | Integer `1..20`  | `6`                                    | Max concurrent URL reachability checks                           |
+| `AI_QUOTA_WINDOW_MINUTES`        | Positive integer | `1440`                                 | Rolling window size for per-Learner AI quotas                    |
+| `AI_QUOTA_INTAKE_CHAT_LIMIT`     | Positive integer | `60`                                   | Max Intake chat messages per window                              |
+| `AI_QUOTA_DRAFT_PATH_LIMIT`      | Positive integer | `10`                                   | Max Draft Path generations per window                            |
+| `AI_QUOTA_QUIZ_GENERATE_LIMIT`   | Positive integer | `30`                                   | Max Quiz generations per window                                  |
+| `AI_QUOTA_CHAPTER_SUMMARY_LIMIT` | Positive integer | `20`                                   | Max Chapter Summary generations per window                       |
 
 ### Readiness and graceful shutdown
 

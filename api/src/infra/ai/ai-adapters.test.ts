@@ -73,7 +73,8 @@ describe("aI adapters", () => {
 
   it("geminiAiAdapter rejects calls cleanly with 503 when GOOGLE_GENERATIVE_AI_API_KEY is missing", async () => {
     const ai = createGeminiAiAdapter({
-      model: "gemini-2.5-flash",
+      fastModel: "gemini-3.5-flash-lite",
+      strongModel: "gemini-4-hydrogen",
       apiKey: undefined,
     });
 
@@ -192,7 +193,11 @@ describe("aI adapters", () => {
           usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 50, totalTokenCount: 60 },
         }), { status: 200, headers: { "content-type": "application/json" } })) as typeof fetch;
 
-        const adapter = createGeminiAiAdapter({ apiKey: "fake-key", model: "gemini-2.5-flash" });
+        const adapter = createGeminiAiAdapter({
+          apiKey: "fake-key",
+          fastModel: "gemini-3.5-flash-lite",
+          strongModel: "gemini-4-hydrogen",
+        });
         const parsed = await adapter.generateDraftPath({
           topic: "SQL",
           messages: [{ role: "user", content: "Teach me SQL" }],
@@ -271,10 +276,12 @@ describe("aI adapters", () => {
       ],
     });
 
+    const capturedUrls: string[] = [];
     const capturedBodies: string[] = [];
     const origFetch = globalThis.fetch;
     try {
-      globalThis.fetch = (async (_input, init) => {
+      globalThis.fetch = (async (input, init) => {
+        capturedUrls.push(typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url);
         capturedBodies.push(typeof init?.body === "string" ? init.body : "");
         return new Response(JSON.stringify({
           candidates: [
@@ -290,15 +297,24 @@ describe("aI adapters", () => {
         }), { status: 200, headers: { "content-type": "application/json" } });
       }) as typeof fetch;
 
-      const adapter = createGeminiAiAdapter({ apiKey: "fake-key", model: "gemini-2.5-flash" });
+      const adapter = createGeminiAiAdapter({
+        apiKey: "fake-key",
+        fastModel: "gemini-3.5-flash-lite",
+        strongModel: "gemini-4-hydrogen",
+      });
       await adapter.generateDraftPath({
         topic: "HTTP Caching",
         messages: [{ role: "user", content: "I know basic HTTP." }],
         retryFeedback: "Step \"Configure Cache-Control\" had 0 valid Resources because https://developer.mozilla.org/ was rejected as a root-domain homepage.",
       });
 
+      expect(capturedUrls).toHaveLength(1);
+      expect(capturedUrls[0]).toContain("gemini-4-hydrogen");
       expect(capturedBodies).toHaveLength(1);
       const requestPayload = capturedBodies[0]!;
+      const parsedBody = JSON.parse(requestPayload) as Record<string, unknown>;
+      expect(parsedBody.systemInstruction).toBeDefined();
+      expect(parsedBody.generationConfig).not.toMatchObject({ temperature: expect.anything() });
       expect(requestPayload).toMatch(/narrowly scoped|concrete/i);
       expect(requestPayload).toMatch(/studyBriefMarkdown/i);
       expect(requestPayload).toMatch(/homepage|landing page/i);
@@ -323,5 +339,193 @@ describe("aI adapters", () => {
     });
     expect(receivedFeedbacks).toEqual(["Replace dead URL in Step 1"]);
     expect(DraftPathSchema.parse(draft).chapters.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it("geminiAiAdapter routes streaming calls to fastModel via result.stream and instructions", async () => {
+    const capturedUrls: string[] = [];
+    const capturedBodies: Array<Record<string, unknown>> = [];
+    const origFetch = globalThis.fetch;
+
+    const sseBody = (chunks: string[]) => {
+      const encoder = new TextEncoder();
+      return new ReadableStream({
+        start(controller) {
+          for (const chunk of chunks) {
+            const payload = JSON.stringify({
+              candidates: [{ content: { role: "model", parts: [{ text: chunk }] } }],
+            });
+            controller.enqueue(encoder.encode(`data: ${payload}\n\n`));
+          }
+          const finalPayload = JSON.stringify({
+            candidates: [{ content: { role: "model", parts: [{ text: "" }] }, finishReason: "STOP" }],
+            usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 10, totalTokenCount: 20 },
+          });
+          controller.enqueue(encoder.encode(`data: ${finalPayload}\n\n`));
+          controller.close();
+        },
+      });
+    };
+
+    try {
+      globalThis.fetch = (async (input, init) => {
+        capturedUrls.push(typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url);
+        capturedBodies.push(typeof init?.body === "string" ? JSON.parse(init.body) as Record<string, unknown> : {});
+        return new Response(sseBody(["Hello ", "Learner."]), {
+          status: 200,
+          headers: { "content-type": "text/event-stream" },
+        });
+      }) as typeof fetch;
+
+      const adapter = createGeminiAiAdapter({
+        apiKey: "fake-key",
+        fastModel: "gemini-3.5-flash-lite",
+        strongModel: "gemini-4-hydrogen",
+      });
+
+      const intakeChunks: string[] = [];
+      for await (const delta of adapter.streamIntakeReply({
+        topic: "PostgreSQL",
+        messages: [{ role: "user", content: "I know basic SQL." }],
+      })) {
+        intakeChunks.push(delta);
+      }
+
+      const summaryChunks: string[] = [];
+      for await (const delta of adapter.streamChapterSummary({
+        pathTitle: "PostgreSQL",
+        chapterTitle: "Indexing",
+        chapterDescription: "B-Tree basics",
+        steps: [{ title: "Create Index", studyBriefMarkdown: "Create a B-Tree index." }],
+      })) {
+        summaryChunks.push(delta);
+      }
+
+      expect(intakeChunks.join("")).toBe("Hello Learner.");
+      expect(summaryChunks.join("")).toBe("Hello Learner.");
+      expect(capturedUrls).toHaveLength(2);
+      expect(capturedUrls[0]).toContain("gemini-3.5-flash-lite");
+      expect(capturedUrls[1]).toContain("gemini-3.5-flash-lite");
+
+      for (const body of capturedBodies) {
+        expect(body.systemInstruction).toBeDefined();
+        const genConfig = (body.generationConfig ?? {}) as Record<string, unknown>;
+        expect(genConfig.temperature).toBeUndefined();
+        expect(genConfig.topP).toBeUndefined();
+        expect(genConfig.topK).toBeUndefined();
+      }
+    }
+    finally {
+      globalThis.fetch = origFetch;
+    }
+  });
+
+  it("geminiAiAdapter routes generateQuiz to strongModel with Output.object and validates semantic constraints", async () => {
+    const validQuizPayload = {
+      questions: [
+        {
+          prompt: "Q1?",
+          selectionMode: "single",
+          options: ["A", "B", "C", "D"],
+          correctIndices: [0],
+          explanation: "A is right.",
+        },
+        {
+          prompt: "Q2?",
+          selectionMode: "multi",
+          options: ["A", "B", "C", "D"],
+          correctIndices: [0, 2],
+          explanation: "A and C are right.",
+        },
+        {
+          prompt: "Q3?",
+          selectionMode: "single",
+          options: ["A", "B", "C", "D"],
+          correctIndices: [1],
+          explanation: "B is right.",
+        },
+        {
+          prompt: "Q4?",
+          selectionMode: "multi",
+          options: ["A", "B", "C", "D"],
+          correctIndices: [1, 3],
+          explanation: "B and D are right.",
+        },
+      ],
+    };
+
+    const invalidSemanticQuizPayload = {
+      questions: [
+        {
+          ...validQuizPayload.questions[0],
+          selectionMode: "single",
+          correctIndices: [0, 1], // Invalid: single-select with 2 indices
+        },
+        validQuizPayload.questions[1],
+        validQuizPayload.questions[2],
+        validQuizPayload.questions[3],
+      ],
+    };
+
+    const capturedUrls: string[] = [];
+    const capturedBodies: Array<Record<string, unknown>> = [];
+    let responsePayload: unknown = validQuizPayload;
+    const origFetch = globalThis.fetch;
+
+    try {
+      globalThis.fetch = (async (input, init) => {
+        capturedUrls.push(typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url);
+        capturedBodies.push(typeof init?.body === "string" ? JSON.parse(init.body) as Record<string, unknown> : {});
+        return new Response(JSON.stringify({
+          candidates: [
+            {
+              content: {
+                role: "model",
+                parts: [{ text: JSON.stringify(responsePayload) }],
+              },
+              finishReason: "STOP",
+            },
+          ],
+          usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 50, totalTokenCount: 60 },
+        }), { status: 200, headers: { "content-type": "application/json" } });
+      }) as typeof fetch;
+
+      const adapter = createGeminiAiAdapter({
+        apiKey: "fake-key",
+        fastModel: "gemini-3.5-flash-lite",
+        strongModel: "gemini-4-hydrogen",
+      });
+
+      const questions = await adapter.generateQuiz({
+        pathTitle: "Distributed Systems",
+        chapterTitle: "Consensus",
+        stepTitle: "Raft leader election",
+        studyBriefMarkdown: "Randomized election timeouts prevent split votes.",
+        version: 1,
+      });
+
+      expect(questions).toHaveLength(4);
+      expect(capturedUrls[0]).toContain("gemini-4-hydrogen");
+      const genConfig = capturedBodies[0]!.generationConfig as Record<string, unknown>;
+      expect(genConfig.responseMimeType).toBe("application/json");
+      expect(genConfig.responseJsonSchema).toBeDefined();
+      expect(genConfig.temperature).toBeUndefined();
+      expect(genConfig.topP).toBeUndefined();
+      expect(genConfig.topK).toBeUndefined();
+
+      responsePayload = invalidSemanticQuizPayload;
+      await expect(adapter.generateQuiz({
+        pathTitle: "Distributed Systems",
+        chapterTitle: "Consensus",
+        stepTitle: "Raft leader election",
+        studyBriefMarkdown: "Randomized election timeouts prevent split votes.",
+        version: 2,
+      })).rejects.toMatchObject({
+        status: 503,
+        code: "AI_INVALID_OUTPUT",
+      });
+    }
+    finally {
+      globalThis.fetch = origFetch;
+    }
   });
 });
