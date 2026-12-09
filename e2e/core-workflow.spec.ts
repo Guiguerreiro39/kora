@@ -428,10 +428,10 @@ test("the Learner completes guided 3-stage Intake, async Draft Path background g
 
   // Collapsible Draft Path chapters (Ch 1 open, Ch 2 collapsed) + expandable Step row
   const ch1Toggle = draftPreview.getByRole("button", {
-    name: /Core Mental Models/,
+    name: /Core Mental Models.*Steps/,
   });
   const ch2Toggle = draftPreview.getByRole("button", {
-    name: /Applied Practice/,
+    name: /Applied Practice.*Steps/,
   });
   await expect(ch1Toggle).toHaveAttribute("aria-expanded", "true");
   await expect(ch2Toggle).toHaveAttribute("aria-expanded", "false");
@@ -450,6 +450,7 @@ test("the Learner completes guided 3-stage Intake, async Draft Path background g
 
   await ch2Toggle.click();
   await expect(ch2Toggle).toHaveAttribute("aria-expanded", "true");
+  await expect(intakeActions).toContainText("2 Chapters, 4 Steps");
 
   // Stage 3 Q&A (no regeneration) & explicit Revision
   await intakeActions
@@ -497,7 +498,6 @@ test("the Learner completes guided 3-stage Intake, async Draft Path background g
   await expect(
     page.locator('[data-slot="draft-path-refining-banner"]'),
   ).toHaveCount(0);
-  await expect(intakeActions).toContainText("2 Chapters, 4 Steps");
 
   // Stage 3 revision: chat request on desktop (request_draft_revision), quick-revision chip on mobile (POST /generate 202)
   if (!isMobile) {
@@ -964,7 +964,7 @@ test("the Learner completes guided 3-stage Intake, async Draft Path background g
   });
   await expect(persistedBrief).toContainText("Intermediate");
   await expect(persistedBrief).toContainText("5–8h");
-  await expect(persistedBrief).toContainText("Balanced");
+  await expect(persistedBrief).toContainText(isMobile ? "Balanced" : "Hands-on");
   await expect(persistedBrief).toContainText(goalAndScopeText);
   await expect(persistedBrief).toContainText(baselineText);
   await expect(persistedBrief).toContainText("Raft leader election");
