@@ -706,7 +706,7 @@ PY
     "${API_URL}/api/v1/steps/${step1_id}/resources/${yt_res_id}")" || return 1
   [[ "$yt_del_code" == "200" ]] || { echo "FAIL: DELETE temporary YouTube resource returned ${yt_del_code}" >&2; return 1; }
 
-  for sub in "/plan?open=${chapter1_id}" "/steps/${step1_id}" "/steps/${step1_id}?tab=notes" "/steps/${step1_id}?tab=quiz"; do
+  for sub in "/plan?open=${chapter1_id}" "/steps/${step1_id}" "/steps/${step1_id}?tab=tutor" "/steps/${step1_id}?tab=notes" "/steps/${step1_id}?tab=quiz"; do
     local param_code=""
     param_code="$(curl -sS -b "$FRESH_COOKIE_JAR" -o /dev/null -w '%{http_code}' "${WEB_URL}/paths/${path_id}${sub}")" || return 1
     [[ "$param_code" == "200" ]] || { echo "FAIL: GET /paths/${path_id}${sub} returned ${param_code}" >&2; return 1; }
@@ -747,6 +747,71 @@ drive_study_loop() {
     "${API_URL}/api/v1/completions/${step2_id}")" || return 1
   [[ "$locked_code" == "409" ]] || { echo "FAIL: locked step2 PUT returned ${locked_code} (expected 409)" >&2; return 1; }
 
+  # Locked Step 2 returns 409 on Study Guide and Tutor mutations
+  local locked_guide_code=""
+  locked_guide_code="$(curl -sS -b "$FRESH_COOKIE_JAR" -X POST \
+    -o "${run_dir}/step2-guide-locked.json" \
+    -w '%{http_code}' \
+    "${API_URL}/api/v1/paths/${path_id}/steps/${step2_id}/study-guide")" || return 1
+  [[ "$locked_guide_code" == "409" ]] || { echo "FAIL: locked step2 POST study-guide returned ${locked_guide_code} (expected 409)" >&2; return 1; }
+
+  local locked_tutor_post_code=""
+  locked_tutor_post_code="$(curl -sS -b "$FRESH_COOKIE_JAR" -X POST \
+    -H "Content-Type: application/json" \
+    -d '{"content":"Skip ahead"}' \
+    -o "${run_dir}/step2-tutor-post-locked.json" \
+    -w '%{http_code}' \
+    "${API_URL}/api/v1/paths/${path_id}/steps/${step2_id}/tutor/messages")" || return 1
+  [[ "$locked_tutor_post_code" == "409" ]] || { echo "FAIL: locked step2 POST tutor returned ${locked_tutor_post_code} (expected 409)" >&2; return 1; }
+
+  local locked_tutor_del_code=""
+  locked_tutor_del_code="$(curl -sS -b "$FRESH_COOKIE_JAR" -X DELETE \
+    -o "${run_dir}/step2-tutor-del-locked.json" \
+    -w '%{http_code}' \
+    "${API_URL}/api/v1/paths/${path_id}/steps/${step2_id}/tutor/messages")" || return 1
+  [[ "$locked_tutor_del_code" == "409" ]] || { echo "FAIL: locked step2 DELETE tutor returned ${locked_tutor_del_code} (expected 409)" >&2; return 1; }
+
+  # Stream on-demand Study Guide for Step 1 and verify persistence on StepDetailView
+  local guide_code=""
+  guide_code="$(curl -sS -b "$FRESH_COOKIE_JAR" -X POST \
+    -H "Accept: text/event-stream" \
+    -o "${run_dir}/study-guide.sse" \
+    -w '%{http_code}' \
+    "${API_URL}/api/v1/paths/${path_id}/steps/${step1_id}/study-guide")" || return 1
+  [[ "$guide_code" == "200" ]] || { echo "FAIL: POST study-guide returned ${guide_code}" >&2; return 1; }
+  grep -q 'event: done' "${run_dir}/study-guide.sse" || { echo "FAIL: study-guide SSE missing done event" >&2; return 1; }
+
+  local step_after_guide_code=""
+  step_after_guide_code="$(curl -sS -b "$FRESH_COOKIE_JAR" -o "${run_dir}/step1-after-guide.json" -w '%{http_code}' "${API_URL}/api/v1/paths/${path_id}/steps/${step1_id}")" || return 1
+  [[ "$step_after_guide_code" == "200" ]] || { echo "FAIL: GET step1 after guide returned ${step_after_guide_code}" >&2; return 1; }
+
+  # Stream Step 1 Tutor turn, verify persistence, and reset thread cleanly without affecting Study Guide or Notes
+  local tutor_post_code=""
+  tutor_post_code="$(curl -sS -b "$FRESH_COOKIE_JAR" -X POST \
+    -H "Content-Type: application/json" \
+    -H "Accept: text/event-stream" \
+    -d '{"content":"Explain why randomized election timeouts prevent split votes."}' \
+    -o "${run_dir}/tutor.sse" \
+    -w '%{http_code}' \
+    "${API_URL}/api/v1/paths/${path_id}/steps/${step1_id}/tutor/messages")" || return 1
+  [[ "$tutor_post_code" == "200" ]] || { echo "FAIL: POST tutor message returned ${tutor_post_code}" >&2; return 1; }
+  grep -q 'event: done' "${run_dir}/tutor.sse" || { echo "FAIL: tutor SSE missing done event" >&2; return 1; }
+
+  local tutor_get_code=""
+  tutor_get_code="$(curl -sS -b "$FRESH_COOKIE_JAR" -o "${run_dir}/tutor-thread.json" -w '%{http_code}' "${API_URL}/api/v1/paths/${path_id}/steps/${step1_id}/tutor/messages")" || return 1
+  [[ "$tutor_get_code" == "200" ]] || { echo "FAIL: GET tutor messages returned ${tutor_get_code}" >&2; return 1; }
+
+  local tutor_del_code=""
+  tutor_del_code="$(curl -sS -b "$FRESH_COOKIE_JAR" -X DELETE \
+    -o "${run_dir}/tutor-reset.json" \
+    -w '%{http_code}' \
+    "${API_URL}/api/v1/paths/${path_id}/steps/${step1_id}/tutor/messages")" || return 1
+  [[ "$tutor_del_code" == "200" ]] || { echo "FAIL: DELETE tutor messages returned ${tutor_del_code}" >&2; return 1; }
+
+  local sl_quota_code=""
+  sl_quota_code="$(curl -sS -b "$FRESH_COOKIE_JAR" -o "${run_dir}/step-learning-quotas.json" -w '%{http_code}' "${API_URL}/api/v1/ai/quotas")" || return 1
+  [[ "$sl_quota_code" == "200" ]] || { echo "FAIL: GET /api/v1/ai/quotas returned ${sl_quota_code}" >&2; return 1; }
+
   local quiz_code=""
   quiz_code="$(curl -sS -b "$FRESH_COOKIE_JAR" -X POST \
     -H "Content-Type: application/json" \
@@ -776,10 +841,22 @@ drive_study_loop() {
   [[ "$sticky_code" == "409" ]] || { echo "FAIL: DELETE sticky quiz completion returned ${sticky_code} (expected 409)" >&2; return 1; }
 
   python3 - "$run_dir" "$note_marker" <<'PY'
-import json, sys
+import json, os, sys
 from pathlib import Path
 run = Path(sys.argv[1])
 marker = sys.argv[2]
+step_after_guide = json.loads((run / "step1-after-guide.json").read_text())
+assert step_after_guide["studyGuideMarkdown"] and step_after_guide["studyGuideGeneratedAt"], step_after_guide
+thread = json.loads((run / "tutor-thread.json").read_text())
+assert len(thread["messages"]) == 2, thread
+reset = json.loads((run / "tutor-reset.json").read_text())
+assert reset["deletedCount"] == 2, reset
+quotas = json.loads((run / "step-learning-quotas.json").read_text())
+by_op = {q["operation"]: q for q in quotas["quotas"]}
+assert by_op["study_guide"]["limit"] == int(os.environ.get("AI_QUOTA_STUDY_GUIDE_LIMIT", "30")), by_op["study_guide"]
+assert by_op["study_guide"]["used"] >= 1, by_op["study_guide"]
+assert by_op["step_tutor"]["limit"] == int(os.environ.get("AI_QUOTA_STEP_TUTOR_LIMIT", "100")), by_op["step_tutor"]
+assert by_op["step_tutor"]["used"] >= 1, by_op["step_tutor"]
 notes = json.loads((run / "path-notes.json").read_text())
 assert notes["totalNotes"] == 1 and marker in notes["chapters"][0]["notes"][0]["contentMarkdown"], notes
 attempt = json.loads((run / "quiz-attempt.json").read_text())
@@ -852,6 +929,7 @@ drive_path_lifecycle() {
   for url in \
     "${API_URL}/api/v1/paths/${path_id}" \
     "${API_URL}/api/v1/paths/${path_id}/steps/${step1_id}" \
+    "${API_URL}/api/v1/paths/${path_id}/steps/${step1_id}/tutor/messages" \
     "${API_URL}/api/v1/steps/${step1_id}/note" \
     "${API_URL}/api/v1/chapters/${chapter1_id}/summary" \
     "${API_URL}/api/v1/intakes/${intake_id}"; do

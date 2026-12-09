@@ -593,6 +593,15 @@ test("the Learner completes guided 3-stage Intake, async Draft Path background g
     ),
   ).toBeVisible();
 
+  // Study Guide is NOT auto-generated on open; Resources starts expanded on quiz Step with no Study Guide
+  await expect(
+    page.getByRole("button", { name: "Generate Study Guide" }),
+  ).toBeVisible();
+  await expect(page.getByText(/^Generated /)).toHaveCount(0);
+  await expect(
+    page.getByRole("button", { name: /^Resources \(2\)/ }),
+  ).toHaveAttribute("aria-expanded", "true");
+
   // Optimistic Resource removal + 5-second Undo HUD
   const firstResourceTitle = `${topic} official overview`;
   const firstResourceLink = page.getByRole("link", {
@@ -724,20 +733,76 @@ test("the Learner completes guided 3-stage Intake, async Draft Path background g
   await expect(ogImg).toHaveAttribute("referrerpolicy", "no-referrer");
   await expect(ogImg).toHaveAttribute("loading", "lazy");
 
-  // Notes: mobile switches URL-synced ?tab=notes sub-tab; desktop edits inline in sticky Notes rail
+  // Interactive Step Learning: stream on-demand Study Guide, inspect GFM table + Quick Self-Check,
+  // verify Resources (4) collapses automatically on quiz Steps once Study Guide is ready
+  await page.getByRole("button", { name: "Generate Study Guide" }).click();
+  await expect(
+    page.getByRole("heading", { level: 3, name: "How to approach this Step" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("heading", { level: 3, name: "Quick Self-Check" }),
+  ).toBeVisible();
+  await expect(page.locator("table").first()).toBeVisible();
+  await expect(
+    page.getByText(/^Generated\s+\d{1,2}\s+[A-Z][a-z]{2}$/),
+  ).toBeVisible();
+  await expect(
+    page.locator('[data-slot="study-guide-handoff"]').getByRole("button", { name: "Take the Quiz" }),
+  ).toBeVisible();
+
+  const resourcesToggle = page.getByRole("button", { name: /^Resources \(4\)/ });
+  await expect(resourcesToggle).toHaveAttribute("aria-expanded", "false");
+  await resourcesToggle.click();
+  await expect(resourcesToggle).toHaveAttribute("aria-expanded", "true");
+  await resourcesToggle.click();
+  await expect(resourcesToggle).toHaveAttribute("aria-expanded", "false");
+
+  // Step Tutor: Ask Tutor on Quick Self-Check -> streams reply -> Append to Notes + [ / ] suppression
+  await page.getByRole("button", { name: /^Ask Tutor:/i }).first().click();
+  if (isMobile) {
+    await expect(page).toHaveURL(/[?&]tab=tutor/);
+    await expect(
+      page.getByRole("tablist", { name: "Step sections" }).getByRole("tab", { name: "Tutor" }),
+    ).toHaveAttribute("aria-selected", "true");
+  } else {
+    await expect(
+      page.getByRole("tablist", { name: "Companion rail" }).getByRole("tab", { name: "Tutor" }),
+    ).toHaveAttribute("aria-selected", "true");
+  }
+
+  const tutorPanel = page.locator('[data-tab-panel="tutor"]');
+  await expect(
+    tutorPanel.getByRole("button", { name: "Append to Notes" }).first(),
+  ).toBeVisible();
+
+  const tutorComposer = tutorPanel.getByRole("textbox", { name: "Ask Tutor" });
+  const currentStepUrl = page.url().split("?")[0]!;
+  await tutorComposer.click();
+  await page.keyboard.press("]");
+  await page.keyboard.press("[");
+  expect(page.url().split("?")[0]).toBe(currentStepUrl);
+  await tutorComposer.fill("");
+
+  await tutorPanel.getByRole("button", { name: "Append to Notes" }).first().click();
+  await expect(tutorPanel.getByText("Appended to Notes")).toBeVisible();
+
+  // Notes: mobile switches URL-synced ?tab=notes sub-tab; desktop switches Variant A Companion rail to Notes
   if (isMobile) {
     const stepTabs = page.getByRole("tablist", { name: "Step sections" });
     await expect(stepTabs).toBeVisible();
     await stepTabs.getByRole("tab", { name: "Notes" }).click();
     await expect(page).toHaveURL(/[?&]tab=notes/);
   } else {
-    await expect(
-      page.getByRole("complementary", { name: "Step Notes" }),
-    ).toBeVisible();
+    const railTabs = page.getByRole("tablist", { name: "Companion rail" });
+    await expect(page.locator('[data-slot="notes-indicator-dot"]')).toBeVisible();
+    await railTabs.getByRole("tab", { name: "Notes" }).click();
+    await expect(railTabs.getByRole("tab", { name: "Notes" })).toHaveAttribute("aria-selected", "true");
   }
 
   const noteInput = page.getByRole("textbox", { name: "Note" });
-  await noteInput.fill(noteMarker);
+  const appendedText = await noteInput.inputValue();
+  expect(appendedText.trim().length).toBeGreaterThan(10);
+  await noteInput.fill(`${appendedText}\n\n${noteMarker}`);
   await expect(page.getByText("Saved", { exact: true })).toBeVisible();
 
   // Verify Note Write/Preview toggle
@@ -752,7 +817,7 @@ test("the Learner completes guided 3-stage Intake, async Draft Path background g
     await expect(page).toHaveURL(/[?&]tab=quiz/);
   }
 
-  await page.getByRole("button", { name: "Take Quiz" }).click();
+  await page.getByRole("button", { name: "Take Quiz", exact: true }).click();
   const quizDialog = page.getByRole("dialog", { name: "Step Quiz" });
   await expect(quizDialog).toBeVisible();
   await expect(quizDialog.getByText("Question 1 of 5")).toBeVisible();
@@ -769,7 +834,7 @@ test("the Learner completes guided 3-stage Intake, async Draft Path background g
   }
 
   await expect(quizDialog).toBeHidden();
-  const resumeButton = page.getByRole("button", { name: "Resume Quiz (1/5)" });
+  const resumeButton = page.getByRole("button", { name: "Resume Quiz (1/5)", exact: true });
   await expect(resumeButton).toBeVisible();
   await resumeButton.click();
 
@@ -853,14 +918,44 @@ test("the Learner completes guided 3-stage Intake, async Draft Path background g
 
   await page.reload();
   await expect(page.getByText("Completed via Quiz")).toBeVisible();
+  await expect(
+    page.getByRole("heading", { level: 3, name: "How to approach this Step" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: /^Resources \(4\)/ }),
+  ).toHaveAttribute("aria-expanded", "false");
+
+  // Verify Tutor message survived reload, then Reset without altering Study Guide or Note
+  if (isMobile) {
+    await page
+      .getByRole("tablist", { name: "Step sections" })
+      .getByRole("tab", { name: "Tutor" })
+      .click();
+  }
+  await expect(
+    tutorPanel.getByRole("button", { name: "Append to Notes" }).first(),
+  ).toBeVisible();
+  if (isMobile) {
+    await tutorPanel.getByRole("button", { name: "Reset", exact: true }).click();
+  } else {
+    await page.getByRole("button", { name: "Reset Tutor conversation" }).click();
+  }
+  await expect(
+    tutorPanel.getByRole("button", { name: "Append to Notes" }),
+  ).toHaveCount(0);
 
   if (isMobile) {
     await page
       .getByRole("tablist", { name: "Step sections" })
       .getByRole("tab", { name: "Notes" })
       .click();
+  } else {
+    await page
+      .getByRole("tablist", { name: "Companion rail" })
+      .getByRole("tab", { name: "Notes" })
+      .click();
   }
-  await expect(page.getByRole("textbox", { name: "Note" })).toHaveValue(
+  expect(await page.getByRole("textbox", { name: "Note" }).inputValue()).toContain(
     noteMarker,
   );
 
@@ -1094,6 +1189,10 @@ test("Quick Switcher, Settings Timezone combobox, Appearance zero-FOUC dark relo
   await expect(
     page.getByRole("heading", { level: 1, name: "Settings" }),
   ).toBeVisible();
+  await expect(page.getByText("Study Guides")).toBeVisible();
+  await expect(page.getByText(/\d+\/30/).first()).toBeVisible();
+  await expect(page.getByText("Tutor messages")).toBeVisible();
+  await expect(page.getByText(/\d+\/100/)).toBeVisible();
 
   // Verify input-focus guard: Cmd/Ctrl+K while focused inside an input must NOT open Quick Switcher
   const timezoneInput = page.getByRole("combobox", { name: "Timezone" });
