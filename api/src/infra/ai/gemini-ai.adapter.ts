@@ -17,9 +17,11 @@ import type {
 import { createGoogleGenerativeAI } from "@ai-sdk/google";
 import {
   generateText,
+  InvalidToolInputError,
   isStepCount,
   NoObjectGeneratedError,
   NoOutputGeneratedError,
+  NoSuchToolError,
   Output,
   streamText,
   tool,
@@ -292,8 +294,15 @@ export function createGeminiAiAdapter(config: GeminiAiAdapterConfig): AiPort {
         if (part.type === "text-delta" && part.text.length > 0) {
           yield { type: "chunk", delta: part.text };
         }
-        else if (part.type === "error" || part.type === "tool-error") {
+        else if (part.type === "error") {
           throw part.error instanceof Error ? part.error : new Error(String(part.error));
+        }
+        else if (part.type === "tool-error") {
+          // Allow AI SDK multi-step tool loop to self-correct malformed model tool inputs,
+          // while aborting immediately on server/execution failures from tool execute().
+          if (!InvalidToolInputError.isInstance(part.error) && !NoSuchToolError.isInstance(part.error)) {
+            throw part.error instanceof Error ? part.error : new Error(String(part.error));
+          }
         }
       }
 

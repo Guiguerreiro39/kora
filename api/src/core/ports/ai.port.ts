@@ -96,16 +96,16 @@ export type IntakeBrief = z.infer<typeof IntakeBriefSchema>;
 
 // Flat patch schema for Gemini tool calling (no .superRefine() so AI SDK v7 JSON Schema conversion succeeds).
 export const IntakeBriefPatchSchema = z.object({
-  experience: z.string().trim().min(1).max(100).nullable().optional(),
-  pace: z.string().trim().min(1).max(100).nullable().optional(),
-  focus: z.string().trim().min(1).max(100).nullable().optional(),
-  goal: z.string().trim().min(1).max(400).nullable().optional(),
-  currentBaseline: z.string().trim().min(1).max(400).nullable().optional(),
-  inScope: z.array(z.string().trim().min(1).max(200)).max(12).optional(),
-  outOfScope: z.array(z.string().trim().min(1).max(200)).max(12).optional(),
-  constraints: z.array(z.string().trim().min(1).max(200)).max(12).optional(),
-  preferredFormats: z.array(z.string().trim().min(1).max(100)).max(12).optional(),
-  readyToGenerate: z.boolean().optional(),
+  experience: z.string().trim().min(1).max(100).nullable().optional().describe("Single concise string for experience level (e.g. Beginner, Intermediate, Advanced)."),
+  pace: z.string().trim().min(1).max(100).nullable().optional().describe("Single concise string for weekly time commitment (e.g. 5-8h)."),
+  focus: z.string().trim().min(1).max(100).nullable().optional().describe("Single concise string for learning focus (e.g. Hands-on, Conceptual, Balanced)."),
+  goal: z.string().trim().min(1).max(400).nullable().optional().describe("Single concise string summarizing the Learner's end goal (must be a string, not an array)."),
+  currentBaseline: z.string().trim().min(1).max(400).nullable().optional().describe("Single concise string summarizing the Learner's current background/baseline (must be a string, not an array)."),
+  inScope: z.array(z.string().trim().min(1).max(200)).max(12).optional().describe("Array of topics/skills explicitly in scope."),
+  outOfScope: z.array(z.string().trim().min(1).max(200)).max(12).optional().describe("Array of topics/skills explicitly out of scope."),
+  constraints: z.array(z.string().trim().min(1).max(200)).max(12).optional().describe("Array of practical constraints (e.g. time, tooling, format restrictions)."),
+  preferredFormats: z.array(z.string().trim().min(1).max(100)).max(12).optional().describe("Array of preferred Resource formats (e.g. docs, labs, articles, videos, books)."),
+  readyToGenerate: z.boolean().optional().describe("Boolean indicating whether goal, currentBaseline, and inScope are concrete enough to generate a Draft Path."),
 });
 
 export type IntakeBriefPatch = z.infer<typeof IntakeBriefPatchSchema>;
