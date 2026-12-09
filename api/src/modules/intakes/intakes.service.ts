@@ -9,7 +9,14 @@ import type {
 } from "./intakes.repository";
 import type { AiQuotaReservation, AiQuotaService } from "@/core/ai-quota";
 import type { ActiveIntakeGeneration, IntakeGenerationRegistry } from "@/core/intake-generation-registry";
-import type { AiPort, DraftPath, IntakeBrief, IntakeBriefPatch, RawDraftPath } from "@/core/ports/ai.port";
+import type {
+  AiPort,
+  DraftPath,
+  IntakeBrief,
+  IntakeBriefPatch,
+  RawDraftPath,
+  ResourceDossier,
+} from "@/core/ports/ai.port";
 import type { UrlReachabilityPort } from "@/core/ports/url-reachability.port";
 import {
   AppError,
@@ -347,6 +354,35 @@ function buildVerificationRetryFeedback(candidate: VerifiedDraftCandidate): stri
   return issues.join("\n");
 }
 
+function buildSchemaValidationRetryFeedback(err: unknown): string {
+  if (err instanceof AppError && err.code === "DRAFT_PATH_INVALID" && Array.isArray(err.details)) {
+    const issueLines = err.details
+      .slice(0, 6)
+      .map((issue) => {
+        if (issue && typeof issue === "object") {
+          const path = Array.isArray((issue as { path?: unknown }).path)
+            ? (issue as { path: unknown[] }).path.join(".")
+            : "";
+          const msg = (issue as { message?: unknown }).message;
+          return path ? `- ${path}: ${String(msg)}` : `- ${String(msg)}`;
+        }
+        return `- ${String(issue)}`;
+      });
+
+    return [
+      "Prior Draft Path output failed schema validation after Resource verification:",
+      ...issueLines,
+      "Fix every schema issue (valid title, description, 1-12 Chapters, 1-20 Steps per Chapter, studyBriefMarkdown >= 10 chars, XP 25-250, valid https:// URLs strictly from the Step 1 Resource dossier).",
+    ].join("\n");
+  }
+
+  const causeMsg = err instanceof Error && err.cause instanceof Error
+    ? ` (${err.cause.message})`
+    : "";
+  const message = err instanceof Error ? err.message : "Invalid Draft Path schema";
+  return `Prior Draft Path output failed structured schema validation: ${message}${causeMsg}. Return a valid Draft Path matching the schema strictly and using ONLY URLs from the Step 1 Resource dossier.`;
+}
+
 function extractHttpStatus(err: unknown): number | undefined {
   if (!err || typeof err !== "object") {
     return undefined;
@@ -520,8 +556,10 @@ export function createIntakeService(deps: IntakeServiceDeps) {
     };
 
     const run = async () => {
+      const messages = intake.messages.map(m => ({ role: m.role, content: m.content }));
       let lastErr: unknown;
       let bestCandidate: VerifiedDraftCandidate | null = null;
+      let cachedDossier: ResourceDossier | null = null;
       let retryFeedback: string | undefined;
 
       try {
@@ -543,11 +581,25 @@ export function createIntakeService(deps: IntakeServiceDeps) {
           try {
             const verified = await raceWithAbort(
               (async () => {
+                if (!cachedDossier) {
+                  cachedDossier = await deps.ai.retrieveDraftResources({
+                    topic: intake.topic,
+                    brief: intake.brief,
+                    messages,
+                    existingDraft: intake.draftPath,
+                    instruction,
+                    retryFeedback,
+                    signal: attemptSignal,
+                  });
+                }
+
                 const rawDraft = await deps.ai.generateDraftPath({
                   topic: intake.topic,
-                  messages: intake.messages.map(m => ({ role: m.role, content: m.content })),
+                  brief: intake.brief,
+                  messages,
                   existingDraft: intake.draftPath,
                   instruction,
+                  resourceDossier: cachedDossier,
                   retryFeedback,
                   signal: attemptSignal,
                 });
@@ -566,6 +618,7 @@ export function createIntakeService(deps: IntakeServiceDeps) {
             }
 
             if (attempt < MAX_GENERATION_ATTEMPTS && hasVerificationQualityFailure(verified)) {
+              cachedDossier = null;
               retryFeedback = buildVerificationRetryFeedback(verified);
               continue;
             }
@@ -577,6 +630,9 @@ export function createIntakeService(deps: IntakeServiceDeps) {
             lastErr = err;
             if (!isRetryableGenerationError(err, controller.signal)) {
               break;
+            }
+            if (err instanceof AppError && (err.code === "AI_INVALID_OUTPUT" || err.code === "DRAFT_PATH_INVALID")) {
+              retryFeedback = buildSchemaValidationRetryFeedback(err);
             }
           }
           finally {

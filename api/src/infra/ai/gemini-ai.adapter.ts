@@ -8,6 +8,9 @@ import type {
   IntakeBrief,
   IntakeStreamEvent,
   RawDraftPath,
+  ResourceDossier,
+  RetrieveDraftResourcesInput,
+  RetrievedResourceSource,
   StreamChapterSummaryInput,
   StreamIntakeReplyInput,
 } from "@/core/ports/ai.port";
@@ -32,8 +35,12 @@ import {
   QUIZ_SELECTION_MODES,
   RawDraftPathSchema,
 } from "@/core/ports/ai.port";
+import { isSafeHttpsUrl } from "@/core/ports/url-reachability.port";
 import { buildChapterSummaryPrompt } from "@/infra/ai/prompts/chapter-summary.prompts";
-import { buildDraftPathPrompt } from "@/infra/ai/prompts/draft-path.prompts";
+import {
+  buildDraftPathSearchPrompt,
+  buildDraftPathSynthesisPrompt,
+} from "@/infra/ai/prompts/draft-path.prompts";
 import { buildIntakeOpenerPrompt, buildIntakePrompt } from "@/infra/ai/prompts/intake.prompts";
 import { buildQuizPrompt } from "@/infra/ai/prompts/quiz.prompts";
 
@@ -56,46 +63,56 @@ const RawGeneratedQuizResponseSchema = z.object({
   questions: z.array(RawGeneratedQuizQuestionSchema).min(4).max(5),
 });
 
-function tryParseJsonObject(text: string): unknown | undefined {
-  try {
-    const parsed: unknown = JSON.parse(text);
-    if (parsed !== null && typeof parsed === "object") {
-      return parsed;
+function extractGroundingSources(
+  sources: ReadonlyArray<{ sourceType: string; url?: string; title?: string }>,
+  providerMetadata: Record<string, unknown> | undefined,
+): RetrievedResourceSource[] {
+  const seen = new Set<string>();
+  const collected: RetrievedResourceSource[] = [];
+
+  const addCandidate = (rawUrl: unknown, rawTitle: unknown) => {
+    if (typeof rawUrl !== "string") {
+      return;
+    }
+    const url = rawUrl.trim();
+    if (!url || !isSafeHttpsUrl(url) || seen.has(url)) {
+      return;
+    }
+    seen.add(url);
+    const title = typeof rawTitle === "string" && rawTitle.trim().length > 0
+      ? rawTitle.trim()
+      : url;
+    collected.push({ title, url });
+  };
+
+  for (const source of sources) {
+    if (source.sourceType === "url") {
+      addCandidate(source.url, source.title);
     }
   }
-  catch {
-    // Fall through to alternate extraction strategies
-  }
-  return undefined;
-}
 
-function extractJsonObject(raw: string): unknown {
-  const trimmed = raw.trim();
-  const direct = tryParseJsonObject(trimmed);
-  if (direct !== undefined) {
-    return direct;
-  }
-
-  let candidate = trimmed;
-  if (trimmed.startsWith("```")) {
-    const afterStart = trimmed.indexOf("\n");
-    const fenceEnd = afterStart !== -1 ? trimmed.lastIndexOf("```") : -1;
-    if (afterStart !== -1 && fenceEnd > afterStart) {
-      candidate = trimmed.slice(afterStart + 1, fenceEnd).trim();
-      const unfenced = tryParseJsonObject(candidate);
-      if (unfenced !== undefined) {
-        return unfenced;
+  const googleMeta = providerMetadata?.google;
+  if (googleMeta && typeof googleMeta === "object") {
+    const groundingMeta = (googleMeta as { groundingMetadata?: unknown }).groundingMetadata;
+    if (groundingMeta && typeof groundingMeta === "object") {
+      const chunks = (groundingMeta as { groundingChunks?: unknown }).groundingChunks;
+      if (Array.isArray(chunks)) {
+        for (const chunk of chunks) {
+          if (chunk && typeof chunk === "object") {
+            const web = (chunk as { web?: unknown }).web;
+            if (web && typeof web === "object") {
+              addCandidate(
+                (web as { uri?: unknown }).uri,
+                (web as { title?: unknown }).title,
+              );
+            }
+          }
+        }
       }
     }
   }
 
-  const firstBrace = candidate.indexOf("{");
-  const lastBrace = candidate.lastIndexOf("}");
-  if (firstBrace === -1 || lastBrace === -1 || lastBrace <= firstBrace) {
-    throw new Error("Model output did not contain a JSON object");
-  }
-
-  return JSON.parse(candidate.slice(firstBrace, lastBrace + 1));
+  return collected;
 }
 
 async function* yieldTextDeltas(stream: AsyncIterable<TextStreamPart<ToolSet>>): AsyncIterable<string> {
@@ -118,6 +135,27 @@ export function createGeminiAiAdapter(config: GeminiAiAdapterConfig): AiPort {
       );
     }
     return createGoogleGenerativeAI({ apiKey: config.apiKey });
+  }
+
+  async function retrieveDraftResources(input: RetrieveDraftResourcesInput): Promise<ResourceDossier> {
+    const google = requireGoogleProvider();
+    const prompt = buildDraftPathSearchPrompt(input);
+
+    const result = await generateText({
+      model: google(config.fastModel),
+      instructions: prompt.instructions,
+      prompt: prompt.prompt,
+      tools: {
+        google_search: google.tools.googleSearch({}),
+      },
+      abortSignal: input.signal,
+    });
+
+    const sources = extractGroundingSources(result.sources, result.providerMetadata);
+    return {
+      summaryText: result.text,
+      sources,
+    };
   }
 
   return {
@@ -181,23 +219,38 @@ export function createGeminiAiAdapter(config: GeminiAiAdapterConfig): AiPort {
       }
     },
 
+    retrieveDraftResources,
+
     async generateDraftPath(input: GenerateDraftPathInput): Promise<RawDraftPath> {
       const google = requireGoogleProvider();
-      const prompt = buildDraftPathPrompt(input);
-
-      const { text } = await generateText({
-        model: google(config.strongModel),
-        instructions: prompt.instructions,
-        prompt: prompt.prompt,
-        tools: {
-          google_search: google.tools.googleSearch({}),
-        },
-        abortSignal: input.signal,
+      const dossier = input.resourceDossier ?? (await retrieveDraftResources(input));
+      const prompt = buildDraftPathSynthesisPrompt({
+        ...input,
+        resourceDossier: dossier,
       });
 
+      let result;
       try {
-        const parsed = extractJsonObject(text);
-        return RawDraftPathSchema.parse(parsed);
+        result = await generateText({
+          model: google(config.strongModel),
+          instructions: prompt.instructions,
+          prompt: prompt.prompt,
+          output: Output.object({ schema: RawDraftPathSchema }),
+          abortSignal: input.signal,
+        });
+      }
+      catch (err) {
+        if (NoObjectGeneratedError.isInstance(err) || NoOutputGeneratedError.isInstance(err)) {
+          throw new ServiceUnavailableError("AI returned an invalid Draft Path payload. Please try again.", {
+            code: "AI_INVALID_OUTPUT",
+            cause: err,
+          });
+        }
+        throw err;
+      }
+
+      try {
+        return RawDraftPathSchema.parse(result.output);
       }
       catch (err) {
         throw new ServiceUnavailableError("AI returned an invalid Draft Path payload. Please try again.", {

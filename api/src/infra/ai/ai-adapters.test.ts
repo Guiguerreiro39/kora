@@ -87,6 +87,14 @@ describe("aI adapters", () => {
       apiKey: undefined,
     });
 
+    await expect(ai.retrieveDraftResources({
+      topic: "Distributed Systems",
+      messages: [{ role: "user", content: "Beginner level" }],
+    })).rejects.toMatchObject({
+      status: 503,
+      code: "AI_NOT_CONFIGURED",
+    });
+
     await expect(ai.generateDraftPath({
       topic: "Distributed Systems",
       messages: [{ role: "user", content: "Beginner level" }],
@@ -153,8 +161,8 @@ describe("aI adapters", () => {
     expect(parsedV2[0].prompt).not.toBe(parsedV1[0].prompt);
   });
 
-  it("geminiAiAdapter parses valid JSON (raw or outer-fenced) containing embedded Markdown code fences", async () => {
-    const validDraftJsonWithCodeFences = JSON.stringify({
+  it("geminiAiAdapter two-step pipeline routes retrieveDraftResources to fastModel+googleSearch and generateDraftPath to strongModel+Output.object", async () => {
+    const validDraft = {
       title: "SQL Fundamentals",
       description: "Learn SQL with practical queries.",
       chapters: [
@@ -179,41 +187,152 @@ describe("aI adapters", () => {
           ],
         },
       ],
-    }, null, 2);
+    };
 
-    const payloads = [
-      validDraftJsonWithCodeFences,
-      `\`\`\`json\n${validDraftJsonWithCodeFences}\n\`\`\``,
-    ];
-
+    const capturedCalls: Array<{ url: string; body: Record<string, unknown> }> = [];
     const origFetch = globalThis.fetch;
+
     try {
-      for (const payload of payloads) {
-        globalThis.fetch = (async () => new Response(JSON.stringify({
+      globalThis.fetch = (async (input, init) => {
+        const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+        const body = typeof init?.body === "string" ? JSON.parse(init.body) as Record<string, unknown> : {};
+        capturedCalls.push({ url, body });
+
+        if (url.includes("gemini-3.5-flash-lite")) {
+          return new Response(JSON.stringify({
+            candidates: [
+              {
+                content: {
+                  role: "model",
+                  parts: [{ text: "Candidate Resource dossier:\n- SQLite SELECT Docs: https://sqlite.org/lang_select.html" }],
+                },
+                finishReason: "STOP",
+                groundingMetadata: {
+                  webSearchQueries: ["sqlite select docs"],
+                  groundingChunks: [
+                    { web: { uri: "https://sqlite.org/lang_select.html", title: "SQLite SELECT Docs" } },
+                    { web: { uri: "https://sqlite.org/lang_select.html", title: "Duplicate SQLite Docs" } },
+                    { web: { uri: "http://insecure.example.com/sql", title: "Insecure HTTP" } },
+                    { web: { uri: "https://www.postgresql.org/docs/current/tutorial-select.html", title: "PostgreSQL SELECT" } },
+                  ],
+                },
+              },
+            ],
+            usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 30, totalTokenCount: 40 },
+          }), { status: 200, headers: { "content-type": "application/json" } });
+        }
+
+        return new Response(JSON.stringify({
           candidates: [
             {
               content: {
                 role: "model",
-                parts: [{ text: payload }],
+                parts: [{ text: JSON.stringify(validDraft) }],
               },
               finishReason: "STOP",
             },
           ],
           usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 50, totalTokenCount: 60 },
-        }), { status: 200, headers: { "content-type": "application/json" } })) as typeof fetch;
+        }), { status: 200, headers: { "content-type": "application/json" } });
+      }) as typeof fetch;
 
-        const adapter = createGeminiAiAdapter({
-          apiKey: "fake-key",
-          fastModel: "gemini-3.5-flash-lite",
-          strongModel: "gemini-4-hydrogen",
-        });
-        const parsed = await adapter.generateDraftPath({
-          topic: "SQL",
-          messages: [{ role: "user", content: "Teach me SQL" }],
-        });
-        expect(parsed.title).toBe("SQL Fundamentals");
-        expect(parsed.chapters[0]?.steps).toHaveLength(2);
-      }
+      const adapter = createGeminiAiAdapter({
+        apiKey: "fake-key",
+        fastModel: "gemini-3.5-flash-lite",
+        strongModel: "gemini-4-hydrogen",
+      });
+
+      const brief = createSeededIntakeBrief({
+        experience: "Beginner",
+        pace: "3h/week",
+        focus: "Hands-on",
+      });
+      brief.goal = "Write analytical SQL queries";
+
+      // Explicit Step 1 call uses fastModel + googleSearch and no Output.object
+      const dossier = await adapter.retrieveDraftResources({
+        topic: "SQL",
+        brief,
+        messages: [{ role: "user", content: "Teach me SQL" }],
+      });
+
+      expect(dossier.summaryText).toContain("SQLite SELECT Docs");
+      expect(dossier.sources).toEqual([
+        { title: "SQLite SELECT Docs", url: "https://sqlite.org/lang_select.html" },
+        { title: "PostgreSQL SELECT", url: "https://www.postgresql.org/docs/current/tutorial-select.html" },
+      ]);
+      expect(capturedCalls).toHaveLength(1);
+      expect(capturedCalls[0]!.url).toContain("gemini-3.5-flash-lite");
+      expect(JSON.stringify(capturedCalls[0]!.body.tools)).toContain("googleSearch");
+      expect((capturedCalls[0]!.body.generationConfig as Record<string, unknown> | undefined)?.responseMimeType).toBeUndefined();
+
+      // Explicit Step 2 call with pre-retrieved dossier skips Step 1 and uses strongModel + Output.object (no search tool)
+      const parsed = await adapter.generateDraftPath({
+        topic: "SQL",
+        brief,
+        messages: [{ role: "user", content: "Teach me SQL" }],
+        resourceDossier: dossier,
+      });
+
+      expect(parsed.title).toBe("SQL Fundamentals");
+      expect(parsed.chapters[0]?.steps).toHaveLength(2);
+      expect(parsed.chapters[0]?.steps[0]?.studyBriefMarkdown).toContain("```sql");
+      expect(capturedCalls).toHaveLength(2);
+      expect(capturedCalls[1]!.url).toContain("gemini-4-hydrogen");
+      expect(capturedCalls[1]!.body.tools).toBeUndefined();
+      const step2GenConfig = capturedCalls[1]!.body.generationConfig as Record<string, unknown>;
+      expect(step2GenConfig.responseMimeType).toBe("application/json");
+      expect(step2GenConfig.responseJsonSchema).toBeDefined();
+
+      // Calling generateDraftPath without resourceDossier automatically runs Step 1 then Step 2
+      const autoParsed = await adapter.generateDraftPath({
+        topic: "SQL",
+        brief,
+        messages: [{ role: "user", content: "Teach me SQL" }],
+      });
+      expect(autoParsed.title).toBe("SQL Fundamentals");
+      expect(capturedCalls).toHaveLength(4);
+      expect(capturedCalls[2]!.url).toContain("gemini-3.5-flash-lite");
+      expect(capturedCalls[3]!.url).toContain("gemini-4-hydrogen");
+    }
+    finally {
+      globalThis.fetch = origFetch;
+    }
+  });
+
+  it("geminiAiAdapter throws 503 AI_INVALID_OUTPUT when Step 2 Output.object fails schema validation", async () => {
+    const origFetch = globalThis.fetch;
+    try {
+      globalThis.fetch = (async () => new Response(JSON.stringify({
+        candidates: [
+          {
+            content: {
+              role: "model",
+              parts: [{ text: "{\"title\":\"Broken\",\"chapters\":[]}" }],
+            },
+            finishReason: "STOP",
+          },
+        ],
+        usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 20, totalTokenCount: 30 },
+      }), { status: 200, headers: { "content-type": "application/json" } })) as typeof fetch;
+
+      const adapter = createGeminiAiAdapter({
+        apiKey: "fake-key",
+        fastModel: "gemini-3.5-flash-lite",
+        strongModel: "gemini-4-hydrogen",
+      });
+
+      await expect(adapter.generateDraftPath({
+        topic: "SQL",
+        messages: [{ role: "user", content: "Teach me SQL" }],
+        resourceDossier: {
+          summaryText: "SQLite SELECT docs",
+          sources: [{ title: "SQLite Docs", url: "https://sqlite.org/lang_select.html" }],
+        },
+      })).rejects.toMatchObject({
+        status: 503,
+        code: "AI_INVALID_OUTPUT",
+      });
     }
     finally {
       globalThis.fetch = origFetch;
@@ -277,7 +396,7 @@ describe("aI adapters", () => {
     expect(reply).not.toMatch(/hands-on practice, conceptual depth/i);
   });
 
-  it("geminiAiAdapter mandates narrow Steps, Resource-linked Study Briefs, deep-linked URLs (with lab exemption), and forwards retryFeedback", async () => {
+  it("geminiAiAdapter mandates narrow Steps, Resource-linked Study Briefs, dossier URL restriction, and forwards brief and retryFeedback", async () => {
     const validDraftJson = JSON.stringify({
       title: "HTTP Caching",
       description: "Master browser and CDN cache headers.",
@@ -324,9 +443,26 @@ describe("aI adapters", () => {
         fastModel: "gemini-3.5-flash-lite",
         strongModel: "gemini-4-hydrogen",
       });
+      const brief = createSeededIntakeBrief({
+        experience: "Intermediate",
+        pace: "4h/week",
+        focus: "Hands-on",
+      });
+      brief.goal = "Eliminate origin cache misses";
+
       await adapter.generateDraftPath({
         topic: "HTTP Caching",
+        brief,
         messages: [{ role: "user", content: "I know basic HTTP." }],
+        resourceDossier: {
+          summaryText: "MDN Cache-Control reference",
+          sources: [
+            {
+              title: "MDN Cache-Control",
+              url: "https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Cache-Control",
+            },
+          ],
+        },
         retryFeedback: "Step \"Configure Cache-Control\" had 0 valid Resources because https://developer.mozilla.org/ was rejected as a root-domain homepage.",
       });
 
@@ -339,13 +475,22 @@ describe("aI adapters", () => {
       expect(parsedBody.generationConfig).not.toMatchObject({ temperature: expect.anything() });
       expect(requestPayload).toMatch(/narrowly scoped|concrete/i);
       expect(requestPayload).toMatch(/studyBriefMarkdown/i);
-      expect(requestPayload).toMatch(/homepage|landing page/i);
-      expect(requestPayload).toMatch(/lab/i);
+      expect(requestPayload).toMatch(/strictly restrict every Resource URL/i);
+      expect(requestPayload).toMatch(/Eliminate origin cache misses/);
       expect(requestPayload).toContain("Step \\\"Configure Cache-Control\\\" had 0 valid Resources because https://developer.mozilla.org/ was rejected as a root-domain homepage.");
     }
     finally {
       globalThis.fetch = origFetch;
     }
+
+    const brief = createSeededIntakeBrief({
+      experience: "Intermediate",
+      pace: "4h/week",
+      focus: "Hands-on",
+    });
+    brief.goal = "Master CDN caching headers";
+    brief.inScope = ["Cache-Control", "ETag"];
+    brief.outOfScope = ["Service Workers"];
 
     const receivedFeedbacks: Array<string | undefined> = [];
     const fakeAi = createFakeAiAdapter({
@@ -354,13 +499,28 @@ describe("aI adapters", () => {
         return createFakeAiAdapter().generateDraftPath(input);
       },
     });
+    const dossier = await fakeAi.retrieveDraftResources({
+      topic: "HTTP Caching",
+      brief,
+      messages: [{ role: "user", content: "Intermediate" }],
+    });
+    expect(dossier.sources.length).toBeGreaterThanOrEqual(4);
+    expect(dossier.summaryText).toContain("Master CDN caching headers");
+    expect(dossier.summaryText).toContain("Cache-Control");
+
     const draft = await fakeAi.generateDraftPath({
       topic: "HTTP Caching",
+      brief,
       messages: [{ role: "user", content: "Intermediate" }],
+      resourceDossier: dossier,
       retryFeedback: "Replace dead URL in Step 1",
     });
     expect(receivedFeedbacks).toEqual(["Replace dead URL in Step 1"]);
-    expect(DraftPathSchema.parse(draft).chapters.length).toBeGreaterThanOrEqual(2);
+    const parsedDraft = DraftPathSchema.parse(draft);
+    expect(parsedDraft.chapters.length).toBeGreaterThanOrEqual(2);
+    expect(parsedDraft.description).toContain("Master CDN caching headers");
+    expect(parsedDraft.description).toContain("Cache-Control");
+    expect(parsedDraft.description).toContain("Service Workers");
   });
 
   it("geminiAiAdapter routes streaming calls to fastModel via result.stream and instructions", async () => {
