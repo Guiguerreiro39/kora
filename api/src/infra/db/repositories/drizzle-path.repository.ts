@@ -79,6 +79,8 @@ async function hydratePaths(
       orderIndex: row.orderIndex,
       title: row.title,
       studyBriefMarkdown: row.studyBriefMarkdown,
+      studyGuideMarkdown: row.studyGuideMarkdown ?? null,
+      studyGuideGeneratedAt: row.studyGuideGeneratedAt ?? null,
       xp: row.xp,
       completionMode: row.completionMode,
       resources: resourcesByStep.get(row.id) ?? [],

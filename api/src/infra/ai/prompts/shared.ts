@@ -8,6 +8,8 @@ export const KORA_GLOSSARY_RULES = `Kora domain vocabulary (use these exact capi
 - Chapter (never "phase", "level", "module", or "stage")
 - Step (never "task", "lesson", or "item")
 - Study Brief (never "lesson body", "textbook", or "article")
+- Study Guide (never "lesson", "textbook", "article", or "tutorial")
+- Tutor (never "assistant", "chatbot", or "copilot")
 - Resource (never "content", "material", or "link")
 - Intake (never "onboarding", "wizard", or "prompt")
 - Intake Brief (never "intake metadata", "preferences", or "onboarding profile")

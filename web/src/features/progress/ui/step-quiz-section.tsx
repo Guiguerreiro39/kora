@@ -30,9 +30,26 @@ export interface StepQuizSectionProps {
   onUntick?: () => void;
   onRetryCompletion?: () => void;
   onBeforeNavigate?: () => void;
+  quizState?: ReturnType<typeof useStepQuiz>;
 }
 
-export function StepQuizSection({
+export function StepQuizSection(props: StepQuizSectionProps) {
+  if (props.quizState) {
+    return <StepQuizSectionBody {...props} state={props.quizState} />;
+  }
+  return <StepQuizSectionWithHook {...props} />;
+}
+
+function StepQuizSectionWithHook(props: StepQuizSectionProps) {
+  const state = useStepQuiz(props.pathId, props.step);
+  return <StepQuizSectionBody {...props} state={state} />;
+}
+
+interface StepQuizSectionBodyProps extends StepQuizSectionProps {
+  state: ReturnType<typeof useStepQuiz>;
+}
+
+function StepQuizSectionBody({
   pathId,
   step,
   nextStep = null,
@@ -43,11 +60,11 @@ export function StepQuizSection({
   onUntick,
   onRetryCompletion,
   onBeforeNavigate,
-}: StepQuizSectionProps) {
+  state,
+}: StepQuizSectionBodyProps) {
   const headingId = React.useId();
   const navigate = useNavigate();
   const [skipDialogOpen, setSkipDialogOpen] = React.useState(false);
-  const state = useStepQuiz(pathId, step);
   const { quiz, result, error, isOpen, answeredCount, totalQuestions } = state;
 
   const isLocked = step.lockState === "locked";

@@ -49,3 +49,10 @@ export {
   stepQuiz,
   stepQuizRelations,
 } from "./quizzes";
+
+export {
+  STEP_TUTOR_MESSAGE_ROLES,
+  stepTutorMessage,
+  stepTutorMessageRelations,
+} from "./tutor";
+export type { StepTutorMessageRole } from "./tutor";

@@ -17,6 +17,8 @@ export interface StepRecord {
   orderIndex: number;
   title: string;
   studyBriefMarkdown: string;
+  studyGuideMarkdown?: string | null;
+  studyGuideGeneratedAt?: Date | null;
   xp: number;
   completionMode: StepCompletionMode;
   resources: ResourceRecord[];
@@ -96,6 +98,8 @@ export interface StepDetailView {
   path: PathMetadataView;
   chapter: StepChapterSummary;
   step: StepView;
+  studyGuideMarkdown: string | null;
+  studyGuideGeneratedAt: string | null;
   previousStep: StepNavigationLink | null;
   nextStep: StepNavigationLink | null;
 }

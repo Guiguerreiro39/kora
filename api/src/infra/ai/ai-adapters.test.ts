@@ -1331,4 +1331,221 @@ describe("aI adapters", () => {
       globalThis.fetch = origFetch;
     }
   });
+
+  it("fakeAiAdapter streams Study Guides, grounds Tutor replies with MCQ refusal, and threads Study Guide context into Quiz without altering answer indices", async () => {
+    const ai = createFakeAiAdapter();
+
+    let quizGuide = "";
+    for await (const chunk of ai.streamStudyGuide({
+      pathTitle: "Distributed Systems",
+      pathDescription: "Consensus and replication",
+      intakeBrief: null,
+      chapterTitle: "Raft",
+      chapterDescription: "Leader election",
+      stepTitle: "Randomized Election Timeouts",
+      completionMode: "quiz",
+      studyBriefMarkdown: "Prevent split votes using bounded random timers.",
+      resources: [],
+    })) {
+      quizGuide += chunk;
+    }
+    expect(quizGuide).toContain("## How to approach this Step");
+    expect(quizGuide).toContain("## Quick Self-Check");
+    expect(quizGuide).toContain("Ready to test yourself? Take the Quiz.");
+
+    let manualGuide = "";
+    for await (const chunk of ai.streamStudyGuide({
+      pathTitle: "Distributed Systems",
+      pathDescription: "",
+      intakeBrief: null,
+      chapterTitle: "Raft",
+      chapterDescription: "",
+      stepTitle: "Run local Raft simulator",
+      completionMode: "manual",
+      studyBriefMarkdown: "Simulate two competing candidates.",
+      resources: [],
+    })) {
+      manualGuide += chunk;
+    }
+    expect(manualGuide).toContain("## Deliverable & Approach");
+    expect(manualGuide).toContain("## Verification Checklist");
+    expect(manualGuide).toContain("Finished the deliverable? Mark this Step complete.");
+
+    let tutorNormal = "";
+    for await (const chunk of ai.streamStepTutorReply({
+      pathTitle: "Distributed Systems",
+      pathDescription: "",
+      intakeBrief: null,
+      chapterTitle: "Raft",
+      chapterDescription: "",
+      completedChapterStepTitles: [],
+      stepTitle: "Randomized Election Timeouts",
+      completionMode: "quiz",
+      studyBriefMarkdown: "Prevent split votes using bounded random timers.",
+      studyGuideMarkdown: quizGuide,
+      resources: [],
+      noteMarkdown: "Timeouts range 150ms-300ms.",
+      quizStatus: { attemptCount: 0, passed: false, bestScorePercent: null },
+      messages: [{ role: "user", content: "Why randomize instead of sequential IDs?" }],
+    })) {
+      tutorNormal += chunk;
+    }
+    expect(tutorNormal).toContain("Study Guide");
+    expect(tutorNormal).toContain("Timeouts range 150ms-300ms.");
+
+    let tutorMcqRefusal = "";
+    for await (const chunk of ai.streamStepTutorReply({
+      pathTitle: "Distributed Systems",
+      pathDescription: "",
+      intakeBrief: null,
+      chapterTitle: "Raft",
+      chapterDescription: "",
+      completedChapterStepTitles: [],
+      stepTitle: "Randomized Election Timeouts",
+      completionMode: "quiz",
+      studyBriefMarkdown: "Prevent split votes.",
+      studyGuideMarkdown: quizGuide,
+      resources: [],
+      noteMarkdown: null,
+      quizStatus: { attemptCount: 1, passed: false, bestScorePercent: 60 },
+      messages: [{ role: "user", content: "A) Fixed timers B) Random timers - which option should I pick?" }],
+    })) {
+      tutorMcqRefusal += chunk;
+    }
+    expect(tutorMcqRefusal).toMatch(/can't pick or confirm an A\/B\/C\/D/i);
+
+    const quizWithGuide = await ai.generateQuiz({
+      pathTitle: "Distributed Systems",
+      chapterTitle: "Raft",
+      stepTitle: "Randomized Election Timeouts",
+      studyBriefMarkdown: "Prevent split votes.",
+      studyGuideMarkdown: quizGuide,
+      version: 1,
+    });
+    expect(quizWithGuide).toHaveLength(5);
+    expect(quizWithGuide[0]?.prompt).toContain("[Study Guide:");
+    expect(quizWithGuide.map(q => q.correctIndices)).toEqual([[0], [0, 2], [1], [1, 3], [0]]);
+  });
+
+  it("geminiAiAdapter routes streamStudyGuide (strongModel) and streamStepTutorReply (fastModel) with zero tools and simplifies Quiz Output.object schema", async () => {
+    const origFetch = globalThis.fetch;
+    const calls: Array<{ url: string; body: Record<string, unknown> }> = [];
+
+    const sseText = (text: string) => {
+      const encoder = new TextEncoder();
+      return new ReadableStream({
+        start(controller) {
+          const payload = JSON.stringify({
+            candidates: [{ content: { role: "model", parts: [{ text }] }, finishReason: "STOP" }],
+            usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 10, totalTokenCount: 20 },
+          });
+          controller.enqueue(encoder.encode(`data: ${payload}\n\n`));
+          controller.close();
+        },
+      });
+    };
+
+    try {
+      let index = 0;
+      globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+        index += 1;
+        const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+        const body = init?.body ? JSON.parse(String(init.body)) as Record<string, unknown> : {};
+        calls.push({ url, body });
+
+        if (index === 1) {
+          return new Response(sseText("## How to approach this Step\n\nStudy Guide body."), {
+            status: 200,
+            headers: { "content-type": "text/event-stream" },
+          });
+        }
+        if (index === 2) {
+          return new Response(sseText("Tutor explanation chunk."), {
+            status: 200,
+            headers: { "content-type": "text/event-stream" },
+          });
+        }
+
+        const quizPayload = {
+          questions: Array.from({ length: 4 }, (_, qIdx) => ({
+            prompt: `Question ${qIdx + 1}?`,
+            selectionMode: qIdx % 2 === 0 ? "single" : "multi",
+            options: ["Opt A", "Opt B", "Opt C", "Opt D"],
+            correctIndices: qIdx % 2 === 0 ? [0] : [0, 2],
+            explanation: "Explains why the invariant holds.",
+          })),
+        };
+        return new Response(JSON.stringify({
+          candidates: [{ content: { role: "model", parts: [{ text: JSON.stringify(quizPayload) }] }, finishReason: "STOP" }],
+          usageMetadata: { promptTokenCount: 15, candidatesTokenCount: 30, totalTokenCount: 45 },
+        }), { status: 200, headers: { "content-type": "application/json" } });
+      }) as typeof fetch;
+
+      const adapter = createGeminiAiAdapter({
+        apiKey: "fake-key",
+        fastModel: "gemini-3.5-flash-lite",
+        strongModel: "gemini-4-hydrogen",
+      });
+
+      let guideOut = "";
+      for await (const chunk of adapter.streamStudyGuide({
+        pathTitle: "SQL",
+        pathDescription: "",
+        intakeBrief: null,
+        chapterTitle: "Joins",
+        chapterDescription: "",
+        stepTitle: "Hash Join",
+        completionMode: "quiz",
+        studyBriefMarkdown: "Build phase and probe phase.",
+        resources: [],
+      })) {
+        guideOut += chunk;
+      }
+      expect(guideOut).toContain("Study Guide body");
+      expect(calls[0]!.url).toContain("gemini-4-hydrogen");
+      expect(calls[0]!.body.tools).toBeUndefined();
+
+      let tutorOut = "";
+      for await (const chunk of adapter.streamStepTutorReply({
+        pathTitle: "SQL",
+        pathDescription: "",
+        intakeBrief: null,
+        chapterTitle: "Joins",
+        chapterDescription: "",
+        completedChapterStepTitles: [],
+        stepTitle: "Hash Join",
+        completionMode: "quiz",
+        studyBriefMarkdown: "Build phase and probe phase.",
+        studyGuideMarkdown: guideOut,
+        resources: [],
+        noteMarkdown: null,
+        quizStatus: { attemptCount: 0, passed: false, bestScorePercent: null },
+        messages: [{ role: "user", content: "Which side builds the hash table?" }],
+      })) {
+        tutorOut += chunk;
+      }
+      expect(tutorOut).toBe("Tutor explanation chunk.");
+      expect(calls[1]!.url).toContain("gemini-3.5-flash-lite");
+      expect(calls[1]!.body.tools).toBeUndefined();
+
+      const quiz = await adapter.generateQuiz({
+        pathTitle: "SQL",
+        chapterTitle: "Joins",
+        stepTitle: "Hash Join",
+        studyBriefMarkdown: "Build phase and probe phase.",
+        studyGuideMarkdown: guideOut,
+        version: 1,
+      });
+      expect(quiz).toHaveLength(4);
+      expect(calls[2]!.url).toContain("gemini-4-hydrogen");
+      expect(calls[2]!.body.tools).toBeUndefined();
+      const quizSchemaStr = JSON.stringify((calls[2]!.body.generationConfig as Record<string, unknown>).responseJsonSchema);
+      expect(quizSchemaStr).not.toContain("minItems");
+      expect(quizSchemaStr).not.toContain("maxItems");
+      expect(JSON.stringify(calls[2]!.body.contents)).toContain("Study Guide body");
+    }
+    finally {
+      globalThis.fetch = origFetch;
+    }
+  });
 });

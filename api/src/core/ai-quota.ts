@@ -32,6 +32,8 @@ const OPERATION_LABELS: Record<AiOperation, string> = {
   draft_path: "Draft Path generations",
   quiz_generate: "Quiz generations",
   chapter_summary: "Chapter Summaries",
+  study_guide: "Study Guides",
+  step_tutor: "Tutor messages",
 };
 
 export function getQuotaConfigFromEnv(
@@ -42,6 +44,8 @@ export function getQuotaConfigFromEnv(
     | "AI_QUOTA_DRAFT_PATH_LIMIT"
     | "AI_QUOTA_QUIZ_GENERATE_LIMIT"
     | "AI_QUOTA_CHAPTER_SUMMARY_LIMIT"
+    | "AI_QUOTA_STUDY_GUIDE_LIMIT"
+    | "AI_QUOTA_STEP_TUTOR_LIMIT"
   >,
 ): AiQuotaLimits {
   return {
@@ -51,6 +55,8 @@ export function getQuotaConfigFromEnv(
       draft_path: env.AI_QUOTA_DRAFT_PATH_LIMIT,
       quiz_generate: env.AI_QUOTA_QUIZ_GENERATE_LIMIT,
       chapter_summary: env.AI_QUOTA_CHAPTER_SUMMARY_LIMIT,
+      study_guide: env.AI_QUOTA_STUDY_GUIDE_LIMIT,
+      step_tutor: env.AI_QUOTA_STEP_TUTOR_LIMIT,
     },
   };
 }

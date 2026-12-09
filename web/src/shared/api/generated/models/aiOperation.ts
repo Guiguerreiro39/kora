@@ -13,4 +13,6 @@ export const AiOperation = {
   draft_path: 'draft_path',
   quiz_generate: 'quiz_generate',
   chapter_summary: 'chapter_summary',
+  study_guide: 'study_guide',
+  step_tutor: 'step_tutor',
 } as const;

@@ -49,6 +49,22 @@ describe("Settings AI Quotas section", () => {
             remaining: 19,
             resetAt: "2026-12-04T19:00:00.000Z",
           },
+          {
+            operation: "study_guide",
+            label: "Study Guides",
+            used: 3,
+            limit: 30,
+            remaining: 27,
+            resetAt: "2026-12-04T19:00:00.000Z",
+          },
+          {
+            operation: "step_tutor",
+            label: "Tutor messages",
+            used: 12,
+            limit: 100,
+            remaining: 88,
+            resetAt: "2026-12-04T19:00:00.000Z",
+          },
         ],
       });
 
@@ -71,6 +87,12 @@ describe("Settings AI Quotas section", () => {
     expect(screen.getByText("2/10")).toBeInTheDocument();
     expect(screen.getByText("Quiz generations")).toBeInTheDocument();
     expect(screen.getByText("0/30")).toBeInTheDocument();
+    expect(screen.getByText("Chapter Summaries")).toBeInTheDocument();
+    expect(screen.getByText("1/20")).toBeInTheDocument();
+    expect(screen.getByText("Study Guides")).toBeInTheDocument();
+    expect(screen.getByText("3/30")).toBeInTheDocument();
+    expect(screen.getByText("Tutor messages")).toBeInTheDocument();
+    expect(screen.getByText("12/100")).toBeInTheDocument();
   });
 
   it("renders a 300ms-delayed static skeleton while AI usage quotas are loading", async () => {

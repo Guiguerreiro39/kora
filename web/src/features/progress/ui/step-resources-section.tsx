@@ -21,6 +21,7 @@ import { formatResourceKind } from "@/shared/lib/resource-kind";
 import { isSafeExternalUrl, isSafeHttpsUrl } from "@/shared/lib/url";
 import { parseVideoEmbed } from "@/shared/lib/video-embed";
 import { Button } from "@/shared/ui/button";
+import { DisclosurePanel } from "@/shared/ui/disclosure";
 import {
   FormControl,
   FormField,
@@ -60,6 +61,10 @@ export interface StepResourcesSectionProps {
   resources: readonly ResourceView[];
   /** Unified HUD feedback channel for optimistic removal with a 5-second Undo window. */
   onNotify?: (input: NotifyInput) => void;
+  /** Render inside a collapsible Disclosure trigger showing Resource count. */
+  collapsible?: boolean;
+  /** Default expanded state when collapsible is enabled. */
+  defaultOpen?: boolean;
 }
 
 function ExternalArrowIcon({ className }: { className?: string }) {
@@ -302,12 +307,16 @@ export function StepResourcesSection({
   stepId,
   resources,
   onNotify,
+  collapsible = false,
+  defaultOpen = true,
 }: StepResourcesSectionProps) {
   const headingId = React.useId();
   const queryClient = useQueryClient();
   const [showAddForm, setShowAddForm] = React.useState(false);
   const [submitError, setSubmitError] = React.useState<string | null>(null);
   const [removingId, setRemovingId] = React.useState<string | null>(null);
+  const [isOpen, setIsOpen] = React.useState(defaultOpen);
+  const userToggledRef = React.useRef(false);
   const pendingRemovedIds = usePendingRemovedResourceIds(stepId);
   const mountedRef = React.useRef(true);
 
@@ -317,6 +326,12 @@ export function StepResourcesSection({
       mountedRef.current = false;
     };
   }, []);
+
+  React.useEffect(() => {
+    if (collapsible && !userToggledRef.current && !showAddForm) {
+      setIsOpen(defaultOpen);
+    }
+  }, [collapsible, defaultOpen, showAddForm]);
 
   const stepQueryKey = React.useMemo(
     () => getGetApiV1PathsPathIdStepsStepIdQueryKey(pathId, stepId),
@@ -492,12 +507,8 @@ export function StepResourcesSection({
     },
   });
 
-  return (
-    <section aria-labelledby={headingId} className="border-rule mt-8 border-t pt-5">
-      <h2 className="text-ink text-base font-semibold tracking-[-0.01em]" id={headingId}>
-        Resources
-      </h2>
-
+  const innerContent = (
+    <>
       {visibleResources.length > 0 ? (
         <ul className="border-rule divide-rule mt-3 list-none divide-y border-y p-0">
           {visibleResources.map((resource) => (
@@ -633,6 +644,61 @@ export function StepResourcesSection({
           </Button>
         </div>
       )}
+    </>
+  );
+
+  if (collapsible) {
+    const panelId = `${headingId}-panel`;
+    return (
+      <section aria-labelledby={headingId} className="border-rule mt-8 border-t pt-5">
+        <h2 className="m-0 text-base font-semibold tracking-[-0.01em]" id={headingId}>
+          <button
+            aria-controls={panelId}
+            aria-expanded={isOpen}
+            className="text-ink hover:text-graphite flex min-h-[var(--hit)] w-full cursor-pointer items-center justify-between gap-3 border-0 bg-transparent p-0 text-left transition-colors duration-[var(--t-press)] ease-out motion-reduce:transition-none"
+            onClick={() => {
+              userToggledRef.current = true;
+              setIsOpen((prev) => !prev);
+            }}
+            type="button"
+          >
+            <span className="inline-flex items-baseline gap-2">
+              <span>Resources</span>
+              <span className="text-pencil font-mono text-xs font-medium tracking-normal tabular-nums">
+                ({visibleResources.length})
+              </span>
+            </span>
+            <svg
+              aria-hidden="true"
+              className={
+                isOpen
+                  ? "text-graphite size-4 shrink-0 rotate-180 transition-transform duration-[var(--t-press)] ease-out motion-reduce:transition-none"
+                  : "text-graphite size-4 shrink-0 transition-transform duration-[var(--t-press)] ease-out motion-reduce:transition-none"
+              }
+              fill="none"
+              stroke="currentColor"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              strokeWidth={1.6}
+              viewBox="0 0 24 24"
+            >
+              <path d="m6 9 6 6 6-6" />
+            </svg>
+          </button>
+        </h2>
+        <DisclosurePanel id={panelId} open={isOpen}>
+          {innerContent}
+        </DisclosurePanel>
+      </section>
+    );
+  }
+
+  return (
+    <section aria-labelledby={headingId} className="border-rule mt-8 border-t pt-5">
+      <h2 className="text-ink text-base font-semibold tracking-[-0.01em]" id={headingId}>
+        Resources
+      </h2>
+      {innerContent}
     </section>
   );
 }

@@ -738,6 +738,160 @@ describe("intakes and AI Quotas API", () => {
     }
   });
 
+  it("allows conceptual quiz Steps with 0 Resources without retry when Path kept >= 1 and droppedRatio <= 0.4, while retrying manual Steps with 0 Resources", async () => {
+    const receivedInputs: Array<{ phase: string; attempt: number; retryFeedback?: string }> = [];
+    let quizDraftCalls = 0;
+    let manualDraftCalls = 0;
+
+    const testAi = createFakeAiAdapter({
+      generateDraftPath: async (input) => {
+        if (input.topic.includes("Conceptual")) {
+          quizDraftCalls += 1;
+          receivedInputs.push({ phase: "quiz-zero", attempt: quizDraftCalls, retryFeedback: input.retryFeedback });
+          return {
+            title: "Conceptual Consensus",
+            description: "Reasoning about Raft safety.",
+            chapters: [
+              {
+                title: "Safety",
+                description: "Quorums and terms.",
+                steps: [
+                  {
+                    title: "Reason about majority overlap",
+                    studyBriefMarkdown: "Prove any two majorities intersect on at least one node.",
+                    xp: 50,
+                    completionMode: "quiz",
+                    resources: [],
+                  },
+                  {
+                    title: "Inspect Raft paper section 5",
+                    studyBriefMarkdown: "Study leader completeness guarantees.",
+                    xp: 50,
+                    completionMode: "quiz",
+                    resources: [
+                      { title: "RFC 8446 Docs", url: "https://datatracker.ietf.org/doc/html/rfc8446", kind: "docs" },
+                    ],
+                  },
+                ],
+              },
+            ],
+          };
+        }
+
+        manualDraftCalls += 1;
+        receivedInputs.push({ phase: "manual-zero", attempt: manualDraftCalls, retryFeedback: input.retryFeedback });
+        if (manualDraftCalls === 1) {
+          return {
+            title: "Hands-on TLS",
+            description: "Inspect TLS traffic.",
+            chapters: [
+              {
+                title: "Capture",
+                description: "Practical capture.",
+                steps: [
+                  {
+                    title: "Capture handshake packets",
+                    studyBriefMarkdown: "Run tshark against a local test endpoint.",
+                    xp: 75,
+                    completionMode: "manual",
+                    resources: [],
+                  },
+                  {
+                    title: "Read TLS overview",
+                    studyBriefMarkdown: "Understand record framing.",
+                    xp: 50,
+                    completionMode: "quiz",
+                    resources: [
+                      { title: "RFC 8446 Docs", url: "https://datatracker.ietf.org/doc/html/rfc8446", kind: "docs" },
+                    ],
+                  },
+                ],
+              },
+            ],
+          };
+        }
+
+        return {
+          title: "Hands-on TLS",
+          description: "Inspect TLS traffic.",
+          chapters: [
+            {
+              title: "Capture",
+              description: "Practical capture.",
+              steps: [
+                {
+                  title: "Capture handshake packets",
+                  studyBriefMarkdown: "Run tshark with the Wireshark TLS lab reference.",
+                  xp: 75,
+                  completionMode: "manual",
+                  resources: [
+                    { title: "Wireshark Docs", url: "https://www.wireshark.org/docs/wsug_html_chunked/", kind: "docs" },
+                  ],
+                },
+                {
+                  title: "Read TLS overview",
+                  studyBriefMarkdown: "Understand record framing.",
+                  xp: 50,
+                  completionMode: "quiz",
+                  resources: [
+                    { title: "RFC 8446 Docs", url: "https://datatracker.ietf.org/doc/html/rfc8446", kind: "docs" },
+                  ],
+                },
+              ],
+            },
+          ],
+        };
+      },
+    });
+
+    const reachability = createFakeUrlReachabilityAdapter({
+      outcomes: {
+        "https://datatracker.ietf.org/doc/html/rfc8446": { status: 200 },
+        "https://www.wireshark.org/docs/wsug_html_chunked/": { status: 200 },
+      },
+    });
+
+    const t = await createTestApp({}, { ai: testAi, urlReachability: reachability });
+    try {
+      const alice = await t.seedUser({ email: "alice-quiz-optional-res@example.com" });
+
+      const conceptualIntake = await (await t.app.request("/api/v1/intakes", {
+        method: "POST",
+        headers: { ...alice.cookieHeaders, "content-type": "application/json" },
+        body: JSON.stringify({ topic: "Conceptual Consensus" }),
+      })).json() as { id: string };
+      await t.app.request(`/api/v1/intakes/${conceptualIntake.id}/generate`, {
+        method: "POST",
+        headers: alice.cookieHeaders,
+      });
+      const conceptualSettled = await waitForGeneration(t.app, alice.cookieHeaders, conceptualIntake.id);
+      expect(conceptualSettled.generationStatus).toBe("idle");
+      expect(conceptualSettled.generationAttempts).toBe(1);
+      expect(quizDraftCalls).toBe(1);
+      expect(conceptualSettled.draftPath.chapters[0].steps[0].resources).toEqual([]);
+
+      const manualIntake = await (await t.app.request("/api/v1/intakes", {
+        method: "POST",
+        headers: { ...alice.cookieHeaders, "content-type": "application/json" },
+        body: JSON.stringify({ topic: "Hands-on TLS" }),
+      })).json() as { id: string };
+      await t.app.request(`/api/v1/intakes/${manualIntake.id}/generate`, {
+        method: "POST",
+        headers: alice.cookieHeaders,
+      });
+      const manualSettled = await waitForGeneration(t.app, alice.cookieHeaders, manualIntake.id);
+      expect(manualSettled.generationStatus).toBe("idle");
+      expect(manualSettled.generationAttempts).toBe(2);
+      expect(manualDraftCalls).toBe(2);
+      const retryEntry = receivedInputs.find(entry => entry.phase === "manual-zero" && entry.attempt === 2);
+      expect(retryEntry?.retryFeedback).toContain("Capture handshake packets");
+      expect(retryEntry?.retryFeedback).toContain("(manual)");
+    }
+    finally {
+      await t.cleanup();
+    }
+  });
+
   it("atomically persists Path, Chapters, Steps, and Resources on Start Path, links path.intakeId, and blocks mutating a completed Intake", async () => {
     const t = await createTestApp();
     try {

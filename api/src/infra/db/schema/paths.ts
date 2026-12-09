@@ -53,6 +53,8 @@ export const step = pgTable("step", {
   orderIndex: integer().notNull(),
   title: text().notNull(),
   studyBriefMarkdown: text().notNull().default(""),
+  studyGuideMarkdown: text(),
+  studyGuideGeneratedAt: timestamp({ withTimezone: true, mode: "date" }),
   xp: integer().notNull(),
   completionMode: text({ enum: STEP_COMPLETION_MODES }).notNull().default("quiz"),
 }, table => [

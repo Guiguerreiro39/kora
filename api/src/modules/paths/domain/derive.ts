@@ -304,6 +304,10 @@ export function deriveStepDetail(
     };
   };
 
+  const rawStep = targetPath.chapters
+    .flatMap(chapter => chapter.steps)
+    .find(step => step.id === stepId);
+
   return {
     path: toPathMetadata(targetPath),
     chapter: {
@@ -316,6 +320,8 @@ export function deriveStepDetail(
       total: entry.chapter.total,
     },
     step: entry.step,
+    studyGuideMarkdown: rawStep?.studyGuideMarkdown ?? null,
+    studyGuideGeneratedAt: rawStep?.studyGuideGeneratedAt ? rawStep.studyGuideGeneratedAt.toISOString() : null,
     previousStep: toNavLink(flat[index - 1]),
     nextStep: toNavLink(flat[index + 1]),
   };

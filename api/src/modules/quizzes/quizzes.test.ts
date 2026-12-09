@@ -446,5 +446,40 @@ describe("step quizzes API", () => {
       });
       expect(retryRes.status).toBe(200);
     });
+
+    it("grounds generated Quizzes on cached Study Guide content when present and falls back cleanly when uncached", async () => {
+      const capturedStudyGuides: Array<string | null | undefined> = [];
+      const base = createFakeAiAdapter();
+      const spyingAi = {
+        ...base,
+        async generateQuiz(input: Parameters<typeof base.generateQuiz>[0]) {
+          capturedStudyGuides.push(input.studyGuideMarkdown);
+          return base.generateQuiz(input);
+        },
+      };
+
+      const ctx = await createTestApp({}, { ai: spyingAi });
+      cleanups.push(ctx.cleanup);
+      const learner = await ctx.seedUser({ email: "quiz-guide-grounding@example.com" });
+      const { pathId, step1 } = await seedPath(ctx, learner);
+
+      // Without cached Study Guide -> studyGuideMarkdown is null
+      const q1 = await startQuiz(ctx, learner, pathId, step1.id);
+      expect(q1.questions).toHaveLength(5);
+      expect(capturedStudyGuides[0]).toBeNull();
+
+      // Generate Study Guide on step1 -> request fresh Quiz -> studyGuideMarkdown threaded in
+      const guideRes = await ctx.app.request(`/api/v1/paths/${pathId}/steps/${step1.id}/study-guide`, {
+        method: "POST",
+        headers: learner.cookieHeaders,
+      });
+      expect(guideRes.status).toBe(200);
+      await guideRes.text();
+
+      const q2 = await (await postQuiz(ctx, learner, pathId, step1.id, { fresh: true })).json() as QuizViewDto;
+      expect(q2.version).toBe(2);
+      expect(capturedStudyGuides[1]).toContain("## How to approach this Step");
+      expect(q2.questions[0]?.prompt).toContain("[Study Guide:");
+    });
   });
 });

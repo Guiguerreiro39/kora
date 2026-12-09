@@ -7,13 +7,22 @@ import {
   useIsStepSaving,
 } from "@/features/progress/model/progress-mutations";
 import { useSessionFeedback } from "@/features/progress/model/session-feedback";
+import { useStepQuiz } from "@/features/progress/model/step-quiz";
 import { LoadError } from "@/features/progress/ui/load-error";
 import { StepNoteSection } from "@/features/progress/ui/step-note-section";
 import { StepQuizSection } from "@/features/progress/ui/step-quiz-section";
 import { StepResourcesSection } from "@/features/progress/ui/step-resources-section";
+import { StepStudyGuideSection } from "@/features/progress/ui/step-study-guide-section";
+import {
+  StepTutorPanel,
+  type TutorPendingPrompt,
+  type TutorResetControlState,
+} from "@/features/progress/ui/step-tutor-panel";
 import { useGetApiV1PathsPathIdStepsStepId } from "@/shared/api/generated/endpoints";
+import type { StepDetailView } from "@/shared/api/generated/models/stepDetailView";
 import { DEFAULT_TIME_ZONE, formatDoneDate } from "@/shared/lib/format";
 import { cn } from "@/shared/lib/utils";
+import { Button } from "@/shared/ui/button";
 import { Spinner } from "@/shared/ui/loader";
 import { MarkdownContent } from "@/shared/ui/markdown-content";
 import {
@@ -23,15 +32,21 @@ import {
   useDelayedPending,
 } from "@/shared/ui/skeleton";
 
-export type StepWorkspaceTab = "study" | "notes" | "quiz";
+export type StepWorkspaceTab = "study" | "tutor" | "notes" | "quiz";
+export type CompanionRailTab = "tutor" | "notes";
 
 const KORA_EASE_OUT = [0.22, 1, 0.36, 1] as const;
 
-const STEP_TABS: ReadonlyArray<{ id: StepWorkspaceTab; label: string }> = [
-  { id: "study", label: "Study" },
-  { id: "notes", label: "Notes" },
-  { id: "quiz", label: "Quiz" },
-];
+function getMobileTabs(
+  completionMode: StepDetailView["step"]["completionMode"],
+): ReadonlyArray<{ id: StepWorkspaceTab; label: string }> {
+  return [
+    { id: "study", label: "Study" },
+    { id: "tutor", label: "Tutor" },
+    { id: "notes", label: "Notes" },
+    { id: "quiz", label: completionMode === "manual" ? "Complete" : "Quiz" },
+  ];
+}
 
 function isEditableElement(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) {
@@ -63,9 +78,6 @@ export function StepWorkspacePage({
   onTabChange,
 }: StepWorkspacePageProps) {
   const navigate = useNavigate();
-  const briefHeadingId = React.useId();
-  const tablistId = React.useId();
-  const tabRefs = React.useRef<Partial<Record<StepWorkspaceTab, HTMLButtonElement | null>>>({});
   const flushNoteRef = React.useRef<(() => void) | null>(null);
   const { user } = useAuthSession();
   const timeZone = user?.timezone ?? DEFAULT_TIME_ZONE;
@@ -133,17 +145,150 @@ export function StepWorkspacePage({
     );
   }
 
-  if (isPending || !detail) {
+  if (isPending || !detail || detail.step.id !== stepId) {
     return (
       <main className="min-w-0 flex-1">{showSkeleton ? <StepWorkspaceSkeleton /> : null}</main>
     );
   }
 
-  const { path, chapter, step, previousStep, nextStep } = detail;
+  return (
+    <StepWorkspaceContent
+      activeTab={activeTab}
+      detail={detail}
+      flushNoteRef={flushNoteRef}
+      isSaving={isSaving}
+      key={detail.step.id}
+      onComplete={(options) => {
+        tick(detail.step.id, options);
+      }}
+      onNotify={notify}
+      onRetryCompletion={retry}
+      onTabChange={onTabChange}
+      onUntick={() => {
+        untick(detail.step.id);
+      }}
+      pathId={pathId}
+      stepFailure={failure?.stepId === detail.step.id ? failure : null}
+      timeZone={timeZone}
+    />
+  );
+}
+
+interface StepWorkspaceContentProps {
+  pathId: string;
+  detail: StepDetailView;
+  activeTab: StepWorkspaceTab;
+  onTabChange?: (tab: StepWorkspaceTab) => void;
+  timeZone: string;
+  isSaving: boolean;
+  stepFailure: ReturnType<typeof useSessionFeedback>["failure"];
+  onNotify: ReturnType<typeof useSessionFeedback>["notify"];
+  onComplete: (options?: { override?: boolean }) => void;
+  onUntick: () => void;
+  onRetryCompletion: () => void;
+  flushNoteRef: React.MutableRefObject<(() => void) | null>;
+}
+
+function StepWorkspaceContent({
+  pathId,
+  detail,
+  activeTab,
+  onTabChange,
+  timeZone,
+  isSaving,
+  stepFailure,
+  onNotify,
+  onComplete,
+  onUntick,
+  onRetryCompletion,
+  flushNoteRef,
+}: StepWorkspaceContentProps) {
+  const briefHeadingId = React.useId();
+  const mobileTablistId = React.useId();
+  const railTablistId = React.useId();
+  const mobileTabRefs = React.useRef<Partial<Record<StepWorkspaceTab, HTMLButtonElement | null>>>(
+    {},
+  );
+  const appendNoteRef = React.useRef<((markdown: string) => void) | null>(null);
+  const promptCounterRef = React.useRef(0);
+
+  const [railTab, setRailTab] = React.useState<CompanionRailTab>(() =>
+    activeTab === "notes" ? "notes" : "tutor",
+  );
+  const [noteHasContent, setNoteHasContent] = React.useState(false);
+  const [pendingTutorPrompt, setPendingTutorPrompt] = React.useState<TutorPendingPrompt | null>(
+    null,
+  );
+  const [tutorResetState, setTutorResetState] = React.useState<TutorResetControlState>({
+    canReset: false,
+    isResetting: false,
+    reset: () => {},
+  });
+
+  React.useEffect(() => {
+    if (activeTab === "tutor") {
+      setRailTab("tutor");
+    } else if (activeTab === "notes") {
+      setRailTab("notes");
+    }
+  }, [activeTab]);
+
+  const { path, chapter, step, studyGuideMarkdown, studyGuideGeneratedAt, previousStep, nextStep } =
+    detail;
+  const quizState = useStepQuiz(pathId, step);
+  const { quiz, result, answeredCount, totalQuestions } = quizState;
+
   const isCompleted = step.completedAt !== null;
   const isLocked = step.lockState === "locked";
-  const stepFailure = failure?.stepId === step.id ? failure : null;
+  const hasStudyGuide = Boolean(studyGuideMarkdown && studyGuideMarkdown.trim().length > 0);
   const breadcrumbStatus = isCompleted ? "Done" : isLocked ? "Locked" : null;
+  const mobileTabs = getMobileTabs(step.completionMode);
+
+  const hasMidAttempt = quiz !== null && result === null && answeredCount > 0;
+  const quickActionLabel =
+    step.completionMode === "manual"
+      ? "Mark complete"
+      : hasMidAttempt
+        ? `Resume Quiz (${answeredCount}/${totalQuestions})`
+        : "Take Quiz";
+
+  const handlePrimaryAction = React.useCallback(() => {
+    if (isLocked || isCompleted) {
+      return;
+    }
+    if (step.completionMode === "manual") {
+      onComplete();
+    } else {
+      quizState.open();
+    }
+  }, [isCompleted, isLocked, onComplete, quizState, step.completionMode]);
+
+  const handleAskTutor = React.useCallback(
+    (prompt: string) => {
+      if (isLocked) {
+        return;
+      }
+      promptCounterRef.current += 1;
+      setRailTab("tutor");
+      setPendingTutorPrompt({ id: promptCounterRef.current, text: prompt });
+      if (
+        typeof window !== "undefined" &&
+        typeof window.matchMedia === "function" &&
+        window.matchMedia("(max-width: 1119px)").matches
+      ) {
+        onTabChange?.("tutor");
+      }
+    },
+    [isLocked, onTabChange],
+  );
+
+  const handlePendingPromptConsumed = React.useCallback(() => {
+    setPendingTutorPrompt(null);
+  }, []);
+
+  const handleAppendToNotes = React.useCallback((markdown: string) => {
+    appendNoteRef.current?.(markdown);
+  }, []);
 
   return (
     <main className="min-w-0 flex-1">
@@ -199,6 +344,19 @@ export function StepWorkspacePage({
           <span className="text-ink font-mono text-xs font-medium tracking-normal tabular-nums">
             {step.xp} XP
           </span>
+          {!isLocked && !isCompleted ? (
+            <Button
+              aria-label={`Quick action: ${quickActionLabel}`}
+              busy={step.completionMode === "manual" ? isSaving : false}
+              className="wide:inline-flex hidden h-8 px-3 text-xs"
+              disabled={step.completionMode === "manual" ? isSaving : false}
+              onClick={handlePrimaryAction}
+              type="button"
+              variant="go"
+            >
+              {quickActionLabel}
+            </Button>
+          ) : null}
           <div className="border-rule flex items-center gap-1 border-l pl-2">
             {previousStep ? (
               <Link
@@ -345,43 +503,43 @@ export function StepWorkspacePage({
         className="border-rule wide:hidden mt-5 flex items-center gap-6 overflow-x-auto border-b"
         role="tablist"
       >
-        {STEP_TABS.map((tab, index) => {
+        {mobileTabs.map((tab, index) => {
           const isSelected = activeTab === tab.id;
           return (
             <button
               key={tab.id}
               ref={(node) => {
-                tabRefs.current[tab.id] = node;
+                mobileTabRefs.current[tab.id] = node;
               }}
               aria-selected={isSelected}
               className={cn(
                 "relative flex min-h-[var(--hit)] shrink-0 cursor-pointer items-center border-0 bg-transparent pb-2.5 text-sm font-medium transition-colors duration-[var(--t-press)] ease-out motion-reduce:transition-none md:min-h-[36px]",
                 isSelected ? "text-ink" : "text-graphite hover:text-ink",
               )}
-              id={`${tablistId}-tab-${tab.id}`}
+              id={`${mobileTablistId}-tab-${tab.id}`}
               onClick={() => {
                 onTabChange?.(tab.id);
               }}
               onKeyDown={(event) => {
                 let nextIndex: number | null = null;
                 if (event.key === "ArrowRight") {
-                  nextIndex = (index + 1) % STEP_TABS.length;
+                  nextIndex = (index + 1) % mobileTabs.length;
                 } else if (event.key === "ArrowLeft") {
-                  nextIndex = (index - 1 + STEP_TABS.length) % STEP_TABS.length;
+                  nextIndex = (index - 1 + mobileTabs.length) % mobileTabs.length;
                 } else if (event.key === "Home") {
                   nextIndex = 0;
                 } else if (event.key === "End") {
-                  nextIndex = STEP_TABS.length - 1;
+                  nextIndex = mobileTabs.length - 1;
                 }
                 if (nextIndex === null) {
                   return;
                 }
-                const targetTab = STEP_TABS[nextIndex];
+                const targetTab = mobileTabs[nextIndex];
                 if (!targetTab) {
                   return;
                 }
                 event.preventDefault();
-                tabRefs.current[targetTab.id]?.focus();
+                mobileTabRefs.current[targetTab.id]?.focus();
                 onTabChange?.(targetTab.id);
               }}
               role="tab"
@@ -393,7 +551,7 @@ export function StepWorkspacePage({
                 <m.span
                   aria-hidden="true"
                   className="border-accent pointer-events-none absolute inset-x-0 bottom-0 h-0 border-b-2"
-                  layoutId={`step-subtab-${tablistId}`}
+                  layoutId={`step-subtab-${mobileTablistId}`}
                   transition={{ duration: 0.2, ease: KORA_EASE_OUT }}
                 />
               ) : null}
@@ -402,7 +560,7 @@ export function StepWorkspacePage({
         })}
       </div>
 
-      <div className="wide:grid-cols-[minmax(0,var(--column))_minmax(300px,360px)] wide:items-start mt-6 grid grid-cols-1 gap-8 xl:gap-12">
+      <div className="wide:grid-cols-[minmax(0,var(--column))_minmax(300px,320px)] wide:items-start mt-6 grid grid-cols-1 gap-8 xl:gap-12">
         <div className="min-w-0">
           <div
             className={cn(activeTab !== "study" && "max-wide:hidden")}
@@ -423,9 +581,24 @@ export function StepWorkspacePage({
               )}
             </section>
 
+            <StepStudyGuideSection
+              isCompleted={isCompleted}
+              isLocked={isLocked}
+              isSavingCompletion={isSaving}
+              onAskTutor={handleAskTutor}
+              onPrimaryAction={handlePrimaryAction}
+              pathId={pathId}
+              step={step}
+              studyGuideGeneratedAt={studyGuideGeneratedAt}
+              studyGuideMarkdown={studyGuideMarkdown}
+              timeZone={timeZone}
+            />
+
             <StepResourcesSection
+              collapsible
+              defaultOpen={!hasStudyGuide || step.completionMode === "manual"}
               key={`resources-${step.id}`}
-              onNotify={notify}
+              onNotify={onNotify}
               pathId={pathId}
               resources={step.resources}
               stepId={step.id}
@@ -448,14 +621,11 @@ export function StepWorkspacePage({
               onBeforeNavigate={() => {
                 flushNoteRef.current?.();
               }}
-              onComplete={(options) => {
-                tick(step.id, options);
-              }}
-              onRetryCompletion={retry}
-              onUntick={() => {
-                untick(step.id);
-              }}
+              onComplete={onComplete}
+              onRetryCompletion={onRetryCompletion}
+              onUntick={onUntick}
               pathId={pathId}
+              quizState={quizState}
               step={step}
               timeZone={timeZone}
             />
@@ -463,20 +633,127 @@ export function StepWorkspacePage({
         </div>
 
         <aside
-          aria-label="Step Notes"
+          aria-label="Step companion"
           className={cn(
-            "wide:border-rule wide:sticky wide:top-16 wide:border-l wide:pl-6 min-w-0",
-            activeTab !== "notes" && "max-wide:hidden",
+            "wide:border-rule wide:sticky wide:top-16 wide:flex wide:max-h-[calc(100vh-5rem)] wide:flex-col wide:border-l wide:pl-6 min-w-0",
+            activeTab !== "tutor" && activeTab !== "notes" && "max-wide:hidden",
           )}
-          data-state={activeTab === "notes" ? "active" : "inactive"}
-          data-tab-panel="notes"
+          data-state={activeTab === "tutor" || activeTab === "notes" ? "active" : "inactive"}
         >
-          <StepNoteSection
-            flushRef={flushNoteRef}
-            pathId={pathId}
-            stepId={step.id}
-            variant="rail"
-          />
+          <div className="border-rule wide:flex mb-3 hidden items-center justify-between gap-2 border-b pb-2">
+            <div aria-label="Companion rail" className="flex items-center gap-4" role="tablist">
+              <button
+                aria-selected={railTab === "tutor"}
+                className={cn(
+                  "relative inline-flex cursor-pointer items-center border-0 bg-transparent pb-1.5 text-sm font-medium transition-colors duration-[var(--t-press)] ease-out motion-reduce:transition-none",
+                  railTab === "tutor" ? "text-ink" : "text-graphite hover:text-ink",
+                )}
+                onClick={() => {
+                  setRailTab("tutor");
+                }}
+                role="tab"
+                type="button"
+              >
+                <span>Tutor</span>
+                {railTab === "tutor" ? (
+                  <m.span
+                    aria-hidden="true"
+                    className="border-accent pointer-events-none absolute inset-x-0 -bottom-2 h-0 border-b-2"
+                    layoutId={`companion-rail-${railTablistId}`}
+                    transition={{ duration: 0.2, ease: KORA_EASE_OUT }}
+                  />
+                ) : null}
+              </button>
+
+              <button
+                aria-selected={railTab === "notes"}
+                className={cn(
+                  "relative inline-flex cursor-pointer items-center gap-1.5 border-0 bg-transparent pb-1.5 text-sm font-medium transition-colors duration-[var(--t-press)] ease-out motion-reduce:transition-none",
+                  railTab === "notes" ? "text-ink" : "text-graphite hover:text-ink",
+                )}
+                onClick={() => {
+                  setRailTab("notes");
+                }}
+                role="tab"
+                type="button"
+              >
+                <span>Notes</span>
+                {noteHasContent ? (
+                  <span
+                    aria-hidden="true"
+                    className="bg-accent inline-block size-1.5 rounded-full"
+                    data-slot="notes-indicator-dot"
+                  />
+                ) : null}
+                {railTab === "notes" ? (
+                  <m.span
+                    aria-hidden="true"
+                    className="border-accent pointer-events-none absolute inset-x-0 -bottom-2 h-0 border-b-2"
+                    layoutId={`companion-rail-${railTablistId}`}
+                    transition={{ duration: 0.2, ease: KORA_EASE_OUT }}
+                  />
+                ) : null}
+              </button>
+            </div>
+
+            {railTab === "tutor" && tutorResetState.canReset && !isLocked ? (
+              <Button
+                aria-label="Reset Tutor conversation"
+                busy={tutorResetState.isResetting}
+                className="h-7 px-2 text-xs"
+                disabled={tutorResetState.isResetting}
+                onClick={tutorResetState.reset}
+                type="button"
+                variant="line"
+              >
+                Reset
+              </Button>
+            ) : null}
+          </div>
+
+          <div
+            className={cn(
+              "flex min-h-0 flex-1 flex-col",
+              railTab !== "tutor" && "wide:hidden",
+              activeTab !== "tutor" && "max-wide:hidden",
+            )}
+            data-state={activeTab === "tutor" ? "active" : "inactive"}
+            data-tab-panel="tutor"
+          >
+            <StepTutorPanel
+              completionMode={step.completionMode}
+              hasStudyGuide={hasStudyGuide}
+              isLocked={isLocked}
+              onAppendToNotes={handleAppendToNotes}
+              onPendingPromptConsumed={handlePendingPromptConsumed}
+              onResetStateChange={setTutorResetState}
+              pathId={pathId}
+              pendingPrompt={pendingTutorPrompt}
+              showMobileReset
+              stepId={step.id}
+              stepTitle={step.title}
+            />
+          </div>
+
+          <div
+            className={cn(
+              "min-h-0 flex-1",
+              railTab !== "notes" && "wide:hidden",
+              activeTab !== "notes" && "max-wide:hidden",
+            )}
+            data-state={activeTab === "notes" ? "active" : "inactive"}
+            data-tab-panel="notes"
+          >
+            <StepNoteSection
+              appendRef={appendNoteRef}
+              flushRef={flushNoteRef}
+              hideHeading
+              onHasContentChange={setNoteHasContent}
+              pathId={pathId}
+              stepId={step.id}
+              variant="rail"
+            />
+          </div>
         </aside>
       </div>
     </main>
@@ -502,7 +779,7 @@ function StepWorkspaceSkeleton() {
         <SkeletonBar className="h-4 w-44" />
       </div>
 
-      <div className="wide:grid-cols-[minmax(0,var(--column))_minmax(300px,360px)] wide:items-start mt-6 grid grid-cols-1 gap-8 xl:gap-12">
+      <div className="wide:grid-cols-[minmax(0,var(--column))_minmax(300px,320px)] wide:items-start mt-6 grid grid-cols-1 gap-8 xl:gap-12">
         <div className="border-rule space-y-4 border-t pt-5">
           <SkeletonBar className="h-5 w-28" />
           <div className="space-y-2.5">

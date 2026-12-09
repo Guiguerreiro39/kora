@@ -26,7 +26,7 @@ describe("database kernel", () => {
          'user', 'session', 'account', 'verification',
          'path', 'chapter', 'step', 'resource', 'completion',
          'intake', 'intake_message', 'ai_usage_event',
-         'step_note', 'step_quiz', 'quiz_attempt'
+         'step_note', 'step_quiz', 'step_tutor_message', 'quiz_attempt'
        ))
           OR (table_schema = 'drizzle' AND table_name = '__drizzle_migrations')
        ORDER BY table_schema, table_name`,
@@ -46,6 +46,7 @@ describe("database kernel", () => {
       { table_schema: "public", table_name: "step" },
       { table_schema: "public", table_name: "step_note" },
       { table_schema: "public", table_name: "step_quiz" },
+      { table_schema: "public", table_name: "step_tutor_message" },
       { table_schema: "public", table_name: "user" },
       { table_schema: "public", table_name: "verification" },
     ]);
@@ -90,6 +91,8 @@ describe("database kernel", () => {
       "study_brief_markdown",
       "xp",
       "completion_mode",
+      "study_guide_markdown",
+      "study_guide_generated_at",
     ]);
 
     expect((await getColumns("resource")).map(row => row.column_name)).toEqual([

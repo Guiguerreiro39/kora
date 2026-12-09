@@ -18,6 +18,8 @@ export const AI_USAGE_OPERATIONS = [
   "draft_path",
   "quiz_generate",
   "chapter_summary",
+  "study_guide",
+  "step_tutor",
 ] as const;
 export type AiUsageOperation = (typeof AI_USAGE_OPERATIONS)[number];
 

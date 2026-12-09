@@ -161,7 +161,7 @@ describe("Step workspace", () => {
     );
   });
 
-  it("renders a sticky Notes companion rail alongside Study and syncs Study, Notes, and Quiz sub-tabs with ?tab=", async () => {
+  it("renders a sticky companion rail alongside Study and syncs Study, Tutor, Notes, and Quiz sub-tabs with ?tab=", async () => {
     installFakeProgressServer([progressFixture]);
     const view = await renderAppRoutes({
       initialEntries: [`/paths/${PATH_ID}/steps/apprentice-ssrf`],
@@ -172,21 +172,25 @@ describe("Step workspace", () => {
       await screen.findByRole("heading", { level: 1, name: "Apprentice labs: SSRF" }),
     ).toBeInTheDocument();
 
-    // Notes companion rail renders as a complementary aside landmark containing the Notes editor
-    const notesRail = screen.getByRole("complementary", { name: "Step Notes" });
-    expect(within(notesRail).getByRole("heading", { level: 2, name: "Notes" })).toBeInTheDocument();
-    expect(await within(notesRail).findByRole("textbox", { name: "Note" })).toBeInTheDocument();
+    // Companion rail renders as a complementary aside landmark containing both Tutor and Notes
+    const companionRail = screen.getByRole("complementary", { name: "Step companion" });
+    expect(
+      within(companionRail).getByRole("heading", { level: 2, name: "Notes" }),
+    ).toBeInTheDocument();
+    expect(await within(companionRail).findByRole("textbox", { name: "Note" })).toBeInTheDocument();
 
-    // Sub-tabs render with Study selected by default
+    // Mobile sub-tabs render with Study selected by default
     const tablist = screen.getByRole("tablist", { name: "Step sections" });
     const studyTab = within(tablist).getByRole("tab", { name: "Study" });
+    const tutorTab = within(tablist).getByRole("tab", { name: "Tutor" });
     const notesTab = within(tablist).getByRole("tab", { name: "Notes" });
     const quizTab = within(tablist).getByRole("tab", { name: "Quiz" });
 
     expect(studyTab).toHaveAttribute("aria-selected", "true");
+    expect(tutorTab).toHaveAttribute("aria-selected", "false");
     expect(notesTab).toHaveAttribute("aria-selected", "false");
     expect(quizTab).toHaveAttribute("aria-selected", "false");
-    expect(notesRail).toHaveAttribute("data-state", "inactive");
+    expect(companionRail).toHaveAttribute("data-state", "inactive");
 
     // Clicking Notes updates ?tab=notes and activates the Notes panel
     await view.user.click(notesTab);
@@ -195,7 +199,7 @@ describe("Step workspace", () => {
     });
     expect(notesTab).toHaveAttribute("aria-selected", "true");
     expect(studyTab).toHaveAttribute("aria-selected", "false");
-    expect(notesRail).toHaveAttribute("data-state", "active");
+    expect(companionRail).toHaveAttribute("data-state", "active");
 
     // ArrowRight moves to Quiz and updates ?tab=quiz
     await view.user.keyboard("{ArrowRight}");
@@ -223,8 +227,12 @@ describe("Step workspace", () => {
     expect(
       await screen.findByRole("heading", { level: 1, name: "Apprentice labs: SSRF" }),
     ).toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: "Notes" })).toHaveAttribute("aria-selected", "true");
-    expect(screen.getByRole("complementary", { name: "Step Notes" })).toHaveAttribute(
+    const tablist = screen.getByRole("tablist", { name: "Step sections" });
+    expect(within(tablist).getByRole("tab", { name: "Notes" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    expect(screen.getByRole("complementary", { name: "Step companion" })).toHaveAttribute(
       "data-state",
       "active",
     );
@@ -240,7 +248,11 @@ describe("Step workspace", () => {
     expect(
       await screen.findByRole("heading", { level: 1, name: "Apprentice labs: SSRF" }),
     ).toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: "Study" })).toHaveAttribute("aria-selected", "true");
+    const tablist = screen.getByRole("tablist", { name: "Step sections" });
+    expect(within(tablist).getByRole("tab", { name: "Study" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
   });
 
   it("merges Quiz and Completion into one section and confirms Skip via modal before marking complete, then supports HUD Undo", async () => {
@@ -674,7 +686,8 @@ describe("Step workspace", () => {
         user: learner,
       });
 
-      const notesTab = await screen.findByRole("tab", { name: "Notes" });
+      const tablist = await screen.findByRole("tablist", { name: "Step sections" });
+      const notesTab = within(tablist).getByRole("tab", { name: "Notes" });
       await user.click(notesTab);
       await new Promise((resolve) => setTimeout(resolve, 40));
 
@@ -1079,5 +1092,176 @@ describe("Step workspace", () => {
       "src",
       "https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ?rel=0&autoplay=1&start=90",
     );
+  });
+
+  it("streams Study Guide on demand, renders Quick Self-Check Ask Tutor & formative hand-off, preserves cached guide on Regenerate error, and collapses Resources on quiz Steps once guide is ready", async () => {
+    const server = installFakeProgressServer([progressFixture]);
+    const view = await renderAppRoutes({
+      initialEntries: [`/paths/${PATH_ID}/steps/apprentice-ssrf`],
+      user: learner,
+    });
+
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Apprentice labs: SSRF" }),
+    ).toBeInTheDocument();
+
+    // Never auto-generates on mount; Resources disclosure starts expanded on quiz Step with no Study Guide
+    expect(server.studyGuideCalls).toHaveLength(0);
+    const resourcesToggle = screen.getByRole("button", { name: /^Resources \(1\)/i });
+    expect(resourcesToggle).toHaveAttribute("aria-expanded", "true");
+
+    // Explicit trigger streams Study Guide
+    await view.user.click(screen.getByRole("button", { name: "Generate Study Guide" }));
+    expect(server.studyGuideCalls).toHaveLength(1);
+    expect(await screen.findByText(/How to approach this Step/i)).toBeInTheDocument();
+
+    // Plain "Generated <Date>" timestamp (never "Done ")
+    expect(screen.getByText(/^Generated\s+\d{1,2}\s+[A-Z][a-z]{2}$/)).toBeInTheDocument();
+    expect(screen.queryByText(/Generated\s+Done/i)).toBeNull();
+    expect(screen.getByText(/Quick Self-Check/i)).toBeInTheDocument();
+
+    // Formative hand-off band renders Take the Quiz CTA
+    const handoff = document.querySelector('[data-slot="study-guide-handoff"]') as HTMLElement;
+    expect(handoff).not.toBeNull();
+    expect(within(handoff).getByRole("button", { name: "Take the Quiz" })).toBeInTheDocument();
+
+    // Resources collapses automatically once Study Guide exists on a quiz Step (user hasn't toggled it yet)
+    expect(resourcesToggle).toHaveAttribute("aria-expanded", "false");
+    await view.user.click(resourcesToggle);
+    expect(resourcesToggle).toHaveAttribute("aria-expanded", "true");
+
+    // Inline Ask Tutor switches to Tutor and sends the self-check prompt
+    const askButtons = screen.getAllByRole("button", { name: /^Ask Tutor:/i });
+    const firstAskButton = askButtons[0];
+    if (!firstAskButton) {
+      throw new Error("Expected at least one Ask Tutor button");
+    }
+    await view.user.click(firstAskButton);
+    const tutorPanel = document.querySelector('[data-tab-panel="tutor"]') as HTMLElement;
+    expect(tutorPanel).not.toBeNull();
+    expect(
+      await within(tutorPanel).findByText(/What invariant protects Apprentice labs: SSRF/i),
+    ).toBeInTheDocument();
+    expect(await within(tutorPanel).findByText(/Tutor tip for/i)).toBeInTheDocument();
+
+    // Regenerate failure preserves previously cached Study Guide + shows alert
+    mswServer.use(
+      http.post("*/api/v1/paths/:pathId/steps/:stepId/study-guide", () =>
+        HttpResponse.json(
+          { error: { code: "AI_QUOTA_EXCEEDED", message: "Daily Study Guide quota reached." } },
+          { status: 429 },
+        ),
+      ),
+    );
+    await view.user.click(screen.getByRole("button", { name: "Regenerate" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(/Daily Study Guide quota reached/i);
+    expect(screen.getByText(/How to approach this Step/i)).toBeInTheDocument();
+  });
+
+  it("keeps Resources expanded by default even with a cached Study Guide on manual Steps and supports Variant A Tutor starter chips, Append to Notes, indicator dot, Reset, [ / ] suppression, and Quick action shortcuts", async () => {
+    const server = installFakeProgressServer([rustPathFixture]);
+    server.seedStudyGuide(
+      "rust-echo-server",
+      [
+        "## Deliverable & Approach",
+        "Bind `TcpListener` on localhost and echo full frames cleanly.",
+        "## Verification Checklist",
+        "- [ ] Echoes multi-line payloads",
+        "- [ ] Handles client EOF gracefully",
+        "Finished the deliverable? Mark this Step complete.",
+      ].join("\n\n"),
+    );
+
+    const queryClient = createTestQueryClient();
+    const view = await renderAppRoutes({
+      initialEntries: [`/paths/${rustPathFixture.path.id}/steps/rust-echo-server`],
+      user: learner,
+      queryClient,
+    });
+
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Build an Async TCP Echo Server" }),
+    ).toBeInTheDocument();
+
+    // Manual Step: Resources stays expanded by default even when Study Guide is cached
+    const resourcesToggle = screen.getByRole("button", { name: /^Resources \(/i });
+    expect(resourcesToggle).toHaveAttribute("aria-expanded", "true");
+
+    // Mobile tab for manual Step quiz/completion is labeled "Complete"
+    const mobileTablist = screen.getByRole("tablist", { name: "Step sections" });
+    expect(within(mobileTablist).getByRole("tab", { name: "Complete" })).toBeInTheDocument();
+    expect(within(mobileTablist).queryByRole("tab", { name: "Quiz" })).toBeNull();
+
+    // Companion rail defaults to Tutor; clicking starter chip sends prompt & persists turn
+    const railTablist = screen.getByRole("tablist", { name: "Companion rail" });
+    expect(within(railTablist).getByRole("tab", { name: "Tutor" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    expect(document.querySelector('[data-slot="notes-indicator-dot"]')).toBeNull();
+
+    // Typing [ or ] inside Tutor composer does NOT navigate away
+    const tutorInput = screen.getByRole("textbox", { name: "Ask Tutor" });
+    await view.user.click(tutorInput);
+    await view.user.keyboard("[[");
+    await view.user.keyboard("]");
+    expect(view.router.state.location.pathname).toBe(
+      `/paths/${rustPathFixture.path.id}/steps/rust-echo-server`,
+    );
+    expect(tutorInput).toHaveValue("[]");
+    await view.user.clear(tutorInput);
+
+    // Click manual starter chip -> streams Tutor reply -> Append to Notes updates Note & lights up dot
+    await view.user.click(screen.getByRole("button", { name: "Break down the deliverable steps" }));
+    expect(await screen.findByText(/Tutor tip for/i)).toBeInTheDocument();
+
+    await view.user.click(screen.getByRole("button", { name: "Append to Notes" }));
+    expect(await screen.findByText("Appended to Notes")).toBeInTheDocument();
+    expect(document.querySelector('[data-slot="notes-indicator-dot"]')).not.toBeNull();
+
+    await view.user.click(within(railTablist).getByRole("tab", { name: "Notes" }));
+    expect(screen.getByRole("textbox", { name: "Note" })).toHaveValue(
+      "Tutor tip for **Build an Async TCP Echo Server**: ground your answer in the boundary invariant (Break down the deliverable steps).",
+    );
+
+    // Switch back to Tutor and Reset -> clears Tutor thread without clearing Study Guide or Notes
+    await view.user.click(within(railTablist).getByRole("tab", { name: "Tutor" }));
+    await view.user.click(screen.getByRole("button", { name: "Reset Tutor conversation" }));
+    const tutorPanelAfterReset = document.querySelector('[data-tab-panel="tutor"]') as HTMLElement;
+    expect(tutorPanelAfterReset).not.toBeNull();
+    await waitFor(() => {
+      expect(within(tutorPanelAfterReset).queryByText(/Tutor tip for/i)).toBeNull();
+    });
+    expect(screen.getByText(/Deliverable & Approach/i)).toBeInTheDocument();
+    expect(
+      screen.getByRole("textbox", { name: "Note" }).getAttribute("value") ??
+        (screen.getByRole("textbox", { name: "Note" }) as HTMLTextAreaElement).value,
+    ).toContain("Build an Async TCP Echo Server");
+
+    // Sticky breadcrumb Quick action button completes manual Step
+    await view.user.click(screen.getByRole("button", { name: "Quick action: Mark complete" }));
+    await settled(queryClient);
+    expect(await screen.findByRole("button", { name: "Undo completion" })).toBeInTheDocument();
+  });
+
+  it("deep-links to ?tab=tutor and disables Study Guide generation and Tutor composer on locked Steps", async () => {
+    installFakeProgressServer([progressFixture]);
+    await renderAppRoutes({
+      initialEntries: [`/paths/${PATH_ID}/steps/apprentice-xxe?tab=tutor`],
+      user: learner,
+    });
+
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Apprentice labs: XXE injection" }),
+    ).toBeInTheDocument();
+
+    const mobileTablist = screen.getByRole("tablist", { name: "Step sections" });
+    expect(within(mobileTablist).getByRole("tab", { name: "Tutor" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    expect(screen.getByRole("button", { name: "Generate Study Guide" })).toBeDisabled();
+    expect(screen.getByRole("textbox", { name: "Ask Tutor" })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Explain the core mental model" })).toBeNull();
   });
 });

@@ -159,6 +159,8 @@ export const StepDetailViewSchema = z.object({
   path: PathMetadataViewSchema,
   chapter: StepChapterSummarySchema,
   step: StepViewSchema,
+  studyGuideMarkdown: z.string().nullable(),
+  studyGuideGeneratedAt: z.iso.datetime().nullable(),
   previousStep: z.union([StepNavigationLinkSchema, z.null()]),
   nextStep: z.union([StepNavigationLinkSchema, z.null()]),
 }).openapi("StepDetailView");

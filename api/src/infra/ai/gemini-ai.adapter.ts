@@ -13,6 +13,8 @@ import type {
   RetrievedResourceSource,
   StreamChapterSummaryInput,
   StreamIntakeReplyInput,
+  StreamStepTutorReplyInput,
+  StreamStudyGuideInput,
 } from "@/core/ports/ai.port";
 import { createGoogleGenerativeAI } from "@ai-sdk/google";
 import {
@@ -49,6 +51,8 @@ import {
   buildIntakeScopingPrompt,
 } from "@/infra/ai/prompts/intake.prompts";
 import { buildQuizPrompt } from "@/infra/ai/prompts/quiz.prompts";
+import { buildStudyGuidePrompt } from "@/infra/ai/prompts/study-guide.prompts";
+import { buildStepTutorPrompt } from "@/infra/ai/prompts/tutor.prompts";
 
 export interface GeminiAiAdapterConfig {
   apiKey?: string;
@@ -93,17 +97,19 @@ const GeminiDraftPathOutputSchema = z.object({
   chapters: z.array(GeminiDraftChapterOutputSchema),
 });
 
-// Flat schema without .superRefine() so AI SDK v7 JSON Schema conversion succeeds on Gemini.
+// Lightweight structural schema without nested length/count bounds so Gemini's
+// constrained-decoding FSM compiles cleanly; strict domain bounds and index invariants
+// are enforced immediately afterward via GeneratedQuizQuestionsSchema.parse().
 const RawGeneratedQuizQuestionSchema = z.object({
-  prompt: z.string().min(1).max(1000),
+  prompt: z.string(),
   selectionMode: z.enum(QUIZ_SELECTION_MODES),
-  options: z.array(z.string().min(1).max(400)).min(2).max(6),
-  correctIndices: z.array(z.number().int().min(0)).min(1),
-  explanation: z.string().min(1).max(1500),
+  options: z.array(z.string()),
+  correctIndices: z.array(z.number().int()),
+  explanation: z.string(),
 });
 
 const RawGeneratedQuizResponseSchema = z.object({
-  questions: z.array(RawGeneratedQuizQuestionSchema).min(4).max(5),
+  questions: z.array(RawGeneratedQuizQuestionSchema),
 });
 
 function extractGroundingSources(
@@ -396,6 +402,34 @@ export function createGeminiAiAdapter(config: GeminiAiAdapterConfig): AiPort {
         model: google(config.fastModel),
         instructions: prompt.instructions,
         prompt: prompt.prompt,
+        abortSignal: input.signal,
+      });
+
+      yield* yieldTextDeltas(result.stream);
+    },
+
+    async* streamStudyGuide(input: StreamStudyGuideInput): AsyncIterable<string> {
+      const google = requireGoogleProvider();
+      const prompt = buildStudyGuidePrompt(input);
+
+      const result = streamText({
+        model: google(config.strongModel),
+        instructions: prompt.instructions,
+        prompt: prompt.prompt,
+        abortSignal: input.signal,
+      });
+
+      yield* yieldTextDeltas(result.stream);
+    },
+
+    async* streamStepTutorReply(input: StreamStepTutorReplyInput): AsyncIterable<string> {
+      const google = requireGoogleProvider();
+      const prompt = buildStepTutorPrompt(input);
+
+      const result = streamText({
+        model: google(config.fastModel),
+        instructions: prompt.instructions,
+        messages: prompt.messages,
         abortSignal: input.signal,
       });
 

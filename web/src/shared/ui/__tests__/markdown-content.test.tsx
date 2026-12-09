@@ -147,4 +147,24 @@ describe("MarkdownContent", () => {
     expect(blockquote?.querySelector("p")).toHaveTextContent("First quote paragraph.");
     expect(blockquote?.querySelector("ul li")).toHaveTextContent("Quoted list item");
   });
+
+  it("renders GFM pipe tables with alignment, inline formatting, and hairline borders", () => {
+    const markdown = [
+      "| Primitive | Default | Notes |",
+      "| :--- | :---: | ---: |",
+      "| `Study Brief` | Always shown | **2–4** sentences |",
+      "| `Study Guide` | On demand | Escaped \\| pipe |",
+    ].join("\n");
+
+    const { container } = render(<MarkdownContent content={markdown} />);
+
+    const table = screen.getByRole("table");
+    expect(table).toBeInTheDocument();
+    expect(screen.getByRole("columnheader", { name: "Primitive" })).toHaveClass("text-left");
+    expect(screen.getByRole("columnheader", { name: "Default" })).toHaveClass("text-center");
+    expect(screen.getByRole("columnheader", { name: "Notes" })).toHaveClass("text-right");
+    expect(screen.getByRole("cell", { name: "Always shown" })).toBeInTheDocument();
+    expect(screen.getByRole("cell", { name: "Escaped | pipe" })).toBeInTheDocument();
+    expect(container.querySelector("tbody strong")).toHaveTextContent("2–4");
+  });
 });

@@ -1,6 +1,6 @@
 # Kora
 
-A multi-user learning tracker that turns any topic into a structured, AI-generated **Path** with study briefs, notes, quizzes, chapter summaries, and game mechanics so **Learners** keep studying.
+A multi-user learning tracker that turns any topic into a structured, AI-generated **Path** with **Study Guides**, **Tutor** coaching, notes, quizzes, chapter summaries, and game mechanics so **Learners** keep studying.
 
 ## Language
 
@@ -15,15 +15,15 @@ One thematic stage of a **Path**, made of ordered **Steps**.
 _Avoid_: Phase, level, module, stage
 
 **Step**:
-One concrete deliverable or learning unit inside a **Chapter**, pairing a **Study Brief** with **Resources**. Completed either by passing its **Quiz** or by manual check-off for hands-on deliverables.
+One concrete deliverable or learning unit inside a **Chapter**, pairing an upfront **Study Brief** with an on-demand **Study Guide**, **Tutor**, and curated external **Resources**. Completed either by passing its **Quiz** or by manual check-off for hands-on deliverables.
 _Avoid_: Task, lesson, lab, item
 
 **Study Brief**:
-A concise in-app orientation for a **Step** stating its learning objectives and core concepts.
+A concise upfront orientation (2–4 sentences) generated in the **Draft Path** stating a **Step**'s learning objectives and core concepts, always readable immediately including on locked **Steps**.
 _Avoid_: Lesson body, textbook, article
 
 **Resource**:
-A verified external learning item a **Step** points to — a specific video, article, documentation page, book, course, or interactive lab rather than a generic site homepage — which may surface an embedded player or preview image.
+A verified external learning item a **Step** points to — a specific video, article, documentation page, book, course, or interactive lab rather than a generic site homepage — serving as a curated optional deep-dive on conceptual **Steps** or hands-on reference on manual **Steps**, and optionally surfacing an embedded player or preview image.
 _Avoid_: Content, material, link
 
 ### Creation
@@ -33,7 +33,7 @@ An adaptive AI conversation where the **Learner** clarifies goals into an **Inta
 _Avoid_: Onboarding, wizard, prompt
 
 **Intake Brief**:
-The structured summary of a **Learner**'s topic, starting baseline, target scope, constraints, and readiness state captured during an **Intake** to guide **Draft Path** generation.
+The structured summary of a **Learner**'s topic, starting baseline, target scope, constraints, and readiness state captured during an **Intake** to guide **Draft Path** generation and calibrate **Study Guides** and the **Tutor**.
 _Avoid_: Intake metadata, preferences, intake context, onboarding profile
 
 **Draft Path**:
@@ -41,6 +41,14 @@ An uncommitted **Path** preview generated asynchronously during an **Intake** �
 _Avoid_: Preview plan, proposal
 
 ### Study tools
+
+**Study Guide**:
+Self-contained, on-demand in-app teaching material generated per **Step** in plain Markdown, tailored to the **Learner**'s **Intake Brief** and structured around core concepts, worked examples, pitfalls, and formative self-checks.
+_Avoid_: Lesson, textbook, article, tutorial
+
+**Tutor**:
+A persistent, read-only, **Step**-scoped AI coach that answers questions, probes understanding, and adapts between direct explanations and Socratic hints using the **Step**'s **Study Guide**, **Resources**, **Notes**, and **Intake Brief**, while staying strictly isolated from **Quiz** questions and answers.
+_Avoid_: Assistant, chatbot, copilot
 
 **Note**:
 The **Learner**'s own Markdown notes attached to a single **Step**.

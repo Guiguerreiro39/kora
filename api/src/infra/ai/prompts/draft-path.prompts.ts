@@ -43,11 +43,11 @@ Constraints:
 - Keep every Chapter strictly linear (no branching, prerequisites, or conditional fields—each Chapter is a sequential list of Steps).
 - Derive a clean, concise Path title for the subject (e.g. "Japanese Fluency" or "PostgreSQL Query Tuning", max 160 chars) rather than copying a raw first-person prompt verbatim.
 - Design 2 to 6 narrowly scoped Chapters, each with 2 to 6 concrete, tightly bounded Steps (focused deliverables or sub-topics rather than vague high-level themes like "Introduction" or "Advanced Topics").
-- Every Step's studyBriefMarkdown MUST state explicit, concrete actions tied directly to that Step's Resources—naming the exact article, doc section, video, or interactive exercise to work through and what the Learner should take away, test, or produce.
+- Every Step's studyBriefMarkdown MUST state concise, concrete learning objectives and focus points—referencing attached Resources when present.
 - XP must be an integer between 25 and 250 (25 small action, 50 standard topic, 75-100 deep topic, 125-250 major hands-on milestone).
 - Use "quiz" for conceptual/knowledge Steps and "manual" for hands-on deliverables or projects.
 - Every Resource URL must be a specific deep-linked https:// URL from the dossier (never bare root-domain homepages except single-page interactive "lab" apps whose main workspace genuinely lives at "/").
-- Every Step must include at least 1 verifiable Resource.`;
+- Conceptual ("quiz") Steps are self-contained inside Kora via Study Guides and Tutor; attach curated dossier Resources as optional deep-dives when strong matches exist rather than padding with weak links. Hands-on ("manual") Steps strongly prefer at least 1 verifiable external lab or documentation Resource from the dossier.`;
 
 function formatSharedDraftContext(
   input: Pick<RetrieveDraftResourcesInput, "topic" | "brief" | "messages" | "existingDraft" | "instruction" | "retryFeedback">,

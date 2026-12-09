@@ -291,6 +291,16 @@ describe("parseEnv", () => {
     expect(testEnv.AI_QUOTA_DRAFT_PATH_LIMIT).toBe(10);
     expect(testEnv.AI_QUOTA_QUIZ_GENERATE_LIMIT).toBe(30);
     expect(testEnv.AI_QUOTA_CHAPTER_SUMMARY_LIMIT).toBe(20);
+    expect(testEnv.AI_QUOTA_STUDY_GUIDE_LIMIT).toBe(30);
+    expect(testEnv.AI_QUOTA_STEP_TUTOR_LIMIT).toBe(100);
+
+    const customQuotas = parseEnv({
+      NODE_ENV: "test",
+      AI_QUOTA_STUDY_GUIDE_LIMIT: "45",
+      AI_QUOTA_STEP_TUTOR_LIMIT: "150",
+    });
+    expect(customQuotas.AI_QUOTA_STUDY_GUIDE_LIMIT).toBe(45);
+    expect(customQuotas.AI_QUOTA_STEP_TUTOR_LIMIT).toBe(150);
 
     const devEnv = parseEnv({ NODE_ENV: "development" });
     expect(devEnv.AI_MODE).toBe("live");

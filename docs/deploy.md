@@ -12,7 +12,7 @@ The result is a same-origin HTTPS web application on your custom domain that syn
 - An `x86_64` (`linux/amd64`) VM running **Coolify v4+** with Docker Engine and Docker Compose v2.25+
 - A custom domain (e.g., `kora.example.com`) with DNS `A` / `AAAA` records pointing to the VM's public IP
 - A GitHub Personal Access Token (classic or fine-grained) with `read:packages` scope to pull private GHCR images on the VM
-- A Google Gemini API key (`GOOGLE_GENERATIVE_AI_API_KEY`) for **Intake**, **Draft Path**, **Quiz**, and **Chapter Summary** generation
+- A Google Gemini API key (`GOOGLE_GENERATIVE_AI_API_KEY`) for **Intake**, **Draft Path**, **Study Guide**, **Tutor**, **Quiz**, and **Chapter Summary** generation
 - Repository admin access on `Guiguerreiro39/security-path` to add GitHub Actions secrets
 
 Do not commit tokens, passwords, or `.env` files.
@@ -52,7 +52,7 @@ In the same Coolify project and environment:
    - **`migrate`**: one-shot init container (`restart: "no"`, `exclude_from_hc: true`). Assign no domains or ports.
 
 > [!TIP]
-> If your Coolify Traefik or Caddy configuration enforces custom proxy read timeouts or response buffering, ensure upstream read timeouts are at least **120 seconds** (for `POST /api/v1/intakes/:id/generate`) and proxy buffering stays disabled for `text/event-stream` SSE routes (**Intake** chat and **Chapter Summary** streaming).
+> If your Coolify Traefik or Caddy configuration enforces custom proxy read timeouts or response buffering, ensure upstream read timeouts are at least **120 seconds** (for `POST /api/v1/intakes/:id/generate`) and proxy buffering stays disabled for `text/event-stream` SSE routes (**Intake** chat, **Study Guide** streaming, **Tutor** streaming, and **Chapter Summary** streaming).
 
 ### 4. Configure environment variables and secrets
 
@@ -73,9 +73,11 @@ Set the environment variables in Coolify on the `security-path` Compose resource
 | `migrate`, `api` | `TRUST_PROXY` | Coolify env | `true` (default in `docker-compose.coolify.yml`) |
 | `migrate`, `api` | `RATE_LIMIT_ENABLED` | Coolify env | `true` (default in `docker-compose.coolify.yml`) |
 | `migrate`, `api` | `GOOGLE_GENERATIVE_AI_API_KEY` | Coolify secret | Google Gemini API key |
-| `migrate`, `api` | `AI_MODEL_FAST` | Coolify env (optional) | Defaults to `gemini-3.5-flash-lite` (used for **Intake** chat and **Chapter Summaries**) |
-| `migrate`, `api` | `AI_MODEL_STRONG` | Coolify env (optional) | Defaults to `gemini-4-hydrogen` (used for **Draft Path** and **Quiz** generation) |
+| `migrate`, `api` | `AI_MODEL_FAST` | Coolify env (optional) | Defaults to `gemini-3.5-flash-lite` (used for **Intake** chat, **Tutor**, and **Chapter Summaries**) |
+| `migrate`, `api` | `AI_MODEL_STRONG` | Coolify env (optional) | Defaults to `gemini-4-hydrogen` (used for **Draft Path**, **Study Guide**, and **Quiz** generation) |
 | `migrate`, `api` | `AI_QUOTA_INTAKE_CHAT_LIMIT` | Coolify env (optional) | Defaults to `60` **Intake** chat turns per rolling window |
+| `migrate`, `api` | `AI_QUOTA_STUDY_GUIDE_LIMIT` | Coolify env (optional) | Defaults to `30` **Study Guide** generations per rolling window |
+| `migrate`, `api` | `AI_QUOTA_STEP_TUTOR_LIMIT` | Coolify env (optional) | Defaults to `100` **Tutor** messages per rolling window |
 | `migrate`, `api` | `INVITE_CODE` | Coolify secret | Optional invite code to gate new **Learner** sign-ups |
 | `migrate` only | `LEARNER_EMAIL` | Coolify secret (initial) | Founding **Learner** email; removable after first deploy |
 | `migrate` only | `SEED_LEARNER_EMAIL` | Coolify secret (optional) | Overrides `LEARNER_EMAIL` as the founding **Learner** |

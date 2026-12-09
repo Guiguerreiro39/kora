@@ -7,6 +7,8 @@ export const AI_OPERATIONS = [
   "draft_path",
   "quiz_generate",
   "chapter_summary",
+  "study_guide",
+  "step_tutor",
 ] as const;
 
 export type AiOperation = (typeof AI_OPERATIONS)[number];
@@ -288,6 +290,7 @@ export interface GenerateQuizInput {
   chapterTitle: string;
   stepTitle: string;
   studyBriefMarkdown: string;
+  studyGuideMarkdown?: string | null;
   version: number;
   signal?: AbortSignal;
 }
@@ -304,10 +307,60 @@ export interface StreamChapterSummaryInput {
   signal?: AbortSignal;
 }
 
+export interface StepResourceContext {
+  title: string;
+  url: string;
+  kind: string;
+}
+
+export interface StreamStudyGuideInput {
+  pathTitle: string;
+  pathDescription: string;
+  intakeBrief?: IntakeBrief | null;
+  chapterTitle: string;
+  chapterDescription: string;
+  stepTitle: string;
+  studyBriefMarkdown: string;
+  completionMode: "quiz" | "manual";
+  resources: readonly StepResourceContext[];
+  signal?: AbortSignal;
+}
+
+export interface TutorConversationMessage {
+  role: "user" | "assistant";
+  content: string;
+}
+
+export interface StepTutorQuizStatus {
+  attemptCount: number;
+  passed: boolean;
+  bestScorePercent: number | null;
+}
+
+export interface StreamStepTutorReplyInput {
+  pathTitle: string;
+  pathDescription: string;
+  intakeBrief?: IntakeBrief | null;
+  chapterTitle: string;
+  chapterDescription: string;
+  completedChapterStepTitles: readonly string[];
+  stepTitle: string;
+  studyBriefMarkdown: string;
+  studyGuideMarkdown?: string | null;
+  completionMode: "quiz" | "manual";
+  resources: readonly StepResourceContext[];
+  noteMarkdown?: string | null;
+  quizStatus: StepTutorQuizStatus;
+  messages: readonly TutorConversationMessage[];
+  signal?: AbortSignal;
+}
+
 export interface AiPort {
   streamIntakeReply: (input: StreamIntakeReplyInput) => AsyncIterable<IntakeStreamEvent>;
   retrieveDraftResources: (input: RetrieveDraftResourcesInput) => Promise<ResourceDossier>;
   generateDraftPath: (input: GenerateDraftPathInput) => Promise<RawDraftPath>;
   generateQuiz: (input: GenerateQuizInput) => Promise<GeneratedQuizQuestion[]>;
   streamChapterSummary: (input: StreamChapterSummaryInput) => AsyncIterable<string>;
+  streamStudyGuide: (input: StreamStudyGuideInput) => AsyncIterable<string>;
+  streamStepTutorReply: (input: StreamStepTutorReplyInput) => AsyncIterable<string>;
 }
