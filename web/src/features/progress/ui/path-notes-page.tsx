@@ -83,7 +83,7 @@ function PathNotesSkeleton() {
 
 interface NoteAccordionItemProps {
   pathId: string;
-  chapterNumber: number;
+  chapterTitle: string;
   note: PathNoteItem;
   timeZone: string;
   isOpen: boolean;
@@ -92,7 +92,7 @@ interface NoteAccordionItemProps {
 
 function NoteAccordionItem({
   pathId,
-  chapterNumber,
+  chapterTitle,
   note,
   timeZone,
   isOpen,
@@ -128,7 +128,7 @@ function NoteAccordionItem({
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
               <span className="text-pencil shrink-0 font-mono text-xs font-medium tracking-normal tabular-nums">
-                {`Ch ${chapterNumber}, Step ${note.stepNumber}`}
+                {`${chapterTitle} · Step ${note.stepNumber}`}
               </span>
               <span className="text-ink min-w-0 text-base font-medium text-pretty">
                 {note.stepTitle}
@@ -264,12 +264,12 @@ export function PathNotesPage({ pathId }: PathNotesPageProps) {
                 className="text-ink border-ink border-t pt-3 pb-1 text-base font-semibold tracking-[-0.01em]"
                 id={`notes-${chapter.id}`}
               >
-                {`Chapter ${chapter.number}: ${chapter.title}`}
+                {chapter.title}
               </h2>
               <ul className="list-none p-0">
                 {chapter.notes.map((note) => (
                   <NoteAccordionItem
-                    chapterNumber={chapter.number}
+                    chapterTitle={chapter.title}
                     isOpen={expandedIds.has(note.stepId)}
                     key={note.stepId}
                     note={note}

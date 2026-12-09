@@ -89,6 +89,8 @@ export function definePathRepositoryContract(
       const foundForA = await repo.findByIdForLearner(learnerA, created.id);
       expect(foundForA).not.toBeNull();
       expect(foundForA?.chapters.map(c => c.title)).toEqual(["Chapter 1", "Chapter 2"]);
+      expect(foundForA?.chapters[0].prerequisiteChapterIds).toEqual([]);
+      expect(foundForA?.chapters[1].prerequisiteChapterIds).toEqual([foundForA!.chapters[0].id]);
       expect(foundForA?.chapters[0].steps.map(s => s.title)).toEqual(["Step 1.1", "Step 1.2"]);
       expect(foundForA?.chapters[0].steps[0].resources.map(r => r.title)).toEqual([
         "First Resource",
@@ -341,6 +343,142 @@ export function definePathRepositoryContract(
       expect(await repo.deleteResourceForLearner(learnerA, step1.id, added!.id)).toBe(true);
       const reloaded = await repo.findByIdForLearner(learnerA, pathA.id);
       expect(reloaded?.chapters[0].steps[0].resources.map(r => r.title)).toEqual(["Initial"]);
+    });
+
+    it("creates and hydrates branching diamond/multi-root Paths and rejects invalid prerequisite graphs", async () => {
+      const { repo, createLearner } = await setup();
+      const learner = await createLearner("dag@example.com");
+
+      const diamond = await repo.create({
+        learnerId: learner,
+        title: "Branching Track",
+        description: "Multi-root diamond DAG",
+        chapters: [
+          {
+            key: "web-basics",
+            orderIndex: 0,
+            title: "Web Basics",
+            description: "",
+            prerequisiteKeys: [],
+            steps: [
+              {
+                orderIndex: 0,
+                title: "HTTP basics",
+                studyBriefMarkdown: "Brief",
+                xp: 50,
+                completionMode: "manual",
+                resources: [],
+              },
+            ],
+          },
+          {
+            key: "cloud-basics",
+            orderIndex: 1,
+            title: "Cloud Basics",
+            description: "",
+            prerequisiteKeys: [],
+            steps: [
+              {
+                orderIndex: 0,
+                title: "IAM basics",
+                studyBriefMarkdown: "Brief",
+                xp: 50,
+                completionMode: "manual",
+                resources: [],
+              },
+            ],
+          },
+          {
+            key: "appsec",
+            orderIndex: 2,
+            title: "AppSec",
+            description: "",
+            prerequisiteKeys: ["web-basics"],
+            steps: [
+              {
+                orderIndex: 0,
+                title: "XSS & SQLi",
+                studyBriefMarkdown: "Brief",
+                xp: 50,
+                completionMode: "manual",
+                resources: [],
+              },
+            ],
+          },
+          {
+            key: "capstone",
+            orderIndex: 3,
+            title: "Capstone",
+            description: "",
+            prerequisiteKeys: ["appsec", "cloud-basics"],
+            steps: [
+              {
+                orderIndex: 0,
+                title: "Threat model",
+                studyBriefMarkdown: "Brief",
+                xp: 100,
+                completionMode: "manual",
+                resources: [],
+              },
+            ],
+          },
+        ],
+      });
+
+      const byTitle = new Map(diamond.chapters.map(c => [c.title, c]));
+      expect(byTitle.get("Web Basics")?.prerequisiteChapterIds).toEqual([]);
+      expect(byTitle.get("Cloud Basics")?.prerequisiteChapterIds).toEqual([]);
+      expect(byTitle.get("AppSec")?.prerequisiteChapterIds).toEqual([byTitle.get("Web Basics")!.id]);
+      expect(byTitle.get("Capstone")?.prerequisiteChapterIds).toEqual([
+        byTitle.get("Cloud Basics")!.id,
+        byTitle.get("AppSec")!.id,
+      ]);
+
+      // Reject dangling prerequisite key
+      await expect(
+        repo.create({
+          learnerId: learner,
+          title: "Broken Dangling",
+          description: "",
+          chapters: [
+            {
+              key: "root",
+              orderIndex: 0,
+              title: "Root",
+              description: "",
+              prerequisiteKeys: ["ghost"],
+              steps: [],
+            },
+          ],
+        }),
+      ).rejects.toThrow(/unknown prerequisite key/i);
+
+      // Reject cycle
+      await expect(
+        repo.create({
+          learnerId: learner,
+          title: "Broken Cycle",
+          description: "",
+          chapters: [
+            {
+              id: "cyc-a",
+              orderIndex: 0,
+              title: "A",
+              description: "",
+              prerequisiteChapterIds: ["cyc-b"],
+              steps: [],
+            },
+            {
+              id: "cyc-b",
+              orderIndex: 1,
+              title: "B",
+              description: "",
+              prerequisiteChapterIds: ["cyc-a"],
+              steps: [],
+            },
+          ],
+        }),
+      ).rejects.toThrow(/root|cycle/i);
     });
   });
 }

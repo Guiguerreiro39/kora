@@ -177,3 +177,80 @@ describe("applyTick & applyUntick streak", () => {
     expect(next.streak.thisWeekCounted).toBe(true);
   });
 });
+
+describe("branching DAG optimistic derivation", () => {
+  it("tracks activeFrontiers across parallel Branches, preserves momentum order, and unlocks convergence only via strict AND", async () => {
+    const { branchingProgressFixture } = await import("@/test/fixtures/progress.fixture");
+
+    // Initially: Frontend XSS (done=1, in-chapter momentum) ranks ahead of Backend SQLi (done=0)
+    expect(branchingProgressFixture.activeFrontiers).toEqual([
+      { chapterId: "ch-xss-defense", stepId: "step-csp-policy" },
+      { chapterId: "ch-sqli-defense", stepId: "step-sqli-params" },
+    ]);
+
+    // Tick Backend SQLi step 1 MORE recently -> Backend SQLi takes top momentum spot (current)!
+    const backendMoreRecent = applyTick(
+      branchingProgressFixture,
+      "step-sqli-params",
+      "2026-12-03T10:00:00.000Z",
+      "UTC",
+      true,
+    );
+    expect(backendMoreRecent.activeFrontiers).toEqual([
+      { chapterId: "ch-sqli-defense", stepId: "step-authz-checks" },
+      { chapterId: "ch-xss-defense", stepId: "step-csp-policy" },
+    ]);
+    expect(backendMoreRecent.current).toEqual({
+      chapterId: "ch-sqli-defense",
+      stepId: "step-authz-checks",
+    });
+
+    // Complete ONLY Backend SQLi -> Capstone stays locked until Frontend XSS also finishes
+    const afterBackendDone = applyTick(
+      backendMoreRecent,
+      "step-authz-checks",
+      "2026-12-03T11:00:00.000Z",
+    );
+    const capstoneAfterOneBranch = afterBackendDone.chapters.find(
+      (c) => c.id === "ch-security-capstone",
+    );
+    expect(capstoneAfterOneBranch?.lockState).toBe("locked");
+    expect(stepOf(afterBackendDone, "step-capstone-audit").lockState).toBe("locked");
+
+    // Complete Frontend XSS -> Capstone strictly unlocks AND becomes current!
+    const afterBothDone = applyTick(
+      afterBackendDone,
+      "step-csp-policy",
+      "2026-12-03T12:00:00.000Z",
+    );
+    const capstoneUnlocked = afterBothDone.chapters.find((c) => c.id === "ch-security-capstone");
+    expect(capstoneUnlocked?.lockState).toBe("unlocked");
+    expect(stepOf(afterBothDone, "step-capstone-audit").lockState).toBe("unlocked");
+    expect(afterBothDone.current).toEqual({
+      chapterId: "ch-security-capstone",
+      stepId: "step-capstone-audit",
+    });
+  });
+
+  it("preserves downstream Completions inside re-locked Branches when an upstream prerequisite Step is unticked", async () => {
+    const { branchingProgressFixture } = await import("@/test/fixtures/progress.fixture");
+
+    // ch-xss-defense has step-xss-encoding completed (override) and step-csp-policy unlocked.
+    // Untick manual step-cookie-flags in root ch-http-basics:
+    const afterUpstreamUntick = applyUntick(branchingProgressFixture, "step-cookie-flags");
+
+    const xssChapter = afterUpstreamUntick.chapters.find((c) => c.id === "ch-xss-defense");
+    const sqliChapter = afterUpstreamUntick.chapters.find((c) => c.id === "ch-sqli-defense");
+    expect(xssChapter?.lockState).toBe("locked");
+    expect(sqliChapter?.lockState).toBe("locked");
+
+    // Downstream completed Step stays completed and unlocked; incomplete Steps re-lock
+    expect(stepOf(afterUpstreamUntick, "step-xss-encoding").completedAt).not.toBeNull();
+    expect(stepOf(afterUpstreamUntick, "step-xss-encoding").lockState).toBe("unlocked");
+    expect(stepOf(afterUpstreamUntick, "step-csp-policy").lockState).toBe("locked");
+    expect(stepOf(afterUpstreamUntick, "step-sqli-params").lockState).toBe("locked");
+    expect(afterUpstreamUntick.activeFrontiers).toEqual([
+      { chapterId: "ch-http-basics", stepId: "step-cookie-flags" },
+    ]);
+  });
+});

@@ -14,8 +14,10 @@ import type {
   StreamIntakeReplyInput,
   StreamStepTutorReplyInput,
   StreamStudyGuideInput,
+  StructurePreference,
   TriggerGenerationToolResult,
 } from "@/core/ports/ai.port";
+import { allocateUniqueChapterKey, hasBranchingTopology } from "@/core/path-graph";
 import { createSeededIntakeBrief, mergeIntakeBrief } from "@/core/ports/ai.port";
 
 export interface FakeAiAdapterOptions {
@@ -240,6 +242,17 @@ function isBaselineStatement(text: string): boolean {
   );
 }
 
+function extractStructurePreference(text: string): StructurePreference | undefined {
+  const lower = text.toLowerCase();
+  if (/\b(?:make\s+(?:it|this|the\s+path)\s+linear|linear\s+(?:chain|sequence|structure|instead)|strictly\s+linear|sequential\s+chapters)\b/i.test(lower)) {
+    return "linear";
+  }
+  if (/\b(?:branching|parallel\s+branch(?:es)?|skill\s+tree|split\s+into\s+parallel|non-linear|fork)\b/i.test(lower)) {
+    return "branching";
+  }
+  return undefined;
+}
+
 function isGoalStatement(text: string): boolean {
   return /\b(?:want to|goal is|aiming to|looking to|trying to|need to|hope to|pass|diagnose|build|master|learn to|ship|improve)\b/i.test(
     text,
@@ -283,6 +296,11 @@ function buildScopingBriefPatch(input: StreamIntakeReplyInput, brief: IntakeBrie
     const focus = extractFocus(latest);
     if (focus && (!brief.focus || pivot)) {
       patch.focus = focus;
+    }
+
+    const structurePref = extractStructurePreference(latest);
+    if (structurePref !== undefined) {
+      patch.structurePreference = structurePref;
     }
 
     const formats = extractPreferredFormats(latest);
@@ -341,7 +359,7 @@ function isStage3RevisionRequest(latestMessage: string): boolean {
   if (/^(?:why|what|which|is\s+step|are\s+(?:there|any)|does\s+(?:this|chapter|step)|how\s+(?:does|do|is|are|many|long|much))\b/i.test(lower)) {
     return false;
   }
-  return /\b(?:drop|remove|skip|delete|add|include|shorten|change|replace|focus\s+more|make\s+(?:it|this|the)|update|revise|swap|reorder|expand|trim|split|merge)\b/i.test(
+  return /\b(?:drop|remove|skip|delete|add|include|shorten|change|replace|focus\s+more|make\s+(?:it|this|the)|update|revise|swap|reorder|expand|trim|split|merge|branch|linear)\b/i.test(
     lower,
   );
 }
@@ -361,6 +379,11 @@ function buildReviewBriefPatch(latestMessage: string, brief: IntakeBrief): Intak
   const focus = extractFocus(trimmed);
   if (focus) {
     patch.focus = focus;
+  }
+
+  const structurePref = extractStructurePreference(trimmed);
+  if (structurePref !== undefined) {
+    patch.structurePreference = structurePref;
   }
 
   const formats = extractPreferredFormats(trimmed);
@@ -395,71 +418,69 @@ function buildStage3QuestionReply(input: StreamIntakeReplyInput, latestUserMessa
 
   const lower = latestUserMessage.toLowerCase();
   const chapterMatch = lower.match(/\bchapter\s+(\d+)\b/);
+  const matchedByTitle = draft.chapters.find(ch => lower.includes(ch.title.toLowerCase()));
   const stepMatch = lower.match(/\bstep\s+(\d+)\b/);
   const asksAboutResources = /\b(?:resources?|links?|docs?|articles?|videos?|labs?|readings?)\b/.test(lower);
+  const titleByKey = new Map(draft.chapters.map(ch => [ch.key, ch.title]));
 
-  const flatSteps = draft.chapters.flatMap((chapter, chIdx) =>
-    chapter.steps.map((step, stIdx) => ({
-      chapterNumber: chIdx + 1,
+  const flatSteps = draft.chapters.flatMap(chapter =>
+    chapter.steps.map(step => ({
       chapterTitle: chapter.title,
-      stepNumber: stIdx + 1,
       step,
     })),
   );
 
   if (stepMatch) {
     const requestedStepNum = Number.parseInt(stepMatch[1], 10);
-    const targetChapterIdx = chapterMatch ? Number.parseInt(chapterMatch[1], 10) - 1 : null;
-    const matched = targetChapterIdx !== null
+    const targetChapter = matchedByTitle
+      ?? (chapterMatch ? draft.chapters[Number.parseInt(chapterMatch[1], 10) - 1] : undefined);
+    const matched = targetChapter
       ? (() => {
-          const ch = draft.chapters[targetChapterIdx];
-          const step = ch?.steps[requestedStepNum - 1];
-          return ch && step
-            ? { chapterNumber: targetChapterIdx + 1, chapterTitle: ch.title, stepNumber: requestedStepNum, step }
-            : null;
+          const step = targetChapter.steps[requestedStepNum - 1];
+          return step ? { chapterTitle: targetChapter.title, step } : null;
         })()
       : (flatSteps[requestedStepNum - 1] ?? null);
 
     if (matched) {
-      const { chapterNumber, chapterTitle, step } = matched;
+      const { chapterTitle, step } = matched;
       const modeLabel = step.completionMode === "manual"
         ? "manual (hands-on practice)"
         : "quiz (active-recall Quiz)";
       const resourceList = step.resources.length > 0
         ? ` Resources: ${step.resources.map(r => `${r.title} (${r.kind})`).join(", ")}.`
         : "";
-      return `Step "${step.title}" in Chapter ${chapterNumber} (${chapterTitle}) uses completionMode ${modeLabel} for ${step.xp} XP. ${step.studyBriefMarkdown}${resourceList}`;
+      return `Step "${step.title}" in "${chapterTitle}" uses completionMode ${modeLabel} for ${step.xp} XP. ${step.studyBriefMarkdown}${resourceList}`;
     }
   }
 
-  if (chapterMatch) {
-    const requestedChapterNum = Number.parseInt(chapterMatch[1], 10);
-    const chapter = draft.chapters[requestedChapterNum - 1];
-    if (chapter) {
-      if (asksAboutResources) {
-        const chapterResources = chapter.steps.flatMap(step =>
-          step.resources.map(res => `${res.title} (${res.kind})`),
-        );
-        const resourceText = chapterResources.length > 0
-          ? chapterResources.join(", ")
-          : "no linked Resources yet";
-        return `Chapter ${requestedChapterNum} ("${chapter.title}") includes ${resourceText} across ${chapter.steps.length} ${chapter.steps.length === 1 ? "Step" : "Steps"}.`;
-      }
-
-      const prevChapter = requestedChapterNum > 1 ? draft.chapters[requestedChapterNum - 2] : null;
-      const orderContext = prevChapter
-        ? ` It follows Chapter ${requestedChapterNum - 1} ("${prevChapter.title}") so you build on those foundations before practicing "${chapter.title}".`
-        : "";
-      const stepSummary = chapter.steps
-        .map(s => `"${s.title}" (${s.completionMode}, ${s.xp} XP)`)
-        .join(", ");
-      return `Chapter ${requestedChapterNum} ("${chapter.title}") covers ${chapter.description || draft.description}${orderContext} Its Steps are: ${stepSummary}.`;
+  const resolvedChapter = matchedByTitle
+    ?? (chapterMatch ? draft.chapters[Number.parseInt(chapterMatch[1], 10) - 1] : undefined);
+  if (resolvedChapter) {
+    if (asksAboutResources) {
+      const chapterResources = resolvedChapter.steps.flatMap(step =>
+        step.resources.map(res => `${res.title} (${res.kind})`),
+      );
+      const resourceText = chapterResources.length > 0
+        ? chapterResources.join(", ")
+        : "no linked Resources yet";
+      return `"${resolvedChapter.title}" includes ${resourceText} across ${resolvedChapter.steps.length} ${resolvedChapter.steps.length === 1 ? "Step" : "Steps"}.`;
     }
+
+    const prereqTitles = resolvedChapter.prerequisiteKeys
+      .map(key => titleByKey.get(key))
+      .filter((title): title is string => Boolean(title));
+    const orderContext = prereqTitles.length > 0
+      ? ` It unlocks after ${prereqTitles.map(title => `"${title}"`).join(" and ")} so you build on those foundations before practicing "${resolvedChapter.title}".`
+      : " It starts unlocked immediately with no Prerequisites.";
+    const stepSummary = resolvedChapter.steps
+      .map(s => `"${s.title}" (${s.completionMode}, ${s.xp} XP)`)
+      .join(", ");
+    return `"${resolvedChapter.title}" covers ${resolvedChapter.description || draft.description}${orderContext} Its Steps are: ${stepSummary}.`;
   }
 
   if (asksAboutResources) {
-    const allResources = draft.chapters.flatMap((ch, idx) =>
-      ch.steps.flatMap(st => st.resources.map(r => `Chapter ${idx + 1} (${ch.title}): ${r.title} (${r.kind})`)),
+    const allResources = draft.chapters.flatMap(ch =>
+      ch.steps.flatMap(st => st.resources.map(r => `"${ch.title}": ${r.title} (${r.kind})`)),
     );
     if (allResources.length > 0) {
       return `Your "${draft.title}" Draft Path includes these Resources: ${allResources.join("; ")}.`;
@@ -467,12 +488,18 @@ function buildStage3QuestionReply(input: StreamIntakeReplyInput, latestUserMessa
   }
 
   const chapterOverview = draft.chapters
-    .map((ch, idx) => {
+    .map((ch) => {
       const modes = [...new Set(ch.steps.map(s => s.completionMode))].join("/");
-      return `Chapter ${idx + 1}: "${ch.title}" (${ch.steps.length} ${ch.steps.length === 1 ? "Step" : "Steps"}, completionMode: ${modes})`;
+      const prereqTitles = ch.prerequisiteKeys
+        .map(key => titleByKey.get(key))
+        .filter((title): title is string => Boolean(title));
+      const unlockLabel = prereqTitles.length > 0
+        ? `, requires ${prereqTitles.join(" & ")}`
+        : ", starts unlocked";
+      return `"${ch.title}" (${ch.steps.length} ${ch.steps.length === 1 ? "Step" : "Steps"}, completionMode: ${modes}${unlockLabel})`;
     })
     .join("; ");
-  return `Your "${draft.title}" Draft Path progresses through ${chapterOverview}. Each Chapter builds on the previous one toward your goal, and you can inspect any Step's Study Brief or ask me to adjust the plan.`;
+  return `Your "${draft.title}" Draft Path includes ${chapterOverview}. You can inspect any Step's Study Brief or ask me to adjust the structure.`;
 }
 
 function buildAdaptiveReply(
@@ -580,6 +607,26 @@ function slugify(value: string): string {
     .replace(/^-+|-+$/g, "") || "topic";
 }
 
+function shouldEmitBranchingFixture(input: {
+  topic: string;
+  brief?: IntakeBrief | null;
+}): boolean {
+  if (input.brief?.structurePreference === "linear") {
+    return false;
+  }
+  if (input.brief?.structurePreference === "branching") {
+    return true;
+  }
+
+  const combined = `${input.topic} ${input.brief?.goal ?? ""}`.toLowerCase();
+  if (/\b(?:distributed\s+consensus|raft|paxos)\b/.test(combined)) {
+    return false;
+  }
+  return /\b(?:appsec|application\s+security|web\s+security|full[-\s]?stack|cloud\s+security|platform\s+engineering|devops|security\s+engineering)\b/.test(
+    combined,
+  );
+}
+
 function reviseExistingDraftPath(input: GenerateDraftPathInput): RawDraftPath {
   const existing = input.existingDraft!;
   const instruction = (
@@ -591,8 +638,10 @@ function reviseExistingDraftPath(input: GenerateDraftPathInput): RawDraftPath {
   const slug = slugify(existing.title || input.topic || "study");
 
   const chapters: RawDraftPath["chapters"] = existing.chapters.map(ch => ({
+    key: ch.key,
     title: ch.title,
     description: ch.description,
+    prerequisiteKeys: [...ch.prerequisiteKeys],
     steps: ch.steps.map(step => ({
       title: step.title,
       studyBriefMarkdown: step.studyBriefMarkdown,
@@ -606,27 +655,142 @@ function reviseExistingDraftPath(input: GenerateDraftPathInput): RawDraftPath {
     })),
   }));
 
+  const usedKeys = new Set(chapters.map(c => c.key));
   let mutated = false;
 
-  // Pattern 1: drop/remove/skip Chapter N
+  const removeChapterAt = (chapterIndex: number) => {
+    const [removed] = chapters.splice(chapterIndex, 1);
+    if (!removed) {
+      return;
+    }
+    const replacementPrereqs = removed.prerequisiteKeys;
+    for (const ch of chapters) {
+      if (ch.prerequisiteKeys.includes(removed.key)) {
+        ch.prerequisiteKeys = Array.from(new Set([
+          ...ch.prerequisiteKeys.filter(k => k !== removed.key),
+          ...replacementPrereqs,
+        ]));
+      }
+    }
+  };
+
+  // Pattern 1: explicit structural override (linear <-> branching)
+  if (
+    (input.brief?.structurePreference === "linear"
+      || /\b(?:make\s+(?:it|this|the\s+path)\s+linear|linear\s+instead|flatten\s+to\s+linear)\b/.test(lower))
+    && hasBranchingTopology(chapters)
+  ) {
+    chapters.forEach((ch, idx) => {
+      ch.prerequisiteKeys = idx === 0 ? [] : [chapters[idx - 1]!.key];
+    });
+    mutated = true;
+  }
+  else if (
+    /\badd\s+(?:a\s+)?parallel\s+branch\b/.test(lower)
+    && chapters.length < 8
+  ) {
+    const coveringMatch = /\bcovering\s/i.exec(instruction);
+    const coveringRest = coveringMatch
+      ? instruction.slice(coveringMatch.index + coveringMatch[0].length).trim()
+      : "";
+    const branchTitle = coveringRest
+      ? normalizeTopicTitle(coveringRest).slice(0, 80)
+      : "Specialized Parallel Track";
+    const newKey = allocateUniqueChapterKey(branchTitle, usedKeys, chapters.length + 1);
+    const anchorPrereq = chapters[0]?.key ? [chapters[0].key] : [];
+
+    chapters.push({
+      key: newKey,
+      title: branchTitle,
+      description: `Parallel Branch focused on ${branchTitle}, studied independently after Core Foundations.`,
+      prerequisiteKeys: anchorPrereq,
+      steps: [
+        {
+          title: `Foundations of ${branchTitle}`,
+          studyBriefMarkdown: `Study "${branchTitle}" independently alongside sibling Branches, applying concepts through the linked guide and documenting key trade-offs.`,
+          xp: 100,
+          completionMode: "manual",
+          resources: [
+            {
+              title: `${existing.title} hands-on lab guide`,
+              url: `https://github.com/topics/${slug}-project`,
+              kind: "lab",
+            },
+          ],
+        },
+      ],
+    });
+    mutated = true;
+  }
+  else if (
+    (input.brief?.structurePreference === "branching"
+      || /\bsplit\s+into\s+parallel\b/.test(lower))
+    && !hasBranchingTopology(chapters)
+  ) {
+    if (chapters.length === 2) {
+      const branchTitle = "Parallel Hands-On Branch";
+      const newKey = allocateUniqueChapterKey(branchTitle, usedKeys, 3);
+      chapters.push({
+        key: newKey,
+        title: branchTitle,
+        description: `Parallel practical track unlocked alongside "${chapters[1]!.title}".`,
+        prerequisiteKeys: [chapters[0]!.key],
+        steps: [
+          {
+            title: `Applied lab: ${existing.title}`,
+            studyBriefMarkdown: `Practice ${existing.title} independently once "${chapters[0]!.title}" is complete.`,
+            xp: 100,
+            completionMode: "manual",
+            resources: [
+              {
+                title: `${existing.title} hands-on lab guide`,
+                url: `https://github.com/topics/${slug}-project`,
+                kind: "lab",
+              },
+            ],
+          },
+        ],
+      });
+    }
+    else if (chapters.length >= 3) {
+      chapters[0]!.prerequisiteKeys = [];
+      chapters[1]!.prerequisiteKeys = [chapters[0]!.key];
+      chapters[2]!.prerequisiteKeys = [chapters[0]!.key];
+      for (let i = 3; i < chapters.length; i += 1) {
+        chapters[i]!.prerequisiteKeys = i === 3
+          ? [chapters[1]!.key, chapters[2]!.key]
+          : [chapters[i - 1]!.key];
+      }
+    }
+    mutated = true;
+  }
+
+  // Pattern 2: drop/remove/skip Chapter N
   const dropMatch = lower.match(/\b(?:drop|remove|skip|delete)\s+chapter\s+(\d+)\b/);
   if (dropMatch && chapters.length > 1) {
     const chapterIndex = Number.parseInt(dropMatch[1], 10) - 1;
     if (chapterIndex >= 0 && chapterIndex < chapters.length) {
-      chapters.splice(chapterIndex, 1);
+      removeChapterAt(chapterIndex);
       mutated = true;
     }
   }
 
-  // Pattern 2: add a hands-on project/lab/step (optionally targeting Chapter N)
-  if (/\b(?:add|include|make)\b/.test(lower) && /\b(?:hands-on|project|lab|deliverable|practical)\b/.test(lower)) {
-    const targetMatch = lower.match(/\bchapter\s+(\d+)\b/);
-    const requestedIdx = targetMatch ? Number.parseInt(targetMatch[1], 10) - 1 : chapters.length - 1;
-    const targetIdx = Math.max(0, Math.min(chapters.length - 1, requestedIdx));
-    const targetChapter = chapters[targetIdx];
-    targetChapter.steps.push({
-      title: `Hands-on project: ${targetChapter.title}`,
-      studyBriefMarkdown: `Apply ${targetChapter.title} concepts in a concrete, verifiable hands-on project based on your request: ${instruction}.`,
+  // Resolve explicit Chapter targeting via `Regarding "<Chapter Title>"` or ordinal Chapter reference
+  const regardingMatch = instruction.match(/regarding\s+"([^"]+)"/i);
+  const targetChapterFromTitle = regardingMatch
+    ? chapters.find(ch => ch.title.toLowerCase() === regardingMatch[1]!.trim().toLowerCase())
+    : chapters.find(ch => lower.includes(ch.title.toLowerCase()));
+  const ordinalMatch = lower.match(/\bchapter\s+(\d+)\b/);
+  const fallbackTargetIdx = ordinalMatch
+    ? Math.max(0, Math.min(chapters.length - 1, Number.parseInt(ordinalMatch[1], 10) - 1))
+    : chapters.length - 1;
+  const targetedChapter = targetChapterFromTitle ?? chapters[fallbackTargetIdx]!;
+
+  // Pattern 3: add a hands-on project/lab/step (or capstone step)
+  if (!mutated && /\b(?:add|include|make)\b/.test(lower) && /\b(?:hands-on|project|lab|deliverable|practical|capstone)\b/.test(lower)) {
+    targetedChapter.steps.push({
+      title: `Hands-on project: ${targetedChapter.title}`,
+      studyBriefMarkdown: `Apply ${targetedChapter.title} concepts in a concrete, verifiable hands-on project based on your request: ${instruction}.`,
       xp: 125,
       completionMode: "manual",
       resources: [
@@ -640,11 +804,18 @@ function reviseExistingDraftPath(input: GenerateDraftPathInput): RawDraftPath {
     mutated = true;
   }
 
-  // Fallback general refinement so any instruction produces a visible, deterministic revision
+  // Pattern 4: shorten to 3 Chapters or shorten depth while keeping valid DAG
+  if (!mutated && /\bshorten\b/.test(lower) && chapters.length > 3) {
+    while (chapters.length > 3) {
+      removeChapterAt(chapters.length - 1);
+    }
+    mutated = true;
+  }
+
+  // Fallback general refinement preserving existing Chapter keys
   if (!mutated && instruction.length > 0) {
-    const lastChapter = chapters[chapters.length - 1];
     const summaryLabel = instruction.length > 80 ? `${instruction.slice(0, 77).trim()}...` : instruction;
-    lastChapter.steps.push({
+    targetedChapter.steps.push({
       title: `Refined focus: ${summaryLabel}`,
       studyBriefMarkdown: `Tailored Step added in response to your refinement request ("${summaryLabel}"). Review the core concepts and verify your understanding before moving on.`,
       xp: 75,
@@ -721,6 +892,9 @@ function buildDefaultResourceDossier(input: RetrieveDraftResourcesInput): Resour
   if (input.brief?.outOfScope?.length) {
     summaryLines.push(`Out of scope: ${input.brief.outOfScope.join(", ")}`);
   }
+  if (input.brief?.structurePreference) {
+    summaryLines.push(`Structure preference: ${input.brief.structurePreference}`);
+  }
   if (input.instruction?.trim()) {
     summaryLines.push(`Refinement instruction: ${input.instruction.trim()}`);
   }
@@ -777,13 +951,113 @@ function buildDefaultDraftPath(input: GenerateDraftPathInput): RawDraftPath {
     ? `${rawChapter1Desc.slice(0, 597).trim()}...`
     : rawChapter1Desc;
 
+  if (shouldEmitBranchingFixture({ topic: topicTitle, brief: input.brief })) {
+    return {
+      title: topicTitle,
+      description,
+      chapters: [
+        {
+          key: "core-foundations",
+          title: "Core Foundations",
+          description: chapter1Desc,
+          prerequisiteKeys: [],
+          steps: [
+            {
+              title: `Foundations of ${topicTitle}`,
+              studyBriefMarkdown: `Read the "${pickTitle(0, `${topicTitle} official overview`)}" doc section to map core terminology, architecture boundaries, and primary failure modes, then summarize three invariants in your Notes.`,
+              xp: 50,
+              completionMode: "quiz",
+              resources: [
+                {
+                  title: pickTitle(0, `${topicTitle} official overview`),
+                  url: pickUrl(0, `https://developer.mozilla.org/en-US/docs/${slug}`),
+                  kind: "docs",
+                },
+              ],
+            },
+          ],
+        },
+        {
+          key: "defensive-engineering",
+          title: "Defensive Engineering",
+          description: `Parallel engineering track covering secure architecture patterns and hardening in ${topicTitle}.`,
+          prerequisiteKeys: ["core-foundations"],
+          steps: [
+            {
+              title: `Architecture hardening for ${topicTitle}`,
+              studyBriefMarkdown: `Study the "${pickTitle(1, `${topicTitle} architecture notes`)}" and "${pickTitle(2, `${topicTitle} reference guide`)}" guides to compare defensive controls and design trade-offs.`,
+              xp: 75,
+              completionMode: "quiz",
+              resources: [
+                {
+                  title: pickTitle(1, `${topicTitle} architecture notes`),
+                  url: pickUrl(1, `https://web.dev/learn/${slug}`),
+                  kind: "article",
+                },
+                {
+                  title: pickTitle(2, `${topicTitle} reference guide`),
+                  url: pickUrl(2, `https://martinfowler.com/articles/${slug}.html`),
+                  kind: "article",
+                },
+              ],
+            },
+          ],
+        },
+        {
+          key: "hands-on-verification",
+          title: "Hands-On Verification",
+          description: `Parallel applied track probing common vulnerabilities and failure scenarios in ${topicTitle}.`,
+          prerequisiteKeys: ["core-foundations"],
+          steps: [
+            {
+              title: `Failure analysis and defense labs`,
+              studyBriefMarkdown: `Work through the "${pickTitle(3, `${topicTitle} troubleshooting handbook`)}" handbook to reproduce common failure modes and document deterministic mitigation checks.`,
+              xp: 75,
+              completionMode: "manual",
+              resources: [
+                {
+                  title: pickTitle(3, `${topicTitle} troubleshooting handbook`),
+                  url: pickUrl(3, `https://owasp.org/www-community/${slug}`),
+                  kind: "docs",
+                },
+              ],
+            },
+          ],
+        },
+        {
+          key: "capstone-synthesis",
+          title: "Capstone Synthesis",
+          description: `Merge both parallel Branches to ship and validate a cohesive ${topicTitle} deliverable.`,
+          prerequisiteKeys: ["defensive-engineering", "hands-on-verification"],
+          steps: [
+            {
+              title: `Build a small ${topicTitle} project`,
+              studyBriefMarkdown: `Complete the "${pickTitle(4, `${topicTitle} project checklist`)}" lab exercise by shipping a self-contained project combining architecture hardening with verification findings.`,
+              xp: 125,
+              completionMode: "manual",
+              resources: [
+                {
+                  title: pickTitle(4, `${topicTitle} project checklist`),
+                  url: pickUrl(4, `https://github.com/topics/${slug}`),
+                  kind: "lab",
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    };
+  }
+
   return {
     title: topicTitle,
     description,
     chapters: [
       {
+        key: "core-mental-models",
         title: "Core Mental Models",
         description: chapter1Desc,
+        prerequisiteKeys: [],
         steps: [
           {
             title: `Foundations of ${topicTitle}`,
@@ -819,8 +1093,10 @@ function buildDefaultDraftPath(input: GenerateDraftPathInput): RawDraftPath {
         ],
       },
       {
+        key: "applied-practice",
         title: "Applied Practice",
         description: `Apply ${topicTitle} to realistic scenarios and ship a concrete deliverable.`,
+        prerequisiteKeys: ["core-mental-models"],
         steps: [
           {
             title: `Debugging and edge cases in ${topicTitle}`,
@@ -837,7 +1113,7 @@ function buildDefaultDraftPath(input: GenerateDraftPathInput): RawDraftPath {
           },
           {
             title: `Build a small ${topicTitle} project`,
-            studyBriefMarkdown: `Complete the "${pickTitle(4, `${topicTitle} project checklist`)}" lab exercise by shipping a focused, self-contained project that applies the concepts from Chapter 1 and documents your design trade-offs.`,
+            studyBriefMarkdown: `Complete the "${pickTitle(4, `${topicTitle} project checklist`)}" lab exercise by shipping a focused, self-contained project that applies your Core Mental Models and documents your design trade-offs.`,
             xp: 125,
             completionMode: "manual",
             resources: [

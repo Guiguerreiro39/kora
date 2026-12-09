@@ -7,6 +7,8 @@
 import type { DraftStep } from './draftStep.ts';
 
 export interface DraftChapter {
+  /** @pattern ^[a-z0-9]+(?:-[a-z0-9]+)*$ */
+  key: string;
   /**
      * @minLength 1
      * @maxLength 160
@@ -14,6 +16,11 @@ export interface DraftChapter {
   title: string;
   /** @maxLength 600 */
   description?: string;
+  /**
+     * @maxItems 12
+     * @items.pattern ^[a-z0-9]+(?:-[a-z0-9]+)*$
+     */
+  prerequisiteKeys?: string[];
   /**
      * @minItems 1
      * @maxItems 20

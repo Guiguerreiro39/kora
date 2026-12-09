@@ -46,7 +46,7 @@ describe("completing a Step", () => {
     expect(screen.getByRole("heading", { name: "Apprentice labs: XXE injection" })).toBeVisible();
     expect(screen.getByText("Step 4 of 5")).toBeInTheDocument();
 
-    const bar = screen.getByRole("progressbar", { name: "Chapter 1 progress" });
+    const bar = screen.getByRole("progressbar", { name: "Learn the attacks progress" });
     expect(bar).toHaveAttribute("aria-valuenow", "3");
     expect(bar).toHaveTextContent("3/5");
 

@@ -1,3 +1,4 @@
+import { eq } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 
 import { ConflictError, NotFoundError } from "@/core/errors";
@@ -6,7 +7,12 @@ import { parseEnv } from "@/env";
 import { createDb } from "@/infra/db/client";
 import { migrateDatabase } from "@/infra/db/migrate";
 import { createDrizzleIntakeRepository } from "@/infra/db/repositories/drizzle-intake.repository";
-import { intake as intakeTable, user as userTable } from "@/infra/db/schema";
+import {
+  chapterPrerequisite as chapterPrerequisiteTable,
+  chapter as chapterTable,
+  intake as intakeTable,
+  user as userTable,
+} from "@/infra/db/schema";
 
 describe("drizzle IntakeRepository", () => {
   it("serializes concurrent appendMessage calls with contiguous orderIndex and enforces active status", async () => {
@@ -163,6 +169,189 @@ describe("drizzle IntakeRepository", () => {
       await repo.discard(learner.id, created.id);
       const afterDiscard = await repo.patchBrief(learner.id, created.id, { goal: "Ignored" });
       expect(afterDiscard).toBeNull();
+    }
+    finally {
+      await close();
+    }
+  });
+
+  it("deserializes legacy pre-Spec-3 draftPathJson as linear and writes chapter_prerequisite rows atomically in startPathTransaction", async () => {
+    const env = parseEnv({ NODE_ENV: "test", DATABASE_URL: ":memory:" });
+    const { db, close } = createDb(env);
+
+    try {
+      await migrateDatabase(db);
+      const repo = createDrizzleIntakeRepository(db);
+      const [learner] = await db
+        .insert(userTable)
+        .values({ name: "DAG Repo Learner", email: "dag-repo@example.com" })
+        .returning({ id: userTable.id });
+
+      // 1. Pre-Spec-3 stored draftPathJson omitting key/prerequisiteKeys
+      const legacyIntake = await repo.create({
+        learnerId: learner.id,
+        topic: "Legacy Curriculum",
+        brief: createSeededIntakeBrief(),
+      });
+      await repo.startGeneration({
+        learnerId: learner.id,
+        intakeId: legacyIntake.id,
+        startedAt: new Date(),
+        maxConcurrentForLearner: 2,
+      });
+      await db.update(intakeTable).set({
+        generationStatus: "idle",
+        draftPathJson: JSON.stringify({
+          title: "Legacy Path",
+          description: "Stored before Spec 3",
+          chapters: [
+            {
+              title: "Chapter Alpha",
+              description: "",
+              steps: [
+                {
+                  title: "Step 1",
+                  studyBriefMarkdown: "Read core concepts carefully.",
+                  xp: 50,
+                  completionMode: "quiz",
+                  resources: [],
+                },
+              ],
+            },
+            {
+              title: "Chapter Beta",
+              description: "",
+              steps: [
+                {
+                  title: "Step 2",
+                  studyBriefMarkdown: "Build something practical with concepts.",
+                  xp: 75,
+                  completionMode: "manual",
+                  resources: [],
+                },
+              ],
+            },
+          ],
+        }),
+      }).where(eq(intakeTable.id, legacyIntake.id));
+
+      const reloadedLegacy = await repo.findByIdForLearner(learner.id, legacyIntake.id);
+      expect(reloadedLegacy?.draftPath?.chapters.map(c => [c.key, c.prerequisiteKeys])).toEqual([
+        ["chapter-alpha", []],
+        ["chapter-beta", ["chapter-alpha"]],
+      ]);
+
+      // 2. Branching DraftPath startPathTransaction + atomic structurePreference brief sync
+      const branchingIntake = await repo.create({
+        learnerId: learner.id,
+        topic: "Application Security",
+        brief: createSeededIntakeBrief(),
+      });
+      const synced = await repo.startGeneration({
+        learnerId: learner.id,
+        intakeId: branchingIntake.id,
+        startedAt: new Date(),
+        maxConcurrentForLearner: 2,
+        brief: mergeIntakeBrief(branchingIntake.brief, { structurePreference: "branching" }),
+      });
+      expect(synced?.brief?.structurePreference).toBe("branching");
+
+      const branchingDraft = {
+        title: "AppSec Tree",
+        description: "Diamond DAG",
+        chapters: [
+          {
+            key: "http-basics",
+            title: "HTTP Basics",
+            description: "",
+            prerequisiteKeys: [],
+            steps: [
+              {
+                title: "Headers",
+                studyBriefMarkdown: "Inspect HTTP headers carefully.",
+                xp: 50,
+                completionMode: "quiz" as const,
+                resources: [],
+              },
+            ],
+          },
+          {
+            key: "xss-track",
+            title: "XSS Track",
+            description: "",
+            prerequisiteKeys: ["http-basics"],
+            steps: [
+              {
+                title: "Reflected XSS",
+                studyBriefMarkdown: "Trace sink encoding fixes carefully.",
+                xp: 50,
+                completionMode: "quiz" as const,
+                resources: [],
+              },
+            ],
+          },
+          {
+            key: "sqli-track",
+            title: "SQLi Track",
+            description: "",
+            prerequisiteKeys: ["http-basics"],
+            steps: [
+              {
+                title: "Parameterized queries",
+                studyBriefMarkdown: "Bind parameters everywhere safely.",
+                xp: 50,
+                completionMode: "quiz" as const,
+                resources: [],
+              },
+            ],
+          },
+          {
+            key: "capstone",
+            title: "AppSec Capstone",
+            description: "",
+            prerequisiteKeys: ["xss-track", "sqli-track"],
+            steps: [
+              {
+                title: "Audit sample app",
+                studyBriefMarkdown: "Run full audit on demo app.",
+                xp: 125,
+                completionMode: "manual" as const,
+                resources: [],
+              },
+            ],
+          },
+        ],
+      };
+
+      await repo.completeGeneration(learner.id, branchingIntake.id, branchingDraft);
+      const started = await repo.startPathTransaction({
+        learnerId: learner.id,
+        intakeId: branchingIntake.id,
+        draftPath: branchingDraft,
+      });
+
+      const createdChapters = await db
+        .select()
+        .from(chapterTable)
+        .where(eq(chapterTable.pathId, started.pathId));
+      const edges = await db
+        .select()
+        .from(chapterPrerequisiteTable);
+
+      const idByTitle = new Map(createdChapters.map(c => [c.title, c.id]));
+      const prereqsByChapterId = new Map<string, string[]>();
+      for (const edge of edges) {
+        const list = prereqsByChapterId.get(edge.chapterId) ?? [];
+        list.push(edge.prerequisiteChapterId);
+        prereqsByChapterId.set(edge.chapterId, list);
+      }
+
+      expect(prereqsByChapterId.get(idByTitle.get("HTTP Basics")!) ?? []).toEqual([]);
+      expect(prereqsByChapterId.get(idByTitle.get("XSS Track")!)).toEqual([idByTitle.get("HTTP Basics")!]);
+      expect(prereqsByChapterId.get(idByTitle.get("SQLi Track")!)).toEqual([idByTitle.get("HTTP Basics")!]);
+      expect(new Set(prereqsByChapterId.get(idByTitle.get("AppSec Capstone")!))).toEqual(
+        new Set([idByTitle.get("XSS Track")!, idByTitle.get("SQLi Track")!]),
+      );
     }
     finally {
       await close();

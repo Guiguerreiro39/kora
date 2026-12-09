@@ -1,7 +1,7 @@
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import { HttpResponse, http } from "msw";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { streamIntakeMessage } from "@/features/intakes/api/intakes";
+import { type DraftPathData, streamIntakeMessage } from "@/features/intakes/api/intakes";
 import { DraftPathPreview } from "@/features/intakes/ui/draft-path-preview";
 import {
   DRAFT_GENERATING_STEPS,
@@ -22,8 +22,10 @@ const sampleDraftPath = {
   description: "Understand futures, executors, pinning, and Tokio runtime architecture.",
   chapters: [
     {
+      key: "futures-and-polling",
       title: "Futures & Polling",
       description: "Build a mental model for state-machine futures and wakers.",
+      prerequisiteKeys: [],
       steps: [
         {
           title: "The Future trait and Poll",
@@ -209,6 +211,7 @@ describe("New Path Intake flow", () => {
               xpTotal: 175,
               chapterCount: 1,
               currentStepTitle: "The Future trait and Poll",
+              openBranchCount: 1,
             },
           ]
         : [];
@@ -247,6 +250,8 @@ describe("New Path Intake flow", () => {
             done: 0,
             total: 2,
             isCurrent: true,
+            lockState: "unlocked",
+            prerequisiteChapterIds: [],
             steps: [
               {
                 id: "st-1",
@@ -256,6 +261,7 @@ describe("New Path Intake flow", () => {
                 studyBriefMarkdown: sampleDraftPath.chapters[0].steps[0].studyBriefMarkdown,
                 xp: 50,
                 completionMode: "quiz",
+                lockState: "unlocked",
                 resources: [
                   {
                     id: "res-1",
@@ -275,6 +281,7 @@ describe("New Path Intake flow", () => {
         totals: { xp: 0, xpTotal: 175, done: 0, total: 2 },
         learnerTotals: { xp: 0, activePathCount: 1, archivedPathCount: 0 },
         current: { chapterId: "ch-1", stepId: "st-1" },
+        activeFrontiers: [{ chapterId: "ch-1", stepId: "st-1" }],
         streak: {
           current: 0,
           longest: 0,
@@ -866,8 +873,10 @@ describe("New Path Intake flow", () => {
             description: "Desc",
             chapters: [
               {
+                key: "ch-1",
                 title: "Ch 1",
                 description: "Ch desc",
+                prerequisiteKeys: [],
                 steps: [
                   {
                     title: "Step 1",
@@ -1247,8 +1256,10 @@ describe("New Path Intake flow", () => {
       chapters: [
         ...sampleDraftPath.chapters,
         {
+          key: "pinning-and-wakers",
           title: "Pinning & Wakers",
           description: "Understand self-referential futures and safe pinning.",
+          prerequisiteKeys: ["futures-and-polling"],
           steps: [
             {
               title: "Why Unpin and Pin exist",
@@ -3813,5 +3824,450 @@ describe("Async Draft Path polling and failure recovery on /new", () => {
       await screen.findByText("Welcome back! What distributed systems concepts have you explored?"),
     ).toBeInTheDocument();
     expect(openerCalls).toBe(2);
+  });
+
+  it("switches Stage 3 layout from 720px linear to full-width DraftSkillTreePreview via structurePreference chip and handles 0-overlap replacement diff & prefill chips", async () => {
+    const intakeId = "intake-branch-adapt-1";
+    const generatePayloads: Array<{ instruction?: string; structurePreference?: string }> = [];
+    let messageCalls = 0;
+
+    const linearIntake = {
+      id: intakeId,
+      topic: "AppSec Engineering",
+      status: "in_progress" as const,
+      brief: {
+        goal: "Build AppSec depth",
+        currentBaseline: "Web dev experience",
+        inScope: ["XSS", "SQLi"],
+        outOfScope: [],
+        constraints: [],
+        preferredFormats: ["docs"],
+        experience: "Intermediate",
+        pace: "5–8h",
+        focus: "Hands-on",
+        structurePreference: null,
+        readyToGenerate: true,
+      },
+      draftPath: sampleDraftPath,
+      generationStatus: "idle" as const,
+      generationAttempts: 1,
+      generationError: null,
+      generationStartedAt: null,
+      messages: [
+        {
+          id: "msg-ba-0",
+          role: "assistant" as const,
+          content: "Here is your Draft Path.",
+          orderIndex: 0,
+          createdAt: "2026-12-05T10:00:00.000Z",
+        },
+      ],
+      createdAt: "2026-12-05T10:00:00.000Z",
+      updatedAt: "2026-12-05T10:00:00.000Z",
+    };
+
+    const branchingDraft = {
+      title: "AppSec Architecture",
+      description: "Parallel browser and server hardening.",
+      chapters: [
+        {
+          key: "core-foundations",
+          title: "Core Foundations",
+          description: "HTTP trust boundaries.",
+          prerequisiteKeys: [],
+          steps: [
+            {
+              title: "Map trust boundaries",
+              studyBriefMarkdown: "Inspect requests and headers.",
+              xp: 50,
+              completionMode: "quiz" as const,
+              resources: [],
+            },
+          ],
+        },
+        {
+          key: "frontend-xss-defense",
+          title: "Frontend XSS Defense",
+          description: "Context encoding and CSP.",
+          prerequisiteKeys: ["core-foundations"],
+          steps: [
+            {
+              title: "Enforce strict CSP",
+              studyBriefMarkdown: "Configure nonce CSP.",
+              xp: 50,
+              completionMode: "manual" as const,
+              resources: [],
+            },
+          ],
+        },
+        {
+          key: "backend-api-hardening",
+          title: "Backend API Hardening",
+          description: "Query parameterization and authz.",
+          prerequisiteKeys: ["core-foundations"],
+          steps: [
+            {
+              title: "Parameterize SQL queries",
+              studyBriefMarkdown: "Use bound parameters.",
+              xp: 50,
+              completionMode: "quiz" as const,
+              resources: [],
+            },
+          ],
+        },
+        {
+          key: "security-review-capstone",
+          title: "Security Review Capstone",
+          description: "End-to-end threat model.",
+          prerequisiteKeys: ["frontend-xss-defense", "backend-api-hardening"],
+          steps: [
+            {
+              title: "Audit full-stack release",
+              studyBriefMarkdown: "Ship hardened capstone.",
+              xp: 100,
+              completionMode: "manual" as const,
+              resources: [],
+            },
+          ],
+        },
+      ],
+    };
+
+    let currentIntake: Omit<typeof linearIntake, "draftPath"> & {
+      draftPath: DraftPathData;
+    } = linearIntake;
+
+    registerAllOrigins("get", "/api/v1/intakes", async () => HttpResponse.json({ intakes: [] }));
+    registerAllOrigins("get", `/api/v1/intakes/${intakeId}`, async () =>
+      HttpResponse.json(currentIntake),
+    );
+    registerAllOrigins("post", `/api/v1/intakes/${intakeId}/generate`, async ({ request }) => {
+      const body = (await request.json()) as {
+        instruction?: string;
+        structurePreference?: string;
+      };
+      generatePayloads.push(body);
+      currentIntake = {
+        ...currentIntake,
+        draftPath: branchingDraft,
+      };
+      return HttpResponse.json(currentIntake, { status: 202 });
+    });
+    registerAllOrigins("post", `/api/v1/intakes/${intakeId}/messages`, async () => {
+      messageCalls += 1;
+      return honoErrorResponse(500, "UNEXPECTED", "Unexpected /messages call");
+    });
+
+    const { user } = await renderAppRoutes({
+      initialEntries: [`/new?intakeId=${intakeId}`],
+      user: learner,
+    });
+
+    // Linear Draft uses max-w-[720px] and accordion preview
+    expect(await screen.findByText("Rust Async Internals")).toBeInTheDocument();
+    expect(screen.getByRole("main")).toHaveClass("max-w-[720px]");
+    expect(screen.queryByRole("region", { name: "Draft Path skill tree" })).not.toBeInTheDocument();
+
+    // Open Refine with chat -> Split into parallel Branches passes structurePreference: "branching"
+    await user.click(
+      within(screen.getByRole("region", { name: "Intake actions" })).getByRole("button", {
+        name: "Refine with chat",
+      }),
+    );
+    await user.click(await screen.findByRole("button", { name: "Split into parallel Branches" }));
+
+    expect(await screen.findByText("AppSec Architecture")).toBeInTheDocument();
+    expect(generatePayloads).toEqual([
+      expect.objectContaining({
+        structurePreference: "branching",
+      }),
+    ]);
+
+    // Draft Path updated status shows inside the open sheet
+    expect(screen.getByRole("status")).toHaveTextContent("Draft Path updated");
+
+    // Branching chip "Add a parallel Branch" prefills composer without sending an HTTP request
+    await user.click(screen.getByRole("button", { name: "Add a parallel Branch" }));
+    expect(screen.getByLabelText(/your reply/i)).toHaveValue("Add a parallel Branch covering ");
+    expect(messageCalls).toBe(0);
+
+    // Click View changes to close sheet -> main expands beyond 720px, renders DraftSkillTreePreview + summary + replacement banner
+    await user.click(screen.getByRole("button", { name: "View changes" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.getByRole("main")).not.toHaveClass("max-w-[720px]");
+    expect(
+      screen.getByText("Starts with 1 root Chapter · Up to 2 parallel Branches"),
+    ).toBeInTheDocument();
+    const replacedStatus = screen.getByText("Draft Path replaced with 4 Chapters");
+    expect(replacedStatus).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Dismiss" }));
+    expect(screen.queryByText("Draft Path replaced with 4 Chapters")).not.toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Draft Path skill tree" })).toBeInTheDocument();
+  });
+
+  it("supports Refine this Chapter prefill, preserves selectedChapterKey across incremental revision, and renders New/Rewired diff markers", async () => {
+    const intakeId = "intake-branch-rev-1";
+
+    const initialBranchingDraft = {
+      title: "AppSec Architecture",
+      description: "Parallel tracks for client and server defense.",
+      chapters: [
+        {
+          key: "core-foundations",
+          title: "Core Foundations",
+          description: "HTTP basics.",
+          prerequisiteKeys: [],
+          steps: [
+            {
+              title: "Inspect HTTP headers",
+              studyBriefMarkdown: "Review headers.",
+              xp: 50,
+              completionMode: "quiz" as const,
+              resources: [],
+            },
+          ],
+        },
+        {
+          key: "frontend-xss-defense",
+          title: "Frontend XSS Defense",
+          description: "Escape outputs & CSP.",
+          prerequisiteKeys: ["core-foundations"],
+          steps: [
+            {
+              title: "Configure CSP nonces",
+              studyBriefMarkdown: "Deploy nonce CSP.",
+              xp: 50,
+              completionMode: "manual" as const,
+              resources: [],
+            },
+          ],
+        },
+        {
+          key: "backend-api-hardening",
+          title: "Backend API Hardening",
+          description: "Bound SQL and authz checks.",
+          prerequisiteKeys: ["core-foundations"],
+          steps: [
+            {
+              title: "Enforce API authz",
+              studyBriefMarkdown: "Validate ownership checks.",
+              xp: 50,
+              completionMode: "manual" as const,
+              resources: [],
+            },
+          ],
+        },
+        {
+          key: "security-review-capstone",
+          title: "Security Review Capstone",
+          description: "Final merge review.",
+          prerequisiteKeys: ["frontend-xss-defense", "backend-api-hardening"],
+          steps: [
+            {
+              title: "Ship threat review",
+              studyBriefMarkdown: "Complete audit.",
+              xp: 100,
+              completionMode: "manual" as const,
+              resources: [],
+            },
+          ],
+        },
+      ],
+    };
+
+    const revisedBranchingDraft = {
+      ...initialBranchingDraft,
+      chapters: [
+        initialBranchingDraft.chapters[0],
+        initialBranchingDraft.chapters[1],
+        initialBranchingDraft.chapters[2],
+        {
+          key: "supply-chain-hardening",
+          title: "Supply Chain Hardening",
+          description: "SBOMs and dependency verification.",
+          prerequisiteKeys: ["core-foundations"],
+          steps: [
+            {
+              title: "Verify package provenance",
+              studyBriefMarkdown: "Audit lockfiles and signatures.",
+              xp: 75,
+              completionMode: "manual" as const,
+              resources: [],
+            },
+          ],
+        },
+        {
+          ...initialBranchingDraft.chapters[3],
+          prerequisiteKeys: [
+            "frontend-xss-defense",
+            "backend-api-hardening",
+            "supply-chain-hardening",
+          ],
+        },
+      ],
+    };
+
+    const baseIntake = {
+      id: intakeId,
+      topic: "AppSec Architecture",
+      status: "in_progress" as const,
+      brief: {
+        goal: "Master AppSec",
+        currentBaseline: "Full-stack dev",
+        inScope: ["XSS", "Supply Chain"],
+        outOfScope: [],
+        constraints: [],
+        preferredFormats: ["docs"],
+        experience: "Intermediate",
+        pace: "5–8h",
+        focus: "Hands-on",
+        structurePreference: "branching" as const,
+        readyToGenerate: true,
+      },
+      draftPath: initialBranchingDraft,
+      generationStatus: "idle" as const,
+      generationAttempts: 1,
+      generationError: null,
+      generationStartedAt: null,
+      messages: [
+        {
+          id: "msg-br-0",
+          role: "assistant" as const,
+          content: "Here is your branching Draft Path.",
+          orderIndex: 0,
+          createdAt: "2026-12-05T10:00:00.000Z",
+        },
+      ],
+      createdAt: "2026-12-05T10:00:00.000Z",
+      updatedAt: "2026-12-05T10:00:00.000Z",
+    };
+
+    let currentIntake: Omit<typeof baseIntake, "draftPath" | "messages"> & {
+      draftPath: DraftPathData;
+      messages: Array<{
+        id: string;
+        role: "assistant" | "user";
+        content: string;
+        orderIndex: number;
+        createdAt: string;
+      }>;
+    } = baseIntake;
+
+    registerAllOrigins("get", "/api/v1/intakes", async () => HttpResponse.json({ intakes: [] }));
+    registerAllOrigins("get", `/api/v1/intakes/${intakeId}`, async () =>
+      HttpResponse.json(currentIntake),
+    );
+    registerAllOrigins("post", `/api/v1/intakes/${intakeId}/messages`, async ({ request }) => {
+      const { content } = (await request.json()) as { content: string };
+      const encoder = new TextEncoder();
+      const updated = {
+        ...baseIntake,
+        draftPath: revisedBranchingDraft,
+        messages: [
+          ...baseIntake.messages,
+          {
+            id: "msg-br-1",
+            role: "user" as const,
+            content,
+            orderIndex: 1,
+            createdAt: "2026-12-05T10:01:00.000Z",
+          },
+          {
+            id: "msg-br-2",
+            role: "assistant" as const,
+            content: "Added Supply Chain Hardening as a parallel Branch before the capstone.",
+            orderIndex: 2,
+            createdAt: "2026-12-05T10:01:05.000Z",
+          },
+        ],
+      };
+      currentIntake = updated;
+
+      const stream = new ReadableStream({
+        start(controller) {
+          controller.enqueue(
+            encoder.encode(
+              `event: chunk\ndata: ${JSON.stringify({ delta: updated.messages[2].content })}\n\n`,
+            ),
+          );
+          controller.enqueue(
+            encoder.encode(
+              `event: draft\ndata: ${JSON.stringify({ draftPath: revisedBranchingDraft })}\n\n`,
+            ),
+          );
+          controller.enqueue(
+            encoder.encode(
+              `event: done\ndata: ${JSON.stringify({ message: updated.messages[2], intake: updated })}\n\n`,
+            ),
+          );
+          controller.close();
+        },
+      });
+      return new HttpResponse(stream, {
+        status: 200,
+        headers: { "content-type": "text/event-stream; charset=utf-8" },
+      });
+    });
+
+    const { user } = await renderAppRoutes({
+      initialEntries: [`/new?intakeId=${intakeId}`],
+      user: learner,
+    });
+
+    const tree = await screen.findByRole("region", { name: "Draft Path skill tree" });
+    const inspector = screen.getByRole("complementary", { name: "Draft Chapter inspector" });
+
+    // Select Frontend XSS Defense -> click "Refine this Chapter" -> sheet opens with prefilled & focused composer
+    const xssNode = within(tree).getByRole("button", { name: /Frontend XSS Defense/i });
+    await user.click(xssNode);
+    expect(xssNode).toHaveAttribute("aria-pressed", "true");
+    expect(
+      within(inspector).getByRole("heading", { level: 3, name: "Frontend XSS Defense" }),
+    ).toBeInTheDocument();
+
+    await user.click(within(inspector).getByRole("button", { name: "Refine this Chapter" }));
+    const sheet = await screen.findByRole("dialog", { name: "Refine Draft Path" });
+    const composer = within(sheet).getByLabelText(/your reply/i);
+    expect(composer).toHaveValue('Regarding "Frontend XSS Defense": ');
+
+    await user.type(composer, "Add Supply Chain Hardening in parallel.");
+    await user.click(within(sheet).getByRole("button", { name: /^send$/i }));
+
+    expect(
+      await within(sheet).findByText(
+        "Added Supply Chain Hardening as a parallel Branch before the capstone.",
+      ),
+    ).toBeInTheDocument();
+    expect(within(sheet).getByRole("status")).toHaveTextContent("Draft Path updated");
+
+    await user.click(within(sheet).getByRole("button", { name: "View changes" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+
+    // Incremental diff region & New/Rewired markers are shown while Frontend XSS Defense stays selected
+    const diffRegion = screen.getByRole("region", { name: "Updated Draft Path" });
+    expect(diffRegion).toHaveTextContent("Added: 1");
+    expect(diffRegion).toHaveTextContent("Prerequisites updated: 1");
+
+    const updatedTree = screen.getByRole("region", { name: "Draft Path skill tree" });
+    expect(
+      within(updatedTree).getByRole("button", { name: /Frontend XSS Defense/i }),
+    ).toHaveAttribute("aria-pressed", "true");
+
+    const supplyNode = within(updatedTree).getByRole("button", {
+      name: /Supply Chain Hardening/i,
+    });
+    expect(supplyNode).toHaveTextContent("New");
+    const capstoneNode = within(updatedTree).getByRole("button", {
+      name: /Security Review Capstone/i,
+    });
+    expect(capstoneNode).toHaveTextContent("Rewired");
+
+    // Selecting Rewired Capstone displays its prerequisite change note in Inspector
+    await user.click(capstoneNode);
+    expect(
+      within(screen.getByRole("complementary", { name: "Draft Chapter inspector" })).getByText(
+        "Prerequisites updated · Requires Frontend XSS Defense, Backend API Hardening, Supply Chain Hardening",
+      ),
+    ).toBeInTheDocument();
   });
 });

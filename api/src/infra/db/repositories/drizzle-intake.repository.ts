@@ -14,14 +14,16 @@ import type {
 } from "@/modules/intakes/intakes.repository";
 import { and, asc, count, desc, eq, inArray, isNull, lte, or, sql } from "drizzle-orm";
 
-import { ConflictError, NotFoundError } from "@/core/errors";
+import { ConflictError, NotFoundError, ValidationError } from "@/core/errors";
+import { validateDraftPathTopology } from "@/core/path-graph";
 import {
   createSeededIntakeBrief,
-  DraftPathSchema,
   IntakeBriefSchema,
   mergeIntakeBrief,
+  parseStoredDraftPath,
 } from "@/core/ports/ai.port";
 import {
+  chapterPrerequisite as chapterPrerequisiteTable,
   chapter as chapterTable,
   intakeMessage as intakeMessageTable,
   intake as intakeTable,
@@ -79,9 +81,7 @@ function parseDraftPathJson(raw: string | null): DraftPath | null {
     return null;
   }
   try {
-    const parsed = JSON.parse(raw);
-    const validated = DraftPathSchema.safeParse(parsed);
-    return validated.success ? validated.data : null;
+    return parseStoredDraftPath(JSON.parse(raw));
   }
   catch {
     return null;
@@ -426,6 +426,7 @@ export function createDrizzleIntakeRepository(db: AppDatabase): IntakeRepository
 
     async startGeneration(input: StartGenerationInput): Promise<IntakeRecord | null> {
       const startedIso = input.startedAt.toISOString();
+      const briefJson = input.brief !== undefined ? JSON.stringify(input.brief) : null;
       const claimed = await db.transaction(async (tx) => {
         // Serialize concurrent generation starts for the same Learner so the
         // active-generation count check cannot race under PostgreSQL MVCC.
@@ -437,6 +438,7 @@ export function createDrizzleIntakeRepository(db: AppDatabase): IntakeRepository
               generation_attempts = 1,
               generation_error = NULL,
               generation_started_at = ${startedIso}::timestamptz,
+              brief_json = COALESCE(${briefJson}::text, brief_json),
               updated_at = ${startedIso}::timestamptz
           WHERE id = ${input.intakeId}::text
             AND learner_id = ${input.learnerId}::text
@@ -606,12 +608,27 @@ export function createDrizzleIntakeRepository(db: AppDatabase): IntakeRepository
       input: StartPathTransactionInput,
     ): Promise<StartPathTransactionResult> {
       const pathId = crypto.randomUUID();
+      const topology = validateDraftPathTopology(input.draftPath.chapters);
+      if (!topology.ok) {
+        throw new ValidationError(topology.issue.message, {
+          code: "DRAFT_PATH_TOPOLOGY_INVALID",
+          details: topology.issue,
+        });
+      }
+
       const chapterValues: Array<typeof chapterTable.$inferInsert> = [];
+      const chapterPrerequisiteValues: Array<typeof chapterPrerequisiteTable.$inferInsert> = [];
       const stepValues: Array<typeof stepTable.$inferInsert> = [];
       const resourceValues: Array<typeof resourceTable.$inferInsert> = [];
 
-      input.draftPath.chapters.forEach((chapterInput, chapterIdx) => {
+      const chapterIdByKey = new Map<string, string>();
+      const preparedChapters = input.draftPath.chapters.map((chapterInput, chapterIdx) => {
         const chapterId = crypto.randomUUID();
+        chapterIdByKey.set(chapterInput.key, chapterId);
+        return { chapterInput, chapterIdx, chapterId };
+      });
+
+      for (const { chapterInput, chapterIdx, chapterId } of preparedChapters) {
         chapterValues.push({
           id: chapterId,
           pathId,
@@ -619,6 +636,20 @@ export function createDrizzleIntakeRepository(db: AppDatabase): IntakeRepository
           title: chapterInput.title,
           description: chapterInput.description,
         });
+
+        for (const prereqKey of new Set(chapterInput.prerequisiteKeys)) {
+          const prerequisiteChapterId = chapterIdByKey.get(prereqKey);
+          if (!prerequisiteChapterId) {
+            throw new ValidationError(
+              `Chapter "${chapterInput.title}" references unknown prerequisite key "${prereqKey}".`,
+              { code: "DRAFT_PATH_TOPOLOGY_INVALID" },
+            );
+          }
+          chapterPrerequisiteValues.push({
+            chapterId,
+            prerequisiteChapterId,
+          });
+        }
 
         chapterInput.steps.forEach((stepInput, stepIdx) => {
           const stepId = crypto.randomUUID();
@@ -644,7 +675,7 @@ export function createDrizzleIntakeRepository(db: AppDatabase): IntakeRepository
             });
           });
         });
-      });
+      }
 
       try {
         await db.transaction(async (tx) => {
@@ -696,6 +727,9 @@ export function createDrizzleIntakeRepository(db: AppDatabase): IntakeRepository
 
           if (chapterValues.length > 0) {
             await tx.insert(chapterTable).values(chapterValues);
+          }
+          if (chapterPrerequisiteValues.length > 0) {
+            await tx.insert(chapterPrerequisiteTable).values(chapterPrerequisiteValues);
           }
           if (stepValues.length > 0) {
             await tx.insert(stepTable).values(stepValues);

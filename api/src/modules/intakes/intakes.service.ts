@@ -17,6 +17,7 @@ import type {
   IntakeConversationMessage,
   RawDraftPath,
   ResourceDossier,
+  StructurePreference,
   TriggerGenerationToolResult,
 } from "@/core/ports/ai.port";
 import type { UrlReachabilityPort } from "@/core/ports/url-reachability.port";
@@ -29,6 +30,7 @@ import {
   ValidationError,
 } from "@/core/errors";
 import { createIntakeGenerationRegistry } from "@/core/intake-generation-registry";
+import { validateDraftPathTopology } from "@/core/path-graph";
 import { createSeededIntakeBrief, DraftPathSchema, mergeIntakeBrief } from "@/core/ports/ai.port";
 import { isSafeHttpsUrl } from "@/core/ports/url-reachability.port";
 import { wrapUntrustedInput } from "@/infra/ai/prompts/shared";
@@ -225,8 +227,10 @@ async function verifyAndValidateDraftPath(
     title: rawDraft.title,
     description: rawDraft.description,
     chapters: rawDraft.chapters.map(ch => ({
+      key: ch.key,
       title: ch.title,
       description: ch.description,
+      prerequisiteKeys: Array.from(new Set(ch.prerequisiteKeys)),
       steps: ch.steps.map((step) => {
         const droppedEntries: DroppedResourceEntry[] = [];
         const verifiedResources = step.resources.flatMap((res) => {
@@ -289,6 +293,17 @@ async function verifyAndValidateDraftPath(
       code: "DRAFT_PATH_INVALID",
       details: validated.error.issues,
     });
+  }
+
+  const topology = validateDraftPathTopology(validated.data.chapters);
+  if (!topology.ok) {
+    throw new ServiceUnavailableError(
+      `Generated Draft Path has invalid Chapter prerequisites (${topology.issue.message}). Please try again.`,
+      {
+        code: "DRAFT_PATH_TOPOLOGY_INVALID",
+        details: topology.issue,
+      },
+    );
   }
 
   const zeroResourceStepCount = stepReports.filter(r => r.keptCount === 0).length;
@@ -385,6 +400,17 @@ function buildVerificationRetryFeedback(candidate: VerifiedDraftCandidate): stri
 }
 
 function buildSchemaValidationRetryFeedback(err: unknown): string {
+  if (err instanceof AppError && err.code === "DRAFT_PATH_TOPOLOGY_INVALID") {
+    const issueMsg = err.details && typeof err.details === "object" && "message" in err.details
+      ? String((err.details as { message: unknown }).message)
+      : err.message;
+    const wrappedIssue = wrapUntrustedInput("topology_error", issueMsg);
+    return [
+      `Prior Draft Path output failed Chapter Prerequisite graph validation: ${wrappedIssue}.`,
+      "Fix the Chapter prerequisite DAG so every Chapter has a unique kebab-case `key`, all `prerequisiteKeys` reference valid earlier Chapter keys, there are no self-loops or cycles, and at least 1 root Chapter has `prerequisiteKeys: []`. Keep using ONLY URLs from the Step 1 Resource dossier.",
+    ].join("\n");
+  }
+
   if (err instanceof AppError && err.code === "DRAFT_PATH_INVALID" && Array.isArray(err.details)) {
     const issueLines = err.details
       .slice(0, 6)
@@ -403,7 +429,7 @@ function buildSchemaValidationRetryFeedback(err: unknown): string {
     return [
       "Prior Draft Path output failed schema validation after Resource verification:",
       ...issueLines,
-      "Fix every schema issue (valid title, description, 1-12 Chapters, 1-20 Steps per Chapter, studyBriefMarkdown >= 10 chars, XP 25-250, valid https:// URLs strictly from the Step 1 Resource dossier).",
+      "Fix every schema issue (valid unique kebab-case keys, valid prerequisiteKeys, title, description, 2-8 Chapters, 1-20 Steps per Chapter, studyBriefMarkdown >= 10 chars, XP 25-250, valid https:// URLs strictly from the Step 1 Resource dossier).",
     ].join("\n");
   }
 
@@ -436,7 +462,11 @@ function isRetryableGenerationError(err: unknown, externalSignal: AbortSignal): 
     if (err.code === "AI_NOT_CONFIGURED") {
       return false;
     }
-    if (err.code === "AI_INVALID_OUTPUT" || err.code === "DRAFT_PATH_INVALID") {
+    if (
+      err.code === "AI_INVALID_OUTPUT"
+      || err.code === "DRAFT_PATH_INVALID"
+      || err.code === "DRAFT_PATH_TOPOLOGY_INVALID"
+    ) {
       return true;
     }
     return err.status === 408 || err.status === 429 || err.status >= 500;
@@ -672,7 +702,14 @@ export function createIntakeService(deps: IntakeServiceDeps) {
             if (cachedDossier.current && cachedDossier.current.sources.length === 0) {
               cachedDossier.current = null;
             }
-            if (err instanceof AppError && (err.code === "AI_INVALID_OUTPUT" || err.code === "DRAFT_PATH_INVALID")) {
+            if (
+              err instanceof AppError
+              && (
+                err.code === "AI_INVALID_OUTPUT"
+                || err.code === "DRAFT_PATH_INVALID"
+                || err.code === "DRAFT_PATH_TOPOLOGY_INVALID"
+              )
+            ) {
               retryFeedback = buildSchemaValidationRetryFeedback(err);
             }
           }
@@ -739,6 +776,7 @@ export function createIntakeService(deps: IntakeServiceDeps) {
     options: {
       existingReservation?: AiQuotaReservation;
       instruction?: string;
+      structurePreference?: StructurePreference;
       topicOverride?: string;
       messagesOverride?: IntakeConversationMessage[];
       briefOverride?: IntakeBrief | null;
@@ -747,7 +785,7 @@ export function createIntakeService(deps: IntakeServiceDeps) {
     let reservation = options.existingReservation;
     try {
       await recoverLearnerStaleIfNeeded(learnerId);
-      await requireActiveAndIdleIntake(learnerId, intakeId);
+      const existing = await requireActiveAndIdleIntake(learnerId, intakeId);
 
       const activeCount = await deps.intakeRepository.countActiveGenerations(learnerId);
       if (activeCount >= MAX_CONCURRENT_GENERATIONS_PER_LEARNER) {
@@ -761,11 +799,18 @@ export function createIntakeService(deps: IntakeServiceDeps) {
         reservation = await deps.aiQuota.reserveSlot(learnerId, "draft_path");
       }
 
+      const syncedBrief = options.structurePreference !== undefined
+        ? mergeIntakeBrief(options.briefOverride ?? existing.brief, {
+            structurePreference: options.structurePreference,
+          })
+        : undefined;
+
       const started = await deps.intakeRepository.startGeneration({
         learnerId,
         intakeId,
         startedAt: now(),
         maxConcurrentForLearner: MAX_CONCURRENT_GENERATIONS_PER_LEARNER,
+        brief: syncedBrief,
       });
 
       if (!started) {
@@ -790,7 +835,7 @@ export function createIntakeService(deps: IntakeServiceDeps) {
         instruction: options.instruction,
         topicOverride: options.topicOverride,
         messagesOverride: options.messagesOverride,
-        briefOverride: options.briefOverride,
+        briefOverride: syncedBrief ?? options.briefOverride,
       });
       return serializeIntake(started);
     }
@@ -1092,9 +1137,15 @@ export function createIntakeService(deps: IntakeServiceDeps) {
     async generateDraftPath(
       learnerId: string,
       intakeId: string,
-      instruction?: string,
+      optionsOrInstruction?: string | { instruction?: string; structurePreference?: StructurePreference },
     ): Promise<IntakeView> {
-      return enqueueBackgroundGeneration(learnerId, intakeId, { instruction });
+      const options = typeof optionsOrInstruction === "string"
+        ? { instruction: optionsOrInstruction }
+        : (optionsOrInstruction ?? {});
+      return enqueueBackgroundGeneration(learnerId, intakeId, {
+        instruction: options.instruction,
+        structurePreference: options.structurePreference,
+      });
     },
 
     async startPath(learnerId: string, intakeId: string): Promise<StartPathTransactionResult> {
@@ -1110,6 +1161,14 @@ export function createIntakeService(deps: IntakeServiceDeps) {
         throw new ValidationError("Current Draft Path is invalid and cannot be started", {
           code: "DRAFT_PATH_INVALID",
           details: validated.error.issues,
+        });
+      }
+
+      const topology = validateDraftPathTopology(validated.data.chapters);
+      if (!topology.ok) {
+        throw new ValidationError(topology.issue.message, {
+          code: "DRAFT_PATH_TOPOLOGY_INVALID",
+          details: topology.issue,
         });
       }
 

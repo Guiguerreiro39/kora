@@ -324,7 +324,7 @@ function StepWorkspaceContent({
               /
             </li>
             <li aria-current="page" className="text-pencil min-w-0 truncate tabular-nums">
-              Chapter {chapter.number}, Step {step.number}
+              {chapter.title} · Step {step.number} of {chapter.total}
             </li>
           </ol>
         </nav>
@@ -491,8 +491,14 @@ function StepWorkspaceContent({
         {isLocked ? (
           <div className="border-rule mt-4 border-y py-3">
             <p className="text-graphite text-sm text-pretty">
-              Locked until you complete earlier Steps in order. You can read the Study Brief and
-              Resources ahead of time.
+              {chapter.lockState === "locked" &&
+              chapter.prerequisites.some((prereq) => !prereq.completed)
+                ? `Complete ${chapter.prerequisites
+                    .filter((prereq) => !prereq.completed)
+                    .map((prereq) => prereq.title)
+                    .join(" & ")} to unlock ${chapter.title}.`
+                : "Complete earlier Steps in this Chapter to unlock."}{" "}
+              You can read the Study Brief and Resources ahead of time.
             </p>
           </div>
         ) : null}
@@ -614,9 +620,15 @@ function StepWorkspaceContent({
             data-tab-panel="quiz"
           >
             <StepQuizSection
+              chapterLockState={chapter.lockState}
+              chapterTitle={chapter.title}
+              chapterTransition={detail.chapterTransition}
               completionFailure={stepFailure}
               isSavingCompletion={isSaving}
               key={`quiz-${step.id}`}
+              missingPrerequisiteTitles={chapter.prerequisites
+                .filter((prereq) => !prereq.completed)
+                .map((prereq) => prereq.title)}
               nextStep={nextStep}
               onBeforeNavigate={() => {
                 flushNoteRef.current?.();

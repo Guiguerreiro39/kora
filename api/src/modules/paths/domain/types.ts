@@ -1,7 +1,9 @@
 export type PathStatus = "active" | "archived";
 export type StepCompletionMode = "quiz" | "manual";
 export type CompletionMethod = "quiz" | "manual" | "override";
-export type StepLockState = "unlocked" | "locked";
+export type LockState = "unlocked" | "locked";
+export type StepLockState = LockState;
+export type ChapterLockState = LockState;
 
 export interface ResourceRecord {
   id: string;
@@ -31,6 +33,7 @@ export interface ChapterRecord {
   description: string;
   summaryMarkdown?: string | null;
   summaryGeneratedAt?: Date | null;
+  prerequisiteChapterIds: string[];
   steps: StepRecord[];
 }
 
@@ -77,10 +80,35 @@ export interface StepView {
   completionMethod: CompletionMethod | null;
 }
 
+export interface ChapterReference {
+  id: string;
+  title: string;
+}
+
+export interface ChapterPrerequisiteSummary {
+  id: string;
+  title: string;
+  completed: boolean;
+}
+
+export type StepChapterTransitionKind
+  = | "fork"
+    | "waiting_on_prerequisites"
+    | "other_branches_open"
+    | "path_complete";
+
+export interface StepChapterTransition {
+  kind: StepChapterTransitionKind;
+  chapters: ChapterReference[];
+  targetChapters?: ChapterReference[];
+}
+
 export interface StepNavigationLink {
   id: string;
   number: number;
+  chapterId: string;
   chapterNumber: number;
+  chapterTitle: string;
   title: string;
 }
 
@@ -92,6 +120,9 @@ export interface StepChapterSummary {
   description: string;
   done: number;
   total: number;
+  lockState: ChapterLockState;
+  prerequisiteChapterIds: string[];
+  prerequisites: ChapterPrerequisiteSummary[];
 }
 
 export interface StepDetailView {
@@ -102,6 +133,7 @@ export interface StepDetailView {
   studyGuideGeneratedAt: string | null;
   previousStep: StepNavigationLink | null;
   nextStep: StepNavigationLink | null;
+  chapterTransition: StepChapterTransition | null;
 }
 
 export interface ChapterView {
@@ -114,6 +146,8 @@ export interface ChapterView {
   done: number;
   total: number;
   isCurrent: boolean;
+  lockState: ChapterLockState;
+  prerequisiteChapterIds: string[];
   summaryGeneratedAt: string | null;
   steps: StepView[];
 }
@@ -189,6 +223,7 @@ export interface PathSummaryView extends PathMetadataView {
   xpTotal: number;
   chapterCount: number;
   currentStepTitle: string | null;
+  openBranchCount: number;
 }
 
 export interface PathListView {
@@ -203,6 +238,7 @@ export interface PathProgressView {
   totals: PathTotals;
   learnerTotals: LearnerTotals;
   current: CurrentStep | null;
+  activeFrontiers: CurrentStep[];
   streak: StreakView;
   badges: BadgeView[];
 }

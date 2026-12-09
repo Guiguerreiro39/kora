@@ -1,5 +1,6 @@
 import type {
   BadgeView,
+  ChapterLockState,
   ChapterView,
   CompletionRecord,
   CurrentStep,
@@ -10,12 +11,14 @@ import type {
   PathRecord,
   PathStatus,
   PathSummaryView,
+  StepChapterTransition,
   StepDetailView,
   StepLockState,
   StepNavigationLink,
   StepView,
   StreakView,
 } from "./types";
+import { computeChapterDepths } from "@/core/path-graph";
 import { DEFAULT_TIME_ZONE } from "@/core/timezone";
 import { derivePathBadges } from "./badges";
 import { deriveStreak } from "./streak";
@@ -87,98 +90,108 @@ export function deriveLearnerTotals(
   };
 }
 
-function derivePathSummary(
-  path: PathRecord,
-  completionByStepId: ReadonlyMap<string, CompletionRecord>,
-): PathSummaryView {
-  let xp = 0;
-  let xpTotal = 0;
-  let done = 0;
-  let total = 0;
-  let currentStepTitle: string | null = null;
-
-  for (const chapter of path.chapters) {
-    for (const step of chapter.steps) {
-      total += 1;
-      xpTotal += step.xp;
-      const entry = completionByStepId.get(step.id);
-      if (entry) {
-        done += 1;
-        xp += step.xp;
-      }
-      else if (currentStepTitle === null) {
-        currentStepTitle = step.title;
-      }
-    }
-  }
-
-  return {
-    ...toPathMetadata(path),
-    done,
-    total,
-    xp,
-    xpTotal,
-    chapterCount: path.chapters.length,
-    currentStepTitle,
-  };
-}
-
-export function derivePathList(
-  allPaths: readonly PathRecord[],
-  allCompletions: readonly CompletionRecord[],
-  now: Date,
-  timeZone: string = DEFAULT_TIME_ZONE,
-  statusFilter: PathStatus | "all" = "active",
-): PathListView {
-  const completionByStepId = buildCompletionMap(allCompletions);
-  const { totals, globalCompletedAts } = deriveLearnerTotals(allPaths, completionByStepId);
-  const filteredPaths = statusFilter === "all"
-    ? allPaths
-    : allPaths.filter(path => path.status === statusFilter);
-
-  return {
-    paths: filteredPaths.map(path => derivePathSummary(path, completionByStepId)),
-    totals,
-    streak: deriveStreak(globalCompletedAts, now, timeZone),
-  };
-}
-
-function deriveChaptersAndCurrent(
+function deriveChaptersAndFrontiers(
   targetPath: PathRecord,
   completionByStepId: ReadonlyMap<string, CompletionRecord>,
 ): {
   chapters: ChapterView[];
   current: CurrentStep | null;
+  activeFrontiers: CurrentStep[];
+  completedChapterIds: Set<string>;
   pathXp: number;
   pathXpTotal: number;
   pathDone: number;
   pathTotal: number;
 } {
-  let current: CurrentStep | null = null;
+  const depths = targetPath.chapters.length > 0
+    ? computeChapterDepths(targetPath.chapters)
+    : new Map<string, number>();
+
+  const chapterStats = new Map<string, {
+    done: number;
+    total: number;
+    xpTotal: number;
+    completed: boolean;
+    maxCompletedAtMs: number | null;
+  }>();
+  const completedChapterIds = new Set<string>();
+
   let pathXp = 0;
   let pathXpTotal = 0;
   let pathDone = 0;
   let pathTotal = 0;
 
-  const chapters: ChapterView[] = [];
-
-  for (const [chapterIndex, chapter] of targetPath.chapters.entries()) {
-    let chapterXpTotal = 0;
+  for (const chapter of targetPath.chapters) {
     let chapterDone = 0;
-    const steps: StepView[] = [];
+    let chapterXpTotal = 0;
+    let maxCompletedAtMs: number | null = null;
 
-    for (const [stepIndex, step] of chapter.steps.entries()) {
+    for (const step of chapter.steps) {
       chapterXpTotal += step.xp;
-
       const entry = completionByStepId.get(step.id);
-      let lockState: StepLockState;
       if (entry) {
         chapterDone += 1;
         pathXp += step.xp;
+        const ts = entry.completedAt.getTime();
+        if (maxCompletedAtMs === null || ts > maxCompletedAtMs) {
+          maxCompletedAtMs = ts;
+        }
+      }
+    }
+
+    pathXpTotal += chapterXpTotal;
+    pathDone += chapterDone;
+    pathTotal += chapter.steps.length;
+
+    const completed = chapter.steps.length > 0
+      ? chapterDone === chapter.steps.length
+      : true;
+    if (completed) {
+      completedChapterIds.add(chapter.id);
+    }
+
+    chapterStats.set(chapter.id, {
+      done: chapterDone,
+      total: chapter.steps.length,
+      xpTotal: chapterXpTotal,
+      completed,
+      maxCompletedAtMs,
+    });
+  }
+
+  interface FrontierCandidate {
+    chapterId: string;
+    stepId: string;
+    inChapterMaxCompletedAtMs: number | null;
+    prereqMaxCompletedAtMs: number | null;
+    depth: number;
+    orderIndex: number;
+  }
+
+  const frontierCandidates: FrontierCandidate[] = [];
+  const draftChapters: Array<Omit<ChapterView, "isCurrent">> = [];
+
+  for (const [chapterIndex, chapter] of targetPath.chapters.entries()) {
+    const stats = chapterStats.get(chapter.id)!;
+    const chapterLockState: ChapterLockState = chapter.prerequisiteChapterIds.every(
+      prereqId => completedChapterIds.has(prereqId),
+    )
+      ? "unlocked"
+      : "locked";
+
+    let firstIncompleteStepId: string | null = null;
+    const steps: StepView[] = [];
+
+    for (const [stepIndex, step] of chapter.steps.entries()) {
+      const entry = completionByStepId.get(step.id);
+      let lockState: StepLockState;
+
+      if (entry) {
+        // Completed Steps stay unlocked/readable even if an upstream Chapter was unticked.
         lockState = "unlocked";
       }
-      else if (current === null) {
-        current = { chapterId: chapter.id, stepId: step.id };
+      else if (chapterLockState === "unlocked" && firstIncompleteStepId === null) {
+        firstIncompleteStepId = step.id;
         lockState = "unlocked";
       }
       else {
@@ -208,32 +221,140 @@ function deriveChaptersAndCurrent(
       });
     }
 
-    pathXpTotal += chapterXpTotal;
-    pathDone += chapterDone;
-    pathTotal += chapter.steps.length;
+    if (chapterLockState === "unlocked" && firstIncompleteStepId !== null) {
+      let prereqMaxCompletedAtMs: number | null = null;
+      for (const prereqId of chapter.prerequisiteChapterIds) {
+        const prereqStats = chapterStats.get(prereqId);
+        if (prereqStats?.maxCompletedAtMs !== null && prereqStats?.maxCompletedAtMs !== undefined) {
+          if (prereqMaxCompletedAtMs === null || prereqStats.maxCompletedAtMs > prereqMaxCompletedAtMs) {
+            prereqMaxCompletedAtMs = prereqStats.maxCompletedAtMs;
+          }
+        }
+      }
 
-    chapters.push({
+      frontierCandidates.push({
+        chapterId: chapter.id,
+        stepId: firstIncompleteStepId,
+        inChapterMaxCompletedAtMs: stats.maxCompletedAtMs,
+        prereqMaxCompletedAtMs,
+        depth: depths.get(chapter.id) ?? 0,
+        orderIndex: chapter.orderIndex,
+      });
+    }
+
+    draftChapters.push({
       id: chapter.id,
       number: chapterIndex + 1,
       orderIndex: chapter.orderIndex,
       title: chapter.title,
       description: chapter.description,
-      xpTotal: chapterXpTotal,
-      done: chapterDone,
-      total: chapter.steps.length,
-      isCurrent: current !== null && current.chapterId === chapter.id,
+      xpTotal: stats.xpTotal,
+      done: stats.done,
+      total: stats.total,
+      lockState: chapterLockState,
+      prerequisiteChapterIds: [...chapter.prerequisiteChapterIds],
       summaryGeneratedAt: chapter.summaryGeneratedAt ? chapter.summaryGeneratedAt.toISOString() : null,
       steps,
     });
   }
 
+  frontierCandidates.sort((a, b) => {
+    if (a.inChapterMaxCompletedAtMs !== b.inChapterMaxCompletedAtMs) {
+      if (a.inChapterMaxCompletedAtMs !== null && b.inChapterMaxCompletedAtMs !== null) {
+        return b.inChapterMaxCompletedAtMs - a.inChapterMaxCompletedAtMs;
+      }
+      return a.inChapterMaxCompletedAtMs !== null ? -1 : 1;
+    }
+
+    if (a.prereqMaxCompletedAtMs !== b.prereqMaxCompletedAtMs) {
+      if (a.prereqMaxCompletedAtMs !== null && b.prereqMaxCompletedAtMs !== null) {
+        return b.prereqMaxCompletedAtMs - a.prereqMaxCompletedAtMs;
+      }
+      return a.prereqMaxCompletedAtMs !== null ? -1 : 1;
+    }
+
+    if (a.depth !== b.depth) {
+      return a.depth - b.depth;
+    }
+    if (a.orderIndex !== b.orderIndex) {
+      return a.orderIndex - b.orderIndex;
+    }
+    return a.chapterId.localeCompare(b.chapterId);
+  });
+
+  const activeFrontiers: CurrentStep[] = frontierCandidates.map(item => ({
+    chapterId: item.chapterId,
+    stepId: item.stepId,
+  }));
+  const current = activeFrontiers[0] ?? null;
+
+  const chapters: ChapterView[] = draftChapters.map(chapter => ({
+    ...chapter,
+    isCurrent: current !== null && chapter.id === current.chapterId,
+  }));
+
   return {
     chapters,
     current,
+    activeFrontiers,
+    completedChapterIds,
     pathXp,
     pathXpTotal,
     pathDone,
     pathTotal,
+  };
+}
+
+function derivePathSummary(
+  path: PathRecord,
+  completionByStepId: ReadonlyMap<string, CompletionRecord>,
+): PathSummaryView {
+  const {
+    chapters,
+    current,
+    activeFrontiers,
+    pathXp,
+    pathXpTotal,
+    pathDone,
+    pathTotal,
+  } = deriveChaptersAndFrontiers(path, completionByStepId);
+
+  let currentStepTitle: string | null = null;
+  if (current) {
+    const currentChapter = chapters.find(chapter => chapter.id === current.chapterId);
+    const currentStep = currentChapter?.steps.find(step => step.id === current.stepId);
+    currentStepTitle = currentStep?.title ?? null;
+  }
+
+  return {
+    ...toPathMetadata(path),
+    done: pathDone,
+    total: pathTotal,
+    xp: pathXp,
+    xpTotal: pathXpTotal,
+    chapterCount: chapters.length,
+    currentStepTitle,
+    openBranchCount: activeFrontiers.length,
+  };
+}
+
+export function derivePathList(
+  allPaths: readonly PathRecord[],
+  allCompletions: readonly CompletionRecord[],
+  now: Date,
+  timeZone: string = DEFAULT_TIME_ZONE,
+  statusFilter: PathStatus | "all" = "active",
+): PathListView {
+  const completionByStepId = buildCompletionMap(allCompletions);
+  const { totals, globalCompletedAts } = deriveLearnerTotals(allPaths, completionByStepId);
+  const filteredPaths = statusFilter === "all"
+    ? allPaths
+    : allPaths.filter(path => path.status === statusFilter);
+
+  return {
+    paths: filteredPaths.map(path => derivePathSummary(path, completionByStepId)),
+    totals,
+    streak: deriveStreak(globalCompletedAts, now, timeZone),
   };
 }
 
@@ -249,11 +370,12 @@ export function derivePathProgress(
   const {
     chapters,
     current,
+    activeFrontiers,
     pathXp,
     pathXpTotal,
     pathDone,
     pathTotal,
-  } = deriveChaptersAndCurrent(targetPath, completionByStepId);
+  } = deriveChaptersAndFrontiers(targetPath, completionByStepId);
 
   return {
     path: toPathMetadata(targetPath),
@@ -266,6 +388,7 @@ export function derivePathProgress(
     },
     learnerTotals,
     current,
+    activeFrontiers,
     streak: deriveStreak(globalCompletedAts, now, timeZone),
     badges: derivePathBadges(targetPath, completionByStepId),
   };
@@ -277,32 +400,157 @@ export function deriveStepDetail(
   allCompletions: readonly CompletionRecord[],
 ): StepDetailView | null {
   const completionByStepId = buildCompletionMap(allCompletions);
-  const { chapters } = deriveChaptersAndCurrent(targetPath, completionByStepId);
+  const {
+    chapters,
+    activeFrontiers,
+    completedChapterIds,
+    pathDone,
+    pathTotal,
+  } = deriveChaptersAndFrontiers(targetPath, completionByStepId);
 
-  const flat: Array<{ chapter: ChapterView; step: StepView }> = [];
+  const chapterViewById = new Map(chapters.map(chapter => [chapter.id, chapter]));
+  const dependentsById = new Map<string, ChapterView[]>();
   for (const chapter of chapters) {
-    for (const step of chapter.steps) {
-      flat.push({ chapter, step });
+    dependentsById.set(chapter.id, []);
+  }
+  for (const chapter of chapters) {
+    for (const prereqId of chapter.prerequisiteChapterIds) {
+      dependentsById.get(prereqId)?.push(chapter);
     }
   }
 
-  const index = flat.findIndex(item => item.step.id === stepId);
-  if (index < 0) {
+  let matchedChapter: ChapterView | null = null;
+  let matchedStep: StepView | null = null;
+  let matchedStepIndex = -1;
+
+  for (const chapter of chapters) {
+    const idx = chapter.steps.findIndex(step => step.id === stepId);
+    if (idx >= 0) {
+      matchedChapter = chapter;
+      matchedStep = chapter.steps[idx]!;
+      matchedStepIndex = idx;
+      break;
+    }
+  }
+
+  if (!matchedChapter || !matchedStep) {
     return null;
   }
 
-  const entry = flat[index];
-  const toNavLink = (item: { chapter: ChapterView; step: StepView } | undefined): StepNavigationLink | null => {
-    if (!item) {
-      return null;
+  const toNavLink = (chapter: ChapterView, step: StepView): StepNavigationLink => ({
+    id: step.id,
+    number: step.number,
+    chapterId: chapter.id,
+    chapterNumber: chapter.number,
+    chapterTitle: chapter.title,
+    title: step.title,
+  });
+
+  let previousStep: StepNavigationLink | null = null;
+  if (matchedStepIndex > 0) {
+    previousStep = toNavLink(matchedChapter, matchedChapter.steps[matchedStepIndex - 1]!);
+  }
+  else if (matchedChapter.prerequisiteChapterIds.length === 1) {
+    const solePrereq = chapterViewById.get(matchedChapter.prerequisiteChapterIds[0]!);
+    if (solePrereq && solePrereq.steps.length > 0) {
+      previousStep = toNavLink(solePrereq, solePrereq.steps[solePrereq.steps.length - 1]!);
     }
-    return {
-      id: item.step.id,
-      number: item.step.number,
-      chapterNumber: item.chapter.number,
-      title: item.step.title,
+  }
+
+  const isLastStepInChapter = matchedStepIndex === matchedChapter.steps.length - 1;
+  const dependents = dependentsById.get(matchedChapter.id) ?? [];
+  const otherPrereqsComplete = (candidate: ChapterView, excludedPrereqId: string): boolean =>
+    candidate.prerequisiteChapterIds.every(
+      prereqId => prereqId === excludedPrereqId || completedChapterIds.has(prereqId),
+    );
+
+  let nextStep: StepNavigationLink | null = null;
+  if (!isLastStepInChapter) {
+    nextStep = toNavLink(matchedChapter, matchedChapter.steps[matchedStepIndex + 1]!);
+  }
+  else if (dependents.length === 1) {
+    const soleDependent = dependents[0]!;
+    if (otherPrereqsComplete(soleDependent, matchedChapter.id) && soleDependent.steps.length > 0) {
+      nextStep = toNavLink(soleDependent, soleDependent.steps[0]!);
+    }
+  }
+
+  let chapterTransition: StepChapterTransition | null = null;
+  if (isLastStepInChapter && nextStep === null) {
+    const collectMissingPrereqs = (deps: readonly ChapterView[]) => {
+      const seen = new Set<string>();
+      const missing: ChapterView[] = [];
+      for (const dep of deps) {
+        for (const prereqId of dep.prerequisiteChapterIds) {
+          if (prereqId === matchedChapter.id || completedChapterIds.has(prereqId) || seen.has(prereqId)) {
+            continue;
+          }
+          seen.add(prereqId);
+          const prereqChapter = chapterViewById.get(prereqId);
+          if (prereqChapter) {
+            missing.push(prereqChapter);
+          }
+        }
+      }
+      missing.sort((a, b) => a.number - b.number);
+      return missing.map(c => ({ id: c.id, title: c.title }));
     };
-  };
+
+    if (dependents.length >= 2) {
+      const readyDependents = dependents.filter(dep => otherPrereqsComplete(dep, matchedChapter.id));
+      if (readyDependents.length > 0) {
+        chapterTransition = {
+          kind: "fork",
+          chapters: readyDependents.map(dep => ({ id: dep.id, title: dep.title })),
+        };
+      }
+      else {
+        chapterTransition = {
+          kind: "waiting_on_prerequisites",
+          chapters: collectMissingPrereqs(dependents),
+          targetChapters: dependents.map(dep => ({ id: dep.id, title: dep.title })),
+        };
+      }
+    }
+    else if (dependents.length === 1) {
+      const soleDependent = dependents[0]!;
+      chapterTransition = {
+        kind: "waiting_on_prerequisites",
+        chapters: collectMissingPrereqs([soleDependent]),
+        targetChapters: [{ id: soleDependent.id, title: soleDependent.title }],
+      };
+    }
+    else {
+      const otherOpenFrontiers = activeFrontiers
+        .filter(frontier => frontier.chapterId !== matchedChapter.id)
+        .map(frontier => chapterViewById.get(frontier.chapterId))
+        .filter((chapter): chapter is ChapterView => chapter !== undefined);
+
+      if (otherOpenFrontiers.length > 0) {
+        chapterTransition = {
+          kind: "other_branches_open",
+          chapters: otherOpenFrontiers.map(c => ({ id: c.id, title: c.title })),
+        };
+      }
+      else {
+        const otherIncomplete = chapters.filter(
+          chapter => chapter.id !== matchedChapter.id && chapter.done < chapter.total,
+        );
+        if (pathDone < pathTotal && otherIncomplete.length > 0) {
+          chapterTransition = {
+            kind: "other_branches_open",
+            chapters: otherIncomplete.map(c => ({ id: c.id, title: c.title })),
+          };
+        }
+        else {
+          chapterTransition = {
+            kind: "path_complete",
+            chapters: [],
+          };
+        }
+      }
+    }
+  }
 
   const rawStep = targetPath.chapters
     .flatMap(chapter => chapter.steps)
@@ -311,19 +559,30 @@ export function deriveStepDetail(
   return {
     path: toPathMetadata(targetPath),
     chapter: {
-      id: entry.chapter.id,
-      number: entry.chapter.number,
+      id: matchedChapter.id,
+      number: matchedChapter.number,
       totalChapters: chapters.length,
-      title: entry.chapter.title,
-      description: entry.chapter.description,
-      done: entry.chapter.done,
-      total: entry.chapter.total,
+      title: matchedChapter.title,
+      description: matchedChapter.description,
+      done: matchedChapter.done,
+      total: matchedChapter.total,
+      lockState: matchedChapter.lockState,
+      prerequisiteChapterIds: matchedChapter.prerequisiteChapterIds,
+      prerequisites: matchedChapter.prerequisiteChapterIds
+        .map(prereqId => chapterViewById.get(prereqId))
+        .filter((prereq): prereq is ChapterView => prereq !== undefined)
+        .map(prereq => ({
+          id: prereq.id,
+          title: prereq.title,
+          completed: completedChapterIds.has(prereq.id),
+        })),
     },
-    step: entry.step,
+    step: matchedStep,
     studyGuideMarkdown: rawStep?.studyGuideMarkdown ?? null,
     studyGuideGeneratedAt: rawStep?.studyGuideGeneratedAt ? rawStep.studyGuideGeneratedAt.toISOString() : null,
-    previousStep: toNavLink(flat[index - 1]),
-    nextStep: toNavLink(flat[index + 1]),
+    previousStep,
+    nextStep,
+    chapterTransition,
   };
 }
 

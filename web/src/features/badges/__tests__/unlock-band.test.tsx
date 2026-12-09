@@ -29,7 +29,7 @@ describe("unlock band", () => {
       screen.getByRole("heading", { level: 2, name: "Badge earned: Learn the attacks" }),
     ).toBeInTheDocument();
     expect(
-      screen.getByText("All 5 Steps of Chapter 1 are done. Chapter 2 is next."),
+      screen.getByText("All 5 Steps of Learn the attacks are done. Prove it is next."),
     ).toBeInTheDocument();
     const ring = screen.getByRole("img", { name: "Earned" });
     expect(ring).toHaveAttribute("width", "64");
@@ -77,7 +77,7 @@ describe("unlock band", () => {
       <UnlockBand badges={[badge("chapter-ch-prove-it")]} chapters={chapters} pathId={pathId} />,
     );
 
-    expect(screen.getByText("All 2 Steps of Chapter 2 are done.")).toBeInTheDocument();
+    expect(screen.getByText("All 2 Steps of Prove it are done.")).toBeInTheDocument();
   });
 
   it("explains Path Complete when every Step is finished", async () => {

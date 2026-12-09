@@ -6,12 +6,11 @@ import {
   isEmptyHome,
   isPathComplete,
   selectChapterLede,
-  selectCurrentChapter,
-  selectCurrentStep,
-  selectFirstStep,
+  selectFocusedHomeChapter,
+  selectHomeUpNext,
   selectRemainingChapterXp,
   selectRemainingInChapterLabel,
-  selectThenSteps,
+  selectSiblingFrontiers,
 } from "@/features/progress/model/selectors";
 import { useSessionFeedback } from "@/features/progress/model/session-feedback";
 import { HomeSkeleton } from "@/features/progress/ui/home-skeleton";
@@ -31,14 +30,38 @@ const MAIN_COLUMN_CLASS = "max-w-[var(--column)] min-w-0 flex-1";
 
 export interface HomePageProps {
   pathId: string;
+  focusedChapterId?: string | null;
+  onFocusChapterChange?: (chapterId: string | null) => void;
 }
 
-export function HomePage({ pathId }: HomePageProps) {
+export function HomePage({ pathId, focusedChapterId, onFocusChapterChange }: HomePageProps) {
   const { user } = useAuthSession();
   const timeZone = user?.timezone ?? "UTC";
   const { data: progress, isError, isPending, refetch } = useGetApiV1PathsPathId(pathId);
   const { justId, clearJust, unlockedBadgeIds } = useSessionFeedback();
   const showSkeleton = useDelayedPending(isPending, DEFAULT_SKELETON_DELAY_MS);
+  const [localChapterId, setLocalChapterId] = React.useState<string | null>(
+    focusedChapterId ?? null,
+  );
+
+  React.useEffect(() => {
+    setLocalChapterId(focusedChapterId ?? null);
+  }, [focusedChapterId, pathId]);
+
+  const effectiveRequestedChapterId =
+    focusedChapterId !== undefined ? focusedChapterId : localChapterId;
+
+  const focusSelection = React.useMemo(
+    () => (progress ? selectFocusedHomeChapter(progress, effectiveRequestedChapterId) : null),
+    [effectiveRequestedChapterId, progress],
+  );
+
+  React.useEffect(() => {
+    if (focusSelection?.shouldClearSearchParam) {
+      setLocalChapterId(null);
+      onFocusChapterChange?.(null);
+    }
+  }, [focusSelection?.shouldClearSearchParam, onFocusChapterChange]);
 
   React.useEffect(() => {
     void pathId;
@@ -126,11 +149,12 @@ export function HomePage({ pathId }: HomePageProps) {
     );
   }
 
-  const chapter = selectCurrentChapter(progress) ?? progress.chapters[0] ?? null;
-  const currentStep = selectCurrentStep(progress) ?? selectFirstStep(progress);
-  const lede = selectChapterLede(progress);
-  const thenSteps = selectThenSteps(progress);
-  const remainingLabel = selectRemainingInChapterLabel(progress);
+  const chapter = focusSelection?.chapter ?? progress.chapters[0] ?? null;
+  const currentStep = focusSelection?.step ?? chapter?.steps[0] ?? null;
+  const lede = selectChapterLede(progress, chapter?.id);
+  const upNext = selectHomeUpNext(progress, chapter?.id);
+  const siblings = selectSiblingFrontiers(progress, chapter?.id);
+  const remainingLabel = selectRemainingInChapterLabel(progress, chapter?.id);
   const firstStep = isEmptyHome(progress);
 
   if (!chapter || !currentStep) {
@@ -154,7 +178,7 @@ export function HomePage({ pathId }: HomePageProps) {
           <SegmentedProgress
             done={chapter.done}
             growIndex={justStep ? chapter.done - 1 : undefined}
-            label={`Chapter ${chapter.number} progress`}
+            label={`${chapter.title} progress`}
             total={chapter.total}
           />
           {remainingChapterXp > 0 ? (
@@ -162,10 +186,7 @@ export function HomePage({ pathId }: HomePageProps) {
               <span className="font-mono font-medium tracking-normal tabular-nums">
                 {remainingChapterXp}
               </span>{" "}
-              XP remaining in Chapter{" "}
-              <span className="font-mono font-medium tracking-normal tabular-nums">
-                {chapter.number}
-              </span>
+              XP remaining in {chapter.title}
             </p>
           ) : null}
         </header>
@@ -181,13 +202,58 @@ export function HomePage({ pathId }: HomePageProps) {
           </ul>
         ) : null}
         <NextStep
-          chapterNumber={chapter.number}
+          chapterTitle={chapter.title}
           chapterTotal={chapter.total}
           isFirstStep={firstStep}
           pathId={pathId}
           step={currentStep}
         />
-        <ThenList pathId={pathId} remainingLabel={remainingLabel} steps={thenSteps} />
+        {siblings.length > 0 ? (
+          <section aria-label="Also unlocked" className="border-rule mt-6 border-t pt-4">
+            <div className="mb-2 flex items-baseline justify-between gap-2">
+              <h2 className="text-ink text-sm font-semibold">Also unlocked</h2>
+              <Link
+                className="text-pencil hover:text-ink decoration-rule-strong hover:decoration-ink text-xs underline underline-offset-[3px]"
+                params={{ pathId }}
+                to="/paths/$pathId/plan"
+              >
+                Skill tree
+              </Link>
+            </div>
+            <div className="divide-rule border-rule divide-y border-y">
+              {siblings.map((sibling) => (
+                <button
+                  key={sibling.chapterId}
+                  className="hover:bg-paper-2 flex min-h-[var(--hit)] w-full cursor-pointer items-center justify-between gap-3 border-0 bg-transparent px-1 py-2.5 text-left transition-colors duration-[var(--t-press)] ease-out motion-reduce:transition-none"
+                  onClick={() => {
+                    setLocalChapterId(sibling.chapterId);
+                    onFocusChapterChange?.(sibling.chapterId);
+                  }}
+                  type="button"
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="text-ink truncate text-sm font-medium">
+                      {sibling.chapterTitle}
+                    </div>
+                    <div className="text-pencil truncate text-xs">{sibling.stepTitle}</div>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-3">
+                    <span className="text-graphite font-mono text-xs tabular-nums">
+                      {sibling.done}/{sibling.total}
+                    </span>
+                    <span className="text-accent text-xs font-medium">Focus</span>
+                  </div>
+                </button>
+              ))}
+            </div>
+          </section>
+        ) : null}
+        <ThenList
+          pathId={pathId}
+          remainingLabel={remainingLabel}
+          steps={upNext.steps}
+          transitionCue={upNext.transitionCue}
+        />
         <StreakSection streak={progress.streak} timeZone={timeZone} />
         <RoadmapSummary totals={progress.totals} />
       </main>

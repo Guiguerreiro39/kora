@@ -39,6 +39,7 @@ function stepDetailHandler({
   if (String(params.pathId) !== progressFixture.path.id) {
     return honoErrorResponse(404, "NOT_FOUND", "Unknown path");
   }
+  const chapterById = new Map(progressFixture.chapters.map((ch) => [ch.id, ch]));
   const flat = progressFixture.chapters.flatMap((chapter) =>
     chapter.steps.map((step) => ({ chapter, step })),
   );
@@ -52,10 +53,16 @@ function stepDetailHandler({
       ? {
           id: item.step.id,
           number: item.step.number,
+          chapterId: item.chapter.id,
           chapterNumber: item.chapter.number,
+          chapterTitle: item.chapter.title,
           title: item.step.title,
         }
       : null;
+  const previousStep = toNav(flat[idx - 1]);
+  const nextStep = toNav(flat[idx + 1]);
+  const isLastStepInChapter =
+    target.chapter.steps[target.chapter.steps.length - 1]?.id === target.step.id;
   return HttpResponse.json({
     path: progressFixture.path,
     chapter: {
@@ -66,10 +73,24 @@ function stepDetailHandler({
       description: target.chapter.description,
       done: target.chapter.done,
       total: target.chapter.total,
+      lockState: target.chapter.lockState,
+      prerequisiteChapterIds: target.chapter.prerequisiteChapterIds,
+      prerequisites: target.chapter.prerequisiteChapterIds
+        .map((prereqId) => chapterById.get(prereqId))
+        .filter((prereq): prereq is NonNullable<typeof prereq> => prereq !== undefined)
+        .map((prereq) => ({
+          id: prereq.id,
+          title: prereq.title,
+          completed: prereq.total > 0 ? prereq.done >= prereq.total : true,
+        })),
     },
     step: target.step,
-    previousStep: toNav(flat[idx - 1]),
-    nextStep: toNav(flat[idx + 1]),
+    studyGuideMarkdown: null,
+    studyGuideGeneratedAt: null,
+    previousStep,
+    nextStep,
+    chapterTransition:
+      isLastStepInChapter && nextStep === null ? { kind: "path_complete", chapters: [] } : null,
   });
 }
 

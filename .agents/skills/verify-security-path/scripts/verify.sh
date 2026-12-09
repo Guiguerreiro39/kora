@@ -41,7 +41,8 @@ Commands:
   doctor            Read-only check of api/web pids and endpoints
   drive <feature>   Run feature check:
                       login-page | session-redirect | auth-and-settings |
-                      intake-and-start | study-loop | chapter-summary | path-lifecycle
+                      intake-and-start | study-loop | chapter-summary |
+                      path-lifecycle | branching-paths
   cleanup           Stop recorded api/web process groups and remove state DB/pids
 EOF
   exit 2
@@ -980,10 +981,301 @@ assert deleted["deletedPathId"] == arch["path"]["id"] and deleted["totals"]["xp"
 PY
 }
 
+branch_generate_poll() {
+  local intake_id="$1"
+  local payload="$2"
+  local out_file="$3"
+  local req_file="${out_file%.json}.req.json"
+
+  local gen_code=""
+  gen_code="$(curl -sS -b "$FRESH_COOKIE_JAR" -X POST \
+    -H "Content-Type: application/json" \
+    -d "$payload" \
+    -o "$req_file" \
+    -w '%{http_code}' \
+    "${API_URL}/api/v1/intakes/${intake_id}/generate")" || return 1
+  [[ "$gen_code" == "202" ]] || { echo "FAIL: POST /api/v1/intakes/${intake_id}/generate returned ${gen_code} (expected 202)" >&2; return 1; }
+
+  local poll_ready=0
+  for _ in $(seq 1 40); do
+    local poll_code=""
+    poll_code="$(curl -sS -b "$FRESH_COOKIE_JAR" -o "$out_file" -w '%{http_code}' "${API_URL}/api/v1/intakes/${intake_id}")" || return 1
+    [[ "$poll_code" == "200" ]] || { echo "FAIL: GET /api/v1/intakes/${intake_id} returned ${poll_code}" >&2; return 1; }
+
+    local poll_state=""
+    poll_state="$(python3 - "$out_file" <<'PY'
+import json, sys
+from pathlib import Path
+data = json.loads(Path(sys.argv[1]).read_text())
+status = data.get("generationStatus")
+if status == "failed":
+    print("failed")
+elif status == "idle" and data.get("draftPath") is not None:
+    print("ready")
+else:
+    print("pending")
+PY
+)"
+    if [[ "$poll_state" == "ready" ]]; then
+      poll_ready=1
+      break
+    elif [[ "$poll_state" == "failed" ]]; then
+      echo "FAIL: Branching Draft Path generation failed: $(cat "$out_file")" >&2
+      return 1
+    fi
+    sleep 0.5
+  done
+  [[ "$poll_ready" == "1" ]] || { echo "FAIL: Timed out polling GET /api/v1/intakes/${intake_id}" >&2; return 1; }
+}
+
+drive_branching_paths() {
+  local run_dir="$1"
+  ensure_founder_session
+  ensure_fresh_session
+
+  # 1. Seeded AppSec Path linear prerequisiteChapterIds backfill
+  local founder_paths_code=""
+  founder_paths_code="$(curl -sS -b "$FOUNDER_COOKIE_JAR" -o "${run_dir}/founder-paths.json" -w '%{http_code}' "${API_URL}/api/v1/paths")" || return 1
+  [[ "$founder_paths_code" == "200" ]] || { echo "FAIL: founder GET /api/v1/paths returned ${founder_paths_code}" >&2; return 1; }
+
+  local seeded_path_id=""
+  seeded_path_id="$(python3 - "${run_dir}/founder-paths.json" <<'PY'
+import json, sys
+from pathlib import Path
+data = json.loads(Path(sys.argv[1]).read_text())
+appsec = [p for p in data.get("paths", []) if p["title"] == "Application Security"]
+assert len(appsec) == 1, data
+assert appsec[0]["openBranchCount"] == 1, appsec[0]
+print(appsec[0]["id"])
+PY
+)" || return 1
+
+  local seeded_prog_code=""
+  seeded_prog_code="$(curl -sS -b "$FOUNDER_COOKIE_JAR" -o "${run_dir}/seeded-progress.json" -w '%{http_code}' "${API_URL}/api/v1/paths/${seeded_path_id}")" || return 1
+  [[ "$seeded_prog_code" == "200" ]] || { echo "FAIL: founder GET /api/v1/paths/${seeded_path_id} returned ${seeded_prog_code}" >&2; return 1; }
+
+  python3 - "${run_dir}/seeded-progress.json" <<'PY' || return 1
+import json, sys
+from pathlib import Path
+prog = json.loads(Path(sys.argv[1]).read_text())
+chapters = prog["chapters"]
+assert len(chapters) >= 2, chapters
+assert chapters[0]["prerequisiteChapterIds"] == [], chapters[0]
+for i in range(1, len(chapters)):
+    assert chapters[i]["prerequisiteChapterIds"] == [chapters[i - 1]["id"]], chapters[i]
+PY
+
+  # 2. Branching Intake creation + initial 4-Chapter diamond DAG + structurePreference toggle
+  local create_code=""
+  create_code="$(curl -sS -b "$FRESH_COOKIE_JAR" -X POST \
+    -H "Content-Type: application/json" \
+    -d '{"topic":"Application Security Engineering"}' \
+    -o "${run_dir}/branch-intake-create.json" \
+    -w '%{http_code}' \
+    "${API_URL}/api/v1/intakes")" || return 1
+  [[ "$create_code" == "201" ]] || { echo "FAIL: branching POST /api/v1/intakes returned ${create_code}" >&2; return 1; }
+
+  local branch_intake_id=""
+  branch_intake_id="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["id"])' "${run_dir}/branch-intake-create.json")" || return 1
+
+  branch_generate_poll "$branch_intake_id" '{}' "${run_dir}/branch-draft-initial.json" || return 1
+  python3 - "${run_dir}/branch-draft-initial.json" <<'PY' || return 1
+import json, sys
+from pathlib import Path
+draft = json.loads(Path(sys.argv[1]).read_text())["draftPath"]
+chapters = draft["chapters"]
+assert [c["key"] for c in chapters] == [
+    "core-foundations",
+    "defensive-engineering",
+    "hands-on-verification",
+    "capstone-synthesis",
+], chapters
+assert chapters[0]["prerequisiteKeys"] == [], chapters
+assert chapters[1]["prerequisiteKeys"] == ["core-foundations"], chapters
+assert chapters[2]["prerequisiteKeys"] == ["core-foundations"], chapters
+assert chapters[3]["prerequisiteKeys"] == ["defensive-engineering", "hands-on-verification"], chapters
+PY
+
+  branch_generate_poll "$branch_intake_id" '{"instruction":"Flatten this to linear","structurePreference":"linear"}' "${run_dir}/branch-draft-linear.json" || return 1
+  python3 - "${run_dir}/branch-draft-linear.json" <<'PY' || return 1
+import json, sys
+from pathlib import Path
+intake = json.loads(Path(sys.argv[1]).read_text())
+chapters = intake["draftPath"]["chapters"]
+assert intake["brief"]["structurePreference"] == "linear", intake["brief"]
+assert len(chapters) == 4, chapters
+assert chapters[0]["prerequisiteKeys"] == [], chapters
+for i in range(1, len(chapters)):
+    assert chapters[i]["prerequisiteKeys"] == [chapters[i - 1]["key"]], chapters
+PY
+
+  branch_generate_poll "$branch_intake_id" '{"instruction":"Split into parallel Branches","structurePreference":"branching"}' "${run_dir}/branch-draft-restored.json" || return 1
+  python3 - "${run_dir}/branch-draft-restored.json" <<'PY' || return 1
+import json, sys
+from pathlib import Path
+intake = json.loads(Path(sys.argv[1]).read_text())
+chapters = intake["draftPath"]["chapters"]
+assert intake["brief"]["structurePreference"] == "branching", intake["brief"]
+assert len(chapters) == 4, chapters
+assert chapters[0]["prerequisiteKeys"] == [], chapters
+assert chapters[1]["prerequisiteKeys"] == [chapters[0]["key"]], chapters
+assert chapters[2]["prerequisiteKeys"] == [chapters[0]["key"]], chapters
+assert chapters[3]["prerequisiteKeys"] == [chapters[1]["key"], chapters[2]["key"]], chapters
+PY
+
+  # 3. Start Path & verify root completion fork -> activeFrontiers / openBranchCount / chapterTransition / SSR
+  local start_code=""
+  start_code="$(curl -sS -b "$FRESH_COOKIE_JAR" -X POST \
+    -o "${run_dir}/branch-start.json" \
+    -w '%{http_code}' \
+    "${API_URL}/api/v1/intakes/${branch_intake_id}/start")" || return 1
+  [[ "$start_code" == "201" ]] || { echo "FAIL: branching POST /start returned ${start_code}" >&2; return 1; }
+
+  local branch_path_id=""
+  branch_path_id="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["pathId"])' "${run_dir}/branch-start.json")" || return 1
+
+  local init_prog_code=""
+  init_prog_code="$(curl -sS -b "$FRESH_COOKIE_JAR" -o "${run_dir}/branch-path-initial.json" -w '%{http_code}' "${API_URL}/api/v1/paths/${branch_path_id}")" || return 1
+  [[ "$init_prog_code" == "200" ]] || { echo "FAIL: GET branching path returned ${init_prog_code}" >&2; return 1; }
+
+  local root_step_id="" branch1_id="" branch1_step_id="" branch2_id="" branch2_step_id="" capstone_step_id=""
+  read -r root_step_id branch1_id branch1_step_id branch2_id branch2_step_id capstone_step_id < <(
+    python3 - "${run_dir}/branch-path-initial.json" <<'PY'
+import json, sys
+from pathlib import Path
+prog = json.loads(Path(sys.argv[1]).read_text())
+ch0, ch1, ch2, ch3 = prog["chapters"]
+assert ch0["lockState"] == "unlocked", ch0
+assert ch1["lockState"] == "locked" and ch1["prerequisiteChapterIds"] == [ch0["id"]], ch1
+assert ch2["lockState"] == "locked" and ch2["prerequisiteChapterIds"] == [ch0["id"]], ch2
+assert ch3["lockState"] == "locked" and set(ch3["prerequisiteChapterIds"]) == {ch1["id"], ch2["id"]}, ch3
+print(
+    ch0["steps"][0]["id"],
+    ch1["id"],
+    ch1["steps"][0]["id"],
+    ch2["id"],
+    ch2["steps"][0]["id"],
+    ch3["steps"][0]["id"],
+)
+PY
+  )
+  [[ -n "$root_step_id" && -n "$capstone_step_id" ]] || { echo "FAIL: initial branching DAG assertions failed" >&2; return 1; }
+
+  local root_done_code=""
+  root_done_code="$(curl -sS -b "$FRESH_COOKIE_JAR" -X PUT \
+    -H "Content-Type: application/json" \
+    -d '{"override":true}' \
+    -o "${run_dir}/branch-root-complete.json" \
+    -w '%{http_code}' \
+    "${API_URL}/api/v1/completions/${root_step_id}")" || return 1
+  [[ "$root_done_code" == "200" ]] || { echo "FAIL: complete root step returned ${root_done_code}" >&2; return 1; }
+
+  local list_after_fork_code=""
+  list_after_fork_code="$(curl -sS -b "$FRESH_COOKIE_JAR" -o "${run_dir}/branch-list-fork.json" -w '%{http_code}' "${API_URL}/api/v1/paths")" || return 1
+  [[ "$list_after_fork_code" == "200" ]] || { echo "FAIL: GET /api/v1/paths after fork returned ${list_after_fork_code}" >&2; return 1; }
+
+  local fork_prog_code=""
+  fork_prog_code="$(curl -sS -b "$FRESH_COOKIE_JAR" -o "${run_dir}/branch-prog-fork.json" -w '%{http_code}' "${API_URL}/api/v1/paths/${branch_path_id}")" || return 1
+  [[ "$fork_prog_code" == "200" ]] || { echo "FAIL: GET path after fork returned ${fork_prog_code}" >&2; return 1; }
+
+  local root_step_code=""
+  root_step_code="$(curl -sS -b "$FRESH_COOKIE_JAR" -o "${run_dir}/branch-root-step.json" -w '%{http_code}' "${API_URL}/api/v1/paths/${branch_path_id}/steps/${root_step_id}")" || return 1
+  [[ "$root_step_code" == "200" ]] || { echo "FAIL: GET root step after fork returned ${root_step_code}" >&2; return 1; }
+
+  python3 - "$branch_path_id" "$branch1_id" "$branch2_id" \
+    "${run_dir}/branch-list-fork.json" "${run_dir}/branch-prog-fork.json" "${run_dir}/branch-root-step.json" <<'PY' || return 1
+import json, sys
+from pathlib import Path
+path_id, b1_id, b2_id = sys.argv[1:4]
+listed = json.loads(Path(sys.argv[4]).read_text())
+prog = json.loads(Path(sys.argv[5]).read_text())
+step_detail = json.loads(Path(sys.argv[6]).read_text())
+
+summary = [p for p in listed["paths"] if p["id"] == path_id]
+assert len(summary) == 1 and summary[0]["openBranchCount"] == 2, listed
+assert len(prog["activeFrontiers"]) == 2, prog["activeFrontiers"]
+assert {f["chapterId"] for f in prog["activeFrontiers"]} == {b1_id, b2_id}, prog["activeFrontiers"]
+assert prog["chapters"][3]["lockState"] == "locked", prog["chapters"][3]
+
+trans = step_detail["chapterTransition"]
+assert trans is not None and trans["kind"] == "fork", step_detail
+assert {c["id"] for c in trans["chapters"]} == {b1_id, b2_id}, trans
+PY
+
+  for sub in "/plan" "/plan?chapter=${branch2_id}" "?chapter=${branch2_id}"; do
+    local ssr_code=""
+    ssr_code="$(curl -sS -b "$FRESH_COOKIE_JAR" -o /dev/null -w '%{http_code}' "${WEB_URL}/paths/${branch_path_id}${sub}")" || return 1
+    [[ "$ssr_code" == "200" ]] || { echo "FAIL: SSR GET /paths/${branch_path_id}${sub} returned ${ssr_code}" >&2; return 1; }
+  done
+
+  # 4. Complete Branch 1 (Capstone stays locked -> strict AND), complete Branch 2 + Capstone, then untick Branch 2
+  local b1_done_code=""
+  b1_done_code="$(curl -sS -b "$FRESH_COOKIE_JAR" -X PUT \
+    -H "Content-Type: application/json" \
+    -d '{"override":true}' \
+    -o "${run_dir}/branch-b1-complete.json" \
+    -w '%{http_code}' \
+    "${API_URL}/api/v1/completions/${branch1_step_id}")" || return 1
+  [[ "$b1_done_code" == "200" ]] || { echo "FAIL: complete branch 1 returned ${b1_done_code}" >&2; return 1; }
+
+  local mid_prog_code=""
+  mid_prog_code="$(curl -sS -b "$FRESH_COOKIE_JAR" -o "${run_dir}/branch-prog-mid.json" -w '%{http_code}' "${API_URL}/api/v1/paths/${branch_path_id}")" || return 1
+  [[ "$mid_prog_code" == "200" ]] || { echo "FAIL: GET path after branch 1 returned ${mid_prog_code}" >&2; return 1; }
+  python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["chapters"][3]["lockState"]=="locked", d["chapters"][3]' "${run_dir}/branch-prog-mid.json" || return 1
+
+  local b2_done_code=""
+  b2_done_code="$(curl -sS -b "$FRESH_COOKIE_JAR" -X PUT \
+    -H "Content-Type: application/json" \
+    -d '{}' \
+    -o "${run_dir}/branch-b2-complete.json" \
+    -w '%{http_code}' \
+    "${API_URL}/api/v1/completions/${branch2_step_id}")" || return 1
+  [[ "$b2_done_code" == "200" ]] || { echo "FAIL: complete branch 2 returned ${b2_done_code}" >&2; return 1; }
+
+  local cap_done_code=""
+  cap_done_code="$(curl -sS -b "$FRESH_COOKIE_JAR" -X PUT \
+    -H "Content-Type: application/json" \
+    -d '{}' \
+    -o "${run_dir}/branch-cap-complete.json" \
+    -w '%{http_code}' \
+    "${API_URL}/api/v1/completions/${capstone_step_id}")" || return 1
+  [[ "$cap_done_code" == "200" ]] || { echo "FAIL: complete capstone returned ${cap_done_code}" >&2; return 1; }
+
+  local b2_untick_code=""
+  b2_untick_code="$(curl -sS -b "$FRESH_COOKIE_JAR" -X DELETE \
+    -o "${run_dir}/branch-b2-untick.json" \
+    -w '%{http_code}' \
+    "${API_URL}/api/v1/completions/${branch2_step_id}")" || return 1
+  [[ "$b2_untick_code" == "200" ]] || { echo "FAIL: untick branch 2 returned ${b2_untick_code}" >&2; return 1; }
+
+  local relock_prog_code=""
+  relock_prog_code="$(curl -sS -b "$FRESH_COOKIE_JAR" -o "${run_dir}/branch-prog-relock.json" -w '%{http_code}' "${API_URL}/api/v1/paths/${branch_path_id}")" || return 1
+  [[ "$relock_prog_code" == "200" ]] || { echo "FAIL: GET path after untick returned ${relock_prog_code}" >&2; return 1; }
+
+  python3 - "${run_dir}/branch-prog-relock.json" <<'PY' || return 1
+import json, sys
+from pathlib import Path
+prog = json.loads(Path(sys.argv[1]).read_text())
+cap = prog["chapters"][3]
+assert cap["lockState"] == "locked", cap
+assert cap["done"] == 1, cap
+assert cap["steps"][0]["completedAt"] is not None, cap["steps"][0]
+assert cap["steps"][0]["lockState"] == "unlocked", cap["steps"][0]
+PY
+
+  # Clean up temporary branching Path
+  local del_code=""
+  del_code="$(curl -sS -b "$FRESH_COOKIE_JAR" -X DELETE \
+    -o "${run_dir}/branch-delete.json" \
+    -w '%{http_code}' \
+    "${API_URL}/api/v1/paths/${branch_path_id}")" || return 1
+  [[ "$del_code" == "200" ]] || { echo "FAIL: cleanup DELETE branching path returned ${del_code}" >&2; return 1; }
+}
+
 cmd_drive() {
   local feature="${1:-}"
   case "$feature" in
-    login-page|session-redirect|auth-and-settings|intake-and-start|study-loop|chapter-summary|path-lifecycle)
+    login-page|session-redirect|auth-and-settings|intake-and-start|study-loop|chapter-summary|path-lifecycle|branching-paths)
       ;;
     *)
       echo "ERROR: Unknown feature '${feature}'." >&2
@@ -1006,6 +1298,7 @@ cmd_drive() {
     study-loop) drive_study_loop "$run_dir" || rc=$? ;;
     chapter-summary) drive_chapter_summary "$run_dir" || rc=$? ;;
     path-lifecycle) drive_path_lifecycle "$run_dir" || rc=$? ;;
+    branching-paths) drive_branching_paths "$run_dir" || rc=$? ;;
   esac
 
   local status="PASS"

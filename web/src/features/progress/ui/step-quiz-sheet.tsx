@@ -1,3 +1,4 @@
+import { useNavigate } from "@tanstack/react-router";
 import { AnimatePresence, m, useIsPresent, useReducedMotion } from "motion/react";
 import * as React from "react";
 import { findChapterNumber } from "@/features/badges/ui/badge-list";
@@ -11,6 +12,7 @@ import { SegmentedProgress } from "@/features/progress/ui/segmented-progress";
 import type { QuizAttemptResult } from "@/shared/api/generated/models/quizAttemptResult";
 import type { QuizQuestionView } from "@/shared/api/generated/models/quizQuestionView";
 import type { QuizView } from "@/shared/api/generated/models/quizView";
+import type { StepChapterTransition } from "@/shared/api/generated/models/stepChapterTransition";
 import type { StepNavigationLink } from "@/shared/api/generated/models/stepNavigationLink";
 import type { StepView } from "@/shared/api/generated/models/stepView";
 import { isEditableTarget, isTopmostModalDialog } from "@/shared/lib/keyboard";
@@ -360,9 +362,11 @@ function BadgeEarned({ result }: { result: QuizAttemptResult }) {
 function ResultSummary({
   result,
   hasNextStep,
+  transitionMessage = null,
 }: {
   result: QuizAttemptResult;
   hasNextStep: boolean;
+  transitionMessage?: string | null;
 }) {
   return (
     <div className="border-ink border-t pt-4" role="status">
@@ -398,7 +402,8 @@ function ResultSummary({
         </p>
       ) : result.passed ? (
         <p className="text-graphite mt-1 text-sm text-pretty">
-          {hasNextStep ? "Step complete. The next Step is unlocked." : "Step complete."}
+          {transitionMessage ??
+            (hasNextStep ? "Step complete. The next Step is unlocked." : "Step complete.")}
         </p>
       ) : (
         <p className="text-graphite mt-1 text-sm text-pretty">
@@ -408,6 +413,46 @@ function ResultSummary({
       <BadgeEarned result={result} />
     </div>
   );
+}
+
+function describeQuizTransition(transition: StepChapterTransition | null | undefined): {
+  summary: string;
+  actionLabel: string;
+  target: "plan" | "recap";
+} | null {
+  if (!transition) {
+    return null;
+  }
+  const names = transition.chapters.map((ch) => ch.title).join(" & ");
+  if (transition.kind === "fork") {
+    return {
+      summary: `Step complete. Newly unlocked: ${names}.`,
+      actionLabel: "Choose next Branch",
+      target: "plan",
+    };
+  }
+  if (transition.kind === "waiting_on_prerequisites") {
+    const targetNames = (transition.targetChapters ?? []).map((ch) => ch.title).join(" & ");
+    return {
+      summary: targetNames
+        ? `Step complete. Complete ${names} to unlock ${targetNames}.`
+        : `Step complete. Waiting on ${names}.`,
+      actionLabel: "Choose next Branch",
+      target: "plan",
+    };
+  }
+  if (transition.kind === "other_branches_open") {
+    return {
+      summary: `Step complete. Other Branches open: ${names}.`,
+      actionLabel: "Choose next Branch",
+      target: "plan",
+    };
+  }
+  return {
+    summary: "Path complete. Every Chapter and Step is finished.",
+    actionLabel: "View Path recap",
+    target: "recap",
+  };
 }
 
 function GradedReview({ quiz, result }: { quiz: QuizView; result: QuizAttemptResult }) {
@@ -472,11 +517,14 @@ function GradedReview({ quiz, result }: { quiz: QuizView; result: QuizAttemptRes
 }
 
 export interface StepQuizSheetProps {
+  pathId?: string;
   step: StepView;
   isPractice: boolean;
   nextStep: StepNavigationLink | null;
+  chapterTransition?: StepChapterTransition | null;
   state: StepQuizState;
   onContinueToNextStep: () => void;
+  onBeforeNavigate?: () => void;
 }
 
 function isQuizChoiceInput(target: EventTarget | null, container: Element | null): boolean {
@@ -490,13 +538,17 @@ function isQuizChoiceInput(target: EventTarget | null, container: Element | null
 }
 
 export function StepQuizSheet({
+  pathId,
   step,
   isPractice,
   nextStep,
+  chapterTransition = null,
   state,
   onContinueToNextStep,
+  onBeforeNavigate,
 }: StepQuizSheetProps) {
   const shouldReduceMotion = useReducedMotion();
+  const navigate = useNavigate();
   const contentRef = React.useRef<HTMLDivElement>(null);
   const {
     quiz,
@@ -516,6 +568,10 @@ export function StepQuizSheet({
 
   const activeQuestion = quiz && !result ? (quiz.questions[currentIndex] ?? null) : null;
   const showPracticeTitle = result ? result.practice : isPractice;
+  const transitionInfo = React.useMemo(
+    () => (!nextStep && !showPracticeTitle ? describeQuizTransition(chapterTransition) : null),
+    [chapterTransition, nextStep, showPracticeTitle],
+  );
 
   React.useEffect(() => {
     if (!isOpen || !activeQuestion || isLoading || isSubmitting) {
@@ -642,7 +698,11 @@ export function StepQuizSheet({
             }
           >
             <div className="flex-1">
-              <ResultSummary hasNextStep={nextStep !== null} result={result} />
+              <ResultSummary
+                hasNextStep={nextStep !== null}
+                result={result}
+                transitionMessage={transitionInfo?.summary ?? null}
+              />
               <GradedReview quiz={quiz} result={result} />
               {error ? <QuizErrorNotice className="mt-4" error={error} /> : null}
             </div>
@@ -676,6 +736,25 @@ export function StepQuizSheet({
                       variant="go"
                     >
                       Continue to Next Step
+                    </Button>
+                  ) : transitionInfo && pathId ? (
+                    <Button
+                      className="max-md:w-full"
+                      onClick={() => {
+                        onBeforeNavigate?.();
+                        state.close();
+                        void navigate({
+                          params: { pathId },
+                          to:
+                            transitionInfo.target === "recap"
+                              ? "/paths/$pathId"
+                              : "/paths/$pathId/plan",
+                        });
+                      }}
+                      type="button"
+                      variant="go"
+                    >
+                      {transitionInfo.actionLabel}
                     </Button>
                   ) : (
                     <Button

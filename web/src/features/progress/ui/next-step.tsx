@@ -16,7 +16,7 @@ const DOUBLE_CLICK_GUARD_MS = 500;
 export interface NextStepProps {
   pathId: string;
   step: StepView;
-  chapterNumber: number;
+  chapterTitle: string;
   chapterTotal: number;
   isFirstStep?: boolean;
 }
@@ -40,7 +40,7 @@ function summarizeStudyBrief(markdown: string): string {
 export function NextStep({
   pathId,
   step,
-  chapterNumber,
+  chapterTitle,
   chapterTotal,
   isFirstStep = false,
 }: NextStepProps) {
@@ -92,10 +92,7 @@ export function NextStep({
       <div className="bg-accent-wash border-rule rounded-md border px-4 py-4 md:px-5 md:py-5">
         <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-sm">
           <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5">
-            <span className="text-accent font-medium">
-              Chapter{" "}
-              <span className="font-mono tracking-normal tabular-nums">{chapterNumber}</span>
-            </span>
+            <span className="text-accent font-medium">{chapterTitle}</span>
             <span aria-hidden="true" className="border-rule-strong inline-block h-3 border-l" />
             <span className="text-graphite">
               Step {step.number} of {chapterTotal}

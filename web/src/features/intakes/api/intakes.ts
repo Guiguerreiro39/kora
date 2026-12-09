@@ -178,11 +178,23 @@ export function useGenerateDraftPath() {
 
   return useEffectMutation(
     {
-      mutationFn: (input: { intakeId: string; instruction?: string }) =>
-        postApiV1IntakesIntakeIdGenerate(
-          input.intakeId,
-          input.instruction ? { instruction: input.instruction } : {},
-        ),
+      mutationFn: (input: {
+        intakeId: string;
+        instruction?: string;
+        structurePreference?: "linear" | "branching";
+      }) => {
+        const body: {
+          instruction?: string;
+          structurePreference?: "linear" | "branching";
+        } = {};
+        if (input.instruction) {
+          body.instruction = input.instruction;
+        }
+        if (input.structurePreference) {
+          body.structurePreference = input.structurePreference;
+        }
+        return postApiV1IntakesIntakeIdGenerate(input.intakeId, body);
+      },
       onSuccess: (updatedIntake) => {
         queryClient.setQueryData(
           getGetApiV1IntakesIntakeIdQueryKey(updatedIntake.id),

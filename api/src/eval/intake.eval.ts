@@ -152,8 +152,10 @@ function createReviewDraftFixture(): DraftPath {
     description: "Hands-on Path covering web request threat modeling, SQL injection defense, and automated verification.",
     chapters: [
       {
+        key: "http-request-anatomy-threat-modeling",
         title: "HTTP Request Anatomy & Threat Modeling",
         description: "Map trust boundaries before diving into specific vulnerability classes.",
+        prerequisiteKeys: [],
         steps: [
           {
             title: "Trust boundaries and attack surfaces",
@@ -184,8 +186,10 @@ function createReviewDraftFixture(): DraftPath {
         ],
       },
       {
+        key: "sql-injection-mechanics",
         title: "SQL Injection Mechanics & Parameterization",
         description: "Understand how query concatenation fails and practice parameterized queries before writing regression checks.",
+        prerequisiteKeys: ["http-request-anatomy-threat-modeling"],
         steps: [
           {
             title: "How SQL injection alters query ASTs",
@@ -216,8 +220,10 @@ function createReviewDraftFixture(): DraftPath {
         ],
       },
       {
+        key: "automated-security-regression-testing",
         title: "Automated Security Regression Testing",
-        description: "Turn the vulnerability mechanics learned in Chapter 2 into repeatable CI regression tests.",
+        description: "Turn the vulnerability mechanics learned in SQL Injection Mechanics into repeatable CI regression tests.",
+        prerequisiteKeys: ["sql-injection-mechanics"],
         steps: [
           {
             title: "Writing negative injection test suites",
@@ -842,6 +848,7 @@ describe("intake live-Gemini eval suite", () => {
           outOfScope: ["streaming replication", "cluster failover"],
           constraints: ["Prefer official PostgreSQL documentation and hands-on SQL exercises"],
           preferredFormats: ["docs", "article", "lab"],
+          structurePreference: null,
           readyToGenerate: true,
         };
         const messages: IntakeConversationMessage[] = [

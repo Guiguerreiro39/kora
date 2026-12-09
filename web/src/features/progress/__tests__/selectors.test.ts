@@ -50,13 +50,13 @@ describe("progress selectors", () => {
     expect(step?.xp).toBe(50);
   });
 
-  it("builds the Chapter lede with position and description", () => {
+  it("builds the Chapter lede without Chapter N of M numbering", () => {
     expect(selectChapterLede(progressFixture)).toBe(
-      "Chapter 1 of 2 — Months 0 to 3 — Master core OWASP web vulnerabilities through hands-on labs.",
+      "Months 0 to 3 — Master core OWASP web vulnerabilities through hands-on labs.",
     );
   });
 
-  it("returns the next 3 Steps after the current Step across Chapter boundaries", () => {
+  it("returns the next 3 Steps after the current Step across unambiguous Chapter boundaries", () => {
     const then = selectThenSteps(progressFixture);
     expect(then.map((s: StepView) => s.id)).toEqual([
       "apprentice-xxe",
@@ -65,8 +65,8 @@ describe("progress selectors", () => {
     ]);
   });
 
-  it("labels remaining work after the current Step as '2 left in Chapter 1'", () => {
-    expect(selectRemainingInChapterLabel(progressFixture)).toBe("2 left in Chapter 1");
+  it("labels remaining work after the current Step using Chapter title", () => {
+    expect(selectRemainingInChapterLabel(progressFixture)).toBe("2 left in Learn the attacks");
   });
 
   it("selects Step 1 for the empty Home", () => {
@@ -78,7 +78,7 @@ describe("progress selectors", () => {
   });
 
   it("returns empty results when the Path is complete", () => {
-    const complete: PathProgressView = { ...progressFixture, current: null };
+    const complete: PathProgressView = { ...progressFixture, current: null, activeFrontiers: [] };
     expect(selectThenSteps(complete)).toEqual([]);
     expect(selectRemainingInChapterLabel(complete)).toBeNull();
     expect(selectCurrentChapter(complete)).toBeNull();
@@ -86,20 +86,23 @@ describe("progress selectors", () => {
     expect(selectChapterLede(complete)).toBeNull();
   });
 
-  it("takes Then Steps from the next Chapter when at the end of Chapter 1", () => {
+  it("takes Then Steps from the next Chapter when at the end of Learn the attacks", () => {
     const lastInCh1 = progressFixture.chapters[0].steps.at(-1);
     if (!lastInCh1) throw new Error("missing last step");
-    const view = withCurrent(lastInCh1.id);
+    const view = withCurrent(lastInCh1.id, {
+      activeFrontiers: [{ chapterId: progressFixture.chapters[0].id, stepId: lastInCh1.id }],
+    });
     const then = selectThenSteps(view);
     expect(then.map((s) => s.id)).toEqual(["pass-bscp-exam", "write-first-semgrep-rules"]);
   });
 
-  it("labels the last unticked Step in a Chapter as 'last Step in Chapter N'", () => {
+  it("labels the last unticked Step in a Chapter as 'last Step in <Chapter title>'", () => {
     const chapter = progressFixture.chapters[0];
     const current = chapter.steps[0];
     const view: PathProgressView = {
       ...progressFixture,
       current: { chapterId: chapter.id, stepId: current.id },
+      activeFrontiers: [{ chapterId: chapter.id, stepId: current.id }],
       chapters: progressFixture.chapters.map((item) =>
         item.id !== chapter.id
           ? item
@@ -113,7 +116,7 @@ describe("progress selectors", () => {
             },
       ),
     };
-    expect(selectRemainingInChapterLabel(view)).toBe("last Step in Chapter 1");
+    expect(selectRemainingInChapterLabel(view)).toBe("last Step in Learn the attacks");
   });
 
   it("reports chapter reachability based on unlocked, completed, or already-summarized steps", () => {
@@ -148,5 +151,65 @@ describe("progress selectors", () => {
   it("sums remaining XP for uncompleted Steps in a Chapter", () => {
     expect(selectRemainingChapterXp(progressFixture.chapters[0])).toBe(150);
     expect(selectRemainingChapterXp(progressFixture.chapters[1])).toBe(350);
+  });
+
+  it("pivots Home focus via ?chapter= on parallel Branches, falls back cleanly on invalid chapter, and scopes Up next cues", async () => {
+    const { selectFocusedHomeChapter, selectHomeUpNext, selectSiblingFrontiers } = await import(
+      "@/features/progress/model/selectors"
+    );
+    const { branchingProgressFixture } = await import("@/test/fixtures/progress.fixture");
+
+    // Default focus matches progress.current; sibling list shows the other open Branch
+    const defaultFocus = selectFocusedHomeChapter(branchingProgressFixture);
+    expect(defaultFocus.chapter?.id).toBe("ch-xss-defense");
+    expect(defaultFocus.shouldClearSearchParam).toBe(false);
+    expect(selectSiblingFrontiers(branchingProgressFixture, defaultFocus.chapter?.id)).toEqual([
+      {
+        chapterId: "ch-sqli-defense",
+        chapterTitle: "Backend API Hardening",
+        done: 0,
+        total: 2,
+        stepId: "step-sqli-params",
+        stepTitle: "Parameterize SQL queries",
+      },
+    ]);
+
+    // Valid ?chapter=ch-sqli-defense pivots cleanly without clearing query param
+    const pivoted = selectFocusedHomeChapter(branchingProgressFixture, "ch-sqli-defense");
+    expect(pivoted.chapter?.id).toBe("ch-sqli-defense");
+    expect(pivoted.step?.id).toBe("step-sqli-params");
+    expect(pivoted.shouldClearSearchParam).toBe(false);
+    expect(selectSiblingFrontiers(branchingProgressFixture, "ch-sqli-defense")).toEqual([
+      {
+        chapterId: "ch-xss-defense",
+        chapterTitle: "Frontend XSS Defense",
+        done: 1,
+        total: 2,
+        stepId: "step-csp-policy",
+        stepTitle: "Enforce Content Security Policy",
+      },
+    ]);
+
+    // Stale/locked ?chapter=ch-security-capstone falls back cleanly to progress.current & flags param clear
+    const stalePivot = selectFocusedHomeChapter(branchingProgressFixture, "ch-security-capstone");
+    expect(stalePivot.chapter?.id).toBe("ch-xss-defense");
+    expect(stalePivot.shouldClearSearchParam).toBe(true);
+
+    // Up next while on XSS (last Step of XSS, while Backend SQLi is still incomplete before Capstone merge)
+    const upNext = selectHomeUpNext(branchingProgressFixture, "ch-xss-defense");
+    expect(upNext.steps).toEqual([]);
+    expect(upNext.transitionCue).toBe(
+      "Security Review Capstone also requires Backend API Hardening.",
+    );
+
+    // Up next while on Backend SQLi shows only SQLi's remaining step + same merge requirement cue
+    const upNextSqli = selectHomeUpNext(branchingProgressFixture, "ch-sqli-defense");
+    expect(upNextSqli.steps.map((s) => s.id)).toEqual(["step-authz-checks"]);
+    expect(upNextSqli.transitionCue).toBe(
+      "Security Review Capstone also requires Frontend XSS Defense.",
+    );
+
+    // Single-frontier Paths produce empty siblings (identical to linear Today)
+    expect(selectSiblingFrontiers(progressFixture, "ch-learn-attacks")).toEqual([]);
   });
 });

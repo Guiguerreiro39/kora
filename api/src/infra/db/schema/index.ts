@@ -28,6 +28,8 @@ export {
 
 export {
   chapter,
+  chapterPrerequisite,
+  chapterPrerequisiteRelations,
   chapterRelations,
   completion,
   COMPLETION_METHODS,

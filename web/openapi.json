@@ -61,6 +61,9 @@
               "currentStepTitle": {
                 "type": "string",
                 "nullable": true
+              },
+              "openBranchCount": {
+                "type": "integer"
               }
             },
             "required": [
@@ -69,7 +72,8 @@
               "xp",
               "xpTotal",
               "chapterCount",
-              "currentStepTitle"
+              "currentStepTitle",
+              "openBranchCount"
             ]
           }
         ]
@@ -211,6 +215,12 @@
               }
             ]
           },
+          "activeFrontiers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CurrentStep"
+            }
+          },
           "streak": {
             "$ref": "#/components/schemas/StreakView"
           },
@@ -227,6 +237,7 @@
           "totals",
           "learnerTotals",
           "current",
+          "activeFrontiers",
           "streak",
           "badges"
         ]
@@ -261,6 +272,15 @@
           "isCurrent": {
             "type": "boolean"
           },
+          "lockState": {
+            "$ref": "#/components/schemas/ChapterLockState"
+          },
+          "prerequisiteChapterIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
           "summaryGeneratedAt": {
             "type": "string",
             "nullable": true,
@@ -283,8 +303,17 @@
           "done",
           "total",
           "isCurrent",
+          "lockState",
+          "prerequisiteChapterIds",
           "summaryGeneratedAt",
           "steps"
+        ]
+      },
+      "ChapterLockState": {
+        "type": "string",
+        "enum": [
+          "unlocked",
+          "locked"
         ]
       },
       "StepView": {
@@ -618,6 +647,16 @@
                 "nullable": true
               }
             ]
+          },
+          "chapterTransition": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StepChapterTransition"
+              },
+              {
+                "nullable": true
+              }
+            ]
           }
         },
         "required": [
@@ -627,7 +666,8 @@
           "studyGuideMarkdown",
           "studyGuideGeneratedAt",
           "previousStep",
-          "nextStep"
+          "nextStep",
+          "chapterTransition"
         ]
       },
       "StepChapterSummary": {
@@ -653,6 +693,21 @@
           },
           "total": {
             "type": "integer"
+          },
+          "lockState": {
+            "$ref": "#/components/schemas/ChapterLockState"
+          },
+          "prerequisiteChapterIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "prerequisites": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ChapterPrerequisiteSummary"
+            }
           }
         },
         "required": [
@@ -662,7 +717,29 @@
           "title",
           "description",
           "done",
-          "total"
+          "total",
+          "lockState",
+          "prerequisiteChapterIds",
+          "prerequisites"
+        ]
+      },
+      "ChapterPrerequisiteSummary": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "completed": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "completed"
         ]
       },
       "StepNavigationLink": {
@@ -674,8 +751,14 @@
           "number": {
             "type": "integer"
           },
+          "chapterId": {
+            "type": "string"
+          },
           "chapterNumber": {
             "type": "integer"
+          },
+          "chapterTitle": {
+            "type": "string"
           },
           "title": {
             "type": "string"
@@ -684,7 +767,57 @@
         "required": [
           "id",
           "number",
+          "chapterId",
           "chapterNumber",
+          "chapterTitle",
+          "title"
+        ]
+      },
+      "StepChapterTransition": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/StepChapterTransitionKind"
+          },
+          "chapters": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ChapterReference"
+            }
+          },
+          "targetChapters": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ChapterReference"
+            }
+          }
+        },
+        "required": [
+          "kind",
+          "chapters"
+        ]
+      },
+      "StepChapterTransitionKind": {
+        "type": "string",
+        "enum": [
+          "fork",
+          "waiting_on_prerequisites",
+          "other_branches_open",
+          "path_complete"
+        ]
+      },
+      "ChapterReference": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
           "title"
         ]
       },
@@ -1230,11 +1363,24 @@
             "maxItems": 12,
             "default": []
           },
+          "structurePreference": {
+            "$ref": "#/components/schemas/StructurePreference"
+          },
           "readyToGenerate": {
             "type": "boolean",
             "default": false
           }
         }
+      },
+      "StructurePreference": {
+        "type": "string",
+        "nullable": true,
+        "enum": [
+          "linear",
+          "branching",
+          null
+        ],
+        "default": null
       },
       "DraftPath": {
         "type": "object",
@@ -1268,6 +1414,10 @@
       "DraftChapter": {
         "type": "object",
         "properties": {
+          "key": {
+            "type": "string",
+            "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+          },
           "title": {
             "type": "string",
             "minLength": 1,
@@ -1277,6 +1427,15 @@
             "type": "string",
             "maxLength": 600,
             "default": ""
+          },
+          "prerequisiteKeys": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+            },
+            "maxItems": 12,
+            "default": []
           },
           "steps": {
             "type": "array",
@@ -1288,6 +1447,7 @@
           }
         },
         "required": [
+          "key",
           "title",
           "steps"
         ]
@@ -1440,6 +1600,9 @@
           "instruction": {
             "type": "string",
             "maxLength": 1000
+          },
+          "structurePreference": {
+            "$ref": "#/components/schemas/StructurePreference"
           }
         }
       },

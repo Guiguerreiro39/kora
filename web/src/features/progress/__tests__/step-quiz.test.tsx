@@ -9,6 +9,7 @@ import { installFakeProgressServer } from "@/test/fake-progress-server";
 import { FAKE_CORRECT_ANSWERS, installFakeQuizServer } from "@/test/fake-quiz-server";
 import {
   badgesForChapters,
+  branchingProgressFixture,
   progressFixture,
   rustPathFixture,
   withSequentialLockState,
@@ -700,5 +701,97 @@ describe("Step quiz section", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Review last results" })).toBeInTheDocument();
     expect(screen.getByText("Question set 1")).toBeInTheDocument();
+  });
+
+  it("shows Choose next Branch on fork and View Path recap on Path complete inside StepQuizSheet", async () => {
+    // 1. Fork Quiz Step
+    const forkQuizPath = {
+      ...branchingProgressFixture,
+      chapters: branchingProgressFixture.chapters.map((ch) =>
+        ch.id !== "ch-http-basics"
+          ? {
+              ...ch,
+              done: 0,
+              isCurrent: false,
+              steps: ch.steps.map((s) => ({ ...s, completedAt: null, completionMethod: null })),
+            }
+          : {
+              ...ch,
+              done: 1,
+              isCurrent: true,
+              steps: ch.steps.map((s) =>
+                s.id === "step-cookie-flags"
+                  ? {
+                      ...s,
+                      completionMode: "quiz" as const,
+                      completedAt: null,
+                      completionMethod: null,
+                    }
+                  : s,
+              ),
+            },
+      ),
+    };
+    const forkProgress = installFakeProgressServer([forkQuizPath]);
+    installFakeQuizServer(forkProgress);
+    const forkView = await renderStep(forkQuizPath.path.id, "step-cookie-flags");
+
+    await forkView.user.click(await screen.findByRole("button", { name: "Take Quiz" }));
+    const forkDialog = await screen.findByRole("dialog", { name: "Step Quiz" });
+    await completeRunnerWithClicks(forkView.user, forkDialog, FAKE_CORRECT_ANSWERS);
+    await settled(forkView.queryClient);
+
+    expect(
+      await within(forkDialog).findByText(
+        "Step complete. Newly unlocked: Frontend XSS Defense & Backend API Hardening.",
+      ),
+    ).toBeInTheDocument();
+    await forkView.user.click(
+      within(forkDialog).getByRole("button", { name: "Choose next Branch" }),
+    );
+    await waitFor(() => {
+      expect(forkView.router.state.location.pathname).toBe(`/paths/${forkQuizPath.path.id}/plan`);
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
+
+    // 2. Final Quiz Step of branching Path -> View Path recap
+    const pathCompleteFixture = {
+      ...branchingProgressFixture,
+      chapters: branchingProgressFixture.chapters.map((ch) => ({
+        ...ch,
+        done: ch.steps.length,
+        isCurrent: ch.id === "ch-security-capstone",
+        steps: ch.steps.map((s) =>
+          s.id === "step-capstone-quiz"
+            ? { ...s, completedAt: null, completionMethod: null }
+            : {
+                ...s,
+                completedAt: s.completedAt ?? "2026-11-20T12:00:00.000Z",
+                completionMethod: s.completionMethod ?? ("manual" as const),
+              },
+        ),
+      })),
+    };
+    const finalProgress = installFakeProgressServer([pathCompleteFixture]);
+    installFakeQuizServer(finalProgress);
+    const finalView = await renderStep(pathCompleteFixture.path.id, "step-capstone-quiz");
+
+    await finalView.user.click(await screen.findByRole("button", { name: "Take Quiz" }));
+    const finalDialog = await screen.findByRole("dialog", { name: "Step Quiz" });
+    await completeRunnerWithClicks(finalView.user, finalDialog, FAKE_CORRECT_ANSWERS);
+    await settled(finalView.queryClient);
+
+    expect(
+      await within(finalDialog).findByText("Path complete. Every Chapter and Step is finished."),
+    ).toBeInTheDocument();
+    await finalView.user.click(
+      within(finalDialog).getByRole("button", { name: "View Path recap" }),
+    );
+    await waitFor(() => {
+      expect(finalView.router.state.location.pathname).toBe(
+        `/paths/${pathCompleteFixture.path.id}`,
+      );
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
   });
 });

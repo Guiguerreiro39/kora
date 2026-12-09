@@ -7,12 +7,20 @@ A multi-user learning tracker that turns any topic into a structured, AI-generat
 ### The plan
 
 **Path**:
-A complete learning plan for one topic, made of ordered **Chapters**. Owned privately by one **Learner**, created through an **Intake** conversation, and either active or archived.
+A complete learning plan for one topic, made of **Chapters** linked by **Prerequisites** into a linear chain or branching graph. Owned privately by one **Learner**, created through an **Intake** conversation, and either active or archived.
 _Avoid_: Roadmap, course, curriculum, template
 
 **Chapter**:
-One thematic stage of a **Path**, made of ordered **Steps**.
+One thematic stage of a **Path**, made of ordered **Steps**. Unlocks once all of its **Prerequisite** **Chapters** are complete (or immediately when it has no **Prerequisites**).
 _Avoid_: Phase, level, module, stage
+
+**Prerequisite**:
+A required **Chapter** within the same **Path** that must be 100% complete before a dependent **Chapter** unlocks (strict AND semantics across all **Prerequisites**).
+_Avoid_: Dependency, blocker, parent
+
+**Branch**:
+One of two or more parallel tracks of **Chapters** in a **Path** that can be studied in any order once unlocked; every **Branch** is a first-class required unit of the **Path**.
+_Avoid_: Track, elective, optional path
 
 **Step**:
 One concrete deliverable or learning unit inside a **Chapter**, pairing an upfront **Study Brief** with an on-demand **Study Guide**, **Tutor**, and curated external **Resources**. Completed either by passing its **Quiz** or by manual check-off for hands-on deliverables.

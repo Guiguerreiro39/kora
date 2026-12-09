@@ -34,23 +34,40 @@ export const zeroStreakFixture: StreakView = {
   weeks: defaultStreakFixture.weeks.map((week) => ({ ...week, counted: false })),
 };
 
-export function withSequentialLockState(chapters: readonly ChapterView[]): ChapterView[] {
+export type ChapterViewInput = Omit<ChapterView, "lockState" | "prerequisiteChapterIds"> & {
+  lockState?: ChapterView["lockState"];
+  prerequisiteChapterIds?: string[];
+};
+
+export function withSequentialLockState(chapters: readonly ChapterViewInput[]): ChapterView[] {
   let foundFirstUncompleted = false;
-  return chapters.map((chapter) => ({
-    ...chapter,
-    steps: chapter.steps.map((step) => {
-      let lockState: StepLockState;
+  let allPriorDone = true;
+  return chapters.map((chapter, index) => {
+    const prerequisiteChapterIds =
+      chapter.prerequisiteChapterIds ?? (index === 0 ? [] : [chapters[index - 1]!.id]);
+    const lockState = allPriorDone ? ("unlocked" as const) : ("locked" as const);
+    const steps = chapter.steps.map((step) => {
+      let stepLockState: StepLockState;
       if (step.completedAt !== null) {
-        lockState = "unlocked";
+        stepLockState = "unlocked";
       } else if (!foundFirstUncompleted) {
         foundFirstUncompleted = true;
-        lockState = "unlocked";
+        stepLockState = "unlocked";
       } else {
-        lockState = "locked";
+        stepLockState = "locked";
       }
-      return { ...step, lockState };
-    }),
-  }));
+      return { ...step, lockState: stepLockState };
+    });
+    if (steps.some((step) => step.completedAt === null)) {
+      allPriorDone = false;
+    }
+    return {
+      ...chapter,
+      lockState,
+      prerequisiteChapterIds,
+      steps,
+    };
+  });
 }
 
 export function badgesForChapters(chapters: readonly ChapterView[]): BadgeView[] {
@@ -84,10 +101,10 @@ export function badgesForChapters(chapters: readonly ChapterView[]): BadgeView[]
     badges.push({
       id: `chapter-${chapter.id}`,
       name: chapter.title,
-      description: `Complete all ${stepLabel(total)} in Chapter ${chapter.number}.`,
+      description: `Complete all ${stepLabel(total)} in ${chapter.title}.`,
       glyph: "numeral",
       rule: { kind: "chapterComplete", chapterId: chapter.id },
-      ruleLabel: `Unlocks when you complete all ${stepLabel(total)} in Chapter ${chapter.number}.`,
+      ruleLabel: `Unlocks when you complete all ${stepLabel(total)} in ${chapter.title}.`,
       earnedAt:
         total > 0 && done === total
           ? latest(chapterDone.map((s) => s.completedAt as string))
@@ -347,6 +364,12 @@ export const progressFixture: PathProgressView = {
     chapterId: "ch-learn-attacks",
     stepId: "apprentice-ssrf",
   },
+  activeFrontiers: [
+    {
+      chapterId: "ch-learn-attacks",
+      stepId: "apprentice-ssrf",
+    },
+  ],
   streak: defaultStreakFixture,
   badges: badgesFixture,
 };
@@ -432,6 +455,12 @@ export const rustPathFixture: PathProgressView = {
     chapterId: "ch-rust-ownership",
     stepId: "rust-echo-server",
   },
+  activeFrontiers: [
+    {
+      chapterId: "ch-rust-ownership",
+      stepId: "rust-echo-server",
+    },
+  ],
   streak: defaultStreakFixture,
   badges: badgesForChapters(rustChapters),
 };
@@ -449,6 +478,12 @@ export const emptyProgressFixture: PathProgressView = {
     chapterId: progressFixture.chapters[0].id,
     stepId: progressFixture.chapters[0].steps[0].id,
   },
+  activeFrontiers: [
+    {
+      chapterId: progressFixture.chapters[0].id,
+      stepId: progressFixture.chapters[0].steps[0].id,
+    },
+  ],
   chapters: withSequentialLockState(
     progressFixture.chapters.map((chapter, index) => ({
       ...chapter,
@@ -487,6 +522,7 @@ export function toPathListFixture(views: readonly PathProgressView[]): PathListV
           xpTotal: v.totals.xpTotal,
           chapterCount: v.chapters.length,
           currentStepTitle: currentStep,
+          openBranchCount: v.activeFrontiers.length,
         };
       }),
     totals: {
@@ -536,6 +572,7 @@ function withAllStepsDoneExcept(skipStepIds: ReadonlySet<string>): PathProgressV
     ...progressFixture,
     chapters: hydratedChapters,
     current,
+    activeFrontiers: current ? [current] : [],
     totals: {
       xp,
       xpTotal: progressFixture.totals.xpTotal,
@@ -559,3 +596,234 @@ export const lastChapterOneStepFixture: PathProgressView = withAllStepsDoneExcep
 export const lastStepOfPathFixture: PathProgressView = withAllStepsDoneExcept(
   new Set(["write-first-semgrep-rules"]),
 );
+
+const branchingChaptersRaw: ChapterView[] = [
+  {
+    id: "ch-http-basics",
+    number: 1,
+    orderIndex: 0,
+    title: "HTTP Security Foundations",
+    description: "Requests, headers, and trust boundaries.",
+    xpTotal: 100,
+    done: 2,
+    total: 2,
+    isCurrent: false,
+    lockState: "unlocked",
+    prerequisiteChapterIds: [],
+    summaryGeneratedAt: null,
+    steps: [
+      {
+        id: "step-http-headers",
+        number: 1,
+        orderIndex: 0,
+        title: "Inspect security headers",
+        studyBriefMarkdown: "Check HSTS, X-Content-Type-Options, and cookie policies.",
+        xp: 50,
+        completionMode: "quiz",
+        completedAt: "2026-11-18T10:00:00.000Z",
+        completionMethod: "quiz",
+        lockState: "unlocked",
+        resources: [
+          {
+            id: "res-http-headers",
+            orderIndex: 0,
+            title: "MDN HTTP Security Headers",
+            url: "https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers",
+            kind: "docs",
+            domain: "developer.mozilla.org",
+            ogImageUrl: null,
+          },
+        ],
+      },
+      {
+        id: "step-cookie-flags",
+        number: 2,
+        orderIndex: 1,
+        title: "Harden session cookie flags",
+        studyBriefMarkdown: "Enforce HttpOnly, Secure, and SameSite=Lax on session cookies.",
+        xp: 50,
+        completionMode: "manual",
+        completedAt: "2026-11-19T10:00:00.000Z",
+        completionMethod: "manual",
+        lockState: "unlocked",
+        resources: [],
+      },
+    ],
+  },
+  {
+    id: "ch-xss-defense",
+    number: 2,
+    orderIndex: 1,
+    title: "Frontend XSS Defense",
+    description: "Prevent script injection with CSP and context encoding.",
+    xpTotal: 100,
+    done: 1,
+    total: 2,
+    isCurrent: true,
+    lockState: "unlocked",
+    prerequisiteChapterIds: ["ch-http-basics"],
+    summaryGeneratedAt: null,
+    steps: [
+      {
+        id: "step-xss-encoding",
+        number: 1,
+        orderIndex: 0,
+        title: "Contextual output encoding",
+        studyBriefMarkdown: "Escape user data separately for HTML text, attributes, and URLs.",
+        xp: 50,
+        completionMode: "quiz",
+        completedAt: "2026-11-20T11:00:00.000Z",
+        completionMethod: "override",
+        lockState: "unlocked",
+        resources: [],
+      },
+      {
+        id: "step-csp-policy",
+        number: 2,
+        orderIndex: 1,
+        title: "Enforce Content Security Policy",
+        studyBriefMarkdown: "Configure strict nonce-based CSP headers without unsafe-inline.",
+        xp: 50,
+        completionMode: "manual",
+        completedAt: null,
+        completionMethod: null,
+        lockState: "unlocked",
+        resources: [
+          {
+            id: "res-csp",
+            orderIndex: 0,
+            title: "MDN Content Security Policy",
+            url: "https://developer.mozilla.org/en-US/docs/Web/HTTP/CSP",
+            kind: "docs",
+            domain: "developer.mozilla.org",
+            ogImageUrl: null,
+          },
+        ],
+      },
+    ],
+  },
+  {
+    id: "ch-sqli-defense",
+    number: 3,
+    orderIndex: 2,
+    title: "Backend API Hardening",
+    description: "Parameterized queries and authorization boundaries.",
+    xpTotal: 100,
+    done: 0,
+    total: 2,
+    isCurrent: false,
+    lockState: "unlocked",
+    prerequisiteChapterIds: ["ch-http-basics"],
+    summaryGeneratedAt: null,
+    steps: [
+      {
+        id: "step-sqli-params",
+        number: 1,
+        orderIndex: 0,
+        title: "Parameterize SQL queries",
+        studyBriefMarkdown: "Bind untrusted query parameters safely to prevent injection.",
+        xp: 50,
+        completionMode: "quiz",
+        completedAt: null,
+        completionMethod: null,
+        lockState: "unlocked",
+        resources: [],
+      },
+      {
+        id: "step-authz-checks",
+        number: 2,
+        orderIndex: 1,
+        title: "Enforce resource ownership checks",
+        studyBriefMarkdown: "Verify object-level authorization inside every mutation handler.",
+        xp: 50,
+        completionMode: "manual",
+        completedAt: null,
+        completionMethod: null,
+        lockState: "locked",
+        resources: [],
+      },
+    ],
+  },
+  {
+    id: "ch-security-capstone",
+    number: 4,
+    orderIndex: 3,
+    title: "Security Review Capstone",
+    description: "Threat-model a full-stack release.",
+    xpTotal: 150,
+    done: 0,
+    total: 2,
+    isCurrent: false,
+    lockState: "locked",
+    prerequisiteChapterIds: ["ch-xss-defense", "ch-sqli-defense"],
+    summaryGeneratedAt: null,
+    steps: [
+      {
+        id: "step-capstone-audit",
+        number: 1,
+        orderIndex: 0,
+        title: "Perform full-stack threat review",
+        studyBriefMarkdown: "Combine client CSP validation and server query audits.",
+        xp: 100,
+        completionMode: "manual",
+        completedAt: null,
+        completionMethod: null,
+        lockState: "locked",
+        resources: [],
+      },
+      {
+        id: "step-capstone-quiz",
+        number: 2,
+        orderIndex: 1,
+        title: "Architecture defense check",
+        studyBriefMarkdown: "Verify defense-in-depth trade-offs under adversarial scenarios.",
+        xp: 50,
+        completionMode: "quiz",
+        completedAt: null,
+        completionMethod: null,
+        lockState: "locked",
+        resources: [],
+      },
+    ],
+  },
+];
+
+export const branchingProgressFixture: PathProgressView = {
+  path: {
+    id: "path-branching",
+    intakeId: null,
+    title: "AppSec Architecture",
+    description: "Parallel browser and server security tracks.",
+    status: "active",
+    createdAt: "2026-10-01T00:00:00.000Z",
+    updatedAt: "2026-11-20T12:00:00.000Z",
+  },
+  chapters: branchingChaptersRaw,
+  totals: {
+    xp: 150,
+    xpTotal: 450,
+    done: 3,
+    total: 8,
+  },
+  learnerTotals: {
+    xp: 250,
+    activePathCount: 2,
+    archivedPathCount: 0,
+  },
+  current: {
+    chapterId: "ch-xss-defense",
+    stepId: "step-csp-policy",
+  },
+  activeFrontiers: [
+    {
+      chapterId: "ch-xss-defense",
+      stepId: "step-csp-policy",
+    },
+    {
+      chapterId: "ch-sqli-defense",
+      stepId: "step-sqli-params",
+    },
+  ],
+  streak: defaultStreakFixture,
+  badges: badgesForChapters(branchingChaptersRaw),
+};

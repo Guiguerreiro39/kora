@@ -491,7 +491,7 @@ test("the Learner completes guided 3-stage Intake, async Draft Path background g
   await expect(
     refineDialog.getByText(
       new RegExp(
-        `Step "Foundations of ${topic}" in Chapter 1 \\(Core Mental Models\\) uses completionMode quiz`,
+        `Step "Foundations of ${topic}" in "Core Mental Models" uses completionMode quiz`,
       ),
     ),
   ).toBeVisible();
@@ -582,7 +582,9 @@ test("the Learner completes guided 3-stage Intake, async Draft Path background g
   await expect(
     breadcrumb.getByRole("link", { name: `Back to Path: ${topic}` }),
   ).toBeVisible();
-  await expect(breadcrumb.getByText("Chapter 1, Step 1")).toBeVisible();
+  await expect(
+    breadcrumb.getByText("Core Mental Models · Step 1 of 2"),
+  ).toBeVisible();
 
   await expect(
     page.getByRole("heading", { level: 2, name: "Study Brief" }),
@@ -1395,4 +1397,310 @@ test("the seeded founding Learner signs in and sees only their seeded AppSec Pat
     page.getByRole("heading", { level: 1, name: "Application Security" }),
   ).toBeVisible();
   await expect(page.getByText(topic)).toHaveCount(0);
+});
+
+test("the Learner creates, refines, navigates, and completes a Branching Path (Stage 3 preview/diff, Skill-Tree, ?chapter= pivot, fork hand-off, and upstream-untick preservation)", async ({
+  page,
+}, testInfo) => {
+  const isMobile = testInfo.project.name === "mobile";
+  const branchEmail = `kora-e2e-branch-${testInfo.project.name}-${Date.now()}@example.com`;
+  const branchTopic = "Application Security Engineering";
+  const consoleErrors: string[] = [];
+  const failedApiResponses: string[] = [];
+  const pageErrors: string[] = [];
+
+  page.on("console", (msg) => {
+    if (msg.type() === "error") {
+      const locationUrl = msg.location().url ?? "";
+      if (!locationUrl.endsWith("/favicon.ico")) {
+        consoleErrors.push(`${msg.text()} (${locationUrl})`);
+      }
+    }
+  });
+  page.on("response", (res) => {
+    if (res.status() >= 400 && !res.url().endsWith("/favicon.ico")) {
+      failedApiResponses.push(`${res.status()} ${res.url()}`);
+    }
+  });
+  page.on("pageerror", (err) => {
+    pageErrors.push(err.message);
+  });
+
+  // 1. Sign up fresh Learner & start Intake for a topic that triggers FakeAiAdapter's 4-Chapter diamond DAG
+  await page.goto("/signup");
+  await page.getByLabel("Name").fill("Branching Learner");
+  await page.getByLabel("Email").fill(branchEmail);
+  await page.getByLabel("Password", { exact: true }).fill(seededLearnerPassword);
+  await page.getByRole("button", { name: "Create account" }).click();
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Start your first Path" }),
+  ).toBeVisible();
+
+  await page.getByRole("link", { name: "+ New Path" }).click();
+  await page.getByLabel("What do you want to learn?").fill(branchTopic);
+  await page.getByRole("button", { name: "Start Intake" }).click();
+  await expect(
+    page.getByRole("heading", { level: 1, name: `Intake: ${branchTopic}` }),
+  ).toBeVisible();
+
+  const replyBox = page.getByRole("textbox", { name: "Your reply" });
+  await expect(replyBox).toBeEnabled({ timeout: 10_000 });
+  await replyBox.fill("Looks good, go ahead");
+  await page.getByRole("button", { name: "Send" }).click();
+
+  const intakeActions = page.getByRole("region", { name: "Intake actions" });
+  await expect(intakeActions.getByRole("button", { name: "Start Path" })).toBeEnabled({
+    timeout: 15_000,
+  });
+
+  // 2. Stage 3 branching Draft Path preview + Refine this Chapter + quick-revision prefill + diff banner
+  const draftPreview = page.getByRole("region", { name: "Draft Path preview" });
+  await expect(
+    draftPreview.getByText("Starts with 1 root Chapter · Up to 2 parallel Branches"),
+  ).toBeVisible();
+
+  if (isMobile) {
+    await expect(
+      draftPreview.getByRole("heading", { level: 3, name: "Parallel Branches" }),
+    ).toBeVisible();
+    await draftPreview
+      .locator("button[aria-expanded]")
+      .filter({ hasText: /^Defensive Engineering/ })
+      .click();
+  } else {
+    const draftTree = page.getByRole("region", { name: "Draft Path skill tree" });
+    await expect(draftTree).toBeVisible();
+    await draftTree.getByRole("button", { name: /Defensive Engineering/i }).click();
+    await expect(
+      page.getByRole("complementary", { name: "Draft Chapter inspector" }),
+    ).toContainText("Defensive Engineering");
+  }
+
+  await draftPreview
+    .getByRole("button", { name: "Refine this Chapter" })
+    .and(page.locator(":visible"))
+    .click();
+
+  const refineDialog = page.getByRole("dialog", { name: "Refine Draft Path" });
+  await expect(refineDialog).toBeVisible();
+  const refineInput = refineDialog.getByRole("textbox", { name: "Your reply" });
+  await expect(refineInput).toHaveValue('Regarding "Defensive Engineering": ');
+
+  // Branching prefill chip populates "Add a parallel Branch covering " without sending
+  await refineDialog.getByRole("button", { name: "Add a parallel Branch" }).click();
+  await expect(refineInput).toHaveValue("Add a parallel Branch covering ");
+
+  await refineInput.fill("Add a parallel Branch covering Cloud Threat Modeling");
+  await refineDialog.getByRole("button", { name: "Send" }).click();
+
+  await expect(
+    refineDialog.getByRole("status").filter({ hasText: "Draft Path updated" }),
+  ).toBeVisible({ timeout: 15_000 });
+  await refineDialog.getByRole("button", { name: "View changes" }).click();
+  await expect(refineDialog).toBeHidden();
+
+  const updatedBanner = page.getByRole("region", { name: "Updated Draft Path" });
+  await expect(updatedBanner).toBeVisible();
+  await expect(updatedBanner).toContainText("Added: 1");
+  await expect(
+    draftPreview.getByText("Starts with 1 root Chapter · Up to 3 parallel Branches"),
+  ).toBeVisible();
+
+  await intakeActions.getByRole("button", { name: "Start Path" }).click();
+
+  // 3. Complete root Quiz Step -> Choose next Branch in StepQuizSheet
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Core Foundations" }),
+  ).toBeVisible();
+  await page.getByRole("link", { name: "Start Step 1" }).click();
+
+  const breadcrumb = page.getByRole("navigation", { name: "Breadcrumb" });
+  await expect(breadcrumb).toContainText("Core Foundations · Step 1 of 1");
+
+  if (isMobile) {
+    await page
+      .getByRole("tablist", { name: "Step sections" })
+      .getByRole("tab", { name: "Quiz" })
+      .click();
+  }
+  await page.getByRole("button", { name: "Take Quiz", exact: true }).click();
+  const quizDialog = page.getByRole("dialog", { name: "Step Quiz" });
+  await expect(quizDialog).toBeVisible();
+
+  for (let q = 0; q < deterministicQuestionAnswers.length; q += 1) {
+    await expect(
+      quizDialog.getByText(`Question ${q + 1} of 5`),
+    ).toBeVisible();
+    for (const answerLabel of deterministicQuestionAnswers[q]) {
+      await quizDialog.locator("label", { hasText: answerLabel }).click();
+    }
+    if (q < deterministicQuestionAnswers.length - 1) {
+      await quizDialog.getByRole("button", { name: "Next" }).click();
+    } else {
+      await quizDialog.getByRole("button", { name: "Submit answers" }).click();
+    }
+  }
+
+  await expect(quizDialog.getByText("Passed", { exact: true })).toBeVisible();
+  await quizDialog.getByRole("button", { name: "Choose next Branch" }).click();
+  await expect(quizDialog).toBeHidden();
+  await expect(page).toHaveURL(/\/paths\/[^/]+\/plan$/);
+
+  // 4. Skill-Tree Path view (desktop tree + inspector vs mobile collapsed tier branch-list)
+  if (isMobile) {
+    await expect(
+      page.getByRole("heading", { level: 2, name: "Foundation" }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("heading", { level: 2, name: "Parallel Branches" }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("heading", { level: 2, name: "Capstone" }),
+    ).toBeVisible();
+    const capstoneBtn = page
+      .locator("button[aria-expanded]")
+      .filter({ hasText: /^Capstone Synthesis/ });
+    await capstoneBtn.click();
+    await expect(capstoneBtn).toHaveAttribute("aria-expanded", "true");
+    await expect(capstoneBtn).toContainText(
+      "Locked, needs Defensive Engineering & Hands-On Verification",
+    );
+  } else {
+    const tree = page.getByRole("region", { name: "Path skill tree" });
+    const inspector = page.getByRole("complementary", { name: "Chapter inspector" });
+    await expect(tree).toBeVisible();
+    await tree.getByRole("button", { name: /Capstone Synthesis/i }).click();
+    await expect(inspector).toContainText("Locked (0/2 Prerequisites complete)");
+    await inspector.getByRole("button", { name: /Defensive Engineering/i }).click();
+    await expect(
+      inspector.getByRole("heading", { level: 2, name: "Defensive Engineering" }),
+    ).toBeVisible();
+  }
+
+  // 5. Home Also unlocked strip + ?chapter= focus pivot + reload persistence
+  const pathTabs = page.getByRole("navigation", { name: "Path views" });
+  await pathTabs.getByRole("link", { name: /^Today/ }).click();
+
+  const siblingsSection = page.getByRole("region", { name: "Also unlocked" });
+  await expect(siblingsSection).toBeVisible();
+  await expect(siblingsSection).toContainText("Hands-On Verification");
+  await expect(siblingsSection).toContainText("Cloud Threat Modeling");
+
+  await siblingsSection.getByRole("button", { name: /Hands-On Verification/i }).click();
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Hands-On Verification" }),
+  ).toBeVisible();
+  await expect(page).toHaveURL(/[?&]chapter=/);
+
+  await page.reload();
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Hands-On Verification" }),
+  ).toBeVisible();
+
+  // Complete Hands-On Verification (manual), Defensive Engineering (skip quiz), and unlocked Capstone (manual)
+  await page.getByRole("button", { name: "Mark complete" }).click();
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Hands-On Verification" }),
+  ).not.toBeVisible();
+
+  const currentHeading = await page.getByRole("heading", { level: 1 }).textContent();
+  if (currentHeading?.trim() !== "Defensive Engineering") {
+    await page
+      .getByRole("region", { name: "Also unlocked" })
+      .getByRole("button", { name: /Defensive Engineering/i })
+      .click();
+  }
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Defensive Engineering" }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Skip quiz & mark complete" }).click();
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Defensive Engineering" }),
+  ).not.toBeVisible();
+
+  // Focus and complete Capstone Synthesis now that both merge prerequisites are done
+  const afterMergeHeading = await page.getByRole("heading", { level: 1 }).textContent();
+  if (afterMergeHeading?.trim() !== "Capstone Synthesis") {
+    await page
+      .getByRole("region", { name: "Also unlocked" })
+      .getByRole("button", { name: /Capstone Synthesis/i })
+      .click();
+  }
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Capstone Synthesis" }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Mark complete" }).click();
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Capstone Synthesis" }),
+  ).not.toBeVisible();
+
+  // 6. Upstream untick on Path view re-locks Capstone while preserving its Completion ("Saved")
+  await pathTabs.getByRole("link", { name: /^Path/ }).click();
+  if (isMobile) {
+    await page
+      .locator("button[aria-expanded]")
+      .filter({ hasText: /^Hands-On Verification/ })
+      .click();
+    await page
+      .getByRole("checkbox", { name: "Untick “Failure analysis and defense labs”" })
+      .click();
+    const capstoneMobileBtn = page
+      .locator("button[aria-expanded]")
+      .filter({ hasText: /^Capstone Synthesis/ });
+    await capstoneMobileBtn.click();
+    await expect(
+      page.getByText(/1 prior Completion preserved/i).and(page.locator(":visible")),
+    ).toBeVisible();
+    await expect(page.getByText(/· Saved/).and(page.locator(":visible"))).toBeVisible();
+    await page
+      .locator("button[aria-expanded]")
+      .filter({ hasText: /^Hands-On Verification/ })
+      .click();
+    await page
+      .getByRole("checkbox", { name: "Tick off “Failure analysis and defense labs”" })
+      .click();
+    await expect(
+      page.getByRole("checkbox", { name: "Untick “Failure analysis and defense labs”" }),
+    ).toBeChecked();
+  } else {
+    const tree = page.getByRole("region", { name: "Path skill tree" });
+    const inspector = page.getByRole("complementary", { name: "Chapter inspector" });
+    await tree.getByRole("button", { name: /Hands-On Verification/i }).click();
+    await inspector
+      .getByRole("checkbox", { name: "Untick “Failure analysis and defense labs”" })
+      .click();
+
+    await tree.getByRole("button", { name: /Capstone Synthesis/i }).click();
+    await expect(inspector).toContainText("Locked (1/2 Prerequisites complete)");
+    await expect(inspector).toContainText(
+      "1 prior Completion preserved until Prerequisites are restored.",
+    );
+    await expect(inspector).toContainText("Saved");
+
+    await tree.getByRole("button", { name: /Hands-On Verification/i }).click();
+    await inspector
+      .getByRole("checkbox", { name: "Tick off “Failure analysis and defense labs”" })
+      .click();
+    await expect(
+      inspector.getByRole("checkbox", { name: "Untick “Failure analysis and defense labs”" }),
+    ).toBeChecked();
+  }
+
+  // Finish remaining parallel branch (Cloud Threat Modeling) -> Path complete recap
+  await pathTabs.getByRole("link", { name: /^Today/ }).click();
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Cloud Threat Modeling" }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Mark complete" }).click();
+
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Path complete" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: "Review Chapter Summaries" }),
+  ).toBeVisible();
+
+  expect(failedApiResponses).toEqual([]);
+  expect(consoleErrors).toEqual([]);
+  expect(pageErrors).toEqual([]);
 });

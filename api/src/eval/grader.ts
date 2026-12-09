@@ -210,7 +210,7 @@ export function loadEvalEnvConfig(options?: LoadEvalEnvConfigOptions): EvalEnvCo
         "Setup guidance:",
         "  1. Add GOOGLE_GENERATIVE_AI_API_KEY=<your-gemini-api-key> to api/.env (or export it in your shell).",
         "  2. Optionally set AI_MODEL_FAST / AI_MODEL_STRONG (defaults from api/src/env.ts) and EVAL_RUNS=1|3.",
-        "  3. Re-run `pnpm --dir api eval`, `pnpm --dir api eval:intake`, or `pnpm --dir api eval:step`.",
+        "  3. Re-run `pnpm --dir api eval`, `pnpm --dir api eval:intake`, `pnpm --dir api eval:step`, or `pnpm --dir api eval:branching`.",
       ].join("\n"),
     );
   }

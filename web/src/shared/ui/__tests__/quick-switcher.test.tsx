@@ -3,7 +3,11 @@ import { HttpResponse, http } from "msw";
 import { afterEach, describe, expect, it } from "vitest";
 import { APPEARANCE_STORAGE_KEY, resetAppearanceMemoryState } from "@/shared/lib/appearance";
 import { installFakeProgressServer } from "@/test/fake-progress-server";
-import { progressFixture, rustPathFixture } from "@/test/fixtures/progress.fixture";
+import {
+  branchingProgressFixture,
+  progressFixture,
+  rustPathFixture,
+} from "@/test/fixtures/progress.fixture";
 import { server } from "@/test/msw-server";
 import { renderAppRoutes } from "@/test/render";
 
@@ -58,7 +62,7 @@ describe("Quick Switcher (⌘K / Ctrl+K) and keyboard shortcut guards", () => {
 
     // Lists current Path Chapters and Steps with completion / lock state
     expect(
-      within(listbox).getByRole("option", { name: /^Chapter 1: Learn the attacks/i }),
+      within(listbox).getByRole("option", { name: /^Learn the attacks/i }),
     ).toBeInTheDocument();
     expect(
       within(listbox).getByRole("option", { name: /Apprentice labs: SQL injection.*Done/i }),
@@ -123,9 +127,7 @@ describe("Quick Switcher (⌘K / Ctrl+K) and keyboard shortcut guards", () => {
     const viaButton = await screen.findByRole("dialog", { name: /quick switcher/i });
     const viaButtonInput = within(viaButton).getByRole("combobox", { name: /jump to/i });
     await user.type(viaButtonInput, "Ownership");
-    await user.click(
-      within(viaButton).getByRole("option", { name: /^Chapter 1: Ownership & Borrowing/i }),
-    );
+    await user.click(within(viaButton).getByRole("option", { name: /^Ownership & Borrowing/i }));
 
     await waitFor(() => {
       expect(router.state.location.pathname).toBe("/paths/path-rust/plan");
@@ -373,5 +375,41 @@ describe("Quick Switcher (⌘K / Ctrl+K) and keyboard shortcut guards", () => {
       expect(router.state.location.search).toEqual({ intakeId: "draft-qs-ready" });
       expect(screen.queryByRole("dialog", { name: /quick switcher/i })).not.toBeInTheDocument();
     });
+  });
+
+  it("displays openBranchCount and distinguishes Current vs Unlocked sibling frontiers in Quick Switcher", async () => {
+    installFakeProgressServer([branchingProgressFixture]);
+
+    await renderAppRoutes({
+      initialEntries: [`/paths/${branchingProgressFixture.path.id}`],
+      user: learner,
+    });
+
+    await screen.findByRole("heading", { name: "Frontend XSS Defense" });
+    fireEvent.keyDown(window, { key: "k", metaKey: true });
+
+    const dialog = await screen.findByRole("dialog", { name: /quick switcher/i });
+    const listbox = within(dialog).getByRole("listbox");
+
+    expect(
+      within(listbox).getByRole("option", {
+        name: /AppSec Architecture.*Current Path · 2 open Branches.*3\/8/i,
+      }),
+    ).toBeInTheDocument();
+    expect(
+      within(listbox).getByRole("option", { name: /^Frontend XSS Defense.*1\/2/i }),
+    ).toBeInTheDocument();
+    expect(
+      within(listbox).getByRole("option", { name: /^Backend API Hardening.*0\/2/i }),
+    ).toBeInTheDocument();
+    expect(
+      within(listbox).getByRole("option", { name: /Enforce Content Security Policy.*Current/i }),
+    ).toBeInTheDocument();
+    expect(
+      within(listbox).getByRole("option", { name: /Parameterize SQL queries.*Unlocked/i }),
+    ).toBeInTheDocument();
+    expect(
+      within(listbox).getByRole("option", { name: /Perform full-stack threat review.*Locked/i }),
+    ).toBeInTheDocument();
   });
 });

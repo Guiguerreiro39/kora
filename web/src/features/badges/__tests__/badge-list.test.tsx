@@ -29,8 +29,8 @@ describe("badge list", () => {
     expect(screen.getByRole("heading", { level: 2, name: "Locked 3" })).toBeInTheDocument();
     const rows = rowsOf(screen.getByRole("list"));
     const expected = [
-      ["Learn the attacks", "Unlocks when you complete all 5 Steps in Chapter 1.", "2/5"],
-      ["Prove it", "Unlocks when you complete all 2 Steps in Chapter 2.", "0/2"],
+      ["Learn the attacks", "Unlocks when you complete all 5 Steps in Learn the attacks.", "2/5"],
+      ["Prove it", "Unlocks when you complete all 2 Steps in Prove it.", "0/2"],
       ["Path Complete", "Unlocks when you complete every Step in this Path.", "2/7"],
     ] as const;
     expect(rows).toHaveLength(expected.length);

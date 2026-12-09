@@ -109,11 +109,13 @@ export function QuickSwitcher({ open, onOpenChange, draftPaths = [] }: QuickSwit
     const list: QuickSwitcherItem[] = [];
 
     for (const item of activePaths) {
+      const branchMeta =
+        item.openBranchCount >= 2 ? ` · ${item.openBranchCount} open Branches` : "";
       list.push({
         id: `path:${item.id}`,
         group: "Paths",
         label: item.title,
-        meta: item.id === routePathId ? "Current Path" : "Active Path",
+        meta: `${item.id === routePathId ? "Current Path" : "Active Path"}${branchMeta}`,
         badge: `${item.done}/${item.total}`,
         monoBadge: true,
         keywords: `path ${item.description}`,
@@ -150,11 +152,11 @@ export function QuickSwitcher({ open, onOpenChange, draftPaths = [] }: QuickSwit
         list.push({
           id: `chapter:${chapter.id}`,
           group: "Chapters & Steps",
-          label: `Chapter ${chapter.number}: ${chapter.title}`,
+          label: chapter.title,
           meta: currentPath.path.title,
           badge: `${chapter.done}/${chapter.total}`,
           monoBadge: true,
-          keywords: `chapter plan outline ${chapter.description}`,
+          keywords: `chapter ${chapter.number} plan outline ${chapter.description}`,
           onSelect: () => {
             close();
             void navigate({
@@ -180,7 +182,7 @@ export function QuickSwitcher({ open, onOpenChange, draftPaths = [] }: QuickSwit
             id: `step:${step.id}`,
             group: "Chapters & Steps",
             label: `${String(step.number).padStart(2, "0")} ${step.title}`,
-            meta: `Chapter ${chapter.number}: ${chapter.title}`,
+            meta: chapter.title,
             badge: statusLabel,
             keywords: `step ${statusLabel} ${chapter.title}`,
             onSelect: () => {

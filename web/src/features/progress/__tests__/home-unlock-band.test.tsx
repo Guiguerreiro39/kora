@@ -50,7 +50,7 @@ describe("Badge-unlock band on Path Today view", () => {
       await screen.findByRole("heading", { level: 2, name: "Badge earned: Learn the attacks" }),
     ).toBeInTheDocument();
     expect(
-      screen.getByText("All 5 Steps of Chapter 1 are done. Chapter 2 is next."),
+      screen.getByText("All 5 Steps of Learn the attacks are done. Prove it is next."),
     ).toBeInTheDocument();
     expect(screen.getByRole("heading", { level: 1, name: "Prove it" })).toBeVisible();
     const band = screen.getByRole("region", { name: "Badges earned" });
@@ -67,7 +67,7 @@ describe("Badge-unlock band on Path Today view", () => {
     await waitFor(() =>
       expect(bandTitles()).toEqual(["Badge earned: Prove it", "Badge earned: Path Complete"]),
     );
-    expect(screen.getByText("All 2 Steps of Chapter 2 are done.")).toBeInTheDocument();
+    expect(screen.getByText("All 2 Steps of Prove it are done.")).toBeInTheDocument();
     expect(screen.getByText("Every Step in this Path is done.")).toBeInTheDocument();
     expect(screen.getByRole("heading", { level: 1, name: "Path complete" })).toBeVisible();
     expect(screen.getAllByRole("link", { name: "See Badges" })).toHaveLength(1);

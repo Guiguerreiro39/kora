@@ -1,9 +1,11 @@
-import { useNavigate } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import * as React from "react";
 import type { CompletionFailure } from "@/features/progress/model/session-feedback";
 import { useStepQuiz } from "@/features/progress/model/step-quiz";
 import { CompletionError } from "@/features/progress/ui/completion-error";
 import { QuizErrorNotice, StepQuizSheet } from "@/features/progress/ui/step-quiz-sheet";
+import type { ChapterLockState } from "@/shared/api/generated/models/chapterLockState";
+import type { StepChapterTransition } from "@/shared/api/generated/models/stepChapterTransition";
 import type { StepNavigationLink } from "@/shared/api/generated/models/stepNavigationLink";
 import type { StepView } from "@/shared/api/generated/models/stepView";
 import { DEFAULT_TIME_ZONE, formatDoneDate } from "@/shared/lib/format";
@@ -22,7 +24,11 @@ import { Button } from "@/shared/ui/button";
 export interface StepQuizSectionProps {
   pathId: string;
   step: StepView;
+  chapterTitle?: string;
+  chapterLockState?: ChapterLockState;
+  missingPrerequisiteTitles?: readonly string[];
   nextStep?: StepNavigationLink | null;
+  chapterTransition?: StepChapterTransition | null;
   timeZone?: string;
   isSavingCompletion?: boolean;
   completionFailure?: CompletionFailure | null;
@@ -31,6 +37,44 @@ export interface StepQuizSectionProps {
   onRetryCompletion?: () => void;
   onBeforeNavigate?: () => void;
   quizState?: ReturnType<typeof useStepQuiz>;
+}
+
+function describeChapterTransitionAction(
+  transition: StepChapterTransition | null | undefined,
+): { summary: string; label: string; target: "plan" | "recap" } | null {
+  if (!transition) {
+    return null;
+  }
+  const names = transition.chapters.map((ch) => ch.title).join(" & ");
+  if (transition.kind === "fork") {
+    return {
+      summary: `Newly unlocked Branches: ${names}.`,
+      label: "Choose next Branch",
+      target: "plan",
+    };
+  }
+  if (transition.kind === "waiting_on_prerequisites") {
+    const targetNames = (transition.targetChapters ?? []).map((ch) => ch.title).join(" & ");
+    return {
+      summary: targetNames
+        ? `Complete ${names} to unlock ${targetNames}.`
+        : `Complete ${names} next.`,
+      label: "Choose next Branch",
+      target: "plan",
+    };
+  }
+  if (transition.kind === "other_branches_open") {
+    return {
+      summary: `Other Branches open: ${names}.`,
+      label: "Choose next Branch",
+      target: "plan",
+    };
+  }
+  return {
+    summary: "Every Chapter and Step in this Path is complete.",
+    label: "View Path recap",
+    target: "recap",
+  };
 }
 
 export function StepQuizSection(props: StepQuizSectionProps) {
@@ -52,7 +96,11 @@ interface StepQuizSectionBodyProps extends StepQuizSectionProps {
 function StepQuizSectionBody({
   pathId,
   step,
+  chapterTitle,
+  chapterLockState = "unlocked",
+  missingPrerequisiteTitles = [],
   nextStep = null,
+  chapterTransition = null,
   timeZone = DEFAULT_TIME_ZONE,
   isSavingCompletion = false,
   completionFailure = null,
@@ -99,6 +147,9 @@ function StepQuizSectionBody({
         ? "Quiz skipped"
         : "Step marked complete";
 
+  const transitionAction =
+    isCompleted && !nextStep ? describeChapterTransitionAction(chapterTransition) : null;
+
   return (
     <section aria-labelledby={headingId} className="border-rule mt-8 border-t pt-5">
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
@@ -114,9 +165,9 @@ function StepQuizSectionBody({
 
       {isLocked ? (
         <p className="text-graphite mt-2 text-sm text-pretty">
-          {isManualMode
-            ? "Complete earlier Steps in sequence to unlock completion for this Step."
-            : "Complete earlier Steps in sequence to unlock this Step’s Quiz and completion."}
+          {chapterLockState === "locked" && missingPrerequisiteTitles.length > 0
+            ? `Complete ${missingPrerequisiteTitles.join(" & ")} to unlock ${chapterTitle ?? "this Chapter"}.`
+            : "Complete earlier Steps in this Chapter to unlock."}
         </p>
       ) : isCompleted ? (
         <div className="mt-3 space-y-3">
@@ -151,8 +202,34 @@ function StepQuizSectionBody({
                 : "Marked complete. You can undo this completion without affecting later Steps, or take an optional Practice Quiz."}
           </p>
 
+          {transitionAction ? (
+            <div className="border-rule bg-accent-wash flex flex-wrap items-center justify-between gap-3 rounded-md border px-3.5 py-2.5">
+              <p className="text-ink min-w-0 flex-1 text-sm text-pretty">
+                {transitionAction.summary}
+              </p>
+              <Button asChild className="max-md:w-full shrink-0" variant="go">
+                <Link
+                  onClick={() => {
+                    onBeforeNavigate?.();
+                  }}
+                  params={{ pathId }}
+                  to={
+                    transitionAction.target === "recap" ? "/paths/$pathId" : "/paths/$pathId/plan"
+                  }
+                >
+                  {transitionAction.label}
+                </Link>
+              </Button>
+            </div>
+          ) : null}
+
           <div className="flex flex-wrap items-center gap-3 pt-1">
-            <Button className="max-md:w-full" onClick={state.open} type="button" variant="go">
+            <Button
+              className="max-md:w-full"
+              onClick={state.open}
+              type="button"
+              variant={transitionAction ? "line" : "go"}
+            >
               {quizTriggerLabel}
             </Button>
             {!isStickyQuiz && onUntick ? (
@@ -265,9 +342,12 @@ function StepQuizSectionBody({
 
       {!isLocked ? (
         <StepQuizSheet
+          chapterTransition={chapterTransition}
           isPractice={isPractice}
           nextStep={nextStep}
+          onBeforeNavigate={onBeforeNavigate}
           onContinueToNextStep={handleContinueToNextStep}
+          pathId={pathId}
           state={state}
           step={step}
         />

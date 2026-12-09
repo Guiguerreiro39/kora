@@ -48,8 +48,7 @@ export function derivePathBadges(
     },
   ];
 
-  for (const [index, chapter] of path.chapters.entries()) {
-    const chapterNumber = index + 1;
+  for (const chapter of path.chapters) {
     const chapterCompletions = collectCompletions(chapter.steps, completedMap);
     const done = chapterCompletions.length;
     const total = chapter.steps.length;
@@ -60,10 +59,10 @@ export function derivePathBadges(
     badges.push({
       id: `chapter-${chapter.id}`,
       name: chapter.title,
-      description: `Complete all ${stepCountPhrase(total)} in Chapter ${chapterNumber}.`,
+      description: `Complete all ${stepCountPhrase(total)} in ${chapter.title}.`,
       glyph: "numeral",
       rule: { kind: "chapterComplete", chapterId: chapter.id },
-      ruleLabel: `Unlocks when you complete all ${stepCountPhrase(total)} in Chapter ${chapterNumber}.`,
+      ruleLabel: `Unlocks when you complete all ${stepCountPhrase(total)} in ${chapter.title}.`,
       earnedAt: earnedAt?.toISOString() ?? null,
       progress: { done, total },
     });

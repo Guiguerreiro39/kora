@@ -1,3 +1,6 @@
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { eq } from "drizzle-orm";
 import { boolean, pgTable, text } from "drizzle-orm/pg-core";
 import { describe, expect, it } from "vitest";
@@ -8,7 +11,7 @@ import { createDb, isPgliteDb } from "@/infra/db/client";
 import { normalizeDbError } from "@/infra/db/errors";
 import { timestamps, uuidPk } from "@/infra/db/helpers";
 import { migrateDatabase } from "@/infra/db/migrate";
-import { chapter, completion, path as pathTable, resource, step, user } from "@/infra/db/schema";
+import { chapter, chapterPrerequisite, completion, path as pathTable, resource, step, user } from "@/infra/db/schema";
 
 describe("database kernel", () => {
   it("runs PostgreSQL migrations on :memory: PGlite, probes via ping, and enforces cascades", async () => {
@@ -24,7 +27,7 @@ describe("database kernel", () => {
        FROM information_schema.tables
        WHERE (table_schema = 'public' AND table_name IN (
          'user', 'session', 'account', 'verification',
-         'path', 'chapter', 'step', 'resource', 'completion',
+         'path', 'chapter', 'chapter_prerequisite', 'step', 'resource', 'completion',
          'intake', 'intake_message', 'ai_usage_event',
          'step_note', 'step_quiz', 'step_tutor_message', 'quiz_attempt'
        ))
@@ -36,6 +39,7 @@ describe("database kernel", () => {
       { table_schema: "public", table_name: "account" },
       { table_schema: "public", table_name: "ai_usage_event" },
       { table_schema: "public", table_name: "chapter" },
+      { table_schema: "public", table_name: "chapter_prerequisite" },
       { table_schema: "public", table_name: "completion" },
       { table_schema: "public", table_name: "intake" },
       { table_schema: "public", table_name: "intake_message" },
@@ -81,6 +85,11 @@ describe("database kernel", () => {
       "description",
       "summary_markdown",
       "summary_generated_at",
+    ]);
+
+    expect((await getColumns("chapter_prerequisite")).map(row => row.column_name)).toEqual([
+      "chapter_id",
+      "prerequisite_chapter_id",
     ]);
 
     expect((await getColumns("step")).map(row => row.column_name)).toEqual([
@@ -276,5 +285,81 @@ describe("database kernel", () => {
 
     const generic = new Error("connection lost");
     expect(normalizeDbError(generic)).toBe(generic);
+  });
+
+  it("backfills linear prerequisites in migration 0003 and enforces no-self-loop and cascade constraints", async () => {
+    const sourceMigrations = path.resolve(process.cwd(), "src/infra/db/migrations");
+    const preUpgradeDir = mkdtempSync(path.join(os.tmpdir(), "kora-pre-0003-"));
+    const env = parseEnv({ NODE_ENV: "test", DATABASE_URL: ":memory:" });
+    const { db, client, close } = createDb(env);
+
+    try {
+      cpSync(sourceMigrations, preUpgradeDir, { recursive: true });
+      const journalPath = path.join(preUpgradeDir, "meta/_journal.json");
+      const journal = JSON.parse(readFileSync(journalPath, "utf8")) as {
+        entries: Array<{ idx: number; tag: string }>;
+      };
+      for (const entry of journal.entries.filter(item => item.idx >= 3)) {
+        rmSync(path.join(preUpgradeDir, `${entry.tag}.sql`), { force: true });
+      }
+      journal.entries = journal.entries.filter(item => item.idx < 3);
+      writeFileSync(journalPath, JSON.stringify(journal, null, 2));
+
+      await migrateDatabase(db, preUpgradeDir);
+
+      const learnerId = "learner-backfill";
+      const pathAId = "path-linear-multi";
+      const pathBId = "path-single";
+      await client.query(
+        `INSERT INTO "user" ("id", "name", "email") VALUES ($1, $2, $3)`,
+        [learnerId, "Backfill Learner", "backfill@example.com"],
+      );
+      await client.query(
+        `INSERT INTO "path" ("id", "learner_id", "title", "description", "status")
+         VALUES ($1, $2, 'Path A', '', 'active'), ($3, $2, 'Path B', '', 'active')`,
+        [pathAId, learnerId, pathBId],
+      );
+      await client.query(
+        `INSERT INTO "chapter" ("id", "path_id", "order_index", "title", "description")
+         VALUES
+           ('ch-3', $1, 2, 'Third', ''),
+           ('ch-1', $1, 0, 'First', ''),
+           ('ch-2', $1, 1, 'Second', ''),
+           ('ch-solo', $2, 0, 'Solo', '')`,
+        [pathAId, pathBId],
+      );
+
+      await migrateDatabase(db);
+
+      const edges = await db.select().from(chapterPrerequisite);
+      expect(
+        edges.sort((a, b) => a.chapterId.localeCompare(b.chapterId)),
+      ).toEqual([
+        { chapterId: "ch-2", prerequisiteChapterId: "ch-1" },
+        { chapterId: "ch-3", prerequisiteChapterId: "ch-2" },
+      ]);
+
+      // Self-loop CHECK constraint
+      let selfLoopErr: unknown;
+      try {
+        await db.insert(chapterPrerequisite).values({
+          chapterId: "ch-1",
+          prerequisiteChapterId: "ch-1",
+        });
+      }
+      catch (err) {
+        selfLoopErr = err;
+      }
+      expect(normalizeDbError(selfLoopErr)).toBeInstanceOf(ValidationError);
+
+      // Cascade deletion on prerequisite Chapter removes dependent edge
+      await db.delete(chapter).where(eq(chapter.id, "ch-2"));
+      const remaining = await db.select().from(chapterPrerequisite);
+      expect(remaining).toEqual([]);
+    }
+    finally {
+      rmSync(preUpgradeDir, { recursive: true, force: true });
+      await close();
+    }
   });
 });

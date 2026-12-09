@@ -4,6 +4,7 @@
  * Kora
  * OpenAPI spec version: 1.0.0
  */
+import type { StructurePreference } from './structurePreference.ts';
 
 /**
  * @nullable
@@ -63,5 +64,6 @@ export type IntakeBrief = {
      * @items.maxLength 100
      */
   preferredFormats?: string[];
+  structurePreference?: StructurePreference | null;
   readyToGenerate?: boolean;
 } | null;

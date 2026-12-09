@@ -1,6 +1,6 @@
 import { z } from "@hono/zod-openapi";
 
-import { AI_OPERATIONS, DraftPathSchema, IntakeBriefSchema } from "@/core/ports/ai.port";
+import { AI_OPERATIONS, DraftPathSchema, IntakeBriefSchema, StructurePreferenceSchema } from "@/core/ports/ai.port";
 
 export const IntakeStatusSchema = z.enum(["in_progress", "completed", "discarded"]).openapi("IntakeStatus");
 export const IntakeGenerationStatusSchema = z.enum(["idle", "generating", "failed"]).openapi("IntakeGenerationStatus");
@@ -73,6 +73,7 @@ export const PostIntakeMessageBodySchema = z.object({
 
 export const GenerateDraftPathBodySchema = z.object({
   instruction: z.string().trim().max(1000).optional(),
+  structurePreference: StructurePreferenceSchema.optional(),
 }).openapi("GenerateDraftPathBody");
 
 export const UrlVerificationSummarySchema = z.object({

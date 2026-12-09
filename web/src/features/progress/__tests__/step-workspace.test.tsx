@@ -6,6 +6,7 @@ import { ResourceLine } from "@/features/progress/ui/resource-line";
 import { StepResourcesSection } from "@/features/progress/ui/step-resources-section";
 import { installFakeProgressServer } from "@/test/fake-progress-server";
 import {
+  branchingProgressFixture,
   lastChapterOneStepFixture,
   progressFixture,
   rustPathFixture,
@@ -38,9 +39,8 @@ describe("Step workspace", () => {
     expect(
       await screen.findByRole("heading", { level: 1, name: "Apprentice labs: SSRF" }),
     ).toBeInTheDocument();
-    expect(screen.getByText("Chapter 1, Step 3")).toBeInTheDocument();
+    expect(screen.getByText("Learn the attacks · Step 3 of 5")).toBeInTheDocument();
     expect(screen.queryByText(/Chapter 1 of 2/i)).not.toBeInTheDocument();
-    expect(screen.queryByText(/Step 3 of 5/i)).not.toBeInTheDocument();
     expect(screen.getByText("50 XP")).toBeInTheDocument();
     expect(
       screen.getByText(/server-side request forgery coerces backends into calling internal/i),
@@ -97,9 +97,8 @@ describe("Step workspace", () => {
       name: /Back to Path: Application Security/i,
     });
     expect(backLink).toHaveAttribute("href", `/paths/${PATH_ID}/plan`);
-    expect(breadcrumb).toHaveTextContent("Chapter 1, Step 3");
-    expect(breadcrumb).not.toHaveTextContent(/of 2/i);
-    expect(breadcrumb).not.toHaveTextContent(/of 5/i);
+    expect(breadcrumb).toHaveTextContent("Learn the attacks · Step 3 of 5");
+    expect(breadcrumb).not.toHaveTextContent(/Chapter 1 of 2/i);
     expect(screen.getByText("50 XP")).toBeInTheDocument();
     expect(
       screen.getByRole("link", { name: /Previous Step: Apprentice labs: Authentication/i }),
@@ -391,7 +390,9 @@ describe("Step workspace", () => {
     expect(
       await screen.findByRole("heading", { level: 1, name: "Apprentice labs: XXE injection" }),
     ).toBeInTheDocument();
-    expect(screen.getByText(/Locked until you complete earlier Steps/i)).toBeInTheDocument();
+    expect(
+      screen.getByText(/Complete earlier Steps in this Chapter to unlock\.\s+You can read/i),
+    ).toBeInTheDocument();
     // Study Brief & Resources stay visible!
     expect(screen.getByText(/XML DTD external entities/i)).toBeInTheDocument();
     expect(
@@ -1263,5 +1264,77 @@ describe("Step workspace", () => {
     expect(screen.getByRole("button", { name: "Generate Study Guide" })).toBeDisabled();
     expect(screen.getByRole("textbox", { name: "Ask Tutor" })).toBeDisabled();
     expect(screen.queryByRole("button", { name: "Explain the core mental model" })).toBeNull();
+  });
+
+  it("shows prerequisite lock banners and Choose next Branch / View Path recap hand-offs on fork, waiting-merge, and final Steps", async () => {
+    const server = installFakeProgressServer([branchingProgressFixture, rustPathFixture]);
+    const queryClient = createTestQueryClient();
+
+    // 1. Prerequisite-locked Capstone shows missing Prerequisite Chapter names in breadcrumb header & Quiz section
+    await renderAppRoutes({
+      initialEntries: [`/paths/${branchingProgressFixture.path.id}/steps/step-capstone-audit`],
+      user: learner,
+      queryClient,
+    });
+
+    const capstoneBreadcrumb = await screen.findByRole("navigation", { name: "Breadcrumb" });
+    expect(capstoneBreadcrumb).toHaveTextContent("Security Review Capstone · Step 1 of 2");
+    expect(
+      screen.getByText(
+        /Complete Frontend XSS Defense & Backend API Hardening to unlock Security Review Capstone\. You can read/i,
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "Complete Frontend XSS Defense & Backend API Hardening to unlock Security Review Capstone.",
+      ),
+    ).toBeInTheDocument();
+
+    // 2. Fork Step shows newly unlocked Branches + Choose next Branch link
+    await renderAppRoutes({
+      initialEntries: [`/paths/${branchingProgressFixture.path.id}/steps/step-cookie-flags`],
+      user: learner,
+      queryClient: createTestQueryClient(),
+    });
+    expect(
+      await screen.findByText(
+        "Newly unlocked Branches: Frontend XSS Defense & Backend API Hardening.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Choose next Branch" })).toHaveAttribute(
+      "href",
+      `/paths/${branchingProgressFixture.path.id}/plan`,
+    );
+
+    // 3. Completing a parallel Branch that is waiting on its sibling at a merge shows missing Prerequisite cue
+    const waitingView = await renderAppRoutes({
+      initialEntries: [`/paths/${branchingProgressFixture.path.id}/steps/step-csp-policy`],
+      user: learner,
+      queryClient: createTestQueryClient(),
+    });
+    await waitingView.user.click(await screen.findByRole("button", { name: "Mark complete" }));
+    await waitFor(() => expect(server.calls.length).toBeGreaterThanOrEqual(1));
+    expect(
+      await screen.findByText("Complete Backend API Hardening to unlock Security Review Capstone."),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Choose next Branch" })).toHaveAttribute(
+      "href",
+      `/paths/${branchingProgressFixture.path.id}/plan`,
+    );
+
+    // 4. Completing the final remaining Step of a Path shows View Path recap
+    const finalView = await renderAppRoutes({
+      initialEntries: [`/paths/${rustPathFixture.path.id}/steps/rust-echo-server`],
+      user: learner,
+      queryClient: createTestQueryClient(),
+    });
+    await finalView.user.click(await screen.findByRole("button", { name: "Mark complete" }));
+    expect(
+      await screen.findByText("Every Chapter and Step in this Path is complete."),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "View Path recap" })).toHaveAttribute(
+      "href",
+      `/paths/${rustPathFixture.path.id}`,
+    );
   });
 });

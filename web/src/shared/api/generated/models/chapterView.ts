@@ -4,6 +4,7 @@
  * Kora
  * OpenAPI spec version: 1.0.0
  */
+import type { ChapterLockState } from './chapterLockState.ts';
 import type { StepView } from './stepView.ts';
 
 export interface ChapterView {
@@ -16,6 +17,8 @@ export interface ChapterView {
   done: number;
   total: number;
   isCurrent: boolean;
+  lockState: ChapterLockState;
+  prerequisiteChapterIds: string[];
   /** @nullable */
   summaryGeneratedAt: string | null;
   steps: StepView[];
