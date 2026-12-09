@@ -87,7 +87,7 @@ describe("intakes and AI Quotas API", () => {
     }
   });
 
-  it("creates an Intake, streams adaptive clarifying replies via SSE, and enqueues async Draft Path generation on turn 4 without blocking SSE", async () => {
+  it("never auto-generates on turn 4/5+, streams live brief updates with dynamic readyToGenerate flips, and enqueues async Draft Path generation only on explicit chat confirmation", async () => {
     let releaseDraft!: () => void;
     const draftGate = new Promise<void>((resolve) => {
       releaseDraft = resolve;
@@ -100,7 +100,10 @@ describe("intakes and AI Quotas API", () => {
       },
     };
 
-    const t = await createTestApp(undefined, { ai: gatedAi });
+    const t = await createTestApp(
+      { AI_QUOTA_INTAKE_CHAT_LIMIT: 20 },
+      { ai: gatedAi },
+    );
     try {
       const alice = await t.seedUser({ email: "alice-intake@example.com" });
 
@@ -135,15 +138,7 @@ describe("intakes and AI Quotas API", () => {
       expect((openerDone?.data as { message: { role: string; content: string } }).message.role).toBe("assistant");
       expect((openerDone?.data as { message: { content: string } }).message.content).toContain("PostgreSQL internals");
 
-      const turns = [
-        "I use Postgres daily at work, mainly writing SQL queries.",
-        "I want to diagnose slow queries and understand MVCC and vacuum.",
-        "About 4 hours a week with deep practical detail.",
-        "Official docs and hands-on experiments.",
-      ];
-
-      let lastEvents: ParsedSseEvent[] = [];
-      for (const content of turns) {
+      const sendTurn = async (content: string) => {
         const msgRes = await t.app.request(`/api/v1/intakes/${created.id}/messages`, {
           method: "POST",
           headers: {
@@ -155,18 +150,68 @@ describe("intakes and AI Quotas API", () => {
 
         expect(msgRes.status).toBe(200);
         expect(msgRes.headers.get("content-type")).toContain("text/event-stream");
-        const rawBody = await msgRes.text();
-        lastEvents = parseSseBody(rawBody);
+        const events = parseSseBody(await msgRes.text());
+        expect(events.filter(e => e.event === "chunk").length).toBeGreaterThan(1);
+        expect(events.some(e => e.event === "done")).toBe(true);
+        return events;
+      };
 
-        const chunkEvents = lastEvents.filter(e => e.event === "chunk");
-        expect(chunkEvents.length).toBeGreaterThan(1);
-        expect(lastEvents.some(e => e.event === "done")).toBe(true);
-      }
+      // Turn 1: baseline -> brief updated, readyToGenerate stays false
+      const t1Events = await sendTurn("I use Postgres daily at work, mainly writing SQL queries.");
+      expect(t1Events.some(e => e.event === "brief")).toBe(true);
+      const t1Done = t1Events.find(e => e.event === "done")?.data as {
+        intake: { generationStatus: string; brief: { currentBaseline: string | null; readyToGenerate: boolean } };
+      };
+      expect(t1Done.intake.brief.currentBaseline).toContain("Postgres daily");
+      expect(t1Done.intake.brief.readyToGenerate).toBe(false);
+      expect(t1Done.intake.generationStatus).toBe("idle");
 
-      // On the 4th clarifying answer, SSE closes promptly BEFORE draftGate resolves,
-      // emitting done with generationStatus: "generating"
-      expect(lastEvents.some(e => e.event === "draft")).toBe(false);
-      const doneEvent = lastEvents.find(e => e.event === "done");
+      // Turn 2: goal + inScope -> readyToGenerate converges to true
+      const t2Events = await sendTurn("I want to diagnose slow queries and understand MVCC and vacuum.");
+      expect(t2Events.some(e => e.event === "brief")).toBe(true);
+      const t2Done = t2Events.find(e => e.event === "done")?.data as {
+        intake: { generationStatus: string; brief: { readyToGenerate: boolean; inScope: string[] } };
+      };
+      expect(t2Done.intake.brief.inScope.length).toBeGreaterThan(0);
+      expect(t2Done.intake.brief.readyToGenerate).toBe(true);
+      expect(t2Done.intake.generationStatus).toBe("idle");
+
+      // Turn 3 & Turn 4: pace + preferredFormats -> 4th user turn NEVER silently auto-generates
+      const t3Events = await sendTurn("About 4 hours a week with deep practical detail.");
+      const t3Done = t3Events.find(e => e.event === "done")?.data as {
+        intake: { generationStatus: string; draftPath: unknown };
+      };
+      expect(t3Done.intake.generationStatus).toBe("idle");
+
+      const t4Events = await sendTurn("Official docs and hands-on experiments.");
+      const t4Done = t4Events.find(e => e.event === "done")?.data as {
+        intake: { generationStatus: string; draftPath: unknown; brief: { preferredFormats: string[] } };
+      };
+      expect(t4Done.intake.brief.preferredFormats).toEqual(expect.arrayContaining(["docs", "labs"]));
+      expect(t4Done.intake.generationStatus).toBe("idle");
+      expect(t4Done.intake.draftPath).toBeNull();
+
+      // Turn 5: major scope pivot flips readyToGenerate back to false and still does NOT auto-generate
+      const t5Events = await sendTurn("Actually, switch to Redis caching and eviction policies instead.");
+      expect(t5Events.some(e => e.event === "brief")).toBe(true);
+      const t5Done = t5Events.find(e => e.event === "done")?.data as {
+        intake: { generationStatus: string; brief: { readyToGenerate: boolean } };
+      };
+      expect(t5Done.intake.brief.readyToGenerate).toBe(false);
+      expect(t5Done.intake.generationStatus).toBe("idle");
+
+      // Turn 6: re-confirm new scope -> readyToGenerate becomes true again
+      const t6Events = await sendTurn("I know basic Redis GET/SET and want to cover eviction policies and persistence.");
+      const t6Done = t6Events.find(e => e.event === "done")?.data as {
+        intake: { generationStatus: string; brief: { readyToGenerate: boolean } };
+      };
+      expect(t6Done.intake.brief.readyToGenerate).toBe(true);
+      expect(t6Done.intake.generationStatus).toBe("idle");
+
+      // Turn 7: explicit confirmation triggers async generation via tool callback without blocking SSE
+      const confirmEvents = await sendTurn("Looks good, go ahead.");
+      expect(confirmEvents.some(e => e.event === "draft")).toBe(false);
+      const doneEvent = confirmEvents.find(e => e.event === "done");
       expect(doneEvent).toBeDefined();
       const doneData = doneEvent?.data as {
         message: { role: string };
@@ -183,7 +228,7 @@ describe("intakes and AI Quotas API", () => {
       expect(doneData.intake.generationAttempts).toBe(1);
       expect(typeof doneData.intake.generationStartedAt).toBe("string");
       expect(doneData.intake.draftPath).toBeNull();
-      expect(doneData.intake.messages).toHaveLength(1 + turns.length * 2);
+      expect(doneData.intake.messages).toHaveLength(1 + 7 * 2);
 
       // Release background generation and verify async completion
       releaseDraft();
@@ -191,7 +236,7 @@ describe("intakes and AI Quotas API", () => {
       expect(settled.generationStatus).toBe("idle");
       expect(settled.generationAttempts).toBe(1);
       expect(settled.generationStartedAt).toBeNull();
-      expect(settled.messages).toHaveLength(1 + turns.length * 2);
+      expect(settled.messages).toHaveLength(1 + 7 * 2);
       expect(settled.draftPath).not.toBeNull();
       expect(settled.draftPath.chapters.length).toBeGreaterThanOrEqual(2);
     }
@@ -2356,7 +2401,7 @@ describe("intakes and AI Quotas API", () => {
     }
   });
 
-  it("handles draft_path quota exhaustion on turn 4 and 2-concurrent-generation cap gracefully in POST /messages", async () => {
+  it("recovers gracefully in-stream when chat-triggered generation hits 2-concurrent-generation cap or draft_path quota exhaustion", async () => {
     const gates: Array<() => void> = [];
     const fakeAi = createFakeAiAdapter();
     const controllableAi = {
@@ -2401,33 +2446,43 @@ describe("intakes and AI Quotas API", () => {
         headers: alice.cookieHeaders,
       })).status).toBe(202);
 
-      // Send 4 clarifying turns on a3 -> turn 4 hits concurrency cap gracefully:
-      // assistant message is saved and SSE closes cleanly with error + done (generationStatus: "idle")
-      for (let turn = 1; turn <= 3; turn += 1) {
+      // 4 clarifying turns on a3 never auto-trigger generation
+      for (let turn = 1; turn <= 4; turn += 1) {
         const res = await t.app.request(`/api/v1/intakes/${a3.id}/messages`, {
           method: "POST",
           headers: { ...alice.cookieHeaders, "content-type": "application/json" },
           body: JSON.stringify({ content: `Clarify ${turn}` }),
         });
         expect(res.status).toBe(200);
-        await res.text();
+        const events = parseSseBody(await res.text());
+        expect(events.some(e => e.event === "error")).toBe(false);
+        const done = events.find(e => e.event === "done")?.data as {
+          intake: { generationStatus: string };
+        };
+        expect(done.intake.generationStatus).toBe("idle");
       }
 
-      const turn4Res = await t.app.request(`/api/v1/intakes/${a3.id}/messages`, {
+      // Explicit chat trigger hits 2-concurrent-generation cap gracefully:
+      // no SSE error event, model explains limit in chat, Learner & assistant messages persisted, generationStatus stays idle
+      const capRes = await t.app.request(`/api/v1/intakes/${a3.id}/messages`, {
         method: "POST",
         headers: { ...alice.cookieHeaders, "content-type": "application/json" },
-        body: JSON.stringify({ content: "Clarify 4" }),
+        body: JSON.stringify({ content: "Looks good, go ahead." }),
       });
-      expect(turn4Res.status).toBe(200);
-      const turn4Events = parseSseBody(await turn4Res.text());
-      expect(turn4Events.some(e => e.event === "chunk")).toBe(true);
-      const turn4Err = turn4Events.find(e => e.event === "error")?.data as { code: string };
-      expect(turn4Err.code).toBe("MAX_CONCURRENT_GENERATIONS");
-      const turn4Done = turn4Events.find(e => e.event === "done")?.data as {
+      expect(capRes.status).toBe(200);
+      const capEvents = parseSseBody(await capRes.text());
+      expect(capEvents.some(e => e.event === "error")).toBe(false);
+      expect(capEvents.some(e => e.event === "chunk")).toBe(true);
+      const capText = capEvents
+        .filter(e => e.event === "chunk")
+        .map(e => (e.data as { delta: string }).delta)
+        .join("");
+      expect(capText).toMatch(/already have 2 Draft Paths generating/i);
+      const capDone = capEvents.find(e => e.event === "done")?.data as {
         intake: { generationStatus: string; messages: unknown[] };
       };
-      expect(turn4Done.intake.generationStatus).toBe("idle");
-      expect(turn4Done.intake.messages).toHaveLength(8);
+      expect(capDone.intake.generationStatus).toBe("idle");
+      expect(capDone.intake.messages).toHaveLength(10);
 
       // Release a1 & a2 -> now concurrency cap is clear, but draft_path quota (2/2) is exhausted!
       while (gates.length > 0) {
@@ -2436,21 +2491,25 @@ describe("intakes and AI Quotas API", () => {
       await waitForGeneration(t.app, alice.cookieHeaders, a1.id);
       await waitForGeneration(t.app, alice.cookieHeaders, a2.id);
 
-      // Another turn on a3 (userTurnCount >= 4) hits AI_QUOTA_EXCEEDED gracefully in SSE
-      const turn5Res = await t.app.request(`/api/v1/intakes/${a3.id}/messages`, {
+      // Explicit skip/generate trigger hits AI_QUOTA_EXCEEDED gracefully in-stream
+      const quotaRes = await t.app.request(`/api/v1/intakes/${a3.id}/messages`, {
         method: "POST",
         headers: { ...alice.cookieHeaders, "content-type": "application/json" },
-        body: JSON.stringify({ content: "Clarify 5" }),
+        body: JSON.stringify({ content: "Skip ahead and generate now" }),
       });
-      expect(turn5Res.status).toBe(200);
-      const turn5Events = parseSseBody(await turn5Res.text());
-      const turn5Err = turn5Events.find(e => e.event === "error")?.data as { code: string };
-      expect(turn5Err.code).toBe("AI_QUOTA_EXCEEDED");
-      const turn5Done = turn5Events.find(e => e.event === "done")?.data as {
+      expect(quotaRes.status).toBe(200);
+      const quotaEvents = parseSseBody(await quotaRes.text());
+      expect(quotaEvents.some(e => e.event === "error")).toBe(false);
+      const quotaText = quotaEvents
+        .filter(e => e.event === "chunk")
+        .map(e => (e.data as { delta: string }).delta)
+        .join("");
+      expect(quotaText).toMatch(/quota reached/i);
+      const quotaDone = quotaEvents.find(e => e.event === "done")?.data as {
         intake: { generationStatus: string; messages: unknown[] };
       };
-      expect(turn5Done.intake.generationStatus).toBe("idle");
-      expect(turn5Done.intake.messages).toHaveLength(10);
+      expect(quotaDone.intake.generationStatus).toBe("idle");
+      expect(quotaDone.intake.messages).toHaveLength(12);
     }
     finally {
       while (gates.length > 0) {

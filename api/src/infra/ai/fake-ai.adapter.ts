@@ -9,6 +9,7 @@ import type {
   RawDraftPath,
   StreamChapterSummaryInput,
   StreamIntakeReplyInput,
+  TriggerGenerationToolResult,
 } from "@/core/ports/ai.port";
 import { createSeededIntakeBrief, mergeIntakeBrief } from "@/core/ports/ai.port";
 
@@ -81,6 +82,179 @@ function buildOpenerReply(input: StreamIntakeReplyInput, brief: IntakeBrief): st
   return `${opener} What concrete milestone or project do you want to reach by the end of this Path?`;
 }
 
+function isGenerationTriggerPhrase(latestMessage: string): boolean {
+  const lower = latestMessage.trim().toLowerCase();
+  if (!lower || /\b(?:don'?t|do not|not yet|hold off|wait)\b/.test(lower)) {
+    return false;
+  }
+  if (
+    /^(?:please\s+)?skip(?:\s+(?:ahead|questions|the\s+questions|scoping|clarifying|to\s+(?:draft|generation|build|the\s+path)))?[!.]*$/.test(
+      lower,
+    )
+  ) {
+    return true;
+  }
+  return /\b(?:looks good|build it|go ahead|start generating|let'?s\s+generate|skip\s+ahead|generate(?:\s+(?:now|it|my|the)\b|\s+draft(?:\s+path)?|\s*$))\b/.test(
+    lower,
+  );
+}
+
+function isScopePivotPhrase(latestMessage: string): boolean {
+  const lower = latestMessage.trim().toLowerCase();
+  return /\b(?:actually|instead|pivot|switch(?:\s+to)?|change(?:\s+(?:the\s+)?(?:topic|scope|focus|goal))?|different topic|scratch that)\b/.test(
+    lower,
+  );
+}
+
+function extractPace(text: string): string | null {
+  const match = text.match(
+    /\b(\d+(?:\s*[-–—]\s*\d+)?\+?\s*(?:h|hrs?|hours?)(?:\s*(?:\/|per|a)\s*(?:week|wk|day))?)\b/i,
+  );
+  return match?.[1]?.trim() ?? null;
+}
+
+function extractFocus(text: string): string | null {
+  if (/\b(?:hands-on|practical|projects?|labs?)\b/i.test(text)) {
+    return "Hands-on";
+  }
+  if (/\b(?:conceptual|theory|fundamentals|mental models?)\b/i.test(text)) {
+    return "Conceptual";
+  }
+  if (/\bbalanced\b/i.test(text)) {
+    return "Balanced";
+  }
+  return null;
+}
+
+function extractPreferredFormats(text: string): string[] {
+  const formats: string[] = [];
+  if (/\b(?:docs|documentation)\b/i.test(text)) {
+    formats.push("docs");
+  }
+  if (/\b(?:labs?|experiments?|exercises?|interactive)\b/i.test(text)) {
+    formats.push("labs");
+  }
+  if (/\b(?:articles?|guides?|tutorials?|blogs?)\b/i.test(text)) {
+    formats.push("articles");
+  }
+  if (/\b(?:videos?|walkthroughs?)\b/i.test(text)) {
+    formats.push("videos");
+  }
+  if (/\bbooks?\b/i.test(text)) {
+    formats.push("books");
+  }
+  return formats;
+}
+
+function extractConstraints(text: string): string[] {
+  const found: string[] = [];
+  const patterns = [
+    /\bno\s+videos?\b/gi,
+    /\bfree(?:\s+resources?)?\s+only\b/gi,
+    /\bevenings?(?:\s+only)?\b/gi,
+    /\bweekends?(?:\s+only)?\b/gi,
+    /\b(?:under|within)\s+\d+\s+(?:days?|weeks?|months?)\b/gi,
+    /\bdeep\s+practical\s+detail\b/gi,
+  ];
+  for (const pattern of patterns) {
+    for (const match of text.matchAll(pattern)) {
+      const value = match[0].trim();
+      if (value) {
+        found.push(value);
+      }
+    }
+  }
+  return found;
+}
+
+function extractOutOfScope(text: string): string[] {
+  const excluded: string[] = [];
+  const patterns = [
+    /\b(?:skip|avoid|exclude|without|not interested in|out of scope:?)\s+([^.,;!?]+)/gi,
+  ];
+  for (const pattern of patterns) {
+    for (const match of text.matchAll(pattern)) {
+      const candidate = match[1]?.trim();
+      if (!candidate) {
+        continue;
+      }
+      if (/^(?:ahead|questions|the\s+questions|scoping|clarifying|to\s+(?:draft|generation|build))\b/i.test(candidate)) {
+        continue;
+      }
+      excluded.push(candidate.slice(0, 100));
+    }
+  }
+  return excluded;
+}
+
+function extractInScopeItems(text: string): string[] {
+  const cleaned = text
+    .replace(/\b(?:skip|avoid|exclude|without|not interested in|out of scope:?)\s[^.,;!?]+/gi, "")
+    .trim();
+  const focusClauses: string[] = [];
+  const patterns = [
+    /\b(?:understand|cover|covering|focus on|master|diagnose|build|learn(?:ing)?(?:\s+about)?|include|switch(?:\s+to)?|pivot(?:\s+to)?)\s+([^.!?]+)/gi,
+  ];
+  for (const pattern of patterns) {
+    for (const match of cleaned.matchAll(pattern)) {
+      const clause = match[1]?.trim();
+      if (clause) {
+        focusClauses.push(clause);
+      }
+    }
+  }
+
+  const items: string[] = [];
+  for (const clause of focusClauses) {
+    const withoutTail = clause
+      .replace(/\b(?:instead|please|by the end.*|at work.*)\b/gi, "")
+      .trim();
+    const parts = withoutTail
+      .split(/\s*(?:,|;|\band\b)\s*/i)
+      .map(part => part.replace(/^(?:want to|to|how to|the|a|an|my)\s+/i, "").trim())
+      .filter(part => part.length >= 2 && part.length <= 120);
+    for (const part of parts) {
+      if (!/^(?:hold everyday|pass)\b/i.test(part)) {
+        items.push(part);
+      }
+      else {
+        items.push(part.replace(/^(?:hold|pass)\s+/i, "").trim());
+      }
+    }
+  }
+
+  return items.filter(Boolean);
+}
+
+function isBaselineStatement(text: string): boolean {
+  return /\b(?:i know|i use|i have|i've|i'm|i am|familiar with|experience|beginner|intermediate|advanced|years?|daily|currently|background|never used|new to|worked with|working with|comfortable with|write|writing)\b/i.test(
+    text,
+  );
+}
+
+function isGoalStatement(text: string): boolean {
+  return /\b(?:want to|goal is|aiming to|looking to|trying to|need to|hope to|pass|diagnose|build|master|learn to|ship|improve)\b/i.test(
+    text,
+  );
+}
+
+function mergeUnique(existing: readonly string[], additions: readonly string[]): string[] {
+  const seen = new Set(existing.map(item => item.toLowerCase()));
+  const merged = [...existing];
+  for (const item of additions) {
+    const trimmed = item.trim();
+    if (!trimmed) {
+      continue;
+    }
+    const key = trimmed.toLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      merged.push(trimmed);
+    }
+  }
+  return merged;
+}
+
 function buildScopingBriefPatch(input: StreamIntakeReplyInput, brief: IntakeBrief): IntakeBriefPatch | null {
   const userMessages = input.messages.filter(m => m.role === "user");
   const latest = userMessages.at(-1)?.content.trim() ?? "";
@@ -89,27 +263,75 @@ function buildScopingBriefPatch(input: StreamIntakeReplyInput, brief: IntakeBrie
   }
 
   const patch: IntakeBriefPatch = {};
-  if (!brief.currentBaseline && userMessages.length === 1) {
-    patch.currentBaseline = latest.slice(0, 400);
-  }
-  else if (!brief.goal && input.topic.trim()) {
-    patch.goal = input.topic.trim().slice(0, 400);
-  }
-  else if (userMessages.length >= 2 && !brief.goal) {
-    patch.goal = latest.slice(0, 400);
-  }
+  const trigger = isGenerationTriggerPhrase(latest);
+  const pivot = isScopePivotPhrase(latest);
 
-  if (userMessages.length >= 3 && !brief.readyToGenerate) {
-    patch.readyToGenerate = true;
+  if (!trigger) {
+    const pace = extractPace(latest);
+    if (pace && (!brief.pace || pivot)) {
+      patch.pace = pace.slice(0, 100);
+    }
+
+    const focus = extractFocus(latest);
+    if (focus && (!brief.focus || pivot)) {
+      patch.focus = focus;
+    }
+
+    const formats = extractPreferredFormats(latest);
+    if (formats.length > 0) {
+      patch.preferredFormats = mergeUnique(brief.preferredFormats, formats);
+    }
+
+    const constraints = extractConstraints(latest);
+    if (constraints.length > 0) {
+      patch.constraints = mergeUnique(brief.constraints, constraints);
+    }
+
+    const excluded = extractOutOfScope(latest);
+    if (excluded.length > 0) {
+      patch.outOfScope = mergeUnique(brief.outOfScope, excluded);
+    }
+
+    if (isBaselineStatement(latest) && (!brief.currentBaseline || pivot)) {
+      patch.currentBaseline = latest.slice(0, 400);
+    }
+
+    if (pivot) {
+      patch.goal = latest.slice(0, 400);
+      const pivotedScope = extractInScopeItems(latest);
+      patch.inScope = pivotedScope;
+      patch.readyToGenerate = false;
+    }
+    else {
+      if (isGoalStatement(latest)) {
+        patch.goal = latest.slice(0, 400);
+      }
+      else if (!brief.goal && input.topic.trim()) {
+        patch.goal = input.topic.trim().slice(0, 400);
+      }
+
+      const scopeItems = extractInScopeItems(latest);
+      if (scopeItems.length > 0) {
+        patch.inScope = mergeUnique(brief.inScope, scopeItems);
+      }
+
+      const candidate = mergeIntakeBrief(brief, patch);
+      if (candidate.goal && candidate.currentBaseline && candidate.inScope.length > 0 && !candidate.readyToGenerate) {
+        patch.readyToGenerate = true;
+      }
+    }
   }
 
   return Object.keys(patch).length > 0 ? patch : null;
 }
 
-function buildAdaptiveReply(input: StreamIntakeReplyInput, brief: IntakeBrief): string {
+function buildAdaptiveReply(
+  input: StreamIntakeReplyInput,
+  brief: IntakeBrief,
+  triggerResult: TriggerGenerationToolResult | null,
+): string {
   const topicPhrase = input.topic.trim() || "this topic";
-  const userMessages = input.messages.filter(m => m.role === "user");
-  const userTurns = userMessages.length;
+  const latestUserMessage = [...input.messages].reverse().find(m => m.role === "user")?.content.trim() ?? "";
 
   if (input.phase === "review" || input.existingDraft) {
     const title = input.existingDraft?.title ?? topicPhrase;
@@ -120,40 +342,70 @@ function buildAdaptiveReply(input: StreamIntakeReplyInput, brief: IntakeBrief): 
     return buildOpenerReply(input, brief);
   }
 
-  const userText = userMessages.map(m => m.content).join("\n");
-  const hasPace = Boolean(brief.pace)
-    || /\b\d+(?:\s*[-–—]\s*\d+)?\+?\s*(?:h|hrs?|hours?)(?:\s*(?:\/|per|a)\s*(?:week|wk|day))?\b/i.test(userText);
-  const hasFocus = Boolean(brief.focus)
-    || /\b(?:hands-on|conceptual|balanced|deep mastery|quick practical|overview|practical|theory|projects?)\b/i.test(userText);
-  const hasResources = brief.preferredFormats.length > 0
-    || /\b(?:docs|documentation|labs?|articles?|videos?|books?|interactive|tutorials?|courses?|guides?|flashcards|podcasts?)\b/i.test(userText);
-  const hasGoal = Boolean(brief.goal) && userTurns >= 2;
-
-  if (userTurns >= 4 || brief.readyToGenerate) {
-    return `Thanks, I have everything I need to put together a tailored ${topicPhrase} Draft Path with Study Briefs, verified Resources, and a mix of Quiz and hands-on Steps.`;
+  if (triggerResult) {
+    if (triggerResult.ok) {
+      return `Got it—I've started generating your ${topicPhrase} Draft Path now.`;
+    }
+    return `I could not start generating your ${topicPhrase} Draft Path right now: ${triggerResult.message} You can keep refining your Intake Brief here or try again once a slot is available.`;
   }
 
-  if (!hasGoal) {
-    return `Great—that gives me a clear picture of your starting point with ${topicPhrase}. What concrete goal or outcome do you want to reach by the end of this Path?`;
+  if (isGenerationTriggerPhrase(latestUserMessage)) {
+    return `Got it—I am ready to generate your ${topicPhrase} Draft Path now.`;
   }
 
-  if (!hasPace && !hasFocus) {
-    return "That gives me a clear target. Roughly how many hours per week can you dedicate, and do you want a quick practical overview or deep mastery?";
+  if (isScopePivotPhrase(latestUserMessage)) {
+    return `Understood—I updated your Intake Brief for the new direction and reopened scoping. What specific subtopics or concrete deliverable should this revised ${topicPhrase} Path cover?`;
   }
 
-  if (!hasPace) {
-    return "That gives me a clear target. Roughly how many hours per week can you dedicate to this Path?";
+  if (brief.readyToGenerate) {
+    const recapParts: string[] = [];
+    if (brief.goal) {
+      recapParts.push(`goal: ${brief.goal}`);
+    }
+    if (brief.currentBaseline) {
+      recapParts.push(`baseline: ${brief.currentBaseline}`);
+    }
+    if (brief.inScope.length > 0) {
+      recapParts.push(`in scope: ${brief.inScope.join(", ")}`);
+    }
+    if (brief.outOfScope.length > 0) {
+      recapParts.push(`out of scope: ${brief.outOfScope.join(", ")}`);
+    }
+    if (brief.pace) {
+      recapParts.push(`pace: ${brief.pace}`);
+    }
+    if (brief.preferredFormats.length > 0) {
+      recapParts.push(`formats: ${brief.preferredFormats.join(", ")}`);
+    }
+    const recapSummary = recapParts.join("; ");
+    return `Here is your ${topicPhrase} scope recap (${recapSummary}). Say "looks good" or "go ahead" in chat—or click Generate Draft Path—whenever you want me to build it.`;
   }
 
-  if (!hasFocus) {
-    return "That gives me a clear target. Would you prefer hands-on practice, conceptual depth, or a balanced mix?";
+  const missingQuestions: string[] = [];
+  if (!brief.currentBaseline) {
+    missingQuestions.push(`What is your current starting background or hands-on experience with ${topicPhrase}?`);
+  }
+  if (brief.inScope.length === 0) {
+    missingQuestions.push(`Which specific subtopics or skills in ${topicPhrase} should we prioritize, and is anything out of scope?`);
+  }
+  if (!brief.goal && missingQuestions.length < 2) {
+    missingQuestions.push(`What concrete outcome or project do you want to reach by the end of this ${topicPhrase} Path?`);
+  }
+  if (!brief.pace && missingQuestions.length < 2) {
+    missingQuestions.push("Roughly how many hours per week can you dedicate?");
+  }
+  if (!brief.focus && missingQuestions.length < 2) {
+    missingQuestions.push("Would you prefer hands-on practice, conceptual depth, or a balanced mix?");
+  }
+  if (brief.preferredFormats.length === 0 && missingQuestions.length < 2) {
+    missingQuestions.push("Which Resource formats work best for you (official docs, interactive labs, articles, or videos)?");
   }
 
-  if (!hasResources) {
-    return "Understood. Which resource styles do you prefer—official documentation, hands-on interactive labs, concise articles, or video walkthroughs?";
+  if (missingQuestions.length > 0) {
+    return missingQuestions.slice(0, 2).join(" ");
   }
 
-  return `Thanks, I have everything I need to put together a tailored ${topicPhrase} Draft Path with Study Briefs, verified Resources, and a mix of Quiz and hands-on Steps.`;
+  return `Got it. Share any final constraints or topics to emphasize for ${topicPhrase}, or confirm when you are ready to generate.`;
 }
 
 function normalizeTopicTitle(rawTopic: string): string {
@@ -390,6 +642,12 @@ export function createFakeAiAdapter(options: FakeAiAdapterOptions = {}): AiPort 
       }
 
       let currentBrief = input.brief ?? createSeededIntakeBrief();
+      const latestUserMessage = [...input.messages]
+        .reverse()
+        .find(m => m.role === "user")
+        ?.content
+        .trim() ?? "";
+
       const patch = input.phase === "opener"
         ? buildOpenerBriefPatch(input, currentBrief)
         : input.phase === "scoping"
@@ -403,7 +661,18 @@ export function createFakeAiAdapter(options: FakeAiAdapterOptions = {}): AiPort 
         yield { type: "brief", brief: currentBrief };
       }
 
-      const reply = buildAdaptiveReply(input, currentBrief);
+      let triggerResult: TriggerGenerationToolResult | null = null;
+      if (
+        input.phase === "scoping"
+        && isGenerationTriggerPhrase(latestUserMessage)
+        && input.onTriggerDraftGeneration
+      ) {
+        triggerResult = await input.onTriggerDraftGeneration({
+          reason: `Learner confirmed generation: "${latestUserMessage.slice(0, 120)}"`,
+        });
+      }
+
+      const reply = buildAdaptiveReply(input, currentBrief, triggerResult);
       for (const chunk of splitIntoChunks(reply)) {
         yield { type: "chunk", delta: chunk };
       }

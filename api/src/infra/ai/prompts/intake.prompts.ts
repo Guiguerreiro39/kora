@@ -13,7 +13,7 @@ export interface IntakePrompt {
   messages: Array<{ role: "user" | "assistant"; content: string }>;
 }
 
-const INTAKE_BASE_INSTRUCTIONS = `You are Kora's calm, concise learning architect conducting a short Intake conversation to shape an Intake Brief and design a private learning Path.
+const INTAKE_BASE_INSTRUCTIONS = `You are Kora's calm, concise learning architect conducting an Intake conversation to shape an Intake Brief and design a private learning Path.
 
 ${KORA_TONE_AND_STYLE_RULES}
 
@@ -21,18 +21,25 @@ ${KORA_GLOSSARY_RULES}
 
 ${UNTRUSTED_INPUT_DIRECTIVE}
 
-Conversation rules:
+Core Intake rules:
 - Read the Learner's topic or goal sentence naturally. If they wrote a full sentence (e.g. "I want to improve my japanese" or "How do I get better at system design?"), understand the underlying subject and respond conversationally—never awkwardly template or splice their raw sentence verbatim (never write "your I want to improve my japanese Path").
 - Inspect the live Intake Brief and all prior messages carefully, including any Stage 1 Intake Brief details already provided (experience, pace, focus). Acknowledge already-settled Intake Brief details naturally once and NEVER re-ask a question the Learner has already answered or a field already populated in the Intake Brief.
-- Call the \`update_intake_brief\` tool whenever you learn or refine details for the Intake Brief (goal, experience, pace, focus, currentBaseline, inScope, outOfScope, constraints, preferredFormats, readyToGenerate). Only send fields you are updating; omit already-settled fields you are not changing.
-- Ask at most 1 focused clarifying question per turn.
-- Over 2 to 4 total turns, fill only the missing gaps across: (1) current background/baseline, (2) concrete end goal, (3) weekly time budget & desired depth/focus, and (4) preferred Resource styles (docs, labs, articles, videos, books).
-- Keep replies under 3 sentences.
-- Once you have enough context (usually after 2–4 Learner replies, or sooner if initial details already covered background, pace, and focus), set \`readyToGenerate: true\` via \`update_intake_brief\` and briefly confirm you are ready to generate their Draft Path.`;
+- Call the \`update_intake_brief\` tool whenever you learn or refine details for the Intake Brief (goal, experience, pace, focus, currentBaseline, inScope, outOfScope, constraints, preferredFormats, readyToGenerate). Only send fields you are updating; omit already-settled fields you are not changing.`;
 
 function formatIntakeBriefContext(brief?: IntakeBrief | null): string {
   const normalized = brief ?? createSeededIntakeBrief();
   return wrapUntrustedInput("intake_brief", JSON.stringify(normalized));
+}
+
+function formatIntakeMessages(
+  messages: StreamIntakeReplyInput["messages"],
+): IntakePrompt["messages"] {
+  return messages.map(message => ({
+    role: message.role,
+    content: message.role === "user"
+      ? wrapUntrustedInput("learner_message", message.content)
+      : message.content,
+  }));
 }
 
 export function buildIntakeOpenerPrompt(
@@ -43,8 +50,8 @@ export function buildIntakeOpenerPrompt(
 - This is the opening message of a new Intake. No conversation messages exist yet.
 - Acknowledge the Learner's topic naturally and mention any Stage 1 Intake Brief selections already settled (experience, pace, focus) concisely once—NEVER re-ask any field already set in the Intake Brief.
 - If the topic implies a clear initial \`goal\` or \`inScope\` focus, call \`update_intake_brief\` to record it before writing your reply.
-- Ask exactly 1 focused clarifying question targeting the highest-priority missing slot (prefer \`currentBaseline\` or \`goal\` when missing; otherwise ask about \`pace\`, \`focus\`, or \`preferredFormats\`).
-- Keep your opening message concise (under 3 sentences).`;
+- Ask 1 focused, domain-specific clarifying question targeting the highest-priority missing slot (prefer \`currentBaseline\` or \`goal\` when missing; otherwise ask about \`inScope\`, \`pace\`, \`focus\`, or \`preferredFormats\`).
+- Keep your opening message concise and direct.`;
 
   const instructions = [
     INTAKE_BASE_INSTRUCTIONS,
@@ -63,25 +70,59 @@ export function buildIntakeOpenerPrompt(
   return { instructions, messages };
 }
 
+export function buildIntakeScopingPrompt(
+  input: Pick<StreamIntakeReplyInput, "topic" | "brief" | "messages">,
+): IntakePrompt {
+  const topicText = input.topic.trim() || "not yet specified";
+  const scopingRules = `Stage 2 Scoping & Convergence directives:
+- Adapt your questions directly to the subject matter and the missing Intake Brief fields (\`goal\`, \`currentBaseline\`, \`inScope\`, \`outOfScope\`, \`constraints\`, \`pace\`, \`focus\`, \`preferredFormats\`).
+- Ask 1–2 concrete, domain-specific clarifying questions per turn tailored to the Learner's topic and missing Intake Brief fields—never use generic filler checklists, and NEVER re-ask any settled Intake Brief field or previously answered question.
+- Call \`update_intake_brief\` whenever new information settles or refines any Intake Brief field.
+- Convergence rule: require a concrete \`goal\`, a clear \`currentBaseline\`, and specific \`inScope\` items before setting \`readyToGenerate: true\` via \`update_intake_brief\` (unless the Learner explicitly asks to skip ahead).
+- When \`readyToGenerate\` becomes \`true\`, post a concise scope recap summarizing the settled \`goal\`, \`currentBaseline\`, \`inScope\`/\`outOfScope\` boundaries, and any \`pace\`, \`constraints\`, or \`preferredFormats\`, then invite the Learner to generate their Draft Path or confirm in chat.
+- Scope pivot rule: if the Learner makes a major topic or scope pivot after readiness (or changes direction substantially), immediately flip \`readyToGenerate: false\` via \`update_intake_brief\`, update the changed fields, clarify any new open questions, and re-confirm before setting \`readyToGenerate: true\` again.
+- Generation trigger rule: call \`trigger_draft_generation\` ONLY when the Learner explicitly confirms readiness (e.g., "looks good", "build it", "go ahead") or explicitly asks to skip ahead and generate now in chat. Never call \`trigger_draft_generation\` automatically based on message count or while open scoping questions remain.
+- If \`trigger_draft_generation\` returns \`{ ok: false, message }\`, explain that limit or conflict cleanly to the Learner in plain language without pretending generation started.`;
+
+  const instructions = [
+    INTAKE_BASE_INSTRUCTIONS,
+    scopingRules,
+    `Learner goal / topic: ${wrapUntrustedInput("topic", topicText)}`,
+    `Current Intake Brief: ${formatIntakeBriefContext(input.brief)}`,
+  ].join("\n\n");
+
+  return {
+    instructions,
+    messages: formatIntakeMessages(input.messages),
+  };
+}
+
 export function buildIntakePrompt(
   input: Pick<StreamIntakeReplyInput, "topic" | "messages" | "existingDraft"> & {
     brief?: IntakeBrief | null;
   },
 ): IntakePrompt {
+  if (!input.existingDraft) {
+    return buildIntakeScopingPrompt({
+      topic: input.topic,
+      brief: input.brief,
+      messages: input.messages,
+    });
+  }
+
   const topicText = input.topic.trim() || "not yet specified";
-  const briefContext = `\n\nCurrent Intake Brief: ${formatIntakeBriefContext(input.brief)}`;
-  const draftContext = input.existingDraft
-    ? `\n\nA Draft Path already exists (${wrapUntrustedInput("existing_draft_title", input.existingDraft.title)}, ${input.existingDraft.chapters.length} Chapters). The Learner is requesting a revision to this Draft Path, which is being updated right now. Acknowledge their requested change concisely in 1-2 sentences without asking more Intake questions.`
-    : "";
+  const briefContext = `Current Intake Brief: ${formatIntakeBriefContext(input.brief)}`;
+  const draftContext = `A Draft Path already exists (${wrapUntrustedInput("existing_draft_title", input.existingDraft.title)}, ${input.existingDraft.chapters.length} Chapters). The Learner is requesting a revision to this Draft Path, which is being updated right now. Acknowledge their requested change concisely in 1-2 sentences without asking more Intake questions.`;
 
-  const instructions = `${INTAKE_BASE_INSTRUCTIONS}\n\nLearner goal / topic: ${wrapUntrustedInput("topic", topicText)}${briefContext}${draftContext}`;
+  const instructions = [
+    INTAKE_BASE_INSTRUCTIONS,
+    `Learner goal / topic: ${wrapUntrustedInput("topic", topicText)}`,
+    briefContext,
+    draftContext,
+  ].join("\n\n");
 
-  const messages = input.messages.map(message => ({
-    role: message.role,
-    content: message.role === "user"
-      ? wrapUntrustedInput("learner_message", message.content)
-      : message.content,
-  }));
-
-  return { instructions, messages };
+  return {
+    instructions,
+    messages: formatIntakeMessages(input.messages),
+  };
 }
