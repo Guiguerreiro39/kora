@@ -73,6 +73,9 @@ Set the environment variables in Coolify on the `security-path` Compose resource
 | `migrate`, `api` | `TRUST_PROXY` | Coolify env | `true` (default in `docker-compose.coolify.yml`) |
 | `migrate`, `api` | `RATE_LIMIT_ENABLED` | Coolify env | `true` (default in `docker-compose.coolify.yml`) |
 | `migrate`, `api` | `GOOGLE_GENERATIVE_AI_API_KEY` | Coolify secret | Google Gemini API key |
+| `migrate`, `api` | `AI_MODEL_FAST` | Coolify env (optional) | Defaults to `gemini-3.5-flash-lite` (used for **Intake** chat and **Chapter Summaries**) |
+| `migrate`, `api` | `AI_MODEL_STRONG` | Coolify env (optional) | Defaults to `gemini-4-hydrogen` (used for **Draft Path** and **Quiz** generation) |
+| `migrate`, `api` | `AI_QUOTA_INTAKE_CHAT_LIMIT` | Coolify env (optional) | Defaults to `60` **Intake** chat turns per rolling window |
 | `migrate`, `api` | `INVITE_CODE` | Coolify secret | Optional invite code to gate new **Learner** sign-ups |
 | `migrate` only | `LEARNER_EMAIL` | Coolify secret (initial) | Founding **Learner** email; removable after first deploy |
 | `migrate` only | `SEED_LEARNER_EMAIL` | Coolify secret (optional) | Overrides `LEARNER_EMAIL` as the founding **Learner** |

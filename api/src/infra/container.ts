@@ -64,7 +64,8 @@ export function createContainer(env: Env): Container {
     ? createFakeAiAdapter()
     : createGeminiAiAdapter({
         apiKey: env.GOOGLE_GENERATIVE_AI_API_KEY,
-        model: env.AI_MODEL,
+        fastModel: env.AI_MODEL_FAST,
+        strongModel: env.AI_MODEL_STRONG,
       });
   const urlReachability = env.AI_MODE === "fake"
     ? createFakeUrlReachabilityAdapter()

@@ -246,7 +246,9 @@ describe("compose infra scaffold", () => {
     expect(sharedEnvBlock).toContain("RATE_LIMIT_ENABLED: ${RATE_LIMIT_ENABLED:-true}");
     expect(sharedEnvBlock).toContain("INVITE_CODE: ${INVITE_CODE:-}");
     expect(sharedEnvBlock).toContain("AI_PROVIDER: ${AI_PROVIDER:-google}");
-    expect(sharedEnvBlock).toContain("AI_MODEL: ${AI_MODEL:-gemini-2.5-flash}");
+    expect(sharedEnvBlock).toContain("AI_MODEL_FAST: ${AI_MODEL_FAST:-gemini-3.5-flash-lite}");
+    expect(sharedEnvBlock).toContain("AI_MODEL_STRONG: ${AI_MODEL_STRONG:-gemini-4-hydrogen}");
+    expect(sharedEnvBlock).not.toContain("AI_MODEL:");
     expect(sharedEnvBlock).toContain("AI_MODE: live");
     expect(sharedEnvBlock).toContain("GOOGLE_GENERATIVE_AI_API_KEY: ${GOOGLE_GENERATIVE_AI_API_KEY:-}");
     expect(sharedEnvBlock).not.toContain("LEARNER_PASSWORD");
@@ -263,11 +265,14 @@ describe("compose infra scaffold", () => {
       TRUST_PROXY: "true",
       RATE_LIMIT_ENABLED: "true",
       AI_PROVIDER: "google",
-      AI_MODEL: "gemini-2.5-flash",
+      AI_MODEL_FAST: "gemini-3.5-flash-lite",
+      AI_MODEL_STRONG: "gemini-4-hydrogen",
       AI_MODE: "live",
     });
     expect(parsedProdEnv.TRUST_PROXY).toBe(true);
     expect(parsedProdEnv.AI_MODE).toBe("live");
+    expect(parsedProdEnv.AI_MODEL_FAST).toBe("gemini-3.5-flash-lite");
+    expect(parsedProdEnv.AI_MODEL_STRONG).toBe("gemini-4-hydrogen");
 
     const migrateBlock = extractServiceBlock(composeYaml, "migrate");
     expect(migrateBlock).toContain("image: ghcr.io/guiguerreiro39/security-path-api:${API_IMAGE_TAG:-latest}");
