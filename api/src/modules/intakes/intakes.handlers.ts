@@ -159,7 +159,7 @@ export function createIntakesHandlers({ intakeService, aiQuota }: IntakesHandler
 
         let updatedIntake = await prepared.finalizeAssistantMessage(fullReply);
 
-        if (prepared.shouldGenerateDraft) {
+        if (prepared.shouldRefineDraft) {
           try {
             updatedIntake = await prepared.enqueueDraftGeneration();
           }
@@ -170,9 +170,7 @@ export function createIntakesHandlers({ intakeService, aiQuota }: IntakesHandler
             const code = err instanceof AppError ? err.code : "DRAFT_GENERATION_FAILED";
             const message = err instanceof AppError
               ? err.message
-              : prepared.shouldRefineDraft
-                ? "Could not revise Draft Path. Try again or use Regenerate."
-                : "Could not automatically generate Draft Path. Use Generate Draft Path to retry.";
+              : "Could not revise Draft Path. Try again or use Regenerate.";
             await stream.writeSSE({
               event: "error",
               data: JSON.stringify({

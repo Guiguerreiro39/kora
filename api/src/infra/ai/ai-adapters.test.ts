@@ -788,6 +788,7 @@ describe("aI adapters", () => {
       expect(capturedBodies.length).toBeGreaterThanOrEqual(2);
       const firstBodyTools = JSON.stringify(capturedBodies[0]!.tools);
       expect(firstBodyTools).toContain("update_intake_brief");
+      expect(firstBodyTools).not.toContain("trigger_draft_generation");
       expect(events.some(e => e.type === "brief")).toBe(true);
       expect(persistedBrief.experience).toBe("Intermediate");
       expect(persistedBrief.goal).toBe("Optimize slow PostgreSQL queries with EXPLAIN ANALYZE");
@@ -797,5 +798,191 @@ describe("aI adapters", () => {
     finally {
       globalThis.fetch = origFetch;
     }
+  });
+
+  it("geminiAiAdapter exposes phase-scoped tools on scoping, invokes onTriggerDraftGeneration, and never replays raw tool parts", async () => {
+    const capturedBodies: Array<Record<string, unknown>> = [];
+    const origFetch = globalThis.fetch;
+    let callIndex = 0;
+
+    const sseBody = (parts: Array<Record<string, unknown>>, finishReason: string) => {
+      const encoder = new TextEncoder();
+      return new ReadableStream({
+        start(controller) {
+          const payload = JSON.stringify({
+            candidates: [{ content: { role: "model", parts }, finishReason }],
+            usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 10, totalTokenCount: 20 },
+          });
+          controller.enqueue(encoder.encode(`data: ${payload}\n\n`));
+          controller.close();
+        },
+      });
+    };
+
+    try {
+      globalThis.fetch = (async (_input, init) => {
+        capturedBodies.push(typeof init?.body === "string" ? JSON.parse(init.body) as Record<string, unknown> : {});
+        callIndex += 1;
+        if (callIndex === 1) {
+          return new Response(
+            sseBody([
+              {
+                functionCall: {
+                  name: "trigger_draft_generation",
+                  args: { reason: "Learner confirmed readiness" },
+                },
+              },
+            ], "STOP"),
+            { status: 200, headers: { "content-type": "text/event-stream" } },
+          );
+        }
+        return new Response(
+          sseBody([{ text: "I could not start generation because you already have 2 active generations." }], "STOP"),
+          { status: 200, headers: { "content-type": "text/event-stream" } },
+        );
+      }) as typeof fetch;
+
+      const adapter = createGeminiAiAdapter({
+        apiKey: "fake-key",
+        fastModel: "gemini-3.5-flash-lite",
+        strongModel: "gemini-4-hydrogen",
+      });
+
+      const triggerCalls: Array<{ reason?: string }> = [];
+      const chunks: string[] = [];
+
+      for await (const event of adapter.streamIntakeReply({
+        phase: "scoping",
+        topic: "PostgreSQL tuning",
+        brief: {
+          ...createSeededIntakeBrief({ experience: "Intermediate" }),
+          goal: "Optimize slow queries",
+          currentBaseline: "Writes SQL daily",
+          inScope: ["EXPLAIN ANALYZE"],
+          readyToGenerate: true,
+        },
+        messages: [
+          { role: "assistant", content: "Ready whenever you are." },
+          { role: "user", content: "Looks good, go ahead." },
+        ],
+        onTriggerDraftGeneration: async (args) => {
+          triggerCalls.push(args ?? {});
+          return {
+            ok: false,
+            code: "MAX_CONCURRENT_GENERATIONS",
+            message: "You already have 2 Draft Paths generating.",
+          };
+        },
+      })) {
+        if (event.type === "chunk") {
+          chunks.push(event.delta);
+        }
+      }
+
+      expect(triggerCalls).toEqual([{ reason: "Learner confirmed readiness" }]);
+      expect(chunks.join("")).toContain("2 active generations");
+
+      const firstTools = JSON.stringify(capturedBodies[0]!.tools);
+      expect(firstTools).toContain("update_intake_brief");
+      expect(firstTools).toContain("trigger_draft_generation");
+      expect(firstTools).not.toContain("request_draft_revision");
+
+      // Only text messages + serialized IntakeBrief in systemInstruction on the initial request
+      const firstRequestContents = JSON.stringify(capturedBodies[0]!.contents);
+      expect(firstRequestContents).not.toContain("functionCall");
+      expect(JSON.stringify(capturedBodies[0]!.systemInstruction)).toContain("Optimize slow queries");
+    }
+    finally {
+      globalThis.fetch = origFetch;
+    }
+  });
+
+  it("fakeAiAdapter handles Stage 2 scoping convergence, scope pivots, non-auto turn 4, and chat-triggered generation + errors", async () => {
+    const ai = createFakeAiAdapter();
+    let brief = createSeededIntakeBrief();
+    let triggerCount = 0;
+
+    const runTurn = async (messages: Array<{ role: "user" | "assistant"; content: string }>, triggerError?: { code: string; message: string }) => {
+      const chunks: string[] = [];
+      const briefEvents: IntakeBrief[] = [];
+      for await (const event of ai.streamIntakeReply({
+        phase: "scoping",
+        topic: "PostgreSQL internals",
+        brief,
+        messages,
+        onUpdateBrief: async (patch) => {
+          brief = mergeIntakeBrief(brief, patch);
+          return brief;
+        },
+        onTriggerDraftGeneration: async () => {
+          triggerCount += 1;
+          if (triggerError) {
+            return { ok: false, ...triggerError };
+          }
+          return { ok: true, generationStatus: "generating" };
+        },
+      })) {
+        if (event.type === "brief") {
+          briefEvents.push(event.brief);
+        }
+        else {
+          chunks.push(event.delta);
+        }
+      }
+      return { reply: chunks.join(""), briefEvents };
+    };
+
+    const messages: Array<{ role: "user" | "assistant"; content: string }> = [
+      { role: "assistant", content: "What is your background with PostgreSQL internals?" },
+    ];
+
+    // Turn 1: baseline only -> readyToGenerate stays false
+    messages.push({ role: "user", content: "I use Postgres daily at work, writing SQL." });
+    const t1 = await runTurn(messages);
+    messages.push({ role: "assistant", content: t1.reply });
+    expect(brief.currentBaseline).toContain("Postgres daily");
+    expect(brief.readyToGenerate).toBe(false);
+    expect(triggerCount).toBe(0);
+
+    // Turn 2: goal + inScope + outOfScope -> converges to readyToGenerate: true
+    messages.push({ role: "user", content: "I want to diagnose slow queries and understand MVCC and vacuum, skip replication." });
+    const t2 = await runTurn(messages);
+    messages.push({ role: "assistant", content: t2.reply });
+    expect(brief.goal).toContain("diagnose slow queries");
+    expect(brief.inScope.length).toBeGreaterThan(0);
+    expect(brief.outOfScope).toContain("replication");
+    expect(brief.readyToGenerate).toBe(true);
+    expect(t2.reply).toMatch(/recap/i);
+    expect(triggerCount).toBe(0);
+
+    // Turn 3 & Turn 4: pace + formats/constraints -> Turn 4 NEVER auto-triggers generation
+    messages.push({ role: "user", content: "About 4 hours a week, evenings only." });
+    const t3 = await runTurn(messages);
+    messages.push({ role: "assistant", content: t3.reply });
+    expect(brief.pace).toContain("4 hours");
+    expect(brief.constraints.some(c => /evenings/i.test(c))).toBe(true);
+    expect(triggerCount).toBe(0);
+
+    messages.push({ role: "user", content: "Official docs and hands-on labs please." });
+    const t4 = await runTurn(messages);
+    messages.push({ role: "assistant", content: t4.reply });
+    expect(brief.preferredFormats).toEqual(expect.arrayContaining(["docs", "labs"]));
+    expect(triggerCount).toBe(0);
+
+    // Turn 5: major scope pivot flips readyToGenerate back to false
+    messages.push({ role: "user", content: "Actually, switch to Redis caching and eviction policies instead." });
+    const t5 = await runTurn(messages);
+    messages.push({ role: "assistant", content: t5.reply });
+    expect(brief.readyToGenerate).toBe(false);
+    expect(triggerCount).toBe(0);
+
+    // Turn 6: explicit confirmation with limit error explains limit cleanly without throwing
+    messages.push({ role: "user", content: "Looks good, go ahead." });
+    const t6 = await runTurn(messages, {
+      code: "AI_QUOTA_EXCEEDED",
+      message: "Daily Draft Path quota reached (1/1).",
+    });
+    expect(triggerCount).toBe(1);
+    expect(t6.reply).toContain("Daily Draft Path quota reached (1/1).");
   });
 });

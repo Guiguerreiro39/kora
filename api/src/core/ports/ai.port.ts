@@ -189,6 +189,10 @@ export interface IntakeConversationMessage {
 
 export type IntakeStreamPhase = "opener" | "scoping" | "review";
 
+export type TriggerGenerationToolResult
+  = | { ok: true; generationStatus: "generating" }
+    | { ok: false; code: string; message: string };
+
 export type IntakeStreamEvent
   = | { type: "chunk"; delta: string }
     | { type: "brief"; brief: IntakeBrief };
@@ -200,6 +204,7 @@ export interface StreamIntakeReplyInput {
   messages: readonly IntakeConversationMessage[];
   existingDraft?: DraftPath | null;
   onUpdateBrief?: (patch: IntakeBriefPatch) => Promise<IntakeBrief>;
+  onTriggerDraftGeneration?: (args?: { reason?: string }) => Promise<TriggerGenerationToolResult>;
   signal?: AbortSignal;
 }
 

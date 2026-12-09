@@ -2480,7 +2480,7 @@ describe("Async Draft Path polling and failure recovery on /new", () => {
     expect(pollACount).toBe(countBeforeSwitch);
   });
 
-  it("transitions from turn-4 SSE done (generationStatus: 'generating') into 3s polling and Stage 3 Review Draft Path", async () => {
+  it("transitions from chat-triggered SSE done (generationStatus: 'generating') into 3s polling and Stage 3 Review Draft Path", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const intakeId = "intake-turn4-async";
     let getCount = 0;
@@ -3320,5 +3320,234 @@ describe("Async Draft Path polling and failure recovery on /new", () => {
       await screen.findByRole("heading", { level: 1, name: "Intake: Kubernetes Security" }),
     ).toBeInTheDocument();
     expect(await screen.findByText(/Building your Draft Path/i)).toBeInTheDocument();
+  });
+
+  it("promotes inline and right-rail Generate Draft Path CTAs when readyToGenerate is true and keeps right-rail escape hatch when false", async () => {
+    const intakeId = "intake-ready-cta-1";
+    let step = 0;
+
+    const baseBrief = {
+      experience: "Intermediate",
+      pace: "5–8h",
+      focus: "Hands-on",
+      goal: "Master Kubernetes network policies",
+      currentBaseline: null as string | null,
+      inScope: [] as string[],
+      outOfScope: [] as string[],
+      constraints: [] as string[],
+      preferredFormats: [] as string[],
+      readyToGenerate: false,
+    };
+
+    const initialIntake = {
+      id: intakeId,
+      topic: "Kubernetes network policies",
+      status: "in_progress" as const,
+      brief: baseBrief,
+      draftPath: null,
+      generationStatus: "idle" as const,
+      generationAttempts: 0,
+      generationError: null,
+      generationStartedAt: null,
+      messages: [] as Array<{
+        id: string;
+        role: "user" | "assistant";
+        content: string;
+        orderIndex: number;
+        createdAt: string;
+      }>,
+      createdAt: "2026-12-05T10:00:00.000Z",
+      updatedAt: "2026-12-05T10:00:00.000Z",
+    };
+
+    const openedIntake = {
+      ...initialIntake,
+      messages: [
+        {
+          id: "msg-r-0",
+          role: "assistant" as const,
+          content: "What clusters and CNI plugins do you run today?",
+          orderIndex: 0,
+          createdAt: "2026-12-05T10:00:01.000Z",
+        },
+      ],
+    };
+
+    const readyBrief = {
+      ...baseBrief,
+      currentBaseline: "Runs EKS with AWS VPC CNI",
+      inScope: ["Cilium", "NetworkPolicy egress rules"],
+      readyToGenerate: true,
+    };
+
+    const readyIntake = {
+      ...openedIntake,
+      brief: readyBrief,
+      messages: [
+        ...openedIntake.messages,
+        {
+          id: "msg-r-1",
+          role: "user" as const,
+          content: "I run EKS and want Cilium and egress rules.",
+          orderIndex: 1,
+          createdAt: "2026-12-05T10:01:00.000Z",
+        },
+        {
+          id: "msg-r-2",
+          role: "assistant" as const,
+          content:
+            "Scope recap: Cilium and egress rules on EKS. Ready to generate whenever you are.",
+          orderIndex: 2,
+          createdAt: "2026-12-05T10:01:02.000Z",
+        },
+      ],
+    };
+
+    const pivotedBrief = {
+      ...readyBrief,
+      goal: "Switch to Envoy gateway routing",
+      inScope: ["Envoy Gateway"],
+      readyToGenerate: false,
+    };
+
+    const pivotedIntake = {
+      ...readyIntake,
+      brief: pivotedBrief,
+      messages: [
+        ...readyIntake.messages,
+        {
+          id: "msg-r-3",
+          role: "user" as const,
+          content: "Actually, switch to Envoy gateway instead.",
+          orderIndex: 3,
+          createdAt: "2026-12-05T10:02:00.000Z",
+        },
+        {
+          id: "msg-r-4",
+          role: "assistant" as const,
+          content: "Understood—what Envoy gateway features do you want to cover?",
+          orderIndex: 4,
+          createdAt: "2026-12-05T10:02:02.000Z",
+        },
+      ],
+    };
+
+    let generateCalls = 0;
+
+    registerAllOrigins("get", "/api/v1/intakes", async () => HttpResponse.json({ intakes: [] }));
+    registerAllOrigins("get", `/api/v1/intakes/${intakeId}`, async () => {
+      if (step === 0) return HttpResponse.json(initialIntake);
+      if (step === 1) return HttpResponse.json(readyIntake);
+      return HttpResponse.json(pivotedIntake);
+    });
+    registerAllOrigins("post", `/api/v1/intakes/${intakeId}/opener`, async () => {
+      // Fail Turn 1 opener once to inspect messages.length === 0 disabled state cleanly
+      return honoErrorResponse(503, "AI_UNAVAILABLE", "Temporary error");
+    });
+    registerAllOrigins("post", `/api/v1/intakes/${intakeId}/messages`, async () => {
+      step += 1;
+      const target = step === 1 ? readyIntake : pivotedIntake;
+      const latestAssistant = target.messages.at(-1);
+      if (!latestAssistant) {
+        throw new Error("Expected assistant message");
+      }
+      const encoder = new TextEncoder();
+      const stream = new ReadableStream({
+        start(controller) {
+          controller.enqueue(
+            encoder.encode(`event: brief\ndata: ${JSON.stringify({ brief: target.brief })}\n\n`),
+          );
+          controller.enqueue(
+            encoder.encode(
+              `event: chunk\ndata: ${JSON.stringify({ delta: latestAssistant.content })}\n\n`,
+            ),
+          );
+          controller.enqueue(
+            encoder.encode(
+              `event: done\ndata: ${JSON.stringify({ message: latestAssistant, intake: target })}\n\n`,
+            ),
+          );
+          controller.close();
+        },
+      });
+      return new HttpResponse(stream, {
+        status: 200,
+        headers: { "content-type": "text/event-stream; charset=utf-8" },
+      });
+    });
+    registerAllOrigins("post", `/api/v1/intakes/${intakeId}/generate`, async () => {
+      generateCalls += 1;
+      return HttpResponse.json(
+        {
+          ...readyIntake,
+          draftPath: sampleDraftPath,
+          generationStatus: "idle",
+          generationAttempts: 1,
+          generationError: null,
+          generationStartedAt: null,
+        },
+        { status: 202 },
+      );
+    });
+
+    const { container, user } = await renderAppRoutes({
+      initialEntries: [`/new?intakeId=${intakeId}`],
+      user: learner,
+    });
+
+    // Before Turn 1 has any messages, right-rail Generate Draft Path is line variant and disabled
+    const rail = await screen.findByRole("complementary", { name: /intake summary/i });
+    const railGenerateBtnBefore = within(rail).getByRole("button", {
+      name: /generate draft path/i,
+    });
+    expect(railGenerateBtnBefore).toBeDisabled();
+    expect(railGenerateBtnBefore).toHaveClass("border-rule-strong");
+    expect(container.querySelector('[data-slot="intake-ready-cta"]')).toBeNull();
+
+    // Turn 1 reply sets readyToGenerate: true -> inline primary CTA appears + rail promotes to variant="go"
+    await user.type(
+      screen.getByLabelText(/your reply/i),
+      "I run EKS and want Cilium and egress rules.",
+    );
+    await user.click(screen.getByRole("button", { name: /^send$/i }));
+
+    expect(await screen.findByText(/scope recap/i)).toBeInTheDocument();
+    const inlineCta = container.querySelector('[data-slot="intake-ready-cta"]') as HTMLElement;
+    expect(inlineCta).not.toBeNull();
+    const inlineBtn = within(inlineCta).getByRole("button", { name: /generate draft path/i });
+    expect(inlineBtn).toBeEnabled();
+    expect(inlineBtn).toHaveClass("bg-accent");
+
+    const railGenerateBtnReady = within(rail).getByRole("button", {
+      name: /generate draft path/i,
+    });
+    expect(railGenerateBtnReady).toBeEnabled();
+    expect(railGenerateBtnReady).toHaveClass("bg-accent");
+    expect(within(rail).getByText("Ready")).toBeInTheDocument();
+
+    // Scope pivot flips readyToGenerate back to false -> inline CTA disappears, rail reverts to line variant (enabled since messages.length > 0)
+    await user.type(
+      screen.getByLabelText(/your reply/i),
+      "Actually, switch to Envoy gateway instead.",
+    );
+    await user.click(screen.getByRole("button", { name: /^send$/i }));
+
+    expect(
+      await screen.findByText(/what envoy gateway features do you want to cover\?/i),
+    ).toBeInTheDocument();
+    expect(container.querySelector('[data-slot="intake-ready-cta"]')).toBeNull();
+    const railGenerateBtnPivoted = within(rail).getByRole("button", {
+      name: /generate draft path/i,
+    });
+    expect(railGenerateBtnPivoted).toBeEnabled();
+    expect(railGenerateBtnPivoted).toHaveClass("border-rule-strong");
+    expect(railGenerateBtnPivoted).not.toHaveClass("bg-accent");
+    expect(within(rail).queryByText("Ready")).not.toBeInTheDocument();
+
+    // Escape hatch works when clicked
+    await user.click(railGenerateBtnPivoted);
+    await waitFor(() => {
+      expect(generateCalls).toBe(1);
+    });
   });
 });

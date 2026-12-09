@@ -994,7 +994,8 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
   const draftStepCount = draftPath
     ? draftPath.chapters.reduce((sum, ch) => sum + ch.steps.length, 0)
     : 0;
-  const hasUserReply = messages.some((m) => m.role === "user");
+  const isReadyToGenerate = Boolean(intake.brief?.readyToGenerate);
+  const canPromoteGenerate = isReadyToGenerate && !isReadOnly && !isBusy;
   const isGeneratingInitialDraft = !draftPath && (isServerGenerating || isGeneratingCurrentIntake);
   const isUpdatingDraft =
     isServerGenerating || isGeneratingCurrentIntake || (isStreaming && draftPath !== null);
@@ -1118,6 +1119,30 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
               streamingReply={streamingReply}
             />
 
+            {canPromoteGenerate ? (
+              <div
+                className="border-accent bg-accent-wash mb-4 flex flex-col gap-3 rounded-md border px-3.5 py-3 sm:flex-row sm:items-center sm:justify-between"
+                data-slot="intake-ready-cta"
+              >
+                <div className="min-w-0 space-y-0.5">
+                  <p className="text-ink text-sm font-medium">Scope ready</p>
+                  <p className="text-graphite text-xs text-pretty">
+                    Generate your Draft Path now, or keep chatting below to refine details.
+                  </p>
+                </div>
+                <Button
+                  busy={isGeneratingCurrentIntake}
+                  className="shrink-0"
+                  disabled={isBusy}
+                  onClick={handleGenerateNow}
+                  type="button"
+                  variant="go"
+                >
+                  Generate Draft Path
+                </Button>
+              </div>
+            ) : null}
+
             {!isReadOnly ? (
               <div className="border-rule border-t pt-4">
                 <IntakeChatComposer
@@ -1159,17 +1184,17 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
             {!isReadOnly ? (
               <>
                 <p className="text-graphite text-xs text-pretty">
-                  {hasUserReply
-                    ? "Ready to see your structured plan? Generate your Draft Path anytime."
-                    : "Skip ahead or answer a couple of questions for a sharper Draft Path."}
+                  {isReadyToGenerate
+                    ? "Scope is ready. Generate your Draft Path now or keep refining in chat."
+                    : "Skip ahead anytime or keep answering to sharpen your Intake Brief."}
                 </p>
                 <Button
                   busy={isGeneratingCurrentIntake}
                   className="w-full"
-                  disabled={isBusy}
+                  disabled={isBusy || (!isReadyToGenerate && messages.length === 0)}
                   onClick={handleGenerateNow}
                   type="button"
-                  variant={hasUserReply ? "go" : "line"}
+                  variant={canPromoteGenerate ? "go" : "line"}
                 >
                   Generate Draft Path
                 </Button>

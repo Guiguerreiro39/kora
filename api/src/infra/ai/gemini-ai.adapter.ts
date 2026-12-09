@@ -41,7 +41,11 @@ import {
   buildDraftPathSearchPrompt,
   buildDraftPathSynthesisPrompt,
 } from "@/infra/ai/prompts/draft-path.prompts";
-import { buildIntakeOpenerPrompt, buildIntakePrompt } from "@/infra/ai/prompts/intake.prompts";
+import {
+  buildIntakeOpenerPrompt,
+  buildIntakePrompt,
+  buildIntakeScopingPrompt,
+} from "@/infra/ai/prompts/intake.prompts";
 import { buildQuizPrompt } from "@/infra/ai/prompts/quiz.prompts";
 
 export interface GeminiAiAdapterConfig {
@@ -49,6 +53,10 @@ export interface GeminiAiAdapterConfig {
   fastModel: string;
   strongModel: string;
 }
+
+const TriggerDraftGenerationInputSchema = z.object({
+  reason: z.string().trim().min(1).max(300).optional(),
+});
 
 // Flat schema without .superRefine() so AI SDK v7 JSON Schema conversion succeeds on Gemini.
 const RawGeneratedQuizQuestionSchema = z.object({
@@ -163,12 +171,18 @@ export function createGeminiAiAdapter(config: GeminiAiAdapterConfig): AiPort {
       const google = requireGoogleProvider();
       const prompt = input.phase === "opener"
         ? buildIntakeOpenerPrompt({ topic: input.topic, brief: input.brief })
-        : buildIntakePrompt({
-            topic: input.topic,
-            brief: input.brief,
-            messages: input.messages,
-            existingDraft: input.existingDraft,
-          });
+        : input.phase === "scoping"
+          ? buildIntakeScopingPrompt({
+              topic: input.topic,
+              brief: input.brief,
+              messages: input.messages,
+            })
+          : buildIntakePrompt({
+              topic: input.topic,
+              brief: input.brief,
+              messages: input.messages,
+              existingDraft: input.existingDraft,
+            });
 
       let currentBrief: IntakeBrief = input.brief ?? createSeededIntakeBrief();
       const pendingBriefs: IntakeBrief[] = [];
@@ -185,13 +199,33 @@ export function createGeminiAiAdapter(config: GeminiAiAdapterConfig): AiPort {
         },
       });
 
+      const tools: ToolSet = {
+        update_intake_brief: updateIntakeBriefTool,
+      };
+
+      if (input.phase === "scoping") {
+        tools.trigger_draft_generation = tool({
+          description:
+            "Start asynchronous Draft Path generation ONLY after the Learner explicitly confirms readiness or asks to skip ahead in chat.",
+          inputSchema: TriggerDraftGenerationInputSchema,
+          execute: async (args) => {
+            if (!input.onTriggerDraftGeneration) {
+              return {
+                ok: false,
+                code: "GENERATION_UNAVAILABLE",
+                message: "Draft Path generation cannot be triggered from this turn.",
+              };
+            }
+            return input.onTriggerDraftGeneration(args);
+          },
+        });
+      }
+
       const result = streamText({
         model: google(config.fastModel),
         instructions: prompt.instructions,
         messages: prompt.messages,
-        tools: {
-          update_intake_brief: updateIntakeBriefTool,
-        },
+        tools,
         stopWhen: isStepCount(4),
         onStepEnd: () => {
           // Hook for AI SDK v7 multi-step tool execution lifecycle
