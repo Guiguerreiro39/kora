@@ -1087,6 +1087,9 @@
           "status": {
             "$ref": "#/components/schemas/IntakeStatus"
           },
+          "brief": {
+            "$ref": "#/components/schemas/IntakeBrief"
+          },
           "draftPath": {
             "$ref": "#/components/schemas/DraftPath"
           },
@@ -1124,6 +1127,7 @@
           "id",
           "topic",
           "status",
+          "brief",
           "draftPath",
           "generationStatus",
           "generationAttempts",
@@ -1133,6 +1137,91 @@
           "createdAt",
           "updatedAt"
         ]
+      },
+      "IntakeBrief": {
+        "type": "object",
+        "nullable": true,
+        "properties": {
+          "experience": {
+            "type": "string",
+            "nullable": true,
+            "minLength": 1,
+            "maxLength": 100,
+            "default": null
+          },
+          "pace": {
+            "type": "string",
+            "nullable": true,
+            "minLength": 1,
+            "maxLength": 100,
+            "default": null
+          },
+          "focus": {
+            "type": "string",
+            "nullable": true,
+            "minLength": 1,
+            "maxLength": 100,
+            "default": null
+          },
+          "goal": {
+            "type": "string",
+            "nullable": true,
+            "minLength": 1,
+            "maxLength": 400,
+            "default": null
+          },
+          "currentBaseline": {
+            "type": "string",
+            "nullable": true,
+            "minLength": 1,
+            "maxLength": 400,
+            "default": null
+          },
+          "inScope": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "maxItems": 12,
+            "default": []
+          },
+          "outOfScope": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "maxItems": 12,
+            "default": []
+          },
+          "constraints": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "maxItems": 12,
+            "default": []
+          },
+          "preferredFormats": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100
+            },
+            "maxItems": 12,
+            "default": []
+          },
+          "readyToGenerate": {
+            "type": "boolean",
+            "default": false
+          }
+        }
       },
       "DraftPath": {
         "type": "object",
@@ -1299,6 +1388,7 @@
         "properties": {
           "topic": {
             "type": "string",
+            "minLength": 1,
             "maxLength": 300
           },
           "experience": {
@@ -1313,7 +1403,10 @@
             "type": "string",
             "maxLength": 100
           }
-        }
+        },
+        "required": [
+          "topic"
+        ]
       },
       "PostIntakeMessageBody": {
         "type": "object",
@@ -4258,7 +4351,7 @@
           }
         ],
         "requestBody": {
-          "required": false,
+          "required": true,
           "content": {
             "application/json": {
               "schema": {
@@ -4269,7 +4362,7 @@
         },
         "responses": {
           "201": {
-            "description": "Newly created Intake with initial assistant turn",
+            "description": "Newly created Intake with seeded Intake Brief",
             "content": {
               "application/json": {
                 "schema": {
@@ -4427,6 +4520,227 @@
           },
           "404": {
             "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "nullable": true
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "requestId"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/intakes/{intakeId}/opener": {
+      "post": {
+        "tags": [
+          "Intakes"
+        ],
+        "security": [
+          {
+            "cookieAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "example": "6f8a1e30-2c7d-4e5b-9f1a-3b4c5d6e7f80"
+            },
+            "required": true,
+            "name": "intakeId",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Server-Sent Events stream of Turn 1 AI opener chunks, Intake Brief updates, and persisted Intake",
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "nullable": true
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "requestId"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "nullable": true
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "requestId"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "nullable": true
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "requestId"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "nullable": true
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "requestId"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
             "content": {
               "application/json": {
                 "schema": {

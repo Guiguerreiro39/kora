@@ -79,15 +79,127 @@ export const RawDraftPathSchema = z.object({
 
 export type RawDraftPath = z.infer<typeof RawDraftPathSchema>;
 
+export const IntakeBriefSchema = z.object({
+  experience: z.string().trim().min(1).max(100).nullable().default(null),
+  pace: z.string().trim().min(1).max(100).nullable().default(null),
+  focus: z.string().trim().min(1).max(100).nullable().default(null),
+  goal: z.string().trim().min(1).max(400).nullable().default(null),
+  currentBaseline: z.string().trim().min(1).max(400).nullable().default(null),
+  inScope: z.array(z.string().trim().min(1).max(200)).max(12).default([]),
+  outOfScope: z.array(z.string().trim().min(1).max(200)).max(12).default([]),
+  constraints: z.array(z.string().trim().min(1).max(200)).max(12).default([]),
+  preferredFormats: z.array(z.string().trim().min(1).max(100)).max(12).default([]),
+  readyToGenerate: z.boolean().default(false),
+}).openapi("IntakeBrief");
+
+export type IntakeBrief = z.infer<typeof IntakeBriefSchema>;
+
+// Flat patch schema for Gemini tool calling (no .superRefine() so AI SDK v7 JSON Schema conversion succeeds).
+export const IntakeBriefPatchSchema = z.object({
+  experience: z.string().trim().min(1).max(100).nullable().optional(),
+  pace: z.string().trim().min(1).max(100).nullable().optional(),
+  focus: z.string().trim().min(1).max(100).nullable().optional(),
+  goal: z.string().trim().min(1).max(400).nullable().optional(),
+  currentBaseline: z.string().trim().min(1).max(400).nullable().optional(),
+  inScope: z.array(z.string().trim().min(1).max(200)).max(12).optional(),
+  outOfScope: z.array(z.string().trim().min(1).max(200)).max(12).optional(),
+  constraints: z.array(z.string().trim().min(1).max(200)).max(12).optional(),
+  preferredFormats: z.array(z.string().trim().min(1).max(100)).max(12).optional(),
+  readyToGenerate: z.boolean().optional(),
+});
+
+export type IntakeBriefPatch = z.infer<typeof IntakeBriefPatchSchema>;
+
+function normalizeOptionalBriefScalar(value: string | null | undefined): string | null {
+  if (typeof value !== "string") {
+    return null;
+  }
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
+function normalizeBriefList(items: readonly string[] | undefined, maxItemLen: number): string[] {
+  if (!items || items.length === 0) {
+    return [];
+  }
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const raw of items) {
+    const trimmed = raw.trim().slice(0, maxItemLen);
+    if (!trimmed) {
+      continue;
+    }
+    const key = trimmed.toLowerCase();
+    if (seen.has(key)) {
+      continue;
+    }
+    seen.add(key);
+    result.push(trimmed);
+    if (result.length >= 12) {
+      break;
+    }
+  }
+  return result;
+}
+
+export function createSeededIntakeBrief(seed?: {
+  experience?: string | null;
+  pace?: string | null;
+  focus?: string | null;
+}): IntakeBrief {
+  return IntakeBriefSchema.parse({
+    experience: normalizeOptionalBriefScalar(seed?.experience),
+    pace: normalizeOptionalBriefScalar(seed?.pace),
+    focus: normalizeOptionalBriefScalar(seed?.focus),
+  });
+}
+
+export function mergeIntakeBrief(current: IntakeBrief | null | undefined, patch: IntakeBriefPatch): IntakeBrief {
+  const base = current ?? createSeededIntakeBrief();
+  const resolveScalar = (
+    patchValue: string | null | undefined,
+    existingValue: string | null,
+  ): string | null => {
+    if (patchValue === undefined) {
+      return existingValue;
+    }
+    return normalizeOptionalBriefScalar(patchValue);
+  };
+
+  return IntakeBriefSchema.parse({
+    experience: resolveScalar(patch.experience, base.experience),
+    pace: resolveScalar(patch.pace, base.pace),
+    focus: resolveScalar(patch.focus, base.focus),
+    goal: resolveScalar(patch.goal, base.goal),
+    currentBaseline: resolveScalar(patch.currentBaseline, base.currentBaseline),
+    inScope: patch.inScope !== undefined ? normalizeBriefList(patch.inScope, 200) : base.inScope,
+    outOfScope: patch.outOfScope !== undefined ? normalizeBriefList(patch.outOfScope, 200) : base.outOfScope,
+    constraints: patch.constraints !== undefined ? normalizeBriefList(patch.constraints, 200) : base.constraints,
+    preferredFormats: patch.preferredFormats !== undefined
+      ? normalizeBriefList(patch.preferredFormats, 100)
+      : base.preferredFormats,
+    readyToGenerate: patch.readyToGenerate !== undefined ? patch.readyToGenerate : base.readyToGenerate,
+  });
+}
+
 export interface IntakeConversationMessage {
   role: "user" | "assistant";
   content: string;
 }
 
+export type IntakeStreamPhase = "opener" | "scoping" | "review";
+
+export type IntakeStreamEvent
+  = | { type: "chunk"; delta: string }
+    | { type: "brief"; brief: IntakeBrief };
+
 export interface StreamIntakeReplyInput {
+  phase: IntakeStreamPhase;
   topic: string;
+  brief?: IntakeBrief | null;
   messages: readonly IntakeConversationMessage[];
   existingDraft?: DraftPath | null;
+  onUpdateBrief?: (patch: IntakeBriefPatch) => Promise<IntakeBrief>;
   signal?: AbortSignal;
 }
 
@@ -165,7 +277,7 @@ export interface StreamChapterSummaryInput {
 }
 
 export interface AiPort {
-  streamIntakeReply: (input: StreamIntakeReplyInput) => AsyncIterable<string>;
+  streamIntakeReply: (input: StreamIntakeReplyInput) => AsyncIterable<IntakeStreamEvent>;
   generateDraftPath: (input: GenerateDraftPathInput) => Promise<RawDraftPath>;
   generateQuiz: (input: GenerateQuizInput) => Promise<GeneratedQuizQuestion[]>;
   streamChapterSummary: (input: StreamChapterSummaryInput) => AsyncIterable<string>;

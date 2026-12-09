@@ -26,6 +26,7 @@ import { resolveApiUrl } from "@/shared/config/env";
 import { resetAuthSessionCache } from "@/shared/lib/auth-session-bridge";
 
 export type IntakeData = Schema.Schema.Type<typeof PostApiV1Intakes201Response>;
+export type IntakeBriefData = NonNullable<IntakeData["brief"]>;
 export type IntakeSummaryData = Schema.Schema.Type<
   typeof GetApiV1Intakes200Response
 >["intakes"][number];
@@ -245,6 +246,7 @@ export interface StreamIntakeMessageError {
 
 export interface StreamIntakeMessageCallbacks {
   onChunk: (delta: string) => void;
+  onBrief?: (brief: IntakeBriefData) => void;
   onDraft?: (draftPath: DraftPathData, verificationSummary?: UrlVerificationSummaryData) => void;
   onDone?: (payload: {
     message: IntakeMessageData | null;
@@ -256,20 +258,20 @@ export interface StreamIntakeMessageCallbacks {
   signal?: AbortSignal;
 }
 
-export async function streamIntakeMessage(
+async function postIntakeSse(
+  url: string,
+  body: Record<string, unknown> | undefined,
   intakeId: string,
-  content: string,
   callbacks: StreamIntakeMessageCallbacks,
 ): Promise<void> {
-  const url = resolveApiUrl(`/api/v1/intakes/${encodeURIComponent(intakeId)}/messages`);
   const response = await fetch(url, {
     method: "POST",
     credentials: "include",
     headers: {
-      "content-type": "application/json",
+      ...(body !== undefined ? { "content-type": "application/json" } : {}),
       accept: "text/event-stream",
     },
-    body: JSON.stringify({ content }),
+    ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
     signal: callbacks.signal,
   });
 
@@ -314,6 +316,17 @@ export async function streamIntakeMessage(
       const delta = (parsed.data as { delta?: unknown }).delta;
       if (typeof delta === "string" && delta.length > 0) {
         callbacks.onChunk(delta);
+      }
+    } else if (parsed.event === "brief" && parsed.data && typeof parsed.data === "object") {
+      const brief = (parsed.data as { brief?: IntakeBriefData | null }).brief;
+      if (brief) {
+        if (callbacks.queryClient) {
+          callbacks.queryClient.setQueryData<IntakeData | undefined>(
+            getGetApiV1IntakesIntakeIdQueryKey(intakeId),
+            (existing) => (existing ? { ...existing, brief } : existing),
+          );
+        }
+        callbacks.onBrief?.(brief);
       }
     } else if (
       (parsed.event === "draft" || parsed.event === "draft_path") &&
@@ -364,4 +377,21 @@ export async function streamIntakeMessage(
       });
     }
   });
+}
+
+export async function streamIntakeOpener(
+  intakeId: string,
+  callbacks: StreamIntakeMessageCallbacks,
+): Promise<void> {
+  const url = resolveApiUrl(`/api/v1/intakes/${encodeURIComponent(intakeId)}/opener`);
+  await postIntakeSse(url, undefined, intakeId, callbacks);
+}
+
+export async function streamIntakeMessage(
+  intakeId: string,
+  content: string,
+  callbacks: StreamIntakeMessageCallbacks,
+): Promise<void> {
+  const url = resolveApiUrl(`/api/v1/intakes/${encodeURIComponent(intakeId)}/messages`);
+  await postIntakeSse(url, { content }, intakeId, callbacks);
 }

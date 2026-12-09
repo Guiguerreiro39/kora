@@ -5,6 +5,8 @@ import type {
   GeneratedQuizQuestion,
   GenerateDraftPathInput,
   GenerateQuizInput,
+  IntakeBrief,
+  IntakeStreamEvent,
   RawDraftPath,
   StreamChapterSummaryInput,
   StreamIntakeReplyInput,
@@ -12,22 +14,27 @@ import type {
 import { createGoogleGenerativeAI } from "@ai-sdk/google";
 import {
   generateText,
+  isStepCount,
   NoObjectGeneratedError,
   NoOutputGeneratedError,
   Output,
   streamText,
+  tool,
 } from "ai";
 import { z } from "zod";
 
 import { ServiceUnavailableError } from "@/core/errors";
 import {
+  createSeededIntakeBrief,
   GeneratedQuizQuestionsSchema,
+  IntakeBriefPatchSchema,
+  mergeIntakeBrief,
   QUIZ_SELECTION_MODES,
   RawDraftPathSchema,
 } from "@/core/ports/ai.port";
 import { buildChapterSummaryPrompt } from "@/infra/ai/prompts/chapter-summary.prompts";
 import { buildDraftPathPrompt } from "@/infra/ai/prompts/draft-path.prompts";
-import { buildIntakePrompt } from "@/infra/ai/prompts/intake.prompts";
+import { buildIntakeOpenerPrompt, buildIntakePrompt } from "@/infra/ai/prompts/intake.prompts";
 import { buildQuizPrompt } from "@/infra/ai/prompts/quiz.prompts";
 
 export interface GeminiAiAdapterConfig {
@@ -114,18 +121,64 @@ export function createGeminiAiAdapter(config: GeminiAiAdapterConfig): AiPort {
   }
 
   return {
-    async* streamIntakeReply(input: StreamIntakeReplyInput): AsyncIterable<string> {
+    async* streamIntakeReply(input: StreamIntakeReplyInput): AsyncIterable<IntakeStreamEvent> {
       const google = requireGoogleProvider();
-      const prompt = buildIntakePrompt(input);
+      const prompt = input.phase === "opener"
+        ? buildIntakeOpenerPrompt({ topic: input.topic, brief: input.brief })
+        : buildIntakePrompt({
+            topic: input.topic,
+            brief: input.brief,
+            messages: input.messages,
+            existingDraft: input.existingDraft,
+          });
+
+      let currentBrief: IntakeBrief = input.brief ?? createSeededIntakeBrief();
+      const pendingBriefs: IntakeBrief[] = [];
+
+      const updateIntakeBriefTool = tool({
+        description: "Update fields on the Learner's live Intake Brief as new information is learned or clarified.",
+        inputSchema: IntakeBriefPatchSchema,
+        execute: async (patch) => {
+          currentBrief = input.onUpdateBrief
+            ? await input.onUpdateBrief(patch)
+            : mergeIntakeBrief(currentBrief, patch);
+          pendingBriefs.push(currentBrief);
+          return { brief: currentBrief };
+        },
+      });
 
       const result = streamText({
         model: google(config.fastModel),
         instructions: prompt.instructions,
         messages: prompt.messages,
+        tools: {
+          update_intake_brief: updateIntakeBriefTool,
+        },
+        stopWhen: isStepCount(4),
+        onStepEnd: () => {
+          // Hook for AI SDK v7 multi-step tool execution lifecycle
+        },
         abortSignal: input.signal,
       });
 
-      yield* yieldTextDeltas(result.stream);
+      for await (const part of result.stream) {
+        while (pendingBriefs.length > 0) {
+          const brief = pendingBriefs.shift()!;
+          yield { type: "brief", brief };
+        }
+
+        if (part.type === "text-delta" && part.text.length > 0) {
+          yield { type: "chunk", delta: part.text };
+        }
+        else if (part.type === "error") {
+          throw part.error instanceof Error ? part.error : new Error(String(part.error));
+        }
+      }
+
+      while (pendingBriefs.length > 0) {
+        const brief = pendingBriefs.shift()!;
+        yield { type: "brief", brief };
+      }
     },
 
     async generateDraftPath(input: GenerateDraftPathInput): Promise<RawDraftPath> {

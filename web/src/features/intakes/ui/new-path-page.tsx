@@ -7,6 +7,7 @@ import {
   type IntakeMessageData,
   type StreamIntakeMessageError,
   streamIntakeMessage,
+  streamIntakeOpener,
   type UrlVerificationSummaryData,
   useActiveIntakes,
   useCreateIntake,
@@ -19,14 +20,13 @@ import {
   EMPTY_CONTEXT_SELECTION,
   EXPERIENCE_OPTIONS,
   FOCUS_OPTIONS,
-  hasParsedContext,
   type IntakeContextSelection,
   PACE_OPTIONS,
-  parseContextFromMessages,
   QUICK_REVISION_PROMPTS,
   STARTER_TOPICS,
 } from "@/features/intakes/model/intake-presets";
 import { DraftPathPreview } from "@/features/intakes/ui/draft-path-preview";
+import { IntakeBriefPanel } from "@/features/intakes/ui/intake-brief-panel";
 import { IntakeChatComposer } from "@/features/intakes/ui/intake-chat-composer";
 import {
   DraftPathGeneratingView,
@@ -34,7 +34,6 @@ import {
   IntakeSpinner,
 } from "@/features/intakes/ui/intake-loaders";
 import { IntakeMessageList } from "@/features/intakes/ui/intake-message-list";
-import { IntakePreferencesList } from "@/features/intakes/ui/intake-preferences-list";
 import { IntakeStepper } from "@/features/intakes/ui/intake-stepper";
 import { decodeApiError } from "@/shared/api/contracts";
 import {
@@ -180,12 +179,15 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
   const [streamingReply, setStreamingReply] = React.useState<string | null>(null);
   const [discardingId, setDiscardingId] = React.useState<string | null>(null);
   const [errorMessage, setErrorMessage] = React.useState<string | null>(null);
+  const [openerError, setOpenerError] = React.useState<string | null>(null);
   const [isRefineChatOpen, setIsRefineChatOpen] = React.useState(false);
 
   const topicInputId = React.useId();
   const replyInputId = React.useId();
   const abortRef = React.useRef<AbortController | null>(null);
   const isStreamingRef = React.useRef(false);
+  const openerAttemptedForIdRef = React.useRef<Set<string>>(new Set());
+  const openerInFlightIdRef = React.useRef<string | null>(null);
 
   React.useEffect(() => {
     isStreamingRef.current = isStreaming;
@@ -219,7 +221,9 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
       setStreamingReply(null);
       setIsStreaming(false);
       setErrorMessage(null);
+      setOpenerError(null);
       setIsRefineChatOpen(false);
+      openerInFlightIdRef.current = null;
     }
   }, [intakeId]);
 
@@ -266,12 +270,128 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
     isStreaming || isGeneratingCurrentIntake || isDiscardingCurrentTarget || isStartingCurrentPath;
   const isBusy = isActionBusy || Boolean(isServerGenerating);
 
+  const runIntakeOpener = React.useCallback(
+    async (targetIntakeId: string) => {
+      if (openerInFlightIdRef.current === targetIntakeId || isStreamingRef.current) {
+        return;
+      }
+
+      openerAttemptedForIdRef.current.add(targetIntakeId);
+      openerInFlightIdRef.current = targetIntakeId;
+      setOpenerError(null);
+      setErrorMessage(null);
+      void queryClient.cancelQueries({
+        queryKey: getGetApiV1IntakesIntakeIdQueryKey(targetIntakeId),
+      });
+
+      isStreamingRef.current = true;
+      setIsStreaming(true);
+      setStreamingReply("");
+
+      const controller = new AbortController();
+      abortRef.current = controller;
+      let completed = false;
+      let streamErrored = false;
+
+      try {
+        await streamIntakeOpener(targetIntakeId, {
+          queryClient,
+          signal: controller.signal,
+          onChunk: (delta) => {
+            if (controller.signal.aborted || activeIntakeIdRef.current !== targetIntakeId) return;
+            setStreamingReply((prev) => (prev ?? "") + delta);
+          },
+          onBrief: (nextBrief) => {
+            if (controller.signal.aborted || activeIntakeIdRef.current !== targetIntakeId) return;
+            setIntake((prev) => {
+              if (!prev || prev.id !== targetIntakeId) return prev;
+              const updated = { ...prev, brief: nextBrief };
+              intakeRef.current = updated;
+              return updated;
+            });
+          },
+          onDone: ({ intake: updatedIntake }) => {
+            if (controller.signal.aborted || activeIntakeIdRef.current !== targetIntakeId) return;
+            completed = true;
+            intakeRef.current = updatedIntake;
+            setIntake(updatedIntake);
+            setMessages(updatedIntake.messages);
+            setDraftPath(updatedIntake.draftPath);
+            if (updatedIntake.messages.length === 0) {
+              setOpenerError(
+                "Could not load Kora's opening message. You can retry or send a message below.",
+              );
+            }
+          },
+          onStreamError: (streamErr) => {
+            if (controller.signal.aborted || activeIntakeIdRef.current !== targetIntakeId) return;
+            streamErrored = true;
+            setOpenerError(streamErr.message);
+          },
+        });
+        if (
+          !controller.signal.aborted &&
+          activeIntakeIdRef.current === targetIntakeId &&
+          !completed &&
+          !streamErrored &&
+          (intakeRef.current?.messages.length ?? 0) === 0
+        ) {
+          setOpenerError(
+            "Could not load Kora's opening message. You can retry or send a message below.",
+          );
+        }
+        void queryClient.invalidateQueries({ queryKey: getGetApiV1AiQuotasQueryKey() });
+      } catch (err) {
+        if (err instanceof DOMException && err.name === "AbortError") {
+          openerAttemptedForIdRef.current.delete(targetIntakeId);
+        } else if (activeIntakeIdRef.current === targetIntakeId) {
+          setOpenerError(
+            formatErrorMessage(
+              err,
+              "Could not load Kora's opening message. You can retry or send a message below.",
+            ),
+          );
+        }
+      } finally {
+        if (openerInFlightIdRef.current === targetIntakeId) {
+          openerInFlightIdRef.current = null;
+        }
+        if (abortRef.current === controller) {
+          abortRef.current = null;
+          isStreamingRef.current = false;
+          setIsStreaming(false);
+          setStreamingReply(null);
+        }
+      }
+    },
+    [queryClient],
+  );
+
+  // Automatically trigger Turn 1 AI opener once when Stage 2 opens with 0 messages
+  React.useEffect(() => {
+    if (
+      !intakeId ||
+      !intake ||
+      intake.id !== intakeId ||
+      intake.status !== "in_progress" ||
+      intake.messages.length > 0 ||
+      intake.draftPath !== null ||
+      intake.generationStatus === "generating" ||
+      isStreamingRef.current ||
+      openerAttemptedForIdRef.current.has(intakeId)
+    ) {
+      return;
+    }
+    void runIntakeOpener(intakeId);
+  }, [intakeId, intake, runIntakeOpener]);
+
   async function streamLearnerMessage(
     targetIntakeId: string,
     trimmed: string,
     options: { baseMessageCount: number; restoreReplyOnFailure: boolean },
   ) {
     setErrorMessage(null);
+    setOpenerError(null);
     void queryClient.cancelQueries({
       queryKey: getGetApiV1IntakesIntakeIdQueryKey(targetIntakeId),
     });
@@ -300,6 +420,15 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
         onChunk: (delta) => {
           if (controller.signal.aborted || activeIntakeIdRef.current !== targetIntakeId) return;
           setStreamingReply((prev) => (prev ?? "") + delta);
+        },
+        onBrief: (nextBrief) => {
+          if (controller.signal.aborted || activeIntakeIdRef.current !== targetIntakeId) return;
+          setIntake((prev) => {
+            if (!prev || prev.id !== targetIntakeId) return prev;
+            const updated = { ...prev, brief: nextBrief };
+            intakeRef.current = updated;
+            return updated;
+          });
         },
         onDraft: (nextDraft, summary) => {
           if (controller.signal.aborted || activeIntakeIdRef.current !== targetIntakeId) return;
@@ -359,11 +488,16 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
   async function handleStartIntake(e: React.FormEvent) {
     e.preventDefault();
     const originIntakeId = activeIntakeIdRef.current;
+    const trimmedTopic = topicInput.trim();
+    if (!trimmedTopic) {
+      setErrorMessage("Enter a topic or goal to start your Intake.");
+      return;
+    }
     setErrorMessage(null);
 
     try {
       const created = await createIntake.mutateAsync({
-        topic: topicInput.trim(),
+        topic: trimmedTopic,
         experience: contextSelection.experience,
         pace: contextSelection.pace,
         focus: contextSelection.focus,
@@ -857,8 +991,6 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
   }
 
   const isReadOnly = intake.status !== "in_progress";
-  const parsedContext = parseContextFromMessages(messages);
-  const showContextBadges = hasParsedContext(parsedContext);
   const draftStepCount = draftPath
     ? draftPath.chapters.reduce((sum, ch) => sum + ch.steps.length, 0)
     : 0;
@@ -912,11 +1044,9 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
             <h1 className="text-ink text-xl font-semibold tracking-[-0.02em] text-balance md:text-2xl">
               {intake.topic ? `Intake: ${intake.topic}` : "New Path Intake"}
             </h1>
-            {!showContextBadges ? (
-              <p className="text-graphite mt-1 text-sm text-pretty">
-                Answer Kora’s questions to tailor your Path, or generate a Draft Path anytime.
-              </p>
-            ) : null}
+            <p className="text-graphite mt-1 text-sm text-pretty">
+              Answer Kora’s questions to tailor your Path, or generate a Draft Path anytime.
+            </p>
           </header>
 
           {isReadOnly ? (
@@ -941,6 +1071,30 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
             />
           ) : null}
 
+          {openerError && !isReadOnly ? (
+            <div
+              className="border-alarm bg-alarm-wash text-alarm mt-3 flex flex-col gap-3 rounded-md border px-3.5 py-3 text-sm sm:flex-row sm:items-center sm:justify-between"
+              data-slot="opener-failed"
+              role="alert"
+            >
+              <div className="min-w-0 space-y-0.5">
+                <p className="font-medium">Could not load opening message</p>
+                <p className="text-pretty">{openerError}</p>
+              </div>
+              <Button
+                className="shrink-0"
+                disabled={isBusy}
+                onClick={() => {
+                  void runIntakeOpener(intake.id);
+                }}
+                type="button"
+                variant="line"
+              >
+                Retry opening message
+              </Button>
+            </div>
+          ) : null}
+
           {errorMessage ? (
             <div
               className="border-alarm bg-alarm-wash text-alarm mt-3 rounded-md border px-3.5 py-2.5 text-sm"
@@ -958,7 +1112,6 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
             <IntakeMessageList
               autoScroll={false}
               className="pb-4"
-              contextMessageId={parsedContext.contextMessageId}
               isStreaming={isStreaming}
               messages={messages}
               scrollMode="natural"
@@ -996,16 +1149,11 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
             </div>
           </dl>
 
-          {showContextBadges ? (
-            <div className="border-rule border-b py-3">
-              <p className="text-pencil text-xs">Selected preferences</p>
-              <IntakePreferencesList
-                ariaLabel="Selected preferences"
-                className="mt-2"
-                context={parsedContext}
-              />
-            </div>
-          ) : null}
+          <IntakeBriefPanel
+            brief={intake.brief}
+            className="mt-3"
+            emptyLabel="Details fill in as you clarify your goals."
+          />
 
           <section aria-label="Intake actions" className="mt-4 space-y-3">
             {!isReadOnly ? (
@@ -1110,13 +1258,6 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
             Review Chapters, Steps, and verified Resources below. Refine with chat anytime or start
             your Path when ready.
           </p>
-          {showContextBadges ? (
-            <IntakePreferencesList
-              ariaLabel="Selected preferences"
-              className="mt-2.5"
-              context={parsedContext}
-            />
-          ) : null}
         </div>
 
         <div className="flex shrink-0 flex-wrap items-center gap-2">
@@ -1327,7 +1468,6 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
             >
               <IntakeMessageList
                 className="py-4 pr-1"
-                contextMessageId={parsedContext.contextMessageId}
                 isStreaming={isStreaming}
                 messages={messages}
                 streamingReply={streamingReply}

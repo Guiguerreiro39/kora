@@ -162,20 +162,20 @@ test("the Learner completes guided 3-stage Intake, async Draft Path background g
     stepper.locator('li[aria-current="step"]'),
   ).toContainText("Clarify");
 
-  // Stage 1 preferences shown as hairline badges + Kora's tailored opening question
-  const preferencesList = page.getByRole("list", {
-    name: "Selected preferences",
+  // Stage 1 Intake Brief values shown in right rail + Kora's tailored Turn 1 opening message
+  const intakeBrief = page.getByRole("region", {
+    name: "Intake Brief",
   });
-  await expect(preferencesList).toContainText("Intermediate");
-  await expect(preferencesList).toContainText("5–8h");
-  await expect(preferencesList).toContainText("Balanced");
+  await expect(intakeBrief).toContainText("Intermediate");
+  await expect(intakeBrief).toContainText("5–8h");
+  await expect(intakeBrief).toContainText("Balanced");
   await expect(
     page.getByText(
       /tailored for Intermediate experience, 5–8h per week, and a Balanced focus/i,
     ),
   ).toBeVisible();
   await expect(
-    page.getByText(/What concrete outcome or milestone do you want to reach/i),
+    page.getByText(/What is your current background with it, and what concrete outcome do you want to reach\?/i),
   ).toBeVisible();
 
   // Desktop Stage 2 Clarify uses Today-style two-column layout (main chat column + sticky right rail)

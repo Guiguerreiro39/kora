@@ -117,10 +117,23 @@ describe("intakes and AI Quotas API", () => {
       const created = await createRes.json();
       expect(created.topic).toBe("PostgreSQL internals");
       expect(created.status).toBe("in_progress");
+      expect(created.brief).not.toBeNull();
       expect(created.draftPath).toBeNull();
-      expect(created.messages).toHaveLength(1);
-      expect(created.messages[0].role).toBe("assistant");
-      expect(created.messages[0].content).toContain("PostgreSQL internals");
+      expect(created.messages).toEqual([]);
+
+      const openerRes = await t.app.request(`/api/v1/intakes/${created.id}/opener`, {
+        method: "POST",
+        headers: alice.cookieHeaders,
+      });
+      expect(openerRes.status).toBe(200);
+      expect(openerRes.headers.get("content-type")).toContain("text/event-stream");
+      const openerEvents = parseSseBody(await openerRes.text());
+      expect(openerEvents.some(e => e.event === "brief")).toBe(true);
+      expect(openerEvents.some(e => e.event === "chunk")).toBe(true);
+      const openerDone = openerEvents.find(e => e.event === "done");
+      expect(openerDone).toBeDefined();
+      expect((openerDone?.data as { message: { role: string; content: string } }).message.role).toBe("assistant");
+      expect((openerDone?.data as { message: { content: string } }).message.content).toContain("PostgreSQL internals");
 
       const turns = [
         "I use Postgres daily at work, mainly writing SQL queries.",
@@ -751,7 +764,7 @@ describe("intakes and AI Quotas API", () => {
       expect(completedIntakeRes.status).toBe(200);
       const completedIntake = await completedIntakeRes.json();
       expect(completedIntake.status).toBe("completed");
-      expect(completedIntake.messages.length).toBeGreaterThanOrEqual(1);
+      expect(completedIntake.messages).toEqual([]);
       expect(completedIntake.draftPath).not.toBeNull();
 
       expect((await t.app.request(`/api/v1/intakes/${intake.id}`, {
@@ -942,7 +955,7 @@ describe("intakes and AI Quotas API", () => {
     }
   });
 
-  it("allows starting an Intake with an empty topic, adopts the first Learner message as topic, and rejects invalid Draft Paths from AI", async () => {
+  it("rejects empty or missing topic on POST /api/v1/intakes with 422 and rejects invalid Draft Paths from AI", async () => {
     const brokenAi = createFakeAiAdapter({
       generateDraftPath: async () => ({
         title: "Invalid Path",
@@ -955,30 +968,38 @@ describe("intakes and AI Quotas API", () => {
     try {
       const alice = await t.seedUser({ email: "alice-empty@example.com" });
 
-      const createRes = await t.app.request("/api/v1/intakes", {
-        method: "POST",
-        headers: alice.cookieHeaders,
-      });
-      expect(createRes.status).toBe(201);
-      const created = await createRes.json();
-      expect(created.topic).toBe("");
-      expect(created.messages[0].content).toContain("What topic");
-
-      const msgRes = await t.app.request(`/api/v1/intakes/${created.id}/messages`, {
+      const missingBodyRes = await t.app.request("/api/v1/intakes", {
         method: "POST",
         headers: {
           ...alice.cookieHeaders,
           "content-type": "application/json",
         },
-        body: JSON.stringify({ content: "Distributed consensus algorithms" }),
+        body: JSON.stringify({}),
       });
-      expect(msgRes.status).toBe(200);
-      await msgRes.text();
+      expect(missingBodyRes.status).toBe(422);
 
-      const afterMsg = await (await t.app.request(`/api/v1/intakes/${created.id}`, {
-        headers: alice.cookieHeaders,
-      })).json();
-      expect(afterMsg.topic).toBe("Distributed consensus algorithms");
+      const blankTopicRes = await t.app.request("/api/v1/intakes", {
+        method: "POST",
+        headers: {
+          ...alice.cookieHeaders,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({ topic: "   " }),
+      });
+      expect(blankTopicRes.status).toBe(422);
+
+      const createRes = await t.app.request("/api/v1/intakes", {
+        method: "POST",
+        headers: {
+          ...alice.cookieHeaders,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({ topic: "Distributed consensus algorithms" }),
+      });
+      expect(createRes.status).toBe(201);
+      const created = await createRes.json();
+      expect(created.topic).toBe("Distributed consensus algorithms");
+      expect(created.messages).toEqual([]);
 
       const genRes = await t.app.request(`/api/v1/intakes/${created.id}/generate`, {
         method: "POST",
@@ -1039,7 +1060,7 @@ describe("intakes and AI Quotas API", () => {
         id: first.id,
         topic: "First topic",
         status: "in_progress",
-        messageCount: 1,
+        messageCount: 0,
         hasDraftPath: true,
         draftPathTitle: "First topic",
       });
@@ -1047,7 +1068,7 @@ describe("intakes and AI Quotas API", () => {
         id: second.id,
         topic: "Second topic",
         status: "in_progress",
-        messageCount: 1,
+        messageCount: 0,
         hasDraftPath: false,
         draftPathTitle: null,
       });
@@ -1191,7 +1212,7 @@ describe("intakes and AI Quotas API", () => {
       })).json();
       expect(reloaded.draftPath.chapters).toHaveLength(1);
       expect(reloaded.draftPath.chapters[0].steps).toHaveLength(initialCh2Steps + 1);
-      expect(reloaded.messages).toHaveLength(5);
+      expect(reloaded.messages).toHaveLength(4);
 
       // Turn 3 refinement hits 429 because draft_path quota (3/3) is exhausted
       const refine3Res = await t.app.request(`/api/v1/intakes/${created.id}/messages`, {
@@ -1360,9 +1381,9 @@ describe("intakes and AI Quotas API", () => {
         return createFakeAiAdapter().generateDraftPath(input);
       },
       async* streamIntakeReply() {
-        yield "Working on it...";
+        yield { type: "chunk" as const, delta: "Working on it..." };
         await streamGate;
-        yield " done.";
+        yield { type: "chunk" as const, delta: " done." };
       },
     };
 
@@ -1440,9 +1461,9 @@ describe("intakes and AI Quotas API", () => {
       async generateDraftPath(): Promise<never> {
         throw new Error("Upstream Gemini 503");
       },
-      async* streamIntakeReply(): AsyncIterable<string> {
+      async* streamIntakeReply() {
         throw new Error("Upstream Gemini 503");
-        yield "";
+        yield { type: "chunk" as const, delta: "" };
       },
     };
 
@@ -1509,32 +1530,25 @@ describe("intakes and AI Quotas API", () => {
     }
   });
 
-  it("crafts a natural first Kora message for goal sentences and incorporates Step 1 options without redundant questions", async () => {
+  it("seeds IntakeBrief on create, streams idempotent Turn 1 opener with brief updates, and releases quota on empty/failed opener", async () => {
     const t = await createTestApp();
     try {
-      const alice = await t.seedUser({ email: "alice-natural-intake@example.com" });
+      const alice = await t.seedUser({ email: "alice-opener-intake@example.com" });
 
-      // 1. Natural goal sentence without options: should NOT splice raw sentence verbatim
-      const plainRes = await t.app.request("/api/v1/intakes", {
+      // Blank topic is rejected with 422
+      const invalidRes = await t.app.request("/api/v1/intakes", {
         method: "POST",
         headers: { ...alice.cookieHeaders, "content-type": "application/json" },
-        body: JSON.stringify({ topic: "I want to improve my japanese" }),
+        body: JSON.stringify({ topic: "   " }),
       });
-      expect(plainRes.status).toBe(201);
-      const plainIntake = await plainRes.json() as {
-        messages: Array<{ role: string; content: string }>;
-      };
-      const plainFirst = plainIntake.messages[0]?.content ?? "";
-      expect(plainFirst).toContain("Japanese");
-      expect(plainFirst).not.toContain("your I want to improve my japanese");
-      expect(plainFirst).not.toContain("with I want to improve my japanese");
+      expect(invalidRes.status).toBe(422);
 
-      // 2. Natural goal sentence WITH Step 1 options: immediately tailors opening and skips redundant experience question
+      // Creating Intake with Stage 1 selections persists brief and starts with 0 messages
       const ctxRes = await t.app.request("/api/v1/intakes", {
         method: "POST",
         headers: { ...alice.cookieHeaders, "content-type": "application/json" },
         body: JSON.stringify({
-          topic: "I want to improve my japanese",
+          topic: "Conversational Japanese",
           experience: "Intermediate",
           pace: "5–8h",
           focus: "Hands-on",
@@ -1543,17 +1557,67 @@ describe("intakes and AI Quotas API", () => {
       expect(ctxRes.status).toBe(201);
       const ctxIntake = await ctxRes.json() as {
         id: string;
-        messages: Array<{ role: string; content: string }>;
+        brief: {
+          experience: string | null;
+          pace: string | null;
+          focus: string | null;
+          goal: string | null;
+        } | null;
+        messages: Array<{ id: string; role: string; content: string }>;
       };
-      const ctxFirst = ctxIntake.messages[0]?.content ?? "";
-      expect(ctxFirst).toContain("Japanese");
-      expect(ctxFirst).toContain("Intermediate experience");
-      expect(ctxFirst).toContain("5–8h per week");
-      expect(ctxFirst).toContain("Hands-on focus");
-      expect(ctxFirst).not.toMatch(/current background|experience level|starting from right now/i);
-      expect(ctxFirst).toMatch(/concrete outcome|milestone/i);
+      expect(ctxIntake.messages).toEqual([]);
+      expect(ctxIntake.brief).toMatchObject({
+        experience: "Intermediate",
+        pace: "5–8h",
+        focus: "Hands-on",
+        goal: null,
+      });
 
-      // 3. Answering the outcome question skips already-answered pace & focus
+      // Turn 1 opener streams brief + chunk + done, and persists Turn 1 message
+      const openerRes = await t.app.request(`/api/v1/intakes/${ctxIntake.id}/opener`, {
+        method: "POST",
+        headers: alice.cookieHeaders,
+      });
+      expect(openerRes.status).toBe(200);
+      const openerEvents = parseSseBody(await openerRes.text());
+      expect(openerEvents.some(e => e.event === "brief")).toBe(true);
+      expect(openerEvents.some(e => e.event === "chunk")).toBe(true);
+      const openerDone = openerEvents.find(e => e.event === "done")?.data as {
+        message: { id: string; role: string; content: string };
+        intake: {
+          messages: Array<{ id: string; role: string; content: string }>;
+          brief: { goal: string | null };
+        };
+      };
+      expect(openerDone.message.role).toBe("assistant");
+      expect(openerDone.message.content).toContain("Conversational Japanese");
+      expect(openerDone.message.content).toContain("Intermediate experience");
+      expect(openerDone.message.content).toContain("5–8h per week");
+      expect(openerDone.message.content).toContain("Hands-on focus");
+      expect(openerDone.intake.messages).toHaveLength(1);
+      expect(openerDone.intake.brief.goal).toBe("Conversational Japanese");
+
+      const quotaAfterFirst = await (await t.app.request("/api/v1/ai/quotas", {
+        headers: alice.cookieHeaders,
+      })).json() as { quotas: Array<{ operation: string; used: number }> };
+      expect(quotaAfterFirst.quotas.find(q => q.operation === "intake_chat")?.used).toBe(1);
+
+      // Second call to /opener is idempotent: returns persisted Turn 1 without consuming quota
+      const repeatRes = await t.app.request(`/api/v1/intakes/${ctxIntake.id}/opener`, {
+        method: "POST",
+        headers: alice.cookieHeaders,
+      });
+      expect(repeatRes.status).toBe(200);
+      const repeatEvents = parseSseBody(await repeatRes.text());
+      expect(repeatEvents.map(e => e.event)).toEqual(["done"]);
+      expect((repeatEvents[0]?.data as { message: { id: string } }).message.id).toBe(openerDone.message.id);
+
+      const quotaAfterRepeat = await (await t.app.request("/api/v1/ai/quotas", {
+        headers: alice.cookieHeaders,
+      })).json() as { quotas: Array<{ operation: string; used: number }> };
+      expect(quotaAfterRepeat.quotas.find(q => q.operation === "intake_chat")?.used).toBe(1);
+
+      // Answering the outcome question skips already-settled pace & focus and emits brief event
       const msgRes = await t.app.request(`/api/v1/intakes/${ctxIntake.id}/messages`, {
         method: "POST",
         headers: { ...alice.cookieHeaders, "content-type": "application/json" },
@@ -1562,12 +1626,68 @@ describe("intakes and AI Quotas API", () => {
       expect(msgRes.status).toBe(200);
       const sseText = await msgRes.text();
       const events = parseSseBody(sseText);
+      expect(events.some(e => e.event === "brief")).toBe(true);
       const replyText = events
         .filter(e => e.event === "chunk")
         .map(e => (e.data as { delta: string }).delta)
         .join("");
       expect(replyText).not.toMatch(/how many hours per week/i);
-      expect(replyText).toMatch(/resource styles/i);
+      expect(replyText).not.toMatch(/hands-on practice, conceptual depth/i);
+    }
+    finally {
+      await t.cleanup();
+    }
+  });
+
+  it("releases intake_chat quota and skips persistence when Turn 1 opener emits zero text or fails", async () => {
+    const emptyOpenerAi = {
+      ...createFakeAiAdapter(),
+      async* streamIntakeReply() {
+        yield {
+          type: "brief" as const,
+          brief: {
+            experience: "Beginner",
+            pace: null,
+            focus: null,
+            goal: "Learn Rust",
+            currentBaseline: null,
+            inScope: [],
+            outOfScope: [],
+            constraints: [],
+            preferredFormats: [],
+            readyToGenerate: false,
+          },
+        };
+      },
+    };
+
+    const t = await createTestApp({ AI_QUOTA_INTAKE_CHAT_LIMIT: 1 }, { ai: emptyOpenerAi });
+    try {
+      const alice = await t.seedUser({ email: "alice-empty-opener@example.com" });
+      const created = await (await t.app.request("/api/v1/intakes", {
+        method: "POST",
+        headers: { ...alice.cookieHeaders, "content-type": "application/json" },
+        body: JSON.stringify({ topic: "Learn Rust", experience: "Beginner" }),
+      })).json() as { id: string };
+
+      const openerRes = await t.app.request(`/api/v1/intakes/${created.id}/opener`, {
+        method: "POST",
+        headers: alice.cookieHeaders,
+      });
+      expect(openerRes.status).toBe(200);
+      const events = parseSseBody(await openerRes.text());
+      expect(events.some(e => e.event === "error")).toBe(true);
+      expect(events.some(e => e.event === "done")).toBe(false);
+
+      const reloaded = await (await t.app.request(`/api/v1/intakes/${created.id}`, {
+        headers: alice.cookieHeaders,
+      })).json() as { messages: unknown[] };
+      expect(reloaded.messages).toEqual([]);
+
+      const quotas = await (await t.app.request("/api/v1/ai/quotas", {
+        headers: alice.cookieHeaders,
+      })).json() as { quotas: Array<{ operation: string; used: number }> };
+      expect(quotas.quotas.find(q => q.operation === "intake_chat")?.used).toBe(0);
     }
     finally {
       await t.cleanup();
@@ -2068,7 +2188,18 @@ describe("intakes and AI Quotas API", () => {
     const created2 = await container2.intakeRepository.create({
       learnerId: signUp2.response.user.id,
       topic: "Startup Recovery",
-      initialAssistantMessage: "Tell me what you want to learn.",
+      brief: {
+        experience: null,
+        pace: null,
+        focus: null,
+        goal: null,
+        currentBaseline: null,
+        inScope: [],
+        outOfScope: [],
+        constraints: [],
+        preferredFormats: [],
+        readyToGenerate: false,
+      },
     });
     const crashed = await container2.intakeRepository.startGeneration({
       learnerId: signUp2.response.user.id,
@@ -2296,7 +2427,7 @@ describe("intakes and AI Quotas API", () => {
         intake: { generationStatus: string; messages: unknown[] };
       };
       expect(turn4Done.intake.generationStatus).toBe("idle");
-      expect(turn4Done.intake.messages).toHaveLength(9);
+      expect(turn4Done.intake.messages).toHaveLength(8);
 
       // Release a1 & a2 -> now concurrency cap is clear, but draft_path quota (2/2) is exhausted!
       while (gates.length > 0) {
@@ -2319,7 +2450,7 @@ describe("intakes and AI Quotas API", () => {
         intake: { generationStatus: string; messages: unknown[] };
       };
       expect(turn5Done.intake.generationStatus).toBe("idle");
-      expect(turn5Done.intake.messages).toHaveLength(11);
+      expect(turn5Done.intake.messages).toHaveLength(10);
     }
     finally {
       while (gates.length > 0) {

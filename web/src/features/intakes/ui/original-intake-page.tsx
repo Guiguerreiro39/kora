@@ -1,12 +1,8 @@
 import { Link } from "@tanstack/react-router";
 import { useIntake } from "@/features/intakes/api/intakes";
-import {
-  hasParsedContext,
-  parseContextFromMessages,
-} from "@/features/intakes/model/intake-presets";
+import { IntakeBriefPanel } from "@/features/intakes/ui/intake-brief-panel";
 import { IntakeSpinner } from "@/features/intakes/ui/intake-loaders";
 import { IntakeMessageList } from "@/features/intakes/ui/intake-message-list";
-import { IntakePreferencesList } from "@/features/intakes/ui/intake-preferences-list";
 import { decodeApiError } from "@/shared/api/contracts";
 import { SkeletonBar, SkeletonRegion, useDelayedPending } from "@/shared/ui/skeleton";
 
@@ -118,8 +114,6 @@ export function OriginalIntakePage({ pathId, intakeId }: OriginalIntakePageProps
     );
   }
 
-  const parsedContext = parseContextFromMessages(intake.messages);
-  const hasSelectedOptions = hasParsedContext(parsedContext);
   const createdLabel = formatCreatedDate(intake.createdAt);
 
   return (
@@ -184,16 +178,9 @@ export function OriginalIntakePage({ pathId, intakeId }: OriginalIntakePageProps
                 </dd>
               </div>
             </div>
-
-            {hasSelectedOptions ? (
-              <div className="wide:pt-4">
-                <dt className="text-pencil text-xs">Step 1 preferences</dt>
-                <dd className="mt-2">
-                  <IntakePreferencesList context={parsedContext} />
-                </dd>
-              </div>
-            ) : null}
           </dl>
+
+          <IntakeBriefPanel brief={intake.brief} className="mt-4" />
         </aside>
 
         {/* Natural page-scrolling conversation transcript immediately below compact header */}
@@ -214,7 +201,6 @@ export function OriginalIntakePage({ pathId, intakeId }: OriginalIntakePageProps
           <IntakeMessageList
             autoScroll={false}
             className="pt-4"
-            contextMessageId={parsedContext.contextMessageId}
             messages={intake.messages}
             scrollMode="natural"
             showTimestamps
