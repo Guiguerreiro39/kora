@@ -1,5 +1,30 @@
 # Changelog
 
+## [1.7.0](https://github.com/Guiguerreiro39/security-path/compare/api-v1.6.0...api-v1.7.0) (2026-12-09)
+
+
+### Features
+
+* add branching paths DAG, skill-tree view, and Stage 3 preview ([4ada8ba](https://github.com/Guiguerreiro39/security-path/commit/4ada8ba6e7d1b108ed316ffaad0dd4e40f423210))
+* **ai:** cut over to ai sdk v7, semantic model tiers, typed prompts, and intake_chat quota 60 ([723202a](https://github.com/Guiguerreiro39/security-path/commit/723202a2e4e3f632e5ece6f810b602ae3eef8bbb))
+* **ai:** implement two-step retrieve-then-structure generateDraftPath pipeline with split retry ([0c767b0](https://github.com/Guiguerreiro39/security-path/commit/0c767b0eb76f486555a9978144f7908ab3c7fb9a))
+* **api:** implement on-demand study guide, step tutor, quiz grounding, and eval gates ([da74854](https://github.com/Guiguerreiro39/security-path/commit/da74854bfdbfb463ec5fa04eb831c91244748105))
+* branching paths with chapter prerequisite DAG, skill-tree view, and Stage 3 preview ([2eaa625](https://github.com/Guiguerreiro39/security-path/commit/2eaa6252668905637f29f130ebd4674c00885fe5))
+* **db:** add step study guide schema, tutor messages, quotas, and intake gating ([6ea4de0](https://github.com/Guiguerreiro39/security-path/commit/6ea4de0aa2b0393493c3c4458817c01f8e615455))
+* **eval:** add live-Gemini Vitest eval harness and 6 intake scenarios ([3086735](https://github.com/Guiguerreiro39/security-path/commit/3086735042fa7d6429e548dd215d8b31568a3e68))
+* **intakes:** add conversational Intake Brief, explicit convergence, and two-step Draft Path synthesis ([a6bfe0b](https://github.com/Guiguerreiro39/security-path/commit/a6bfe0b47e7bb72283904b2b216e53e5feaa77de))
+* **intakes:** add stage 2 adaptive scoping and chat-triggered generation ([0d6df40](https://github.com/Guiguerreiro39/security-path/commit/0d6df40eb253a82e59d2f374472e21438dbab413))
+* **intakes:** persist intake brief, live right rail, and idempotent turn 1 opener ([d5b3304](https://github.com/Guiguerreiro39/security-path/commit/d5b33042baafbbf98a9491a64d03447cceb81fa5))
+* **intakes:** support stage 3 Q&A, tool-triggered revisions, and direct quick chips ([2cdb1b4](https://github.com/Guiguerreiro39/security-path/commit/2cdb1b454564748af9888093e59ebd3187f155a8))
+* **step-learning:** add on-demand Study Guides, Step Tutor, and Companion Rail ([b5462d4](https://github.com/Guiguerreiro39/security-path/commit/b5462d46aa20a6fdab71987c6bb7fc4305fffcad))
+
+
+### Bug Fixes
+
+* **ai:** describe IntakeBrief patch fields and allow SDK tool-input self-correction ([631b300](https://github.com/Guiguerreiro39/security-path/commit/631b3007a2404980deb266c8dc43fbe80e44b3aa))
+* **ai:** simplify Gemini Draft Path structured output schema for FSM limits ([9719b02](https://github.com/Guiguerreiro39/security-path/commit/9719b027e8be3e06f134326b484d33fd1d2b302f))
+* **intakes:** resolve interrogate audit findings for streaming, brief atomicity, and SSE recovery ([5f1e910](https://github.com/Guiguerreiro39/security-path/commit/5f1e910bd44c07b9d7bc842754895364d3cb61e7))
+
 ## [1.6.0](https://github.com/Guiguerreiro39/security-path/compare/api-v1.5.0...api-v1.6.0) (2026-12-05)
 
 
