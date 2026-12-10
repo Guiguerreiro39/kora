@@ -193,13 +193,84 @@ test("the Learner completes guided 3-stage Intake, async Draft Path background g
     stepper.locator('li[aria-current="step"]'),
   ).toContainText("Clarify");
 
-  // Stage 1 Intake Brief values shown in right rail + Kora's auto-streamed Turn 1 opener
-  const intakeBrief = page.getByRole("region", {
-    name: "Intake Brief",
-  });
-  await expect(intakeBrief).toContainText("Intermediate");
-  await expect(intakeBrief).toContainText("5–8h");
-  await expect(intakeBrief).toContainText("Balanced");
+  // Sidebar Drafts: Clarify-stage Intake immediately surfaces under Drafts with data-status="clarifying",
+  // and clicking it from another route navigates to /new?intakeId=<id> to resume
+  if (isMobile) {
+    await page.getByRole("button", { name: "Switch Path" }).click();
+    const mobileSheet = page.locator('[data-slot="mobile-path-sheet"]');
+    await expect(mobileSheet).toBeVisible();
+    await expect(mobileSheet).toContainText("Drafts");
+    const mobileDraftLink = mobileSheet.getByRole("link", {
+      name: new RegExp(topic),
+    });
+    await expect(mobileDraftLink).toBeVisible();
+    await expect(mobileDraftLink).toContainText("Clarifying");
+    await expect(
+      mobileDraftLink.locator('[data-status="clarifying"]'),
+    ).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(mobileSheet).toBeHidden();
+
+    await page
+      .getByRole("navigation", { name: "Primary" })
+      .getByRole("link", { name: "Settings" })
+      .click();
+    await expect(
+      page.getByRole("heading", { level: 1, name: "Settings" }),
+    ).toBeVisible();
+
+    await page.getByRole("button", { name: "Switch Path" }).click();
+    await expect(mobileSheet).toBeVisible();
+    await mobileSheet.getByRole("link", { name: new RegExp(topic) }).click();
+    await expect(mobileSheet).toBeHidden();
+  } else {
+    const pathsNav = page.getByRole("navigation", { name: "Paths" });
+    await expect(
+      pathsNav.getByRole("heading", { level: 2, name: "Drafts" }),
+    ).toBeVisible();
+    const sidebarDraftLink = pathsNav.getByRole("link", {
+      name: new RegExp(topic),
+    });
+    await expect(sidebarDraftLink).toBeVisible();
+    await expect(
+      sidebarDraftLink.locator('[data-status="clarifying"]'),
+    ).toBeVisible();
+
+    await page.getByRole("link", { name: "Settings", exact: true }).click();
+    await expect(
+      page.getByRole("heading", { level: 1, name: "Settings" }),
+    ).toBeVisible();
+    await pathsNav.getByRole("link", { name: new RegExp(topic) }).click();
+  }
+
+  await expect(page).toHaveURL(new RegExp(`/new\\?intakeId=${createdIntake.id}$`));
+  await expect(
+    page.getByRole("heading", { level: 1, name: `Intake: ${topic}` }),
+  ).toBeVisible();
+
+  // Stage 1 Intake Brief values shown in desktop right rail or mobile "Brief & actions" sheet
+  if (isMobile) {
+    await page.getByRole("button", { name: "Brief & actions" }).click();
+    const clarifySheet = page.getByRole("dialog", { name: "Brief & actions" });
+    await expect(clarifySheet).toBeVisible();
+    const mobileBrief = clarifySheet.getByRole("region", {
+      name: "Intake Brief",
+    });
+    await expect(mobileBrief).toContainText("Intermediate");
+    await expect(mobileBrief).toContainText("5–8h");
+    await expect(mobileBrief).toContainText("Balanced");
+    await clarifySheet
+      .getByRole("button", { name: "Close brief and actions" })
+      .click();
+    await expect(clarifySheet).toBeHidden();
+  } else {
+    const intakeBrief = page.getByRole("region", {
+      name: "Intake Brief",
+    });
+    await expect(intakeBrief).toContainText("Intermediate");
+    await expect(intakeBrief).toContainText("5–8h");
+    await expect(intakeBrief).toContainText("Balanced");
+  }
   await expect(
     page.getByText(
       /tailored for Intermediate experience, 5–8h per week, and a Balanced focus/i,
@@ -211,7 +282,7 @@ test("the Learner completes guided 3-stage Intake, async Draft Path background g
     ),
   ).toBeVisible();
 
-  // Desktop Stage 2 Clarify uses Today-style two-column layout (main chat column + sticky right rail)
+  // Desktop Stage 2 Clarify uses viewport-locked two-column layout (main chat column + independent scrollable right rail)
   if (!isMobile) {
     const clarifyLayout = page.locator('[data-slot="clarify-layout"]');
     const chatContainer = page.locator('[data-slot="clarify-chat-container"]');
@@ -258,41 +329,52 @@ test("the Learner completes guided 3-stage Intake, async Draft Path background g
   const baselineText =
     "I have 3 years of backend Go experience and never used consensus protocols.";
   await sendStage2Turn(baselineText);
-  await expect(intakeBrief).toContainText(baselineText);
+  if (!isMobile) {
+    await expect(
+      page.getByRole("region", { name: "Intake Brief" }),
+    ).toContainText(baselineText);
+  }
   await expect(
     page.getByText(/Which specific subtopics or skills in Distributed Consensus/i),
   ).toBeVisible();
 
-  // Turn 2: Goal + In scope + Out of scope -> brief.readyToGenerate flips to true, promoting Generate Draft Path CTA
+  // Turn 2: Goal + In scope + Out of scope -> brief.readyToGenerate flips to true, promoting inline Scope ready CTA
   const goalAndScopeText =
     "I want to understand Raft leader election and log replication, and avoid Paxos proofs.";
   await sendStage2Turn(goalAndScopeText);
-  await expect(intakeBrief).toContainText(goalAndScopeText);
-  await expect(intakeBrief).toContainText("Raft leader election");
-  await expect(intakeBrief).toContainText("log replication");
-  await expect(intakeBrief).toContainText("Paxos proofs");
-  await expect(intakeBrief).toContainText("Ready");
-
   const readyCta = page.locator('[data-slot="intake-ready-cta"]');
   await expect(readyCta).toBeVisible();
   await expect(readyCta).toContainText("Scope ready");
-  const intakeActions = page.getByRole("region", { name: "Intake actions" });
-  const rightRailGenerateButton = intakeActions.getByRole("button", {
-    name: "Generate Draft Path",
-  });
-  await expect(rightRailGenerateButton).toHaveClass(/bg-accent/);
+  await expect(
+    readyCta.getByRole("button", { name: "Generate Draft Path" }),
+  ).toBeVisible();
+
+  if (!isMobile) {
+    const desktopBrief = page.getByRole("region", { name: "Intake Brief" });
+    await expect(desktopBrief).toContainText(goalAndScopeText);
+    await expect(desktopBrief).toContainText("Raft leader election");
+    await expect(desktopBrief).toContainText("log replication");
+    await expect(desktopBrief).toContainText("Paxos proofs");
+    await expect(desktopBrief).toContainText("Ready");
+
+    const desktopActions = page.getByRole("region", { name: "Intake actions" });
+    await expect(
+      desktopActions.getByRole("button", { name: "Generate Draft Path" }),
+    ).toHaveClass(/bg-accent/);
+  }
 
   // Turn 3: Preferred formats -> live update in Intake Brief
   await sendStage2Turn("I prefer official docs and interactive labs.");
-  await expect(intakeBrief).toContainText("docs");
-  await expect(intakeBrief).toContainText("labs");
+  if (!isMobile) {
+    const desktopBrief = page.getByRole("region", { name: "Intake Brief" });
+    await expect(desktopBrief).toContainText("docs");
+    await expect(desktopBrief).toContainText("labs");
+  }
 
-  // Turn 4: Constraints -> still NO silent auto-trigger on turn 4; generationStatus stays "idle"
-  const turn4Response = await sendStage2Turn(
-    "Use free resources only and evenings only.",
-  );
-  await expect(intakeBrief).toContainText("free resources only");
-  await expect(intakeBrief).toContainText("evenings only");
+  // Turn 4: Constraints (including raw Markdown syntax to verify Learner text stays plain text) -> still NO silent auto-trigger
+  const rawLearnerTurn4 =
+    "Use free resources only, evenings only, and keep **bold** raw with `inline` literal.";
+  const turn4Response = await sendStage2Turn(rawLearnerTurn4);
   const turn4SseBody = await turn4Response.text();
   expect(turn4SseBody).toContain('"generationStatus":"idle"');
   expect(turn4SseBody).toContain('"draftPath":null');
@@ -300,10 +382,144 @@ test("the Learner completes guided 3-stage Intake, async Draft Path background g
   await expect(
     page.locator('[data-slot="draft-path-generating"]'),
   ).toHaveCount(0);
-  await expect(
-    page.locator('[data-slot="clarify-rail"] dl > div > dd').first(),
-  ).toHaveText("9");
+
+  if (isMobile) {
+    await page.getByRole("button", { name: "Brief & actions" }).click();
+    const clarifySheet = page.getByRole("dialog", { name: "Brief & actions" });
+    await expect(clarifySheet).toBeVisible();
+    const mobileBrief = clarifySheet.getByRole("region", {
+      name: "Intake Brief",
+    });
+    await expect(mobileBrief).toContainText(baselineText);
+    await expect(mobileBrief).toContainText(goalAndScopeText);
+    await expect(mobileBrief).toContainText("Raft leader election");
+    await expect(mobileBrief).toContainText("Paxos proofs");
+    await expect(mobileBrief).toContainText("Ready");
+    await expect(mobileBrief).toContainText("docs");
+    await expect(mobileBrief).toContainText("labs");
+    await expect(mobileBrief).toContainText("free resources only");
+    await expect(mobileBrief).toContainText("evenings only");
+    await expect(clarifySheet.locator("dl > div > dd").first()).toHaveText("9");
+    await expect(
+      clarifySheet
+        .getByRole("region", { name: "Intake actions" })
+        .getByRole("button", { name: "Generate Draft Path" }),
+    ).toHaveClass(/bg-accent/);
+    await clarifySheet
+      .getByRole("button", { name: "Close brief and actions" })
+      .click();
+    await expect(clarifySheet).toBeHidden();
+  } else {
+    const desktopBrief = page.getByRole("region", { name: "Intake Brief" });
+    await expect(desktopBrief).toContainText("free resources only");
+    await expect(desktopBrief).toContainText("evenings only");
+    await expect(
+      page.locator('[data-slot="clarify-rail"] dl > div > dd').first(),
+    ).toHaveText("9");
+  }
   page.off("request", trackStage2Generate);
+
+  // Stage 2 Clarify geometry & Markdown check with overflowing message pane:
+  // zero outer document scroll, pinned composer (above mobile tab bar on <768px), inline ready CTA,
+  // formatted assistant Markdown HTML (<strong>, <ul>/<li>, <code>) vs plain-text Learner replies.
+  const clarifyChatSection = page.locator('[data-slot="clarify-chat-container"]');
+  const clarifyOverflowRoute = new RegExp(`/api/v1/intakes/${createdIntake.id}$`);
+  await page.route(clarifyOverflowRoute, async (route) => {
+    if (route.request().method() !== "GET") {
+      await route.continue();
+      return;
+    }
+    const res = await route.fetch();
+    const json = (await res.json()) as {
+      messages?: Array<{
+        id: string;
+        role: string;
+        content: string;
+        orderIndex: number;
+        createdAt: string;
+      }>;
+    };
+    const baseMessages = json.messages ?? [];
+    const extraMessages = Array.from({ length: 12 }, (_, idx) => ({
+      id: `overflow-clarify-${idx}`,
+      role: idx % 2 === 0 ? "assistant" : "user",
+      content:
+        idx === 0
+          ? "Focus on **quorum safety** and `RequestVote`:\n\n- Leader election invariants\n- Log replication safety"
+          : `Overflow scoping message ${idx + 1} keeping chat scrollable inside the bounded pane while **markers** stay literal for Learner turns.`,
+      orderIndex: baseMessages.length + idx,
+      createdAt: "2026-12-01T10:10:00.000Z",
+    }));
+    json.messages = [...baseMessages, ...extraMessages];
+    await route.fulfill({ response: res, json });
+  });
+
+  await page.reload();
+  await expect(readyCta).toBeVisible();
+  const clarifyMessageScroll = clarifyChatSection.locator(
+    '[data-slot="intake-message-scroll"]',
+  );
+  await expect
+    .poll(() =>
+      clarifyMessageScroll.evaluate(
+        (el) => el.scrollHeight > el.clientHeight,
+      ),
+    )
+    .toBe(true);
+
+  const clarifyOuterScroll = await page.evaluate(() => ({
+    scrollHeight: document.documentElement.scrollHeight,
+    innerHeight: window.innerHeight,
+  }));
+  expect(clarifyOuterScroll.scrollHeight).toBeLessThanOrEqual(
+    clarifyOuterScroll.innerHeight,
+  );
+
+  // Assistant Markdown renders formatted HTML elements while Learner text stays plain text
+  await expect(clarifyChatSection.locator("strong", { hasText: "quorum safety" })).toBeVisible();
+  await expect(clarifyChatSection.locator("code", { hasText: "RequestVote" })).toBeVisible();
+  await expect(
+    clarifyChatSection.locator("ul li", { hasText: "Leader election invariants" }),
+  ).toBeVisible();
+  const rawLearnerPara = clarifyChatSection.locator("p", {
+    hasText: rawLearnerTurn4,
+  });
+  await expect(rawLearnerPara).toBeVisible();
+  expect(await rawLearnerPara.locator("strong, code").count()).toBe(0);
+
+  // Composer stays pinned near bottom edge (above mobile tab bar on <768px) with ready CTA inline above it
+  const clarifyComposerForm = composerInput.locator("xpath=ancestor::form[1]");
+  const composerFormBox = await clarifyComposerForm.boundingBox();
+  const readyCtaBox = await readyCta.boundingBox();
+  expect(composerFormBox).not.toBeNull();
+  expect(readyCtaBox).not.toBeNull();
+  expect(readyCtaBox!.y + readyCtaBox!.height).toBeLessThanOrEqual(
+    composerFormBox!.y + 1,
+  );
+  if (isMobile) {
+    const mobileTabBarBox = await page
+      .getByRole("navigation", { name: "Primary" })
+      .boundingBox();
+    expect(mobileTabBarBox).not.toBeNull();
+    expect(composerFormBox!.y + composerFormBox!.height).toBeLessThanOrEqual(
+      mobileTabBarBox!.y + 1,
+    );
+    expect(composerFormBox!.y + composerFormBox!.height).toBeGreaterThanOrEqual(
+      mobileTabBarBox!.y - 48,
+    );
+  } else {
+    const viewportHeight = page.viewportSize()!.height;
+    expect(composerFormBox!.y + composerFormBox!.height).toBeLessThanOrEqual(
+      viewportHeight + 1,
+    );
+    expect(composerFormBox!.y + composerFormBox!.height).toBeGreaterThanOrEqual(
+      viewportHeight - 64,
+    );
+  }
+
+  await page.unroute(clarifyOverflowRoute);
+  await page.reload();
+  await expect(readyCta).toBeVisible();
 
   // Hold GET /api/v1/intakes* in "generating" briefly so offline AI_MODE=fake deterministically exercises
   // the generating view, sidebar Draft Paths transition, and off-screen HUD "Review" notification.
@@ -333,20 +549,16 @@ test("the Learner completes guided 3-stage Intake, async Draft Path background g
     await route.fulfill({ response: res, json });
   });
 
-  // Explicit convergence: click promoted inline CTA (desktop) or promoted right-rail button (mobile) -> 202 Accepted
+  // Explicit convergence: click inline Scope ready -> Generate Draft Path CTA -> 202 Accepted
   const generateResponsePromise = page.waitForResponse(
     (res) =>
       res.url().includes("/api/v1/intakes/") &&
       res.url().endsWith("/generate") &&
       res.request().method() === "POST",
   );
-  if (!isMobile) {
-    await readyCta
-      .getByRole("button", { name: "Generate Draft Path" })
-      .click();
-  } else {
-    await rightRailGenerateButton.click();
-  }
+  await readyCta
+    .getByRole("button", { name: "Generate Draft Path" })
+    .click();
   const generateResponse = await generateResponsePromise;
   expect(generateResponse.status()).toBe(202);
   const generateBody = (await generateResponse.json()) as {
@@ -374,12 +586,12 @@ test("the Learner completes guided 3-stage Intake, async Draft Path background g
     page.getByRole("heading", { level: 1, name: "Settings" }),
   ).toBeVisible();
 
-  // Observe Draft Paths status in sidebar (desktop) or Switch Path sheet (mobile)
+  // Observe Drafts status in sidebar (desktop) or Switch Path sheet (mobile)
   if (isMobile) {
     await page.getByRole("button", { name: "Switch Path" }).click();
     const mobileSheet = page.locator('[data-slot="mobile-path-sheet"]');
     await expect(mobileSheet).toBeVisible();
-    await expect(mobileSheet).toContainText("Draft Paths");
+    await expect(mobileSheet).toContainText("Drafts");
     await expect(mobileSheet).toContainText(topic);
     await expect(mobileSheet).toContainText("Generating");
     await page.keyboard.press("Escape");
@@ -387,7 +599,7 @@ test("the Learner completes guided 3-stage Intake, async Draft Path background g
   } else {
     const pathsNav = page.getByRole("navigation", { name: "Paths" });
     await expect(
-      pathsNav.getByRole("heading", { level: 2, name: "Draft Paths" }),
+      pathsNav.getByRole("heading", { level: 2, name: "Drafts" }),
     ).toBeVisible();
     const sidebarDraftLink = pathsNav.getByRole("link", {
       name: new RegExp(topic),
@@ -450,6 +662,7 @@ test("the Learner completes guided 3-stage Intake, async Draft Path background g
 
   await ch2Toggle.click();
   await expect(ch2Toggle).toHaveAttribute("aria-expanded", "true");
+  const intakeActions = page.getByRole("region", { name: "Intake actions" });
   await expect(intakeActions).toContainText("2 Chapters, 4 Steps");
 
   // Stage 3 Q&A (no regeneration) & explicit Revision
@@ -778,6 +991,28 @@ test("the Learner completes guided 3-stage Intake, async Draft Path background g
   ).toBeVisible();
 
   const tutorComposer = tutorPanel.getByRole("textbox", { name: "Ask Tutor" });
+  const tutorSendButton = tutorPanel.getByRole("button", { name: "Send" });
+  const tutorComposerForm = tutorComposer.locator("xpath=ancestor::form[1]");
+  const tutorSendBox = await tutorSendButton.boundingBox();
+  const tutorFormBox = await tutorComposerForm.boundingBox();
+  expect(tutorSendBox).not.toBeNull();
+  expect(tutorFormBox).not.toBeNull();
+  expect(tutorSendBox!.x).toBeGreaterThanOrEqual(tutorFormBox!.x);
+  expect(tutorSendBox!.x + tutorSendBox!.width).toBeLessThanOrEqual(
+    tutorFormBox!.x + tutorFormBox!.width + 1,
+  );
+  expect(tutorSendBox!.y).toBeGreaterThanOrEqual(tutorFormBox!.y);
+  expect(tutorSendBox!.y + tutorSendBox!.height).toBeLessThanOrEqual(
+    tutorFormBox!.y + tutorFormBox!.height + 1,
+  );
+  if (!isMobile) {
+    expect(tutorSendBox!.width).toBeLessThanOrEqual(32);
+    expect(tutorSendBox!.height).toBeLessThanOrEqual(32);
+  } else {
+    expect(tutorSendBox!.width).toBeGreaterThanOrEqual(44);
+    expect(tutorSendBox!.height).toBeGreaterThanOrEqual(44);
+  }
+
   const currentStepUrl = page.url().split("?")[0]!;
   await tutorComposer.click();
   await page.keyboard.press("]");
@@ -1045,29 +1280,34 @@ test("the Learner completes guided 3-stage Intake, async Draft Path background g
     page.getByRole("button", { name: "Regenerate" }),
   ).toBeVisible();
 
-  // 8. Navigate to Original Intake (/paths/$pathId/intake) and verify persisted Intake Brief & transcript
+  // 8. Navigate to Original Intake (/paths/$pathId/intake) and verify persisted Intake Brief, mobile sheet,
+  // viewport lock, and Markdown vs plain-text rendering
   await pathTabs.getByRole("link", { name: "Original Intake" }).click();
   await expect(
     page.getByRole("heading", { level: 1, name: "Original Intake" }),
   ).toBeVisible();
   await expect(page.getByText("Read-only")).toBeVisible();
-  const intakeSummary = page.getByRole("complementary", {
-    name: "Intake context summary",
-  });
-  await expect(intakeSummary).toContainText(topic);
-  await expect(intakeSummary).toContainText("Started");
-  const persistedBrief = intakeSummary.getByRole("region", {
-    name: "Intake Brief",
-  });
-  await expect(persistedBrief).toContainText("Intermediate");
-  await expect(persistedBrief).toContainText("5–8h");
-  await expect(persistedBrief).toContainText(isMobile ? "Balanced" : "Hands-on");
-  await expect(persistedBrief).toContainText(goalAndScopeText);
-  await expect(persistedBrief).toContainText(baselineText);
-  await expect(persistedBrief).toContainText("Raft leader election");
-  await expect(persistedBrief).toContainText("Paxos proofs");
-  await expect(persistedBrief).toContainText("free resources only");
-  await expect(persistedBrief).toContainText("docs");
+
+  const assertPersistedOriginalBrief = async (
+    container: import("@playwright/test").Locator,
+  ) => {
+    await expect(container).toContainText(topic);
+    await expect(container).toContainText("Started");
+    const persistedBrief = container.getByRole("region", {
+      name: "Intake Brief",
+    });
+    await expect(persistedBrief).toContainText("Intermediate");
+    await expect(persistedBrief).toContainText("5–8h");
+    await expect(persistedBrief).toContainText(
+      isMobile ? "Balanced" : "Hands-on",
+    );
+    await expect(persistedBrief).toContainText(goalAndScopeText);
+    await expect(persistedBrief).toContainText(baselineText);
+    await expect(persistedBrief).toContainText("Raft leader election");
+    await expect(persistedBrief).toContainText("Paxos proofs");
+    await expect(persistedBrief).toContainText("free resources only");
+    await expect(persistedBrief).toContainText("docs");
+  };
 
   const intakeTranscript = page.locator(
     '[data-slot="original-intake-transcript"]',
@@ -1077,7 +1317,21 @@ test("the Learner completes guided 3-stage Intake, async Draft Path background g
   );
   await expect(intakeTranscript).toContainText(stage3Question);
 
-  if (!isMobile) {
+  if (isMobile) {
+    await page.getByRole("button", { name: "Intake details" }).click();
+    const detailsDialog = page.getByRole("dialog", { name: "Intake details" });
+    await expect(detailsDialog).toBeVisible();
+    await assertPersistedOriginalBrief(detailsDialog);
+    await detailsDialog
+      .getByRole("button", { name: "Close intake details" })
+      .click();
+    await expect(detailsDialog).toBeHidden();
+  } else {
+    const intakeSummary = page.getByRole("complementary", {
+      name: "Intake context summary",
+    });
+    await assertPersistedOriginalBrief(intakeSummary);
+
     const intakeLayout = page.locator('[data-slot="original-intake-layout"]');
     await expect(intakeLayout).toBeVisible();
     await expect(intakeTranscript).toBeVisible();
@@ -1089,6 +1343,75 @@ test("the Learner completes guided 3-stage Intake, async Draft Path background g
       transcriptBox!.x + transcriptBox!.width,
     );
   }
+
+  // Verify Original Intake keeps zero outer vertical scrollbar when overflowing and renders Kora Markdown HTML
+  // while keeping Learner text plain
+  const originalOverflowRoute = new RegExp(`/api/v1/intakes/${createdIntake.id}$`);
+  await page.route(originalOverflowRoute, async (route) => {
+    if (route.request().method() !== "GET") {
+      await route.continue();
+      return;
+    }
+    const res = await route.fetch();
+    const json = (await res.json()) as {
+      messages?: Array<{
+        id: string;
+        role: string;
+        content: string;
+        orderIndex: number;
+        createdAt: string;
+      }>;
+    };
+    const baseMessages = json.messages ?? [];
+    const extraMessages = Array.from({ length: 12 }, (_, idx) => ({
+      id: `overflow-original-${idx}`,
+      role: idx % 2 === 0 ? "assistant" : "user",
+      content:
+        idx === 0
+          ? "Recap **leader terms** and `AppendEntries`:\n\n- Heartbeat cadence\n- Term monotonicity"
+          : `Archived transcript message ${idx + 1} verifying internal transcript scrolling.`,
+      orderIndex: baseMessages.length + idx,
+      createdAt: "2026-12-01T10:15:00.000Z",
+    }));
+    json.messages = [...baseMessages, ...extraMessages];
+    await route.fulfill({ response: res, json });
+  });
+
+  await page.reload();
+  const originalMessageScroll = intakeTranscript.locator(
+    '[data-slot="intake-message-scroll"]',
+  );
+  await expect
+    .poll(() =>
+      originalMessageScroll.evaluate(
+        (el) => el.scrollHeight > el.clientHeight,
+      ),
+    )
+    .toBe(true);
+
+  const originalOuterScroll = await page.evaluate(() => ({
+    scrollHeight: document.documentElement.scrollHeight,
+    innerHeight: window.innerHeight,
+  }));
+  expect(originalOuterScroll.scrollHeight).toBeLessThanOrEqual(
+    originalOuterScroll.innerHeight,
+  );
+
+  await expect(
+    intakeTranscript.locator("strong", { hasText: "leader terms" }),
+  ).toBeVisible();
+  await expect(
+    intakeTranscript.locator("code", { hasText: "AppendEntries" }),
+  ).toBeVisible();
+  await expect(
+    intakeTranscript.locator("ul li", { hasText: "Heartbeat cadence" }),
+  ).toBeVisible();
+  const originalRawLearnerPara = intakeTranscript.locator("p", {
+    hasText: rawLearnerTurn4,
+  });
+  await expect(originalRawLearnerPara).toBeVisible();
+  expect(await originalRawLearnerPara.locator("strong, code").count()).toBe(0);
+  await page.unroute(originalOverflowRoute);
 
   expect(failedApiResponses).toEqual([]);
   expect(consoleErrors).toEqual([]);
@@ -1575,6 +1898,39 @@ test("the Learner creates, refines, navigates, and completes a Branching Path (S
     await expect(
       inspector.getByRole("heading", { level: 2, name: "Defensive Engineering" }),
     ).toBeVisible();
+
+    // Branching Path Plan >= 1120px: highlighted current Step inside inspector has zero horizontal overflow
+    // and zero outer page scrollbar
+    await expect(inspector.locator("li.bg-accent-wash")).toBeVisible();
+    const wideGeometry = await inspector.evaluate((el) => ({
+      inspectorScrollWidth: el.scrollWidth,
+      inspectorClientWidth: el.clientWidth,
+      docScrollHeight: document.documentElement.scrollHeight,
+      windowInnerHeight: window.innerHeight,
+    }));
+    expect(wideGeometry.inspectorScrollWidth).toBeLessThanOrEqual(
+      wideGeometry.inspectorClientWidth,
+    );
+    expect(wideGeometry.docScrollHeight).toBeLessThanOrEqual(
+      wideGeometry.windowInnerHeight,
+    );
+
+    // Branching Path Plan 768px–1119px: stacked Chapter inspector spans 100% of content container width beneath graph
+    const originalViewport = page.viewportSize()!;
+    await page.setViewportSize({ width: 960, height: 800 });
+    const graphPane = tree.locator("xpath=ancestor::div[contains(@class, 'scroll-fade-x')][1]");
+    await expect(graphPane).toBeVisible();
+    const compactGraphBox = await graphPane.boundingBox();
+    const compactInspectorBox = await inspector.boundingBox();
+    expect(compactGraphBox).not.toBeNull();
+    expect(compactInspectorBox).not.toBeNull();
+    expect(compactInspectorBox!.y).toBeGreaterThanOrEqual(
+      compactGraphBox!.y + compactGraphBox!.height,
+    );
+    expect(
+      Math.abs(compactInspectorBox!.width - compactGraphBox!.width),
+    ).toBeLessThanOrEqual(2);
+    await page.setViewportSize(originalViewport);
   }
 
   // 5. Home Also unlocked strip + ?chapter= focus pivot + reload persistence

@@ -318,4 +318,106 @@ describe("Path outline view", () => {
     ).toBeInTheDocument();
     expect(within(inspector).getByText(/Saved/)).toBeInTheDocument();
   });
+
+  it("mounts wide viewport-lock slots and independent scroll containment on branching Path Plan while keeping linear Path Plan in document scroll", async () => {
+    const linearView = await renderPathOutline();
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Application Security" }),
+    ).toBeInTheDocument();
+
+    expect(linearView.container.querySelector("[data-viewport-lock]")).toBeNull();
+    expect(linearView.container.querySelector('[data-slot="app-shell-main"]')).not.toBeNull();
+    expect(linearView.container.querySelector('[data-slot="app-shell-inner"]')).not.toBeNull();
+    expect(linearView.container.querySelector('[data-slot="path-layout"]')).not.toBeNull();
+    expect(linearView.container.querySelector('[data-slot="path-plan-main"]')).not.toBeNull();
+    linearView.unmount();
+
+    installFakeProgressServer([branchingProgressFixture]);
+    const branchingView = await renderAppRoutes({
+      initialEntries: [`/paths/${branchingProgressFixture.path.id}/plan`],
+      user: learner,
+    });
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "AppSec Architecture" }),
+    ).toBeInTheDocument();
+
+    const shell = branchingView.container.querySelector('[data-slot="app-shell"]');
+    const sidebar = shell?.querySelector("aside");
+    const tabsHeader = branchingView.container.querySelector('[data-slot="path-layout"] > header');
+    expect(sidebar).toHaveClass("shrink-0");
+    expect(tabsHeader).toHaveClass("shrink-0");
+
+    const viewportRoot = branchingView.container.querySelector('[data-viewport-lock="wide"]');
+    expect(viewportRoot).not.toBeNull();
+    expect(viewportRoot).toHaveClass("wide:min-h-0", "wide:flex-1", "wide:pb-0");
+
+    const tree = screen.getByRole("region", { name: "Path skill tree" });
+    const treeScroller = tree.parentElement;
+    expect(treeScroller).toHaveClass(
+      "wide:min-h-0",
+      "wide:flex-1",
+      "wide:overflow-auto",
+      "wide:overscroll-contain",
+    );
+
+    const graphColumn = treeScroller?.parentElement;
+    expect(graphColumn).toHaveClass("wide:flex", "wide:min-h-0", "wide:flex-col");
+
+    const splitContainer = graphColumn?.parentElement;
+    expect(splitContainer).toHaveClass(
+      "wide:min-h-0",
+      "wide:flex-1",
+      "wide:flex-row",
+      "wide:items-stretch",
+    );
+
+    const inspector = screen.getByRole("complementary", { name: "Chapter inspector" });
+    expect(inspector).toHaveClass(
+      "w-full",
+      "wide:h-full",
+      "wide:min-h-0",
+      "wide:w-[340px]",
+      "wide:shrink-0",
+      "wide:overflow-x-hidden",
+      "wide:overflow-y-auto",
+      "wide:overscroll-contain",
+      "wide:border-t-0",
+      "wide:border-l",
+      "wide:pt-0",
+      "wide:pb-4",
+      "wide:pl-6",
+    );
+    expect(inspector).not.toHaveClass("wide:sticky", "max-w-[var(--column)]");
+  });
+
+  it("renders contained current-Step rows without -mx-3 bleed inside Chapter inspector while linear Path Plan keeps -mx-3 bleed", async () => {
+    const linearView = await renderPathOutline();
+    const linearCurrentLink = await screen.findByRole("link", {
+      name: "Apprentice labs: SSRF",
+    });
+    const linearCurrentRow = linearCurrentLink.closest("li");
+    expect(linearCurrentRow).toHaveClass(
+      "min-w-0",
+      "bg-accent-wash",
+      "-mx-3",
+      "rounded-md",
+      "px-3",
+    );
+    expect(linearCurrentRow).not.toHaveClass("px-2");
+    linearView.unmount();
+
+    installFakeProgressServer([branchingProgressFixture]);
+    await renderAppRoutes({
+      initialEntries: [`/paths/${branchingProgressFixture.path.id}/plan`],
+      user: learner,
+    });
+
+    const inspector = await screen.findByRole("complementary", { name: "Chapter inspector" });
+    const inspectorCurrentLink = within(inspector).getByRole("link", {
+      name: "Enforce Content Security Policy",
+    });
+    const inspectorCurrentRow = inspectorCurrentLink.closest("li");
+    expect(inspectorCurrentRow).toHaveClass("min-w-0", "bg-accent-wash", "rounded-md", "px-2");
+    expect(inspectorCurrentRow).not.toHaveClass("-mx-3", "px-3");
+  });
 });

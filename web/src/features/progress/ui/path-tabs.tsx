@@ -86,7 +86,7 @@ export function PathTabs({ pathId }: PathTabsProps) {
   }, [hasIntake]);
 
   return (
-    <header className="border-rule mb-6 min-w-0 border-b">
+    <header className="border-rule mb-6 min-w-0 shrink-0 border-b">
       {progress ? <PathLifecycleActions path={progress.path} /> : null}
       <nav
         ref={navRef}

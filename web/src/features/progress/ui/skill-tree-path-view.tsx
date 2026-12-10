@@ -422,6 +422,7 @@ function ChapterInspector({
             <StepRow
               key={step.id}
               chapterLocked={chapterIsLocked}
+              contained
               pathId={pathId}
               state={rowState}
               step={step}
@@ -695,8 +696,11 @@ export function SkillTreePathView({
   const stepWord = progress.totals.total === 1 ? "Step" : "Steps";
 
   return (
-    <div className="content-reveal flex flex-col gap-6 pb-8">
-      <div className="flex flex-wrap items-end justify-between gap-4">
+    <div
+      className="content-reveal wide:min-h-0 wide:flex-1 wide:pb-0 flex flex-col gap-6 pb-8"
+      data-viewport-lock="wide"
+    >
+      <div className="flex shrink-0 flex-wrap items-end justify-between gap-4">
         <div className="min-w-0 flex-1">
           <h1 className="text-ink text-xl font-semibold tracking-[-0.02em] text-balance md:text-2xl">
             {progress.path.title}
@@ -740,10 +744,10 @@ export function SkillTreePathView({
         <OverallProgress className="w-full sm:w-[200px]" totals={progress.totals} />
       </div>
 
-      {/* Desktop >= 768px: Top-Down Sugiyama DAG + Responsive Sticky Right Rail (wide) / Inline Inspector below (768-1119px) */}
-      <div className="border-rule wide:flex-row wide:items-start wide:gap-8 hidden border-t pt-6 md:flex md:flex-col md:gap-6">
-        <div className="min-w-0 flex-1">
-          <div className="mb-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+      {/* Desktop >= 768px: Top-Down Sugiyama DAG + Independent Scroll Split (wide) / Inline Inspector below (768-1119px) */}
+      <div className="border-rule wide:min-h-0 wide:flex-1 wide:flex-row wide:items-stretch wide:gap-8 hidden border-t pt-6 md:flex md:flex-col md:gap-6">
+        <div className="wide:flex wide:min-h-0 wide:flex-col min-w-0 flex-1">
+          <div className="mb-3 flex shrink-0 flex-wrap items-center justify-between gap-2 text-xs">
             <span className="text-graphite">
               Select any Chapter to inspect Steps. Parallel Branches can be taken in any order.
             </span>
@@ -762,7 +766,7 @@ export function SkillTreePathView({
             </div>
           </div>
 
-          <div className="scroll-fade-x overflow-x-auto pb-2">
+          <div className="scroll-fade-x wide:min-h-0 wide:flex-1 wide:overflow-auto wide:overscroll-contain overflow-x-auto pb-2">
             <section
               aria-label="Path skill tree"
               className="relative mx-auto"
@@ -856,7 +860,7 @@ export function SkillTreePathView({
 
         <aside
           aria-label="Chapter inspector"
-          className="border-ink wide:border-rule wide:sticky wide:top-8 wide:max-h-[calc(100dvh-5rem)] wide:w-[340px] wide:max-w-none wide:shrink-0 wide:self-start wide:overflow-y-auto wide:border-t-0 wide:border-l wide:pt-0 wide:pl-6 max-w-[var(--column)] border-t pt-6"
+          className="border-ink wide:border-rule wide:h-full wide:min-h-0 wide:w-[340px] wide:shrink-0 wide:overflow-x-hidden wide:overflow-y-auto wide:overscroll-contain wide:border-t-0 wide:border-l wide:pt-0 wide:pb-4 wide:pl-6 w-full border-t pt-6"
         >
           <ChapterInspector
             byId={byId}

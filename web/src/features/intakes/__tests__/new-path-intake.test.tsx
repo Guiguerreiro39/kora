@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { HttpResponse, http } from "msw";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { type DraftPathData, streamIntakeMessage } from "@/features/intakes/api/intakes";
@@ -1858,22 +1858,46 @@ describe("New Path Intake flow", () => {
 
     const layout = container.querySelector('[data-slot="clarify-layout"]');
     expect(layout).not.toBeNull();
-    expect(layout).toHaveClass("wide:flex-row", "wide:gap-12");
+    expect(layout).toHaveAttribute("data-viewport-lock", "always");
+    expect(layout).toHaveClass(
+      "flex",
+      "min-h-0",
+      "flex-1",
+      "flex-col",
+      "wide:flex-row",
+      "wide:gap-12",
+    );
 
-    // Main column: stepper, heading, natural-flow conversation, and composer
+    // Main column: stepper, heading, contained-scroll conversation, and pinned composer
     const main = within(layout as HTMLElement).getByRole("main");
-    expect(main).toHaveClass("max-w-[var(--column)]");
+    expect(main).toHaveClass(
+      "flex",
+      "min-h-0",
+      "w-full",
+      "max-w-[var(--column)]",
+      "flex-1",
+      "flex-col",
+    );
     expect(within(main).getByRole("navigation", { name: /intake progress/i })).toBeInTheDocument();
     expect(
       within(main).getByRole("heading", { level: 1, name: "Intake: Kubernetes security" }),
     ).toBeInTheDocument();
     expect(main.querySelector('[data-slot="clarify-chat-container"]')).not.toBeNull();
-    expect(main.querySelector('[data-slot="intake-message-flow"]')).not.toBeNull();
+    expect(main.querySelector('[data-slot="intake-message-scroll"]')).not.toBeNull();
+    expect(main.querySelector('[data-slot="intake-message-flow"]')).toBeNull();
     expect(within(main).getByLabelText(/your reply/i)).toBeInTheDocument();
 
-    // Right rail / inline footer: message count, Intake Brief, Generate Draft Path, All drafts, Discard draft
+    // Right rail: wide-only scrollable ledger with message count, Intake Brief, Generate Draft Path, All drafts, Discard draft
     const rail = screen.getByRole("complementary", { name: /intake summary/i });
-    expect(rail).toHaveClass("wide:sticky", "wide:w-[var(--ledger)]", "wide:flex-none");
+    expect(rail).toHaveClass(
+      "hidden",
+      "wide:block",
+      "wide:min-h-0",
+      "wide:w-[var(--ledger)]",
+      "wide:flex-none",
+      "wide:overflow-y-auto",
+      "wide:overscroll-contain",
+    );
     expect(within(rail).getByText("Messages")).toBeInTheDocument();
     expect(within(rail).getByText("1")).toBeInTheDocument();
 
@@ -4209,13 +4233,29 @@ describe("Async Draft Path polling and failure recovery on /new", () => {
       });
     });
 
-    const { user } = await renderAppRoutes({
+    const { container, user } = await renderAppRoutes({
       initialEntries: [`/new?intakeId=${intakeId}`],
       user: learner,
     });
 
     const tree = await screen.findByRole("region", { name: "Draft Path skill tree" });
     const inspector = screen.getByRole("complementary", { name: "Draft Chapter inspector" });
+
+    // Stage 3 Draft Path stays document-scroll while matching wide inspector overflow containment
+    expect(container.querySelector("[data-viewport-lock]")).toBeNull();
+    expect(inspector).toHaveClass(
+      "w-full",
+      "wide:sticky",
+      "wide:top-8",
+      "wide:max-h-[calc(100dvh-5rem)]",
+      "wide:overflow-x-hidden",
+      "wide:overflow-y-auto",
+      "wide:overscroll-contain",
+    );
+    expect(inspector).not.toHaveClass("max-w-[var(--column)]");
+    const stepList = inspector.querySelector("ol");
+    expect(stepList).toHaveClass("min-w-0");
+    expect(stepList?.querySelector("li")).toHaveClass("min-w-0");
 
     // Select Frontend XSS Defense -> click "Refine this Chapter" -> sheet opens with prefilled & focused composer
     const xssNode = within(tree).getByRole("button", { name: /Frontend XSS Defense/i });
@@ -4269,5 +4309,738 @@ describe("Async Draft Path polling and failure recovery on /new", () => {
         "Prerequisites updated · Requires Frontend XSS Defense, Backend API Hardening, Supply Chain Hardening",
       ),
     ).toBeInTheDocument();
+  });
+
+  it("renders persisted and live-streaming Kora Markdown in Stage 2 Clarify and Stage 3 Refine sheet while keeping Learner messages plain text", async () => {
+    const clarifyId = "intake-md-clarify";
+    const stage3Id = "intake-md-stage3";
+    let releaseClarifyStream!: () => void;
+    const clarifyStreamGate = new Promise<void>((resolve) => {
+      releaseClarifyStream = resolve;
+    });
+    let releaseStage3Stream!: () => void;
+    const stage3StreamGate = new Promise<void>((resolve) => {
+      releaseStage3Stream = resolve;
+    });
+
+    const clarifyIntake = {
+      id: clarifyId,
+      topic: "Rust Async Markdown",
+      status: "in_progress" as const,
+      brief: {
+        experience: "Intermediate",
+        pace: "5–8h",
+        focus: "Hands-on",
+        goal: null,
+        currentBaseline: null,
+        inScope: [],
+        outOfScope: [],
+        constraints: [],
+        preferredFormats: [],
+        readyToGenerate: false,
+      },
+      draftPath: null,
+      generationStatus: "idle" as const,
+      generationAttempts: 0,
+      generationError: null,
+      generationStartedAt: null,
+      messages: [
+        {
+          id: "msg-md-0",
+          role: "assistant" as const,
+          content: [
+            "## Scope Focus",
+            "",
+            "We can cover **Tokio** internals and `Pin<Box<T>>`:",
+            "",
+            "- Poll loops",
+            "- Waker wakeups",
+            "",
+            "Read [Async Book](https://rust-lang.github.io/async-book/) or ignore [bad](javascript:alert(1)).",
+          ].join("\n"),
+          orderIndex: 0,
+          createdAt: "2026-12-05T10:00:00.000Z",
+        },
+        {
+          id: "msg-md-1",
+          role: "user" as const,
+          content: "Keep **bold** raw and [not a link](https://example.com) verbatim.",
+          orderIndex: 1,
+          createdAt: "2026-12-05T10:01:00.000Z",
+        },
+      ],
+      createdAt: "2026-12-05T10:00:00.000Z",
+      updatedAt: "2026-12-05T10:01:00.000Z",
+    };
+
+    const stage3Intake = {
+      ...clarifyIntake,
+      id: stage3Id,
+      draftPath: sampleDraftPath,
+    };
+
+    registerAllOrigins("get", "/api/v1/intakes", async () => HttpResponse.json({ intakes: [] }));
+    registerAllOrigins("get", `/api/v1/intakes/${clarifyId}`, async () =>
+      HttpResponse.json(clarifyIntake),
+    );
+    registerAllOrigins("get", `/api/v1/intakes/${stage3Id}`, async () =>
+      HttpResponse.json(stage3Intake),
+    );
+
+    registerAllOrigins("post", `/api/v1/intakes/${clarifyId}/messages`, async () => {
+      const encoder = new TextEncoder();
+      const stream = new ReadableStream({
+        async start(controller) {
+          controller.enqueue(
+            encoder.encode(
+              `event: chunk\ndata: ${JSON.stringify({ delta: "### Live Streaming\n\nFocus on **futures** and `tokio::spawn`." })}\n\n`,
+            ),
+          );
+          await clarifyStreamGate;
+          const updated = {
+            ...clarifyIntake,
+            messages: [
+              ...clarifyIntake.messages,
+              {
+                id: "msg-md-2",
+                role: "user" as const,
+                content: "Let's dive into executors.",
+                orderIndex: 2,
+                createdAt: "2026-12-05T10:02:00.000Z",
+              },
+              {
+                id: "msg-md-3",
+                role: "assistant" as const,
+                content: "### Live Streaming\n\nFocus on **futures** and `tokio::spawn`.",
+                orderIndex: 3,
+                createdAt: "2026-12-05T10:02:01.000Z",
+              },
+            ],
+          };
+          controller.enqueue(
+            encoder.encode(
+              `event: done\ndata: ${JSON.stringify({ message: updated.messages[3], intake: updated })}\n\n`,
+            ),
+          );
+          controller.close();
+        },
+      });
+      return new HttpResponse(stream, {
+        status: 200,
+        headers: { "content-type": "text/event-stream; charset=utf-8" },
+      });
+    });
+
+    registerAllOrigins("post", `/api/v1/intakes/${stage3Id}/messages`, async () => {
+      const encoder = new TextEncoder();
+      const stream = new ReadableStream({
+        async start(controller) {
+          controller.enqueue(
+            encoder.encode(
+              `event: chunk\ndata: ${JSON.stringify({ delta: "### Stage 3 Stream\n\nTry **Poll** drills." })}\n\n`,
+            ),
+          );
+          await stage3StreamGate;
+          const updated = {
+            ...stage3Intake,
+            messages: [
+              ...stage3Intake.messages,
+              {
+                id: "msg-s3-2",
+                role: "user" as const,
+                content: "Explain chapter 1.",
+                orderIndex: 2,
+                createdAt: "2026-12-05T10:03:00.000Z",
+              },
+              {
+                id: "msg-s3-3",
+                role: "assistant" as const,
+                content: "### Stage 3 Stream\n\nTry **Poll** drills.",
+                orderIndex: 3,
+                createdAt: "2026-12-05T10:03:01.000Z",
+              },
+            ],
+          };
+          controller.enqueue(
+            encoder.encode(
+              `event: done\ndata: ${JSON.stringify({ message: updated.messages[3], intake: updated })}\n\n`,
+            ),
+          );
+          controller.close();
+        },
+      });
+      return new HttpResponse(stream, {
+        status: 200,
+        headers: { "content-type": "text/event-stream; charset=utf-8" },
+      });
+    });
+
+    const first = await renderAppRoutes({
+      initialEntries: [`/new?intakeId=${clarifyId}`],
+      user: learner,
+    });
+
+    const chatSection = await screen.findByRole("region", { name: "Intake conversation" });
+    expect(
+      within(chatSection).getByRole("heading", { level: 3, name: "Scope Focus" }),
+    ).toBeInTheDocument();
+    const tokioStrong = within(chatSection).getByText("Tokio");
+    expect(tokioStrong.tagName).toBe("STRONG");
+    const codeEl = within(chatSection).getByText("Pin<Box<T>>");
+    expect(codeEl.tagName).toBe("CODE");
+    expect(within(chatSection).getByText("Poll loops").closest("ul")).not.toBeNull();
+    const safeLink = within(chatSection).getByRole("link", { name: "Async Book" });
+    expect(safeLink).toHaveAttribute("href", "https://rust-lang.github.io/async-book/");
+    expect(safeLink).toHaveAttribute("target", "_blank");
+    expect(safeLink).toHaveAttribute("rel", "noopener noreferrer");
+    expect(within(chatSection).queryByRole("link", { name: "bad" })).not.toBeInTheDocument();
+
+    // Learner message stays verbatim plain text with break-words
+    const learnerPara = within(chatSection).getByText(
+      "Keep **bold** raw and [not a link](https://example.com) verbatim.",
+    );
+    expect(learnerPara.tagName).toBe("P");
+    expect(learnerPara).toHaveClass("break-words");
+    expect(within(chatSection).queryByRole("link", { name: "not a link" })).not.toBeInTheDocument();
+
+    // Live-streaming Kora reply renders Markdown mid-stream
+    await first.user.type(screen.getByLabelText(/your reply/i), "Let's dive into executors.");
+    await first.user.click(screen.getByRole("button", { name: /^send$/i }));
+
+    expect(
+      await within(chatSection).findByRole("heading", { level: 4, name: "Live Streaming" }),
+    ).toBeInTheDocument();
+    expect(within(chatSection).getByText("futures").tagName).toBe("STRONG");
+    expect(within(chatSection).getByText("tokio::spawn").tagName).toBe("CODE");
+
+    releaseClarifyStream();
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: /^send$/i })).toBeDisabled();
+    });
+    first.unmount();
+
+    // Stage 3 Refine sheet renders persisted and live-streaming Kora Markdown
+    const second = await renderAppRoutes({
+      initialEntries: [`/new?intakeId=${stage3Id}`],
+      user: learner,
+    });
+
+    await second.user.click(await screen.findByRole("button", { name: "Refine with chat" }));
+    const sheet = await screen.findByRole("dialog", { name: "Refine Draft Path" });
+    expect(
+      within(sheet).getByRole("heading", { level: 3, name: "Scope Focus" }),
+    ).toBeInTheDocument();
+    expect(within(sheet).getByText("Tokio").tagName).toBe("STRONG");
+
+    await second.user.type(within(sheet).getByLabelText(/your reply/i), "Explain chapter 1.");
+    await second.user.click(within(sheet).getByRole("button", { name: /^send$/i }));
+
+    expect(
+      await within(sheet).findByRole("heading", { level: 4, name: "Stage 3 Stream" }),
+    ).toBeInTheDocument();
+    expect(within(sheet).getByText("Poll").tagName).toBe("STRONG");
+
+    releaseStage3Stream();
+    await waitFor(() => {
+      expect(within(sheet).getByRole("button", { name: /^send$/i })).toBeDisabled();
+    });
+  });
+
+  it("supports smart stick-to-bottom, pauses when scrolled up, shows Jump to latest, and snaps on user send", async () => {
+    const intakeId = "intake-smart-scroll-1";
+    let turnCount = 0;
+    let releaseFirstChunk!: () => void;
+    const firstChunkGate = new Promise<void>((resolve) => {
+      releaseFirstChunk = resolve;
+    });
+    let releaseFirstDone!: () => void;
+    const firstDoneGate = new Promise<void>((resolve) => {
+      releaseFirstDone = resolve;
+    });
+    let releaseSecondDone!: () => void;
+    const secondDoneGate = new Promise<void>((resolve) => {
+      releaseSecondDone = resolve;
+    });
+
+    const stage3Intake = {
+      id: intakeId,
+      topic: "Distributed systems",
+      status: "in_progress" as const,
+      brief: null,
+      draftPath: sampleDraftPath,
+      generationStatus: "idle" as const,
+      generationAttempts: 0,
+      generationError: null,
+      generationStartedAt: null,
+      messages: [
+        {
+          id: "msg-scroll-0",
+          role: "assistant" as const,
+          content: "First message in transcript.",
+          orderIndex: 0,
+          createdAt: "2026-12-05T10:00:00.000Z",
+        },
+        {
+          id: "msg-scroll-1",
+          role: "user" as const,
+          content: "Second message in transcript.",
+          orderIndex: 1,
+          createdAt: "2026-12-05T10:01:00.000Z",
+        },
+      ],
+      createdAt: "2026-12-05T10:00:00.000Z",
+      updatedAt: "2026-12-05T10:01:00.000Z",
+    };
+
+    registerAllOrigins("get", "/api/v1/intakes", async () => HttpResponse.json({ intakes: [] }));
+    registerAllOrigins("get", `/api/v1/intakes/${intakeId}`, async () =>
+      HttpResponse.json(stage3Intake),
+    );
+    registerAllOrigins("post", `/api/v1/intakes/${intakeId}/messages`, async () => {
+      turnCount += 1;
+      const currentTurn = turnCount;
+      const encoder = new TextEncoder();
+      const stream = new ReadableStream({
+        async start(controller) {
+          if (currentTurn === 1) {
+            controller.enqueue(
+              encoder.encode(
+                `event: chunk\ndata: ${JSON.stringify({ delta: "First delta " })}\n\n`,
+              ),
+            );
+            await firstChunkGate;
+            controller.enqueue(
+              encoder.encode(
+                `event: chunk\ndata: ${JSON.stringify({ delta: "second delta." })}\n\n`,
+              ),
+            );
+            await firstDoneGate;
+            const updated = {
+              ...stage3Intake,
+              messages: [
+                ...stage3Intake.messages,
+                {
+                  id: "msg-scroll-2",
+                  role: "user" as const,
+                  content: "User message 1",
+                  orderIndex: 2,
+                  createdAt: "2026-12-05T10:02:00.000Z",
+                },
+                {
+                  id: "msg-scroll-3",
+                  role: "assistant" as const,
+                  content: "First delta second delta.",
+                  orderIndex: 3,
+                  createdAt: "2026-12-05T10:02:01.000Z",
+                },
+              ],
+            };
+            controller.enqueue(
+              encoder.encode(
+                `event: done\ndata: ${JSON.stringify({ message: updated.messages[3], intake: updated })}\n\n`,
+              ),
+            );
+            controller.close();
+            return;
+          }
+
+          controller.enqueue(
+            encoder.encode(
+              `event: chunk\ndata: ${JSON.stringify({ delta: "Follow-up reply." })}\n\n`,
+            ),
+          );
+          await secondDoneGate;
+          const updated = {
+            ...stage3Intake,
+            messages: [
+              ...stage3Intake.messages,
+              {
+                id: "msg-scroll-4",
+                role: "user" as const,
+                content: "User message 2",
+                orderIndex: 4,
+                createdAt: "2026-12-05T10:03:00.000Z",
+              },
+              {
+                id: "msg-scroll-5",
+                role: "assistant" as const,
+                content: "Follow-up reply.",
+                orderIndex: 5,
+                createdAt: "2026-12-05T10:03:01.000Z",
+              },
+            ],
+          };
+          controller.enqueue(
+            encoder.encode(
+              `event: done\ndata: ${JSON.stringify({ message: updated.messages[3], intake: updated })}\n\n`,
+            ),
+          );
+          controller.close();
+        },
+      });
+      return new HttpResponse(stream, {
+        status: 200,
+        headers: { "content-type": "text/event-stream; charset=utf-8" },
+      });
+    });
+
+    const { user } = await renderAppRoutes({
+      initialEntries: [`/new?intakeId=${intakeId}`],
+      user: learner,
+    });
+
+    await user.click(await screen.findByRole("button", { name: "Refine with chat" }));
+    const sheet = await screen.findByRole("dialog", { name: "Refine Draft Path" });
+    const scrollEl = sheet.querySelector('[data-slot="intake-message-scroll"]') as HTMLElement;
+    expect(scrollEl).not.toBeNull();
+
+    let mockScrollHeight = 1000;
+    Object.defineProperty(scrollEl, "scrollHeight", {
+      configurable: true,
+      get: () => mockScrollHeight,
+    });
+    Object.defineProperty(scrollEl, "clientHeight", {
+      configurable: true,
+      get: () => 400,
+    });
+
+    expect(
+      within(sheet).queryByRole("button", { name: /jump to latest/i }),
+    ).not.toBeInTheDocument();
+
+    // User scrolls up (> 48px away from bottom)
+    scrollEl.scrollTop = 100;
+    fireEvent.scroll(scrollEl);
+
+    const jumpBtn = await within(sheet).findByRole("button", { name: /jump to latest/i });
+    expect(jumpBtn).toHaveClass("border-rule-strong", "bg-paper", "text-ink", "rounded-md");
+    expect(jumpBtn.className).not.toMatch(/shadow-|rounded-xl/);
+
+    // Clicking "Jump to latest" snaps to bottom and hides the button
+    await user.click(jumpBtn);
+    expect(scrollEl.scrollTop).toBe(600);
+    expect(
+      within(sheet).queryByRole("button", { name: /jump to latest/i }),
+    ).not.toBeInTheDocument();
+
+    // While near bottom, streaming chunks keep scrollTop pinned to growing scrollHeight - clientHeight
+    mockScrollHeight = 1150;
+    await user.type(within(sheet).getByLabelText(/your reply/i), "User message 1");
+    await user.click(within(sheet).getByRole("button", { name: /^send$/i }));
+    expect(await within(sheet).findByText(/First delta/)).toBeInTheDocument();
+    expect(scrollEl.scrollTop).toBe(750);
+
+    // Scroll up mid-stream -> subsequent chunks do NOT force scroll back to bottom
+    scrollEl.scrollTop = 120;
+    fireEvent.scroll(scrollEl);
+    expect(within(sheet).getByRole("button", { name: /jump to latest/i })).toBeInTheDocument();
+
+    mockScrollHeight = 1320;
+    releaseFirstChunk();
+    expect(await within(sheet).findByText(/second delta\./)).toBeInTheDocument();
+    expect(scrollEl.scrollTop).toBe(120);
+    expect(within(sheet).getByRole("button", { name: /jump to latest/i })).toBeInTheDocument();
+
+    releaseFirstDone();
+    await waitFor(() => {
+      expect(within(sheet).getByText("First delta second delta.")).toBeInTheDocument();
+    });
+    expect(scrollEl.scrollTop).toBe(120);
+
+    // Sending a new user message snaps back to bottom and clears Jump to latest
+    mockScrollHeight = 1500;
+    await user.type(within(sheet).getByLabelText(/your reply/i), "User message 2");
+    await user.click(within(sheet).getByRole("button", { name: /^send$/i }));
+
+    await waitFor(() => {
+      expect(scrollEl.scrollTop).toBe(1100);
+    });
+    expect(
+      within(sheet).queryByRole("button", { name: /jump to latest/i }),
+    ).not.toBeInTheDocument();
+
+    releaseSecondDone();
+    await waitFor(() => {
+      expect(within(sheet).getByText("Follow-up reply.")).toBeInTheDocument();
+    });
+  });
+
+  it("opens Brief & actions Radix Sheet in Stage 2 Clarify, keeps Scope ready CTA pinned above composer, and skips auto-scroll when read-only", async () => {
+    const activeId = "intake-clarify-sheet-active";
+    const readonlyId = "intake-clarify-sheet-readonly";
+    let generateCalls = 0;
+
+    const readyClarifyIntake = {
+      id: activeId,
+      topic: "Zero Trust Architecture",
+      status: "in_progress" as const,
+      brief: {
+        experience: "Intermediate",
+        pace: "5–8h",
+        focus: "Hands-on",
+        goal: "Implement mTLS and policy-based service auth",
+        currentBaseline: "Runs Kubernetes services",
+        inScope: ["SPIFFE/SPIRE", "Envoy RBAC"],
+        outOfScope: [],
+        constraints: [],
+        preferredFormats: ["Labs"],
+        readyToGenerate: true,
+      },
+      draftPath: null,
+      generationStatus: "idle" as const,
+      generationAttempts: 0,
+      generationError: null,
+      generationStartedAt: null,
+      messages: [
+        {
+          id: "msg-cs-0",
+          role: "assistant" as const,
+          content: "Let's finalize your Zero Trust Architecture scope.",
+          orderIndex: 0,
+          createdAt: "2026-12-05T10:00:00.000Z",
+        },
+        {
+          id: "msg-cs-1",
+          role: "user" as const,
+          content: "Focus on SPIFFE/SPIRE and Envoy.",
+          orderIndex: 1,
+          createdAt: "2026-12-05T10:01:00.000Z",
+        },
+      ],
+      createdAt: "2026-12-05T10:00:00.000Z",
+      updatedAt: "2026-12-05T10:01:00.000Z",
+    };
+
+    const readonlyClarifyIntake = {
+      ...readyClarifyIntake,
+      id: readonlyId,
+      status: "completed" as const,
+    };
+
+    registerAllOrigins("get", "/api/v1/intakes", async () => HttpResponse.json({ intakes: [] }));
+    registerAllOrigins("get", `/api/v1/intakes/${activeId}`, async () =>
+      HttpResponse.json(readyClarifyIntake),
+    );
+    registerAllOrigins("get", `/api/v1/intakes/${readonlyId}`, async () =>
+      HttpResponse.json(readonlyClarifyIntake),
+    );
+    registerAllOrigins("post", `/api/v1/intakes/${activeId}/generate`, async () => {
+      generateCalls += 1;
+      return HttpResponse.json(
+        {
+          ...readyClarifyIntake,
+          draftPath: sampleDraftPath,
+          generationStatus: "idle",
+          generationAttempts: 1,
+          generationError: null,
+          generationStartedAt: null,
+        },
+        { status: 202 },
+      );
+    });
+
+    const first = await renderAppRoutes({
+      initialEntries: [`/new?intakeId=${activeId}`],
+      user: learner,
+    });
+
+    expect(
+      await screen.findByText("Let's finalize your Zero Trust Architecture scope."),
+    ).toBeInTheDocument();
+
+    // Sheet is closed by default so jsdom doesn't duplicate Brief/actions elements
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.getAllByRole("region", { name: "Intake Brief" })).toHaveLength(1);
+
+    // Inline "Scope ready" CTA stays visible and shrink-0 above the composer
+    const readyCta = first.container.querySelector('[data-slot="intake-ready-cta"]') as HTMLElement;
+    expect(readyCta).not.toBeNull();
+    expect(readyCta).toHaveClass("shrink-0");
+
+    // "Brief & actions" header button opens the Radix Sheet with Intake Brief, count, and actions
+    const briefActionsBtn = screen.getByRole("button", { name: "Brief & actions" });
+    expect(briefActionsBtn).toHaveClass("wide:hidden");
+    await first.user.click(briefActionsBtn);
+
+    const sheet = await screen.findByRole("dialog", { name: "Brief & actions" });
+    expect(
+      within(sheet).getByRole("button", { name: "Close brief and actions" }),
+    ).toBeInTheDocument();
+    expect(within(sheet).getByText("Messages")).toBeInTheDocument();
+    expect(within(sheet).getByText("2")).toBeInTheDocument();
+    const sheetBrief = within(sheet).getByRole("region", { name: "Intake Brief" });
+    expect(
+      within(sheetBrief).getByText("Implement mTLS and policy-based service auth"),
+    ).toBeInTheDocument();
+    expect(within(sheetBrief).getByText("Ready")).toBeInTheDocument();
+    expect(within(sheet).getByRole("button", { name: "All drafts" })).toBeEnabled();
+    expect(within(sheet).getByRole("button", { name: "Discard draft" })).toBeEnabled();
+
+    const sheetGenerateBtn = within(sheet).getByRole("button", { name: "Generate Draft Path" });
+    await first.user.click(sheetGenerateBtn);
+
+    await waitFor(() => {
+      expect(generateCalls).toBe(1);
+    });
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(await screen.findByText("Rust Async Internals")).toBeInTheDocument();
+    first.unmount();
+
+    // Read-only Stage 2 stays at scrollTop 0 (autoScroll={false}) and supports Brief & actions sheet
+    const second = await renderAppRoutes({
+      initialEntries: [`/new?intakeId=${readonlyId}`],
+      user: learner,
+    });
+
+    expect(
+      await screen.findByText("Let's finalize your Zero Trust Architecture scope."),
+    ).toBeInTheDocument();
+    const scrollEl = second.container.querySelector(
+      '[data-slot="intake-message-scroll"]',
+    ) as HTMLElement;
+    expect(scrollEl).not.toBeNull();
+    expect(scrollEl.scrollTop).toBe(0);
+    expect(screen.queryByRole("button", { name: /jump to latest/i })).not.toBeInTheDocument();
+
+    await second.user.click(screen.getByRole("button", { name: "Brief & actions" }));
+    const readonlySheet = await screen.findByRole("dialog", { name: "Brief & actions" });
+    expect(within(readonlySheet).getByRole("button", { name: "Start a new Intake" })).toBeEnabled();
+    expect(within(readonlySheet).getByRole("button", { name: "All drafts" })).toBeEnabled();
+    expect(
+      within(readonlySheet).queryByRole("button", { name: "Generate Draft Path" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("re-pins Stage 3 Refine scrollTop when sibling banner mounts or ResizeObserver shrinks container while near bottom", async () => {
+    const intakeId = "intake-refine-resize-pin";
+    const draftIntake = {
+      id: intakeId,
+      topic: "Distributed Systems",
+      status: "in_progress" as const,
+      brief: null,
+      draftPath: sampleDraftPath,
+      generationStatus: "idle" as const,
+      generationAttempts: 1,
+      generationError: null,
+      generationStartedAt: null,
+      messages: Array.from({ length: 10 }, (_, idx) => ({
+        id: `m-resize-${idx}`,
+        role: (idx % 2 === 0 ? "assistant" : "user") as "assistant" | "user",
+        content: `Message ${idx + 1}`,
+        orderIndex: idx,
+        createdAt: "2026-12-05T10:00:00.000Z",
+      })),
+      createdAt: "2026-12-05T10:00:00.000Z",
+      updatedAt: "2026-12-05T10:01:00.000Z",
+    };
+
+    const resizeObservers: Array<{
+      callback: ResizeObserverCallback;
+      targets: Set<Element>;
+      disconnected: boolean;
+    }> = [];
+    const OriginalResizeObserver = globalThis.ResizeObserver;
+    class SpyResizeObserver {
+      private record: {
+        callback: ResizeObserverCallback;
+        targets: Set<Element>;
+        disconnected: boolean;
+      };
+      constructor(callback: ResizeObserverCallback) {
+        this.record = { callback, targets: new Set(), disconnected: false };
+        resizeObservers.push(this.record);
+      }
+      observe(target: Element) {
+        this.record.targets.add(target);
+      }
+      unobserve(target: Element) {
+        this.record.targets.delete(target);
+      }
+      disconnect() {
+        this.record.disconnected = true;
+        this.record.targets.clear();
+      }
+    }
+    globalThis.ResizeObserver = SpyResizeObserver as unknown as typeof ResizeObserver;
+
+    try {
+      registerAllOrigins("get", "/api/v1/intakes", async () => HttpResponse.json({ intakes: [] }));
+      registerAllOrigins("get", `/api/v1/intakes/${intakeId}`, async () =>
+        HttpResponse.json(draftIntake),
+      );
+      registerAllOrigins("post", `/api/v1/intakes/${intakeId}/generate`, async () =>
+        HttpResponse.json(
+          { ...draftIntake, generationStatus: "generating" as const },
+          { status: 202 },
+        ),
+      );
+
+      const { user } = await renderAppRoutes({
+        initialEntries: [`/new?intakeId=${intakeId}`],
+        user: learner,
+      });
+
+      await user.click(await screen.findByRole("button", { name: "Refine with chat" }));
+      const sheet = await screen.findByRole("dialog", { name: "Refine Draft Path" });
+      const scrollEl = sheet.querySelector('[data-slot="intake-message-scroll"]') as HTMLElement;
+      expect(scrollEl).not.toBeNull();
+
+      let currentClientHeight = 400;
+      const totalScrollHeight = 1000;
+      Object.defineProperty(scrollEl, "scrollHeight", {
+        configurable: true,
+        get: () => totalScrollHeight,
+      });
+      Object.defineProperty(scrollEl, "clientHeight", {
+        configurable: true,
+        get: () => currentClientHeight,
+      });
+
+      // Pinned at bottom (scrollTop = 600, max = 1000 - 400 = 600)
+      scrollEl.scrollTop = 600;
+      fireEvent.scroll(scrollEl);
+
+      // Quick revision mounts DraftPathRefiningBanner, shrinking clientHeight to 320
+      currentClientHeight = 320;
+      await user.click(within(sheet).getByRole("button", { name: "Make it more hands-on" }));
+
+      await waitFor(() => {
+        expect(within(sheet).getByText(/Updating Draft Path/i)).toBeInTheDocument();
+      });
+
+      expect(scrollEl.scrollTop).toBe(680);
+      expect(
+        within(sheet).queryByRole("button", { name: /jump to latest/i }),
+      ).not.toBeInTheDocument();
+
+      // ResizeObserver callback also re-pins when container shrinks further while near bottom
+      const activeObservers = resizeObservers.filter(
+        (obs) => !obs.disconnected && obs.targets.has(scrollEl),
+      );
+      expect(activeObservers.length).toBeGreaterThan(0);
+      currentClientHeight = 260;
+      act(() => {
+        for (const obs of activeObservers) {
+          obs.callback([], {} as ResizeObserver);
+        }
+      });
+      expect(scrollEl.scrollTop).toBe(740);
+
+      // When scrolled up, ResizeObserver does NOT jump to bottom and keeps Jump to latest visible
+      scrollEl.scrollTop = 100;
+      fireEvent.scroll(scrollEl);
+      expect(within(sheet).getByRole("button", { name: /jump to latest/i })).toBeInTheDocument();
+
+      currentClientHeight = 220;
+      act(() => {
+        for (const obs of activeObservers) {
+          obs.callback([], {} as ResizeObserver);
+        }
+      });
+      expect(scrollEl.scrollTop).toBe(100);
+      expect(within(sheet).getByRole("button", { name: /jump to latest/i })).toBeInTheDocument();
+    } finally {
+      globalThis.ResizeObserver = OriginalResizeObserver;
+    }
   });
 });
