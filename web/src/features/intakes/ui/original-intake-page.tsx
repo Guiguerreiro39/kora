@@ -234,6 +234,7 @@ export function OriginalIntakePage({ pathId, intakeId }: OriginalIntakePageProps
             <IntakeMessageList
               autoScroll={false}
               className="pt-4 pr-1 pb-4"
+              key={intake.id}
               messages={intake.messages}
               scrollMode="contained"
               showTimestamps

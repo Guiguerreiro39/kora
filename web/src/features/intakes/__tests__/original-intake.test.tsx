@@ -1,10 +1,10 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { HttpResponse, http } from "msw";
 import { describe, expect, it } from "vitest";
 import { installFakeProgressServer } from "@/test/fake-progress-server";
 import { progressFixture, rustPathFixture } from "@/test/fixtures/progress.fixture";
 import { honoErrorResponse, server } from "@/test/msw-server";
-import { renderAppRoutes } from "@/test/render";
+import { createTestQueryClient, renderAppRoutes } from "@/test/render";
 
 const learner = {
   id: "u-original-intake-1",
@@ -470,5 +470,77 @@ describe("Original Intake on a started Path", () => {
     expect(learnerPara.tagName).toBe("P");
     expect(learnerPara).toHaveClass("break-words");
     expect(within(transcript).queryByRole("link", { name: "not a link" })).not.toBeInTheDocument();
+  });
+
+  it("resets transcript scrollTop to 0 when switching to another cached Path Original Intake", async () => {
+    const intakeA = {
+      ...completedIntake,
+      id: "intake-cached-a",
+      topic: "Web Security",
+      messages: Array.from({ length: 12 }, (_, idx) => ({
+        id: `a-msg-${idx}`,
+        role: (idx % 2 === 0 ? "assistant" : "user") as "assistant" | "user",
+        content: `Path A message ${idx + 1}`,
+        orderIndex: idx,
+        createdAt: "2026-12-01T10:00:00.000Z",
+      })),
+    };
+
+    const intakeB = {
+      ...completedIntake,
+      id: "intake-cached-b",
+      topic: "Rust Systems",
+      messages: Array.from({ length: 12 }, (_, idx) => ({
+        id: `b-msg-${idx}`,
+        role: (idx % 2 === 0 ? "assistant" : "user") as "assistant" | "user",
+        content: `Path B message ${idx + 1}`,
+        orderIndex: idx,
+        createdAt: "2026-12-02T10:00:00.000Z",
+      })),
+    };
+
+    installFakeProgressServer([
+      { ...progressFixture, path: { ...progressFixture.path, intakeId: intakeA.id } },
+      { ...rustPathFixture, path: { ...rustPathFixture.path, intakeId: intakeB.id } },
+    ]);
+    registerIntake(async ({ params }) => {
+      if (params.intakeId === intakeA.id) return HttpResponse.json(intakeA);
+      if (params.intakeId === intakeB.id) return HttpResponse.json(intakeB);
+      return honoErrorResponse(404, "NOT_FOUND", "Intake not found");
+    });
+
+    const queryClient = createTestQueryClient();
+    const { router } = await renderAppRoutes({
+      initialEntries: [`/paths/${rustPathFixture.path.id}/intake`],
+      user: learner,
+      queryClient,
+    });
+    expect(await screen.findByText("Path B message 1")).toBeInTheDocument();
+
+    await act(async () => {
+      await router.navigate({
+        to: "/paths/$pathId/intake",
+        params: { pathId: progressFixture.path.id },
+      });
+    });
+    expect(await screen.findByText("Path A message 1")).toBeInTheDocument();
+
+    const scrollElA = document.querySelector('[data-slot="intake-message-scroll"]') as HTMLElement;
+    expect(scrollElA).not.toBeNull();
+    scrollElA.scrollTop = 420;
+    fireEvent.scroll(scrollElA);
+    expect(scrollElA.scrollTop).toBe(420);
+
+    await act(async () => {
+      await router.navigate({
+        to: "/paths/$pathId/intake",
+        params: { pathId: rustPathFixture.path.id },
+      });
+    });
+    expect(await screen.findByText("Path B message 1")).toBeInTheDocument();
+
+    const scrollElB = document.querySelector('[data-slot="intake-message-scroll"]') as HTMLElement;
+    expect(scrollElB).not.toBeNull();
+    expect(scrollElB.scrollTop).toBe(0);
   });
 });
