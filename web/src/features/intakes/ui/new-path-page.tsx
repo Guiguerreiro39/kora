@@ -1433,6 +1433,7 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
               autoScroll={!isReadOnly}
               className="pr-1 pb-4"
               isStreaming={isStreaming}
+              key={intake.id}
               messages={messages}
               scrollMode="contained"
               streamingReply={streamingReply}

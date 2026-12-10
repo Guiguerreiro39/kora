@@ -29,5 +29,5 @@ function PathOriginalIntakeRoute() {
     );
   }
 
-  return <OriginalIntakePage intakeId={intakeId} pathId={pathId} />;
+  return <OriginalIntakePage intakeId={intakeId} key={intakeId} pathId={pathId} />;
 }

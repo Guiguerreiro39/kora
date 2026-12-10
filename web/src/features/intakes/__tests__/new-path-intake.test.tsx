@@ -4718,17 +4718,17 @@ describe("Async Draft Path polling and failure recovery on /new", () => {
 
     // Clicking "Jump to latest" snaps to bottom and hides the button
     await user.click(jumpBtn);
-    expect(scrollEl.scrollTop).toBe(1000);
+    expect(scrollEl.scrollTop).toBe(600);
     expect(
       within(sheet).queryByRole("button", { name: /jump to latest/i }),
     ).not.toBeInTheDocument();
 
-    // While near bottom, streaming chunks keep scrollTop pinned to growing scrollHeight
+    // While near bottom, streaming chunks keep scrollTop pinned to growing scrollHeight - clientHeight
     mockScrollHeight = 1150;
     await user.type(within(sheet).getByLabelText(/your reply/i), "User message 1");
     await user.click(within(sheet).getByRole("button", { name: /^send$/i }));
     expect(await within(sheet).findByText(/First delta/)).toBeInTheDocument();
-    expect(scrollEl.scrollTop).toBe(1150);
+    expect(scrollEl.scrollTop).toBe(750);
 
     // Scroll up mid-stream -> subsequent chunks do NOT force scroll back to bottom
     scrollEl.scrollTop = 120;
@@ -4753,7 +4753,7 @@ describe("Async Draft Path polling and failure recovery on /new", () => {
     await user.click(within(sheet).getByRole("button", { name: /^send$/i }));
 
     await waitFor(() => {
-      expect(scrollEl.scrollTop).toBe(1500);
+      expect(scrollEl.scrollTop).toBe(1100);
     });
     expect(
       within(sheet).queryByRole("button", { name: /jump to latest/i }),
@@ -4909,5 +4909,138 @@ describe("Async Draft Path polling and failure recovery on /new", () => {
     expect(
       within(readonlySheet).queryByRole("button", { name: "Generate Draft Path" }),
     ).not.toBeInTheDocument();
+  });
+
+  it("re-pins Stage 3 Refine scrollTop when sibling banner mounts or ResizeObserver shrinks container while near bottom", async () => {
+    const intakeId = "intake-refine-resize-pin";
+    const draftIntake = {
+      id: intakeId,
+      topic: "Distributed Systems",
+      status: "in_progress" as const,
+      brief: null,
+      draftPath: sampleDraftPath,
+      generationStatus: "idle" as const,
+      generationAttempts: 1,
+      generationError: null,
+      generationStartedAt: null,
+      messages: Array.from({ length: 10 }, (_, idx) => ({
+        id: `m-resize-${idx}`,
+        role: (idx % 2 === 0 ? "assistant" : "user") as "assistant" | "user",
+        content: `Message ${idx + 1}`,
+        orderIndex: idx,
+        createdAt: "2026-12-05T10:00:00.000Z",
+      })),
+      createdAt: "2026-12-05T10:00:00.000Z",
+      updatedAt: "2026-12-05T10:01:00.000Z",
+    };
+
+    const resizeObservers: Array<{
+      callback: ResizeObserverCallback;
+      targets: Set<Element>;
+      disconnected: boolean;
+    }> = [];
+    const OriginalResizeObserver = globalThis.ResizeObserver;
+    class SpyResizeObserver {
+      private record: {
+        callback: ResizeObserverCallback;
+        targets: Set<Element>;
+        disconnected: boolean;
+      };
+      constructor(callback: ResizeObserverCallback) {
+        this.record = { callback, targets: new Set(), disconnected: false };
+        resizeObservers.push(this.record);
+      }
+      observe(target: Element) {
+        this.record.targets.add(target);
+      }
+      unobserve(target: Element) {
+        this.record.targets.delete(target);
+      }
+      disconnect() {
+        this.record.disconnected = true;
+        this.record.targets.clear();
+      }
+    }
+    globalThis.ResizeObserver = SpyResizeObserver as unknown as typeof ResizeObserver;
+
+    try {
+      registerAllOrigins("get", "/api/v1/intakes", async () => HttpResponse.json({ intakes: [] }));
+      registerAllOrigins("get", `/api/v1/intakes/${intakeId}`, async () =>
+        HttpResponse.json(draftIntake),
+      );
+      registerAllOrigins("post", `/api/v1/intakes/${intakeId}/generate`, async () =>
+        HttpResponse.json(
+          { ...draftIntake, generationStatus: "generating" as const },
+          { status: 202 },
+        ),
+      );
+
+      const { user } = await renderAppRoutes({
+        initialEntries: [`/new?intakeId=${intakeId}`],
+        user: learner,
+      });
+
+      await user.click(await screen.findByRole("button", { name: "Refine with chat" }));
+      const sheet = await screen.findByRole("dialog", { name: "Refine Draft Path" });
+      const scrollEl = sheet.querySelector('[data-slot="intake-message-scroll"]') as HTMLElement;
+      expect(scrollEl).not.toBeNull();
+
+      let currentClientHeight = 400;
+      const totalScrollHeight = 1000;
+      Object.defineProperty(scrollEl, "scrollHeight", {
+        configurable: true,
+        get: () => totalScrollHeight,
+      });
+      Object.defineProperty(scrollEl, "clientHeight", {
+        configurable: true,
+        get: () => currentClientHeight,
+      });
+
+      // Pinned at bottom (scrollTop = 600, max = 1000 - 400 = 600)
+      scrollEl.scrollTop = 600;
+      fireEvent.scroll(scrollEl);
+
+      // Quick revision mounts DraftPathRefiningBanner, shrinking clientHeight to 320
+      currentClientHeight = 320;
+      await user.click(within(sheet).getByRole("button", { name: "Make it more hands-on" }));
+
+      await waitFor(() => {
+        expect(within(sheet).getByText(/Updating Draft Path/i)).toBeInTheDocument();
+      });
+
+      expect(scrollEl.scrollTop).toBe(680);
+      expect(
+        within(sheet).queryByRole("button", { name: /jump to latest/i }),
+      ).not.toBeInTheDocument();
+
+      // ResizeObserver callback also re-pins when container shrinks further while near bottom
+      const activeObservers = resizeObservers.filter(
+        (obs) => !obs.disconnected && obs.targets.has(scrollEl),
+      );
+      expect(activeObservers.length).toBeGreaterThan(0);
+      currentClientHeight = 260;
+      act(() => {
+        for (const obs of activeObservers) {
+          obs.callback([], {} as ResizeObserver);
+        }
+      });
+      expect(scrollEl.scrollTop).toBe(740);
+
+      // When scrolled up, ResizeObserver does NOT jump to bottom and keeps Jump to latest visible
+      scrollEl.scrollTop = 100;
+      fireEvent.scroll(scrollEl);
+      expect(within(sheet).getByRole("button", { name: /jump to latest/i })).toBeInTheDocument();
+
+      currentClientHeight = 220;
+      act(() => {
+        for (const obs of activeObservers) {
+          obs.callback([], {} as ResizeObserver);
+        }
+      });
+      expect(scrollEl.scrollTop).toBe(100);
+      expect(within(sheet).getByRole("button", { name: /jump to latest/i })).toBeInTheDocument();
+    } finally {
+      globalThis.ResizeObserver = OriginalResizeObserver;
+    }
   });
 });

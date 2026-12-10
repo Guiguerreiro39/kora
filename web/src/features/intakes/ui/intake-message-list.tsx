@@ -38,6 +38,10 @@ function isElementScrollablePastThreshold(el: HTMLElement): boolean {
   return el.scrollHeight > el.clientHeight + NEAR_BOTTOM_THRESHOLD_PX;
 }
 
+function pinToBottom(el: HTMLElement): void {
+  el.scrollTop = Math.max(0, el.scrollHeight - el.clientHeight);
+}
+
 export function IntakeMessageList({
   messages,
   isStreaming = false,
@@ -48,6 +52,7 @@ export function IntakeMessageList({
   className,
 }: IntakeMessageListProps) {
   const scrollContainerRef = React.useRef<HTMLDivElement | null>(null);
+  const messageListRef = React.useRef<HTMLOListElement | null>(null);
   const messageCount = messages.length;
   const lastMessage = messageCount > 0 ? messages[messageCount - 1] : null;
   const lastMessageId = lastMessage?.id ?? null;
@@ -83,7 +88,7 @@ export function IntakeMessageList({
     setShowJumpToLatest(false);
     const el = scrollContainerRef.current;
     if (el) {
-      el.scrollTop = el.scrollHeight;
+      pinToBottom(el);
     }
   }, []);
 
@@ -104,24 +109,47 @@ export function IntakeMessageList({
     const isNewUserMessage = lastMessageId !== prevLastId && lastMessageRole === "user";
     if (isNewUserMessage || isNearBottomRef.current) {
       isNearBottomRef.current = true;
-      el.scrollTop = el.scrollHeight;
+      pinToBottom(el);
       setShowJumpToLatest(false);
       return;
     }
 
-    setShowJumpToLatest(isElementScrollablePastThreshold(el));
-  }, [
-    autoScroll,
-    isNatural,
-    isStreaming,
-    lastMessageId,
-    lastMessageRole,
-    messageCount,
-    streamingLength,
-  ]);
+    setShowJumpToLatest(!isElementNearBottom(el) && isElementScrollablePastThreshold(el));
+  });
+
+  React.useEffect(() => {
+    if (!autoScroll || isNatural || typeof ResizeObserver === "undefined") {
+      return;
+    }
+
+    const container = scrollContainerRef.current;
+    if (!container) {
+      return;
+    }
+
+    const observer = new ResizeObserver(() => {
+      if (isNearBottomRef.current) {
+        pinToBottom(container);
+        setShowJumpToLatest(false);
+        return;
+      }
+      setShowJumpToLatest(
+        !isElementNearBottom(container) && isElementScrollablePastThreshold(container),
+      );
+    });
+
+    observer.observe(container);
+    if (messageListRef.current) {
+      observer.observe(messageListRef.current);
+    }
+
+    return () => {
+      observer.disconnect();
+    };
+  }, [autoScroll, isNatural]);
 
   const messageList = (
-    <ol aria-live="polite" className="space-y-4">
+    <ol aria-live="polite" className="space-y-4" ref={messageListRef}>
       {messages.map((msg) => {
         const isAssistant = msg.role === "assistant";
         const timeLabel = showTimestamps ? formatMessageTime(msg.createdAt) : null;
