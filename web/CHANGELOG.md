@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.1.8](https://github.com/Guiguerreiro39/security-path/compare/web-v0.1.7...web-v0.1.8) (2026-12-10)
+
+
+### Features
+
+* **intakes:** lock Clarify viewport and add Markdown smart scroll ([#134](https://github.com/Guiguerreiro39/security-path/issues/134)) ([5d590c0](https://github.com/Guiguerreiro39/security-path/commit/5d590c0e70a902836d717a1aa09a3785237f3226))
+* **web:** compact icon-only Step Tutor composer and scroll containment ([#132](https://github.com/Guiguerreiro39/security-path/issues/132)) ([35ae65b](https://github.com/Guiguerreiro39/security-path/commit/35ae65b4553d6869478251e22a557b139476e975))
+* **web:** lock branching path plan viewport and contain chapter inspectors ([00db9bf](https://github.com/Guiguerreiro39/security-path/commit/00db9bf384efffd7d15bec78720c35ce7d9490c5))
+* **web:** surface all unfinished intakes under sidebar drafts ([cce7bac](https://github.com/Guiguerreiro39/security-path/commit/cce7bac6e4a0b6a2877b8fdf8b9f6d4720dc8800))
+* **web:** tighten Path, Intake, Tutor, and Drafts ergonomics ([af0569f](https://github.com/Guiguerreiro39/security-path/commit/af0569f058a60be6a4a445034893f839474cc231))
+* **web:** viewport-lock Original Intake transcript and details sheet ([c38da70](https://github.com/Guiguerreiro39/security-path/commit/c38da70827d81152dce287d2f6200b6bf538e19b))
+
+
+### Bug Fixes
+
+* **intakes:** reset scroll on intake switch and re-pin on container shrink ([41580e4](https://github.com/Guiguerreiro39/security-path/commit/41580e414a504cf2be5bfe4ef6e4261d324279f4))
+
 ## [0.1.7](https://github.com/Guiguerreiro39/security-path/compare/web-v0.1.6...web-v0.1.7) (2026-12-09)
 
 

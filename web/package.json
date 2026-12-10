@@ -1,6 +1,6 @@
 {
   "name": "security-path-web",
-  "version": "0.1.7",
+  "version": "0.1.8",
   "type": "module",
   "private": true,
   "packageManager": "pnpm@10.19.0",
