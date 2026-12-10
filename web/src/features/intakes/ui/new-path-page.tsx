@@ -147,6 +147,117 @@ function DraftGenerationFailedBanner({
   );
 }
 
+interface ClarifyRailContentProps {
+  brief: IntakeData["brief"];
+  messageCount: number;
+  isReadOnly: boolean;
+  isReadyToGenerate: boolean;
+  canPromoteGenerate: boolean;
+  isGeneratingCurrentIntake: boolean;
+  isDiscardingCurrentIntake: boolean;
+  isBusy: boolean;
+  isActionBusy: boolean;
+  onGenerateNow: () => void;
+  onNavigateAllDrafts: () => void;
+  onDiscardDraft: () => void;
+  onStartNewIntake: () => void;
+}
+
+function ClarifyRailContent({
+  brief,
+  messageCount,
+  isReadOnly,
+  isReadyToGenerate,
+  canPromoteGenerate,
+  isGeneratingCurrentIntake,
+  isDiscardingCurrentIntake,
+  isBusy,
+  isActionBusy,
+  onGenerateNow,
+  onNavigateAllDrafts,
+  onDiscardDraft,
+  onStartNewIntake,
+}: ClarifyRailContentProps) {
+  return (
+    <>
+      <dl>
+        <div className="border-rule flex items-baseline justify-between gap-3 border-b py-[9px]">
+          <dt className="text-graphite text-sm">Messages</dt>
+          <dd className="text-ink text-right font-mono text-sm font-medium tracking-normal tabular-nums">
+            {messageCount}
+          </dd>
+        </div>
+      </dl>
+
+      <IntakeBriefPanel
+        brief={brief}
+        className="mt-3"
+        emptyLabel="Details fill in as you clarify your goals."
+      />
+
+      <section aria-label="Intake actions" className="mt-4 space-y-3">
+        {!isReadOnly ? (
+          <>
+            <p className="text-graphite text-xs text-pretty">
+              {isReadyToGenerate
+                ? "Scope is ready. Generate your Draft Path now or keep refining in chat."
+                : "Skip ahead anytime or keep answering to sharpen your Intake Brief."}
+            </p>
+            <Button
+              busy={isGeneratingCurrentIntake}
+              className="w-full"
+              disabled={isBusy || (!isReadyToGenerate && messageCount === 0)}
+              onClick={onGenerateNow}
+              type="button"
+              variant={canPromoteGenerate ? "go" : "line"}
+            >
+              Generate Draft Path
+            </Button>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <Button
+                className="px-0 text-xs md:px-0 md:text-xs"
+                disabled={isBusy}
+                onClick={onNavigateAllDrafts}
+                type="button"
+                variant="text"
+              >
+                All drafts
+              </Button>
+              <Button
+                busy={isDiscardingCurrentIntake}
+                className="hover:text-alarm px-0 text-xs md:px-0 md:text-xs"
+                disabled={isActionBusy}
+                onClick={onDiscardDraft}
+                type="button"
+                variant="text"
+              >
+                Discard draft
+              </Button>
+            </div>
+          </>
+        ) : (
+          <div className="space-y-2">
+            <Button className="w-full" onClick={onStartNewIntake} type="button" variant="line">
+              Start a new Intake
+            </Button>
+            <div>
+              <Button
+                className="px-0 text-xs md:px-0 md:text-xs"
+                disabled={isBusy}
+                onClick={onNavigateAllDrafts}
+                type="button"
+                variant="text"
+              >
+                All drafts
+              </Button>
+            </div>
+          </div>
+        )}
+      </section>
+    </>
+  );
+}
+
 export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -189,6 +300,7 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
   const [discardingId, setDiscardingId] = React.useState<string | null>(null);
   const [errorMessage, setErrorMessage] = React.useState<string | null>(null);
   const [openerError, setOpenerError] = React.useState<string | null>(null);
+  const [isClarifySheetOpen, setIsClarifySheetOpen] = React.useState(false);
   const [isRefineChatOpen, setIsRefineChatOpen] = React.useState(false);
   const [draftDiff, setDraftDiff] = React.useState<DraftPathDiff | null>(null);
   const [selectedChapterKey, setSelectedChapterKey] = React.useState<string | null>(null);
@@ -312,6 +424,7 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
       setIsStreaming(false);
       setErrorMessage(null);
       setOpenerError(null);
+      setIsClarifySheetOpen(false);
       setIsRefineChatOpen(false);
       clearRevisionDiffState();
       openerInFlightIdRef.current = null;
@@ -371,6 +484,12 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
   const isActionBusy =
     isStreaming || isGeneratingCurrentIntake || isDiscardingCurrentTarget || isStartingCurrentPath;
   const isBusy = isActionBusy || Boolean(isServerGenerating);
+
+  React.useEffect(() => {
+    if (draftPath || isServerGenerating || isGeneratingCurrentIntake) {
+      setIsClarifySheetOpen(false);
+    }
+  }, [draftPath, isGeneratingCurrentIntake, isServerGenerating]);
 
   const runIntakeOpener = React.useCallback(
     async (targetIntakeId: string) => {
@@ -625,6 +744,7 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
       setDraftPath(created.draftPath);
       setVerificationSummary(null);
       clearRevisionDiffState();
+      setIsClarifySheetOpen(false);
       setIsRefineChatOpen(false);
       await navigate({
         to: "/new",
@@ -643,6 +763,7 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
     setErrorMessage(null);
     setVerificationSummary(null);
     clearRevisionDiffState();
+    setIsClarifySheetOpen(false);
     setIsRefineChatOpen(false);
     await navigate({
       to: "/new",
@@ -665,6 +786,7 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
       }
       if (returnToList) {
         clearRevisionDiffState();
+        setIsClarifySheetOpen(false);
         setIsRefineChatOpen(false);
         await navigate({
           to: "/new",
@@ -809,6 +931,7 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
         return;
       }
       clearRevisionDiffState();
+      setIsClarifySheetOpen(false);
       setIsRefineChatOpen(false);
       await navigate({
         to: "/paths/$pathId",
@@ -1206,27 +1329,49 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
     );
   }
 
-  // Stage 2: Today-style two-column Clarify workspace (640px main column + 48px gap + sticky 240px right rail)
+  // Stage 2: Viewport-locked two-column Clarify workspace (640px main column + 48px gap + 240px right rail / mobile Sheet)
   if (!draftPath) {
+    const navigateToAllDrafts = () => {
+      setIsClarifySheetOpen(false);
+      void navigate({ to: "/new", search: {} });
+    };
+    const startNewIntakeFromReadonly = () => {
+      setIsClarifySheetOpen(false);
+      void navigate({ to: "/new", search: {}, replace: true });
+    };
+
     return (
       <div
-        className="wide:flex-row wide:items-start wide:gap-12 flex flex-col gap-6"
+        className="wide:flex-row wide:gap-12 flex min-h-0 flex-1 flex-col"
         data-slot="clarify-layout"
+        data-viewport-lock="always"
       >
-        <main className="max-w-[var(--column)] min-w-0 flex-1">
-          <IntakeStepper className="mb-3" stage={2} />
-          <header className="border-rule border-b pb-3.5">
-            <h1 className="text-ink text-xl font-semibold tracking-[-0.02em] text-balance md:text-2xl">
-              {intake.topic ? `Intake: ${intake.topic}` : "New Path Intake"}
-            </h1>
-            <p className="text-graphite mt-1 text-sm text-pretty">
-              Answer Kora’s questions to tailor your Path, or generate a Draft Path anytime.
-            </p>
+        <main className="flex min-h-0 w-full max-w-[var(--column)] flex-1 flex-col">
+          <IntakeStepper className="mb-3 shrink-0" stage={2} />
+          <header className="border-rule flex shrink-0 flex-col gap-3 border-b pb-3.5 sm:flex-row sm:items-end sm:justify-between">
+            <div className="min-w-0">
+              <h1 className="text-ink text-xl font-semibold tracking-[-0.02em] text-balance md:text-2xl">
+                {intake.topic ? `Intake: ${intake.topic}` : "New Path Intake"}
+              </h1>
+              <p className="text-graphite mt-1 text-sm text-pretty">
+                Answer Kora’s questions to tailor your Path, or generate a Draft Path anytime.
+              </p>
+            </div>
+            <Button
+              className="wide:hidden shrink-0 self-start sm:self-auto"
+              onClick={() => {
+                setIsClarifySheetOpen(true);
+              }}
+              type="button"
+              variant="line"
+            >
+              Brief &amp; actions
+            </Button>
           </header>
 
           {isReadOnly ? (
             <div
-              className="border-rule bg-paper-2 text-graphite mt-3 rounded-md border px-3.5 py-2.5 text-sm"
+              className="border-rule bg-paper-2 text-graphite mt-3 shrink-0 rounded-md border px-3.5 py-2.5 text-sm"
               role="status"
             >
               This Intake is <span className="text-ink font-medium">{intake.status}</span> and
@@ -1248,7 +1393,7 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
 
           {openerError && !isReadOnly ? (
             <div
-              className="border-alarm bg-alarm-wash text-alarm mt-3 flex flex-col gap-3 rounded-md border px-3.5 py-3 text-sm sm:flex-row sm:items-center sm:justify-between"
+              className="border-alarm bg-alarm-wash text-alarm mt-3 flex shrink-0 flex-col gap-3 rounded-md border px-3.5 py-3 text-sm sm:flex-row sm:items-center sm:justify-between"
               data-slot="opener-failed"
               role="alert"
             >
@@ -1272,7 +1417,7 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
 
           {errorMessage ? (
             <div
-              className="border-alarm bg-alarm-wash text-alarm mt-3 rounded-md border px-3.5 py-2.5 text-sm"
+              className="border-alarm bg-alarm-wash text-alarm mt-3 shrink-0 rounded-md border px-3.5 py-2.5 text-sm"
               role="alert"
             >
               {errorMessage}
@@ -1281,21 +1426,21 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
 
           <section
             aria-label="Intake conversation"
-            className="mt-4"
+            className="mt-3 flex min-h-0 flex-1 flex-col"
             data-slot="clarify-chat-container"
           >
             <IntakeMessageList
-              autoScroll={false}
-              className="pb-4"
+              autoScroll={!isReadOnly}
+              className="pr-1 pb-4"
               isStreaming={isStreaming}
               messages={messages}
-              scrollMode="natural"
+              scrollMode="contained"
               streamingReply={streamingReply}
             />
 
             {canPromoteGenerate ? (
               <div
-                className="border-accent bg-accent-wash mb-4 flex flex-col gap-3 rounded-md border px-3.5 py-3 sm:flex-row sm:items-center sm:justify-between"
+                className="border-accent bg-accent-wash mb-3 flex shrink-0 flex-col gap-3 rounded-md border px-3.5 py-3 sm:flex-row sm:items-center sm:justify-between"
                 data-slot="intake-ready-cta"
               >
                 <div className="min-w-0 space-y-0.5">
@@ -1318,7 +1463,7 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
             ) : null}
 
             {!isReadOnly ? (
-              <div className="border-rule border-t pt-4">
+              <div className="border-rule shrink-0 border-t pt-3">
                 <IntakeChatComposer
                   disabled={isBusy}
                   id={replyInputId}
@@ -1333,100 +1478,72 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
           </section>
         </main>
 
-        {/* Sticky 240px right rail at wide:; collapses to inline compact footer/summary below 1120px */}
+        {/* Scrollable 240px right rail at wide:; below 1120px opens via "Brief & actions" Radix Sheet */}
         <aside
           aria-label="Intake summary"
-          className="border-rule wide:sticky wide:top-10 wide:w-[var(--ledger)] wide:flex-none wide:self-start wide:border-t-0 wide:pt-0 w-full max-w-[var(--column)] border-t pt-5"
+          className="wide:block wide:min-h-0 wide:w-[var(--ledger)] wide:flex-none wide:overflow-y-auto wide:overscroll-contain hidden"
           data-slot="clarify-rail"
         >
-          <dl>
-            <div className="border-rule flex items-baseline justify-between gap-3 border-b pb-[9px] wide:py-[9px]">
-              <dt className="text-graphite text-sm">Messages</dt>
-              <dd className="text-ink text-right font-mono text-sm font-medium tracking-normal tabular-nums">
-                {messages.length}
-              </dd>
-            </div>
-          </dl>
-
-          <IntakeBriefPanel
+          <ClarifyRailContent
             brief={intake.brief}
-            className="mt-3"
-            emptyLabel="Details fill in as you clarify your goals."
+            canPromoteGenerate={canPromoteGenerate}
+            isActionBusy={isActionBusy}
+            isBusy={isBusy}
+            isDiscardingCurrentIntake={discardingId === intake.id}
+            isGeneratingCurrentIntake={isGeneratingCurrentIntake}
+            isReadOnly={isReadOnly}
+            isReadyToGenerate={isReadyToGenerate}
+            messageCount={messages.length}
+            onDiscardDraft={() => {
+              void handleDiscardDraft(intake.id, true);
+            }}
+            onGenerateNow={() => {
+              void handleGenerateNow();
+            }}
+            onNavigateAllDrafts={navigateToAllDrafts}
+            onStartNewIntake={startNewIntakeFromReadonly}
           />
-
-          <section aria-label="Intake actions" className="mt-4 space-y-3">
-            {!isReadOnly ? (
-              <>
-                <p className="text-graphite text-xs text-pretty">
-                  {isReadyToGenerate
-                    ? "Scope is ready. Generate your Draft Path now or keep refining in chat."
-                    : "Skip ahead anytime or keep answering to sharpen your Intake Brief."}
-                </p>
-                <Button
-                  busy={isGeneratingCurrentIntake}
-                  className="w-full"
-                  disabled={isBusy || (!isReadyToGenerate && messages.length === 0)}
-                  onClick={handleGenerateNow}
-                  type="button"
-                  variant={canPromoteGenerate ? "go" : "line"}
-                >
-                  Generate Draft Path
-                </Button>
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <Button
-                    className="px-0 text-xs md:px-0 md:text-xs"
-                    disabled={isBusy}
-                    onClick={() => {
-                      void navigate({ to: "/new", search: {} });
-                    }}
-                    type="button"
-                    variant="text"
-                  >
-                    All drafts
-                  </Button>
-                  <Button
-                    busy={discardingId === intake.id}
-                    className="hover:text-alarm px-0 text-xs md:px-0 md:text-xs"
-                    disabled={isActionBusy}
-                    onClick={() => {
-                      void handleDiscardDraft(intake.id, true);
-                    }}
-                    type="button"
-                    variant="text"
-                  >
-                    Discard draft
-                  </Button>
-                </div>
-              </>
-            ) : (
-              <div className="space-y-2">
-                <Button
-                  className="w-full"
-                  onClick={() => {
-                    void navigate({ to: "/new", search: {}, replace: true });
-                  }}
-                  type="button"
-                  variant="line"
-                >
-                  Start a new Intake
-                </Button>
-                <div>
-                  <Button
-                    className="px-0 text-xs md:px-0 md:text-xs"
-                    disabled={isBusy}
-                    onClick={() => {
-                      void navigate({ to: "/new", search: {} });
-                    }}
-                    type="button"
-                    variant="text"
-                  >
-                    All drafts
-                  </Button>
-                </div>
-              </div>
-            )}
-          </section>
         </aside>
+
+        <Dialog onOpenChange={setIsClarifySheetOpen} open={isClarifySheetOpen}>
+          <DialogContent
+            className="gap-0 overflow-hidden p-0 md:p-0"
+            closeLabel="Close brief and actions"
+            variant="sheet"
+          >
+            <div className="flex h-full min-h-0 flex-col">
+              <DialogHeader className="border-rule shrink-0 border-b px-5 pt-5 pb-4 md:px-6 md:pt-6">
+                <DialogTitle>Brief &amp; actions</DialogTitle>
+                <DialogDescription>
+                  Review your Intake Brief, message count, and draft actions.
+                </DialogDescription>
+              </DialogHeader>
+              <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-5 md:px-6">
+                <ClarifyRailContent
+                  brief={intake.brief}
+                  canPromoteGenerate={canPromoteGenerate}
+                  isActionBusy={isActionBusy}
+                  isBusy={isBusy}
+                  isDiscardingCurrentIntake={discardingId === intake.id}
+                  isGeneratingCurrentIntake={isGeneratingCurrentIntake}
+                  isReadOnly={isReadOnly}
+                  isReadyToGenerate={isReadyToGenerate}
+                  messageCount={messages.length}
+                  onDiscardDraft={() => {
+                    setIsClarifySheetOpen(false);
+                    void handleDiscardDraft(intake.id, true);
+                  }}
+                  onGenerateNow={() => {
+                    setIsClarifySheetOpen(false);
+                    void handleGenerateNow();
+                  }}
+                  onNavigateAllDrafts={navigateToAllDrafts}
+                  onStartNewIntake={startNewIntakeFromReadonly}
+                />
+              </div>
+            </div>
+          </DialogContent>
+        </Dialog>
       </div>
     );
   }
