@@ -407,4 +407,68 @@ describe("Original Intake on a started Path", () => {
     ).toBeInTheDocument();
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
+
+  it("renders Kora Markdown as formatted HTML while keeping Learner messages plain text", async () => {
+    const markdownIntake = {
+      ...completedIntake,
+      id: "intake-original-markdown",
+      messages: [
+        {
+          id: "msg-md-0",
+          role: "assistant" as const,
+          content: [
+            "### Scope Focus",
+            "",
+            "We will prioritize **Tokio** and `Pin<Box<T>>`:",
+            "",
+            "- Poll loops",
+            "- Waker dispatch",
+            "",
+            "See [Async Book](https://rust-lang.github.io/async-book/) and ignore [bad](javascript:alert(1)).",
+          ].join("\n"),
+          orderIndex: 0,
+          createdAt: "2026-12-01T10:00:00.000Z",
+        },
+        {
+          id: "msg-md-1",
+          role: "user" as const,
+          content:
+            "Keep **bold** raw, `code` literal, and [not a link](https://example.com) verbatim.",
+          orderIndex: 1,
+          createdAt: "2026-12-01T10:01:00.000Z",
+        },
+      ],
+    };
+
+    installFakeProgressServer([
+      progressFixture,
+      { ...rustPathFixture, path: { ...rustPathFixture.path, intakeId: markdownIntake.id } },
+    ]);
+    registerIntake(async () => HttpResponse.json(markdownIntake));
+
+    await renderAppRoutes({
+      initialEntries: ["/paths/path-rust/intake"],
+      user: learner,
+    });
+
+    const transcript = await screen.findByRole("region", { name: "Intake conversation" });
+    expect(
+      within(transcript).getByRole("heading", { level: 4, name: "Scope Focus" }),
+    ).toBeInTheDocument();
+    expect(within(transcript).getByText("Tokio").tagName).toBe("STRONG");
+    expect(within(transcript).getByText("Pin<Box<T>>").tagName).toBe("CODE");
+    expect(within(transcript).getByText("Poll loops").closest("ul")).not.toBeNull();
+    const safeLink = within(transcript).getByRole("link", { name: "Async Book" });
+    expect(safeLink).toHaveAttribute("href", "https://rust-lang.github.io/async-book/");
+    expect(safeLink).toHaveAttribute("target", "_blank");
+    expect(safeLink).toHaveAttribute("rel", "noopener noreferrer");
+    expect(within(transcript).queryByRole("link", { name: "bad" })).not.toBeInTheDocument();
+
+    const learnerPara = within(transcript).getByText(
+      "Keep **bold** raw, `code` literal, and [not a link](https://example.com) verbatim.",
+    );
+    expect(learnerPara.tagName).toBe("P");
+    expect(learnerPara).toHaveClass("break-words");
+    expect(within(transcript).queryByRole("link", { name: "not a link" })).not.toBeInTheDocument();
+  });
 });
