@@ -12,7 +12,7 @@ _Avoid_: Roadmap, course, curriculum, template
 
 **Chapter**:
 One thematic stage of a **Path**, made of ordered **Steps**. Unlocks once all of its **Prerequisite** **Chapters** are complete (or immediately when it has no **Prerequisites**).
-_Avoid_: Phase, level, module, stage
+_Avoid_: Phase, level, module, stage, section
 
 **Prerequisite**:
 A required **Chapter** within the same **Path** that must be 100% complete before a dependent **Chapter** unlocks (strict AND semantics across all **Prerequisites**).
@@ -41,7 +41,7 @@ An adaptive AI conversation where the **Learner** clarifies goals into an **Inta
 _Avoid_: Onboarding, wizard, prompt
 
 **Intake Brief**:
-The structured summary of a **Learner**'s topic, starting baseline, target scope, constraints, and readiness state captured during an **Intake** to guide **Draft Path** generation and calibrate **Study Guides** and the **Tutor**.
+The structured summary of a **Learner**'s topic, starting baseline, target horizon and mastery depth, scope boundaries, constraints, and readiness state captured during an **Intake** to guide **Draft Path** generation and calibrate **Study Guides**, **Quizzes**, **Chapter Summaries**, and the **Tutor**.
 _Avoid_: Intake metadata, preferences, intake context, onboarding profile
 
 **Draft Path**:
@@ -63,7 +63,7 @@ The **Learner**'s own Markdown notes attached to a single **Step**.
 _Avoid_: Journal, memo, scratchpad
 
 **Quiz**:
-A short set of multiple-choice questions generated for a **Step** to verify understanding before advancing.
+A scenario-focused set of multiple-choice questions generated for a **Step**, calibrated to the **Intake Brief** and grounded in its **Study Guide** and **Study Brief**, to verify understanding before advancing.
 _Avoid_: Test, exam, assessment
 
 **Quiz Attempt**:
@@ -71,7 +71,7 @@ One graded submission of a **Quiz** by the **Learner**, recording score, pass/fa
 _Avoid_: Run, try, submission
 
 **Chapter Summary**:
-An AI-synthesized revision sheet for a **Chapter** distilled from its **Steps**, **Study Briefs**, and the **Learner**'s **Notes** in that **Chapter**.
+An AI-synthesized revision sheet for a **Chapter** distilled from its **Steps**, **Study Briefs**, generated **Study Guides**, the **Learner**'s **Notes**, and the **Intake Brief**.
 _Avoid_: Recap, digest, overview
 
 ### Progress
