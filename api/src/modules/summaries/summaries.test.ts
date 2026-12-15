@@ -1,6 +1,7 @@
 import type { StreamChapterSummaryInput } from "@/core/ports/ai.port";
 import { describe, expect, it } from "vitest";
 
+import { createSeededIntakeBrief } from "@/core/ports/ai.port";
 import { createFakeAiAdapter } from "@/infra/ai/fake-ai.adapter";
 import { createTestApp } from "../../../tests/helpers/test-app";
 
@@ -693,6 +694,130 @@ describe("chapter Summaries API", () => {
         headers: alice.cookieHeaders,
       });
       expect(branchARes.status).toBe(200);
+    }
+    finally {
+      await t.cleanup();
+    }
+  });
+
+  it("grounds Chapter Summary streaming in generated Study Guides and the Path Intake Brief while falling back cleanly to Study Briefs", async () => {
+    const capturedInputs: StreamChapterSummaryInput[] = [];
+    const defaultFake = createFakeAiAdapter();
+    const spyAi = createFakeAiAdapter({
+      async* streamChapterSummary(input) {
+        capturedInputs.push(input);
+        yield* defaultFake.streamChapterSummary(input);
+      },
+    });
+
+    const t = await createTestApp(undefined, { ai: spyAi });
+    try {
+      const alice = await t.seedUser({ email: "alice-study-guide-summary@example.com" });
+
+      const intake = await t.container.intakeRepository.create({
+        learnerId: alice.user.id,
+        topic: "Application Security",
+        brief: createSeededIntakeBrief({
+          experience: "Intermediate",
+          pace: "5–8h",
+          focus: "Hands-on",
+        }),
+      });
+      const updatedIntake = await t.container.intakeRepository.updateBrief(alice.user.id, intake.id, {
+        goal: "Harden production web APIs",
+        experience: "Intermediate",
+        pace: "5–8h",
+        focus: "Hands-on",
+        currentBaseline: "Writes Express APIs; weak on injection and auth flaws",
+        horizon: "8 weeks",
+        depth: "Production-ready mastery",
+        inScope: ["Parameterized SQL", "Session hardening"],
+        outOfScope: ["Binary exploitation"],
+        constraints: ["No video lectures"],
+        preferredFormats: ["docs", "labs"],
+        structurePreference: null,
+        readyToGenerate: true,
+      });
+      expect(updatedIntake?.brief).not.toBeNull();
+
+      const linkedPath = await t.container.pathRepository.create({
+        learnerId: alice.user.id,
+        intakeId: intake.id,
+        title: "Application Security",
+        description: "Hands-on web security Path.",
+        chapters: [
+          {
+            orderIndex: 0,
+            title: "Injection & Auth",
+            description: "Master SQL injection and authentication defenses.",
+            steps: [
+              {
+                orderIndex: 0,
+                title: "Parameterized SQL queries",
+                studyBriefMarkdown: "Separate SQL syntax from untrusted parameters to prevent injection.",
+                xp: 50,
+                completionMode: "quiz",
+                resources: [],
+              },
+              {
+                orderIndex: 1,
+                title: "Session hardening",
+                studyBriefMarkdown: "Use HttpOnly, Secure, SameSite cookies and rotate session IDs on login.",
+                xp: 50,
+                completionMode: "quiz",
+                resources: [],
+              },
+            ],
+          },
+        ],
+      });
+
+      const chapter = linkedPath.chapters[0]!;
+      const step1 = chapter.steps[0]!;
+      const step2 = chapter.steps[1]!;
+
+      // Generate Study Guide for Step 1 via HTTP API; leave Step 2 with no generated Study Guide
+      const guideRes = await t.app.request(`/api/v1/paths/${linkedPath.id}/steps/${step1.id}/study-guide`, {
+        method: "POST",
+        headers: alice.cookieHeaders,
+      });
+      expect(guideRes.status).toBe(200);
+      const guideDone = parseSseBody(await guideRes.text()).find(e => e.event === "done")?.data as {
+        studyGuideMarkdown: string;
+      };
+      expect(guideDone.studyGuideMarkdown.length).toBeGreaterThan(50);
+
+      // Generate Chapter Summary via HTTP SSE
+      const summaryRes = await t.app.request(`/api/v1/chapters/${chapter.id}/summary`, {
+        method: "POST",
+        headers: alice.cookieHeaders,
+      });
+      expect(summaryRes.status).toBe(200);
+      const summaryDone = parseSseBody(await summaryRes.text()).find(e => e.event === "done")?.data as {
+        summary: { summaryMarkdown: string };
+      };
+
+      expect(capturedInputs).toHaveLength(1);
+      expect(capturedInputs[0]!.intakeBrief).toEqual(updatedIntake!.brief);
+      expect(capturedInputs[0]!.steps).toEqual([
+        {
+          title: step1.title,
+          studyBriefMarkdown: step1.studyBriefMarkdown,
+          studyGuideMarkdown: guideDone.studyGuideMarkdown,
+          noteMarkdown: null,
+        },
+        {
+          title: step2.title,
+          studyBriefMarkdown: step2.studyBriefMarkdown,
+          studyGuideMarkdown: null,
+          noteMarkdown: null,
+        },
+      ]);
+
+      expect(summaryDone.summary.summaryMarkdown).toContain("### Mental Models & Decision Rules");
+      expect(summaryDone.summary.summaryMarkdown).toContain("### Quick-Reference Patterns");
+      expect(summaryDone.summary.summaryMarkdown).toContain("Harden production web APIs");
+      expect(summaryDone.summary.summaryMarkdown).toContain(step2.studyBriefMarkdown);
     }
     finally {
       await t.cleanup();

@@ -414,9 +414,11 @@ export interface StreamChapterSummaryInput {
   pathTitle: string;
   chapterTitle: string;
   chapterDescription: string;
+  intakeBrief?: IntakeBrief | null;
   steps: ReadonlyArray<{
     title: string;
     studyBriefMarkdown: string;
+    studyGuideMarkdown?: string | null;
     noteMarkdown?: string | null;
   }>;
   signal?: AbortSignal;
