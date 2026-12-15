@@ -1144,7 +1144,8 @@ PY
   [[ "$init_prog_code" == "200" ]] || { echo "FAIL: GET branching path returned ${init_prog_code}" >&2; return 1; }
 
   local root_step_id="" branch1_id="" branch1_step_id="" branch2_id="" branch2_step_id="" capstone_step_id=""
-  read -r root_step_id branch1_id branch1_step_id branch2_id branch2_step_id capstone_step_id < <(
+  local dag_ids=""
+  dag_ids="$(
     python3 - "${run_dir}/branch-path-initial.json" <<'PY'
 import json, sys
 from pathlib import Path
@@ -1163,7 +1164,8 @@ print(
     ch3["steps"][0]["id"],
 )
 PY
-  )
+  )" || { echo "FAIL: initial branching DAG assertions failed" >&2; return 1; }
+  read -r root_step_id branch1_id branch1_step_id branch2_id branch2_step_id capstone_step_id <<< "$dag_ids"
   [[ -n "$root_step_id" && -n "$capstone_step_id" ]] || { echo "FAIL: initial branching DAG assertions failed" >&2; return 1; }
 
   local root_done_code=""
