@@ -311,7 +311,7 @@ drive_landing_page() {
   [[ "$root_code" == "200" ]] || { echo "FAIL: unauthenticated GET / returned HTTP ${root_code} (expected 200)" >&2; return 1; }
 
   grep -q 'data-slot="landing-page"' "${run_dir}/landing.html" || { echo "FAIL: landing.html missing data-slot=\"landing-page\"" >&2; return 1; }
-  grep -q 'Turn any deep topic into a structured learning Path.' "${run_dir}/landing.html" || { echo "FAIL: landing.html missing hero headline" >&2; return 1; }
+  grep -q 'Turn any deep topic into a Path you actually finish.' "${run_dir}/landing.html" || { echo "FAIL: landing.html missing hero headline" >&2; return 1; }
   grep -q '<title>Kora — Structured AI learning Paths</title>' "${run_dir}/landing.html" || { echo "FAIL: landing.html missing expected <title>" >&2; return 1; }
   grep -q 'property="og:title"' "${run_dir}/landing.html" || { echo "FAIL: landing.html missing og:title meta tag" >&2; return 1; }
   grep -q '/og-image.png' "${run_dir}/landing.html" || { echo "FAIL: landing.html missing /og-image.png meta tag" >&2; return 1; }
@@ -332,6 +332,8 @@ drive_landing_page() {
     "/site.webmanifest"
     "/illustrations/ledger-architecture-light.webp"
     "/illustrations/ledger-architecture-dark.webp"
+    "/illustrations/ledger-study-light.webp"
+    "/illustrations/ledger-study-dark.webp"
     "/illustrations/ledger-compass-light.webp"
     "/illustrations/ledger-compass-dark.webp"
   )
@@ -375,10 +377,11 @@ const { chromium } = require("@playwright/test");
   });
 
   await page.goto(`${webUrl}/`, { waitUntil: "networkidle" });
-  await page.getByRole("heading", { level: 1, name: "Turn any deep topic into a structured learning Path." }).waitFor({ state: "visible" });
+  await page.getByRole("heading", { level: 1, name: "Turn any deep topic into a Path you actually finish." }).waitFor({ state: "visible" });
 
   // 4-topic preview switching
   const topicTablist = page.getByRole("tablist", { name: "Sample Path topics" });
+  await topicTablist.scrollIntoViewIfNeeded();
   const topics = [
     "Web Application Security",
     "Rust Systems Programming",
@@ -400,17 +403,28 @@ const { chromium } = require("@playwright/test");
     throw new Error(`Expected SQL & Database Internals panel to contain "5/6", got: ${panelText.slice(0, 120)}`);
   }
 
-  // Study Guide / Tutor / Quiz tab switching
+  // Interactive Tutor follow-up + Quiz Completion (+50 / segment update)
   const toolTablist = activePanel.getByRole("tablist", { name: "Step workspace tools" });
   await toolTablist.getByRole("tab", { name: "Tutor" }).click();
-  const tutorPanelText = await activePanel.getByRole("tabpanel", { name: "Tutor" }).innerText();
+  const tutorPanel = activePanel.getByRole("tabpanel", { name: "Tutor" });
+  const tutorPanelText = await tutorPanel.innerText();
   if (!/isolated from Quiz answers/i.test(tutorPanelText)) {
     throw new Error(`Expected Tutor panel text to mention isolated from Quiz answers`);
   }
+  await tutorPanel
+    .getByRole("button", { name: /Which catalog view lets me measure the live HOT update ratio/i })
+    .click();
+  await tutorPanel.getByText(/pg_stat_user_tables/i).waitFor({ state: "visible" });
+
   await toolTablist.getByRole("tab", { name: "Quiz" }).click();
-  const quizPanelText = await activePanel.getByRole("tabpanel", { name: "Quiz" }).innerText();
-  if (!/Pass/i.test(quizPanelText)) {
-    throw new Error(`Expected Quiz panel text to mention Pass`);
+  const quizPanel = activePanel.getByRole("tabpanel", { name: "Quiz" });
+  await quizPanel
+    .getByText("The UPDATE modifies a column included in any index on the table", { exact: true })
+    .click();
+  await quizPanel.getByText("Step verified").waitFor({ state: "visible" });
+  const updatedPanelText = await activePanel.innerText();
+  if (!updatedPanelText.includes("6/6") || !updatedPanelText.includes("+50")) {
+    throw new Error(`Expected SQL & Database Internals panel to update to "6/6" and "+50" after Quiz pass`);
   }
   await toolTablist.getByRole("tab", { name: "Study Guide" }).click();
 

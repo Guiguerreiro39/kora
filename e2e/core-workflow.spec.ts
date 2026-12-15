@@ -90,12 +90,12 @@ test("the Learner completes guided 3-stage Intake, async Draft Path background g
     });
   });
 
-  // 1. Unauthenticated root serves public Landing page -> interactive 4-topic preview, editorial artwork theme swap, starter topic handoff -> Create account
+  // 1. Unauthenticated root serves public Landing page -> interactive 4-topic sandbox (Tutor + Quiz Completion), editorial artwork theme swap, starter topic handoff -> Create account
   await page.goto("/");
   await expect(
     page.getByRole("heading", {
       level: 1,
-      name: "Turn any deep topic into a structured learning Path.",
+      name: "Turn any deep topic into a Path you actually finish.",
     }),
   ).toBeVisible();
 
@@ -106,6 +106,7 @@ test("the Learner completes guided 3-stage Intake, async Draft Path background g
   expect(landingOverflow.scrollWidth).toBeLessThanOrEqual(landingOverflow.innerWidth);
 
   const topicTablist = page.getByRole("tablist", { name: "Sample Path topics" });
+  await topicTablist.scrollIntoViewIfNeeded();
   await expect(topicTablist).toBeVisible();
   const webSecTab = topicTablist.getByRole("tab", { name: "Web Application Security" });
   const rustTab = topicTablist.getByRole("tab", { name: "Rust Systems Programming" });
@@ -120,11 +121,22 @@ test("the Learner completes guided 3-stage Intake, async Draft Path background g
   await expect(previewPanel).toContainText("5/6");
   const toolTablist = previewPanel.getByRole("tablist", { name: "Step workspace tools" });
   await toolTablist.getByRole("tab", { name: "Tutor" }).click();
-  await expect(previewPanel.getByRole("tabpanel", { name: "Tutor" })).toContainText(
-    /isolated from Quiz answers/i,
-  );
+  const tutorPanel = previewPanel.getByRole("tabpanel", { name: "Tutor" });
+  await expect(tutorPanel).toContainText(/isolated from Quiz answers/i);
+  await tutorPanel
+    .getByRole("button", { name: /Which catalog view lets me measure the live HOT update ratio/i })
+    .click();
+  await expect(tutorPanel).toContainText(/pg_stat_user_tables/i);
+
   await toolTablist.getByRole("tab", { name: "Quiz" }).click();
-  await expect(previewPanel.getByRole("tabpanel", { name: "Quiz" })).toContainText(/Pass/i);
+  const quizPanel = previewPanel.getByRole("tabpanel", { name: "Quiz" });
+  await quizPanel
+    .getByText("The UPDATE modifies a column included in any index on the table", { exact: true })
+    .click();
+  await expect(quizPanel).toContainText("Step verified");
+  await expect(previewPanel).toContainText("6/6");
+  await expect(previewPanel).toContainText("+50");
+  await expect(previewPanel).toContainText("Chapter complete");
 
   const banner = page.getByRole("banner");
   const contrastSection = page.locator('[data-slot="landing-editorial-contrast"]');

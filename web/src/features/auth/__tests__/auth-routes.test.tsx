@@ -35,7 +35,10 @@ describe("Auth Routes & Guards", () => {
       expect(router.state.location.pathname).toBe("/");
     });
     expect(
-      await screen.findByRole("heading", { level: 1, name: /structured learning path/i }),
+      await screen.findByRole("heading", {
+        level: 1,
+        name: "Turn any deep topic into a Path you actually finish.",
+      }),
     ).toBeInTheDocument();
     expect(screen.queryByRole("navigation", { name: "Paths" })).toBeNull();
   });

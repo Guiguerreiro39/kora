@@ -132,6 +132,8 @@ describe("Kora Brand Asset Kit", () => {
     const expectedFiles = [
       "ledger-architecture-light.webp",
       "ledger-architecture-dark.webp",
+      "ledger-study-light.webp",
+      "ledger-study-dark.webp",
       "ledger-compass-light.webp",
       "ledger-compass-dark.webp",
     ];

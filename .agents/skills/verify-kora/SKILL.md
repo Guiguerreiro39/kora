@@ -13,7 +13,7 @@ All runtime commands live in `.agents/skills/verify-kora/scripts/verify.sh`. Run
 
 ### Web routes (`web/src/routes/`)
 - Public routes & auth:
-  - `/` (unauthenticated) — Public Kora Landing page (`LandingPage`, SSR HTTP `200`, `<title>Kora — Structured AI learning Paths</title>`, OG/Twitter metadata, static favicon/manifest/illustration assets, 4-topic `WorkspacePreview`, `Study Guide`/`Tutor`/`Quiz` tab switching, `Appearance` toggle, and starter-topic links to `/signup?redirect=/new?topic=...`)
+  - `/` (unauthenticated) — Public Kora Landing page (`LandingPage`, SSR HTTP `200`, `<title>Kora — Structured AI learning Paths</title>`, Hero `<h1>` `"Turn any deep topic into a Path you actually finish."`, OG/Twitter metadata, 13 static favicon/manifest/illustration assets including `ledger-{architecture,study,compass}-{light,dark}.webp`, interactive 4-stage `LandingStages` walkthrough, hands-on 4-topic `WorkspacePreview` sandbox with `Study Guide`/`Tutor`/`Quiz`/`Notes` tabs, `Appearance` toggle, and starter-topic links to `/signup?redirect=/new?topic=...`)
   - `/login` — Sign in (`SignInForm` with `onBlur` validation, focus-first-invalid on submit, show/hide password toggle `aria-label="Show password"`, `spellCheck={false}` on email, link to `/signup`, clickable **Wordmark** returning to `/`)
   - `/signup` — Multi-user sign-up (`SignUpForm`, auto-captures browser IANA `timezone`, show/hide password toggle, preserves `redirect` such as `/new?topic=...`, renders Invite Code field with `spellCheck={false}` when `GET /api/auth/config` reports `inviteCodeRequired: true`)
 - Root document (`__root.tsx`):
@@ -105,7 +105,7 @@ Exercise each Kora runtime flow (see [features/README.md](./features/README.md) 
 ```
 
 End-to-end verification checklist covered by these drives:
-- **`landing-page`**: Unauthenticated SSR `GET /` (`200` with `<title>Kora — Structured AI learning Paths</title>` + OG/favicon tags), HTTP `200` for all 11 static brand & illustration assets, and interactive browser verification of 4-topic preview switching, `Study Guide`/`Tutor`/`Quiz` tab switching, `Appearance` toggle, and starter-topic handoff into `/signup?redirect=/new?topic=...`.
+- **`landing-page`**: Unauthenticated SSR `GET /` (`200` with `"Turn any deep topic into a Path you actually finish."`, `<title>Kora — Structured AI learning Paths</title>`, and OG/favicon tags), HTTP `200` for all 13 static brand & illustration assets (`ledger-{architecture,study,compass}-{light,dark}.webp`), and interactive browser verification of 4-topic preview switching, interactive `Tutor` follow-up + `Quiz` Completion (`6/6`, `+50`), `Appearance` light/dark artwork swap, and starter-topic handoff into `/signup?redirect=/new?topic=...`.
 - **`login-page`**: Public SSR `/login` (with inline `kora:appearance` no-FOUC init script) and `/signup`, plus optional headless Chrome screenshot and DOM input checks (`name="email"`, `name="password"`, `Show password` toggle).
 - **`session-redirect`**: Unauthenticated `GET /` serves Landing (`200`), unauthenticated `/new`, `/settings`, and `/paths/<id>` redirect to `/login?redirect=...`, and authenticated `GET /` routes directly into the app.
 - **`auth-and-settings`**: `GET /api/auth/config`, fresh Learner sign-up with browser IANA `timezone`, wrong-password `401`, seeded founding Learner sign-in seeing private `Application Security` Path, `PATCH /api/v1/me` timezone update, and authenticated SSR `/settings` (Appearance & Timezone).

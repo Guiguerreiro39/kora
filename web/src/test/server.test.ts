@@ -303,7 +303,7 @@ describe("Production Server (server.mjs)", () => {
       expect(res.headers["content-type"]).toMatch(/text\/html/);
       expect(res.body).toContain("<!DOCTYPE html>");
       expect(res.body).toContain("Kora — Structured AI learning Paths");
-      expect(res.body).toContain("Intake &amp; Draft Path");
+      expect(res.body).toContain("Turn any deep topic into a Path you actually finish.");
     });
 
     it("renders HTML pages via TanStack Start SSR handler on /login", async () => {
