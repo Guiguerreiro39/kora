@@ -14,9 +14,13 @@ import {
 } from "@/shared/ui/alert-dialog";
 import {
   Dialog,
+  DialogCloseButton,
   DialogContent,
   DialogDescription,
   DialogHeader,
+  DialogReadingBody,
+  DialogReadingFooter,
+  DialogReadingHeader,
   DialogTitle,
   DialogTrigger,
 } from "@/shared/ui/dialog";
@@ -124,6 +128,58 @@ describe("Shared UI primitives (Skeleton, Disclosure, Dialog/Sheet, AlertDialog,
 
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("renders reading Dialog variant with sticky header/footer, scrollable body, non-overlapping close control, and focus return", async () => {
+    const user = userEvent.setup({ delay: null });
+
+    render(
+      <Dialog>
+        <DialogTrigger asChild>
+          <button type="button">Open Reading Modal</button>
+        </DialogTrigger>
+        <DialogContent showCloseButton={false} variant="reading">
+          <DialogReadingHeader>
+            <div className="min-w-0">
+              <DialogTitle>Study Guide</DialogTitle>
+              <DialogDescription>Server-side request forgery</DialogDescription>
+            </div>
+            <div className="flex shrink-0 items-center gap-2">
+              <button type="button">Regenerate</button>
+              <DialogCloseButton closeLabel="Close Study Guide" />
+            </div>
+          </DialogReadingHeader>
+          <DialogReadingBody>
+            <p>Long study guide prose.</p>
+          </DialogReadingBody>
+          <DialogReadingFooter>
+            <button type="button">Take the Quiz</button>
+          </DialogReadingFooter>
+        </DialogContent>
+      </Dialog>,
+    );
+
+    const trigger = screen.getByRole("button", { name: "Open Reading Modal" });
+    await user.click(trigger);
+
+    const dialog = await screen.findByRole("dialog", { name: "Study Guide" });
+    expect(dialog).toHaveAttribute("data-variant", "reading");
+    expect(dialog).toHaveClass("max-w-3xl", "max-h-[85dvh]", "overflow-hidden", "p-0");
+
+    const header = dialog.querySelector('[data-slot="dialog-reading-header"]');
+    const body = dialog.querySelector('[data-slot="dialog-reading-body"]');
+    const footer = dialog.querySelector('[data-slot="dialog-reading-footer"]');
+    expect(header).toHaveClass("shrink-0");
+    expect(body).toHaveClass("min-h-0", "flex-1", "overflow-y-auto", "overscroll-contain");
+    expect(footer).toHaveClass("shrink-0");
+
+    const regenerateBtn = screen.getByRole("button", { name: "Regenerate" });
+    const closeBtn = screen.getByRole("button", { name: "Close Study Guide" });
+    expect(closeBtn.parentElement).toBe(regenerateBtn.parentElement);
+
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(document.activeElement).toBe(trigger);
   });
 
   it("requires explicit confirmation in AlertDialog and invokes confirm callback", async () => {

@@ -5,6 +5,16 @@ import { splitStudyGuideForRendering } from "@/features/progress/model/study-gui
 import type { StepView } from "@/shared/api/generated/models/stepView";
 import { DEFAULT_TIME_ZONE, formatShortDate } from "@/shared/lib/format";
 import { Button } from "@/shared/ui/button";
+import {
+  Dialog,
+  DialogCloseButton,
+  DialogContent,
+  DialogDescription,
+  DialogReadingBody,
+  DialogReadingFooter,
+  DialogReadingHeader,
+  DialogTitle,
+} from "@/shared/ui/dialog";
 import { ThinkingDots } from "@/shared/ui/loader";
 import { MarkdownContent } from "@/shared/ui/markdown-content";
 
@@ -51,13 +61,19 @@ function StepStudyGuideSectionInner({
   const headingId = React.useId();
   const queryClient = useQueryClient();
   const abortRef = React.useRef<AbortController | null>(null);
+  const triggerRef = React.useRef<HTMLButtonElement | null>(null);
+  const suppressCloseAutoFocusRef = React.useRef(false);
+  const mountedRef = React.useRef(true);
 
+  const [open, setOpen] = React.useState(false);
   const [isStreaming, setIsStreaming] = React.useState(false);
   const [streamedDraft, setStreamedDraft] = React.useState("");
   const [errorMessage, setErrorMessage] = React.useState<string | null>(null);
 
   React.useEffect(() => {
+    mountedRef.current = true;
     return () => {
+      mountedRef.current = false;
       abortRef.current?.abort();
       abortRef.current = null;
     };
@@ -83,23 +99,32 @@ function StepStudyGuideSectionInner({
       await streamStudyGuide(pathId, step.id, {
         signal: controller.signal,
         onChunk: (delta) => {
+          if (!mountedRef.current || controller.signal.aborted) {
+            return;
+          }
           accumulated += delta;
           setStreamedDraft(accumulated);
         },
         onDone: (payload) => {
           applyStudyGuideToStepCache(queryClient, pathId, step.id, payload);
+          if (!mountedRef.current || controller.signal.aborted) {
+            return;
+          }
           setStreamedDraft("");
           setIsStreaming(false);
         },
         onStreamError: (err) => {
           sawError = true;
+          if (!mountedRef.current || controller.signal.aborted) {
+            return;
+          }
           setStreamedDraft("");
           setErrorMessage(err.message);
           setIsStreaming(false);
         },
       });
     } catch (err) {
-      if (controller.signal.aborted) {
+      if (controller.signal.aborted || !mountedRef.current) {
         return;
       }
       sawError = true;
@@ -113,7 +138,7 @@ function StepStudyGuideSectionInner({
       if (abortRef.current === controller) {
         abortRef.current = null;
       }
-      if (!controller.signal.aborted && !sawError) {
+      if (mountedRef.current && !controller.signal.aborted && !sawError) {
         setIsStreaming(false);
       }
     }
@@ -140,6 +165,8 @@ function StepStudyGuideSectionInner({
     });
   }, [parsed]);
 
+  const showOpenAction = hasCachedGuide || isStreaming;
+
   return (
     <section aria-labelledby={headingId} className="border-rule mt-8 border-t pt-5">
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
@@ -147,93 +174,183 @@ function StepStudyGuideSectionInner({
           <h2 className="text-ink text-base font-semibold tracking-[-0.01em]" id={headingId}>
             Study Guide
           </h2>
-          {studyGuideGeneratedAt && !isStreaming ? (
+          {isStreaming ? (
+            <ThinkingDots
+              label={hasCachedGuide ? "Regenerating…" : "Writing…"}
+              size="sm"
+              tone="graphite"
+            />
+          ) : studyGuideGeneratedAt ? (
             <span className="text-pencil font-mono text-xs font-medium tracking-normal tabular-nums">
               Generated {formatShortDate(studyGuideGeneratedAt, timeZone)}
             </span>
+          ) : isLocked ? (
+            <span className="text-pencil text-xs">Locked — unlock earlier Steps first</span>
           ) : null}
         </div>
 
         <Button
-          busy={isStreaming}
-          disabled={isLocked || isStreaming}
+          disabled={isLocked && !hasCachedGuide}
           onClick={() => {
-            void handleGenerate();
+            setOpen(true);
+            if (!showOpenAction) {
+              void handleGenerate();
+            }
           }}
+          ref={triggerRef}
           type="button"
-          variant={hasCachedGuide ? "line" : "go"}
+          variant={showOpenAction ? "line" : "go"}
         >
-          {hasCachedGuide ? "Regenerate" : "Generate Study Guide"}
+          {showOpenAction ? "Open Study Guide" : "Generate Study Guide"}
         </Button>
       </div>
 
-      {isStreaming ? (
-        <div className="mt-3">
-          <ThinkingDots
-            label={hasCachedGuide ? "Regenerating Study Guide…" : "Writing Study Guide…"}
-            size="sm"
-            tone="graphite"
-          />
-        </div>
-      ) : null}
-
-      {errorMessage ? (
+      {!open && errorMessage ? (
         <p className="bg-alarm-wash text-alarm mt-3 rounded-md px-3 py-2 text-sm" role="alert">
           {errorMessage}
         </p>
       ) : null}
 
-      {!hasVisibleGuide && !isStreaming ? (
-        <p className="text-graphite mt-3 text-sm text-pretty">
-          {isLocked
-            ? "Unlock this Step by completing earlier Steps in sequence to generate its Study Guide."
-            : "Generate a tailored walkthrough, mental models, worked examples, and reflection checks before continuing."}
-        </p>
-      ) : null}
-
-      {parsed ? (
-        <div className="mt-4 space-y-5">
-          {parsed.bodyBeforeSelfCheck ? (
-            <MarkdownContent content={parsed.bodyBeforeSelfCheck} />
-          ) : null}
-
-          {parsed.selfCheckHeading && keyedSelfCheckItems.length > 0 ? (
-            <div className="border-rule border-t pt-4">
-              <h3 className="text-ink text-sm font-semibold tracking-[-0.01em]">
-                {parsed.selfCheckHeading}
-              </h3>
-              <ol className="text-ink mt-3 list-decimal space-y-3 pl-5 text-sm leading-6">
-                {keyedSelfCheckItems.map((item) => (
-                  <li key={item.key}>
-                    <div className="flex flex-col items-start gap-1.5 sm:flex-row sm:items-baseline sm:justify-between sm:gap-3">
-                      <MarkdownContent
-                        className="min-w-0 flex-1 text-pretty [&_p]:m-0"
-                        content={item.prompt}
-                      />
-                      <Button
-                        aria-label={`Ask Tutor: ${item.plainPrompt}`}
-                        className="shrink-0 px-1.5"
-                        disabled={isLocked}
-                        onClick={() => {
-                          onAskTutor(item.plainPrompt);
-                        }}
-                        type="button"
-                        variant="text"
-                      >
-                        Ask Tutor
-                      </Button>
-                    </div>
-                  </li>
-                ))}
-              </ol>
+      <Dialog onOpenChange={setOpen} open={open}>
+        <DialogContent
+          onCloseAutoFocus={(event) => {
+            if (suppressCloseAutoFocusRef.current) {
+              suppressCloseAutoFocusRef.current = false;
+              event.preventDefault();
+              return;
+            }
+            if (triggerRef.current) {
+              event.preventDefault();
+              triggerRef.current.focus();
+            }
+          }}
+          showCloseButton={false}
+          variant="reading"
+        >
+          <DialogReadingHeader>
+            <div className="min-w-0 flex-1">
+              <DialogTitle>Study Guide</DialogTitle>
+              <DialogDescription className="mt-0.5 truncate">{step.title}</DialogDescription>
+              {isStreaming ? (
+                <div className="mt-1.5">
+                  <ThinkingDots
+                    label={hasCachedGuide ? "Regenerating Study Guide…" : "Writing Study Guide…"}
+                    size="sm"
+                    tone="graphite"
+                  />
+                </div>
+              ) : studyGuideGeneratedAt ? (
+                <p className="text-pencil mt-1 font-mono text-xs font-medium tracking-normal tabular-nums">
+                  Generated {formatShortDate(studyGuideGeneratedAt, timeZone)}
+                </p>
+              ) : null}
             </div>
-          ) : null}
 
-          {parsed.trailingMarkdown ? <MarkdownContent content={parsed.trailingMarkdown} /> : null}
+            <div className="flex shrink-0 items-center gap-2">
+              {hasCachedGuide && !isLocked ? (
+                <Button
+                  busy={isStreaming}
+                  disabled={isStreaming}
+                  onClick={() => {
+                    void handleGenerate();
+                  }}
+                  type="button"
+                  variant="line"
+                >
+                  Regenerate
+                </Button>
+              ) : null}
+              <DialogCloseButton closeLabel="Close Study Guide" />
+            </div>
+          </DialogReadingHeader>
 
-          {!isStreaming && !isLocked && !isCompleted ? (
-            <div
-              className="border-rule bg-paper-2 flex flex-wrap items-center justify-between gap-3 rounded-md border px-4 py-3"
+          <DialogReadingBody>
+            {errorMessage ? (
+              <p
+                className="bg-alarm-wash text-alarm mb-4 rounded-md px-3 py-2 text-sm"
+                role="alert"
+              >
+                {errorMessage}
+              </p>
+            ) : null}
+
+            {!hasVisibleGuide && !isStreaming ? (
+              <div className="space-y-3">
+                <p className="text-graphite text-sm text-pretty">
+                  {isLocked
+                    ? "Unlock this Step by completing earlier Steps in sequence to generate its Study Guide."
+                    : "Generate a tailored walkthrough, mental models, worked examples, and reflection checks before continuing."}
+                </p>
+                {!isLocked && errorMessage ? (
+                  <Button
+                    onClick={() => {
+                      void handleGenerate();
+                    }}
+                    type="button"
+                    variant="go"
+                  >
+                    Try again
+                  </Button>
+                ) : null}
+              </div>
+            ) : null}
+
+            {isStreaming && !hasVisibleGuide ? (
+              <p className="text-graphite text-sm text-pretty">
+                Drafting walkthrough, worked examples, and reflection checks…
+              </p>
+            ) : null}
+
+            {parsed ? (
+              <div className="space-y-5">
+                {parsed.bodyBeforeSelfCheck ? (
+                  <MarkdownContent content={parsed.bodyBeforeSelfCheck} />
+                ) : null}
+
+                {parsed.selfCheckHeading && keyedSelfCheckItems.length > 0 ? (
+                  <div className="border-rule border-t pt-4">
+                    <h3 className="text-ink text-sm font-semibold tracking-[-0.01em]">
+                      {parsed.selfCheckHeading}
+                    </h3>
+                    <ol className="text-ink mt-3 list-decimal space-y-3 pl-5 text-sm leading-6">
+                      {keyedSelfCheckItems.map((item) => (
+                        <li key={item.key}>
+                          <div className="flex flex-col items-start gap-1.5 sm:flex-row sm:items-baseline sm:justify-between sm:gap-3">
+                            <MarkdownContent
+                              className="min-w-0 flex-1 text-pretty [&_p]:m-0"
+                              content={item.prompt}
+                            />
+                            <Button
+                              aria-label={`Ask Tutor: ${item.plainPrompt}`}
+                              className="shrink-0 px-1.5"
+                              disabled={isLocked}
+                              onClick={() => {
+                                suppressCloseAutoFocusRef.current = true;
+                                setOpen(false);
+                                onAskTutor(item.plainPrompt);
+                              }}
+                              type="button"
+                              variant="text"
+                            >
+                              Ask Tutor
+                            </Button>
+                          </div>
+                        </li>
+                      ))}
+                    </ol>
+                  </div>
+                ) : null}
+
+                {parsed.trailingMarkdown ? (
+                  <MarkdownContent content={parsed.trailingMarkdown} />
+                ) : null}
+              </div>
+            ) : null}
+          </DialogReadingBody>
+
+          {hasVisibleGuide && !isStreaming && !isLocked && !isCompleted ? (
+            <DialogReadingFooter
+              className="flex flex-wrap items-center justify-between gap-3"
               data-slot="study-guide-handoff"
             >
               <p className="text-ink text-sm font-medium text-pretty">
@@ -244,16 +361,22 @@ function StepStudyGuideSectionInner({
               <Button
                 busy={step.completionMode === "manual" ? isSavingCompletion : false}
                 disabled={step.completionMode === "manual" ? isSavingCompletion : false}
-                onClick={onPrimaryAction}
+                onClick={() => {
+                  if (step.completionMode === "quiz") {
+                    suppressCloseAutoFocusRef.current = true;
+                    setOpen(false);
+                  }
+                  onPrimaryAction();
+                }}
                 type="button"
                 variant="go"
               >
                 {step.completionMode === "quiz" ? "Take the Quiz" : "Mark Step complete"}
               </Button>
-            </div>
+            </DialogReadingFooter>
           ) : null}
-        </div>
-      ) : null}
+        </DialogContent>
+      </Dialog>
     </section>
   );
 }

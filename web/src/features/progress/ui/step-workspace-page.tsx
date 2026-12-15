@@ -211,10 +211,13 @@ function StepWorkspaceContent({
   );
   const appendNoteRef = React.useRef<((markdown: string) => void) | null>(null);
   const promptCounterRef = React.useRef(0);
+  const tutorPanelRef = React.useRef<HTMLDivElement | null>(null);
+  const pendingTutorFocusRef = React.useRef(false);
 
   const [railTab, setRailTab] = React.useState<CompanionRailTab>(() =>
     activeTab === "notes" ? "notes" : "tutor",
   );
+  const [tutorFocusNonce, setTutorFocusNonce] = React.useState(0);
   const [noteHasContent, setNoteHasContent] = React.useState(false);
   const [pendingTutorPrompt, setPendingTutorPrompt] = React.useState<TutorPendingPrompt | null>(
     null,
@@ -271,6 +274,8 @@ function StepWorkspaceContent({
       promptCounterRef.current += 1;
       setRailTab("tutor");
       setPendingTutorPrompt({ id: promptCounterRef.current, text: prompt });
+      pendingTutorFocusRef.current = true;
+      setTutorFocusNonce((count) => count + 1);
       if (
         typeof window !== "undefined" &&
         typeof window.matchMedia === "function" &&
@@ -281,6 +286,35 @@ function StepWorkspaceContent({
     },
     [isLocked, onTabChange],
   );
+
+  React.useEffect(() => {
+    if (!pendingTutorFocusRef.current || tutorFocusNonce === 0) {
+      return;
+    }
+    const isNarrow =
+      typeof window !== "undefined" &&
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(max-width: 1119px)").matches;
+    if (isNarrow && activeTab !== "tutor") {
+      return;
+    }
+    if (!isNarrow && railTab !== "tutor") {
+      return;
+    }
+    pendingTutorFocusRef.current = false;
+    const panel = tutorPanelRef.current;
+    if (!panel) {
+      return;
+    }
+    const enabledInput = panel.querySelector<HTMLTextAreaElement>(
+      'textarea[aria-label="Ask Tutor"]:not(:disabled)',
+    );
+    if (enabledInput) {
+      enabledInput.focus();
+    } else {
+      panel.focus();
+    }
+  }, [activeTab, railTab, tutorFocusNonce]);
 
   const handlePendingPromptConsumed = React.useCallback(() => {
     setPendingTutorPrompt(null);
@@ -602,7 +636,7 @@ function StepWorkspaceContent({
 
             <StepResourcesSection
               collapsible
-              defaultOpen={!hasStudyGuide || step.completionMode === "manual"}
+              defaultOpen
               key={`resources-${step.id}`}
               onNotify={onNotify}
               pathId={pathId}
@@ -725,12 +759,14 @@ function StepWorkspaceContent({
 
           <div
             className={cn(
-              "flex min-h-0 flex-1 flex-col",
+              "flex min-h-0 flex-1 flex-col focus:outline-none",
               railTab !== "tutor" && "wide:hidden",
               activeTab !== "tutor" && "max-wide:hidden",
             )}
             data-state={activeTab === "tutor" ? "active" : "inactive"}
             data-tab-panel="tutor"
+            ref={tutorPanelRef}
+            tabIndex={-1}
           >
             <StepTutorPanel
               completionMode={step.completionMode}
