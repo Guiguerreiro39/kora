@@ -271,9 +271,22 @@ function ChapterSummaryPanelInner({
       )}
 
       {!open && streamError ? (
-        <p className="bg-alarm-wash text-alarm mt-2 rounded-md px-3 py-2 text-sm" role="alert">
-          {streamError}
-        </p>
+        <div
+          className="bg-alarm-wash text-alarm mt-2 flex flex-wrap items-center justify-between gap-2 rounded-md px-3 py-2 text-sm"
+          role="alert"
+        >
+          <span>{streamError}</span>
+          <Button
+            className="h-8 px-3 text-xs md:h-8 md:px-3 md:text-xs"
+            onClick={() => {
+              void startGeneration(hasCachedSummary);
+            }}
+            type="button"
+            variant="line"
+          >
+            Try again
+          </Button>
+        </div>
       ) : null}
 
       <Dialog onOpenChange={setOpen} open={open}>

@@ -253,6 +253,44 @@ function collectUrlsToProbeForChapters(chapters: ReadonlyArray<RawDraftChapter>)
   return urls;
 }
 
+function summarizeUrlVerification(
+  chapters: ReadonlyArray<RawDraftChapter>,
+  checkedMap: Map<string, UrlReachabilityResult>,
+): { total: number; checked: number; kept: number; dropped: number } {
+  const seen = new Set<string>();
+  let total = 0;
+  let kept = 0;
+  let dropped = 0;
+  for (const ch of chapters) {
+    for (const step of ch.steps) {
+      for (const res of step.resources) {
+        const isLab = isLabResourceKind(res.kind);
+        const dedupKey = `${res.url}\0${isLab ? "1" : "0"}`;
+        if (seen.has(dedupKey)) {
+          continue;
+        }
+        seen.add(dedupKey);
+        total += 1;
+        if (classifyPrecheckDropReason(res.url, res.kind) !== null) {
+          dropped += 1;
+          continue;
+        }
+        const result = checkedMap.get(res.url);
+        if (!result?.reachable) {
+          dropped += 1;
+          continue;
+        }
+        if (!isLab && result.finalUrl && isBareRootHomepageUrl(result.finalUrl)) {
+          dropped += 1;
+          continue;
+        }
+        kept += 1;
+      }
+    }
+  }
+  return { total, checked: total, kept, dropped };
+}
+
 function verifyAndEvaluateChapter(
   bpChapter: DraftChapterBlueprint,
   rawChapter: RawDraftChapter,
@@ -708,6 +746,10 @@ export function createIntakeService(deps: IntakeServiceDeps) {
       briefOverride?: IntakeBrief | null;
     } = {},
   ): void {
+    const expectedStartedAt = intake.generationStartedAt;
+    if (!expectedStartedAt) {
+      throw new Error(`Intake "${intake.id}" started generation without generationStartedAt`);
+    }
     const controller = new AbortController();
     let quotaSettled = false;
 
@@ -774,6 +816,11 @@ export function createIntakeService(deps: IntakeServiceDeps) {
 
       const URL_PROGRESS_THROTTLE_MS = 200;
       let pendingUrlFlushTimer: ReturnType<typeof setTimeout> | null = null;
+      let pendingUrlFlushArgs: {
+        stage: IntakeGenerationStage;
+        chaptersCompleted: number | null;
+        chaptersTotal: number | null;
+      } | null = null;
       let lastUrlFlushMs = 0;
 
       const clearPendingUrlFlush = () => {
@@ -781,6 +828,7 @@ export function createIntakeService(deps: IntakeServiceDeps) {
           clearTimeout(pendingUrlFlushTimer);
           pendingUrlFlushTimer = null;
         }
+        pendingUrlFlushArgs = null;
       };
 
       const updateProgress = (
@@ -788,6 +836,7 @@ export function createIntakeService(deps: IntakeServiceDeps) {
         chaptersCompleted: number | null,
         chaptersTotal: number | null,
       ): Promise<void> => {
+        clearPendingUrlFlush();
         const progressSnapshot = snapshotProgress();
         const next = progressChain.then(async () => {
           if (controller.signal.aborted) {
@@ -798,6 +847,7 @@ export function createIntakeService(deps: IntakeServiceDeps) {
             chaptersCompleted,
             chaptersTotal,
             progress: progressSnapshot,
+            expectedStartedAt,
           });
         });
         progressChain = next.catch(() => {});
@@ -820,14 +870,21 @@ export function createIntakeService(deps: IntakeServiceDeps) {
           void updateProgress(stage, chaptersCompleted, chaptersTotal);
           return;
         }
+        pendingUrlFlushArgs = { stage, chaptersCompleted, chaptersTotal };
         if (pendingUrlFlushTimer === null) {
           pendingUrlFlushTimer = setTimeout(() => {
+            const flushArgs = pendingUrlFlushArgs;
             pendingUrlFlushTimer = null;
-            if (controller.signal.aborted || pipelineSignal.aborted) {
+            pendingUrlFlushArgs = null;
+            if (!flushArgs || controller.signal.aborted || pipelineSignal.aborted) {
               return;
             }
             lastUrlFlushMs = Date.now();
-            void updateProgress(stage, chaptersCompleted, chaptersTotal);
+            void updateProgress(
+              flushArgs.stage,
+              flushArgs.chaptersCompleted,
+              flushArgs.chaptersTotal,
+            );
           }, URL_PROGRESS_THROTTLE_MS);
           pendingUrlFlushTimer.unref?.();
         }
@@ -866,7 +923,12 @@ export function createIntakeService(deps: IntakeServiceDeps) {
             progressState.draftTitle = null;
             progressState.chapters = [];
             const retrySnapshot = snapshotProgress();
-            await deps.intakeRepository.updateGenerationAttempt(intake.id, attempt, retrySnapshot);
+            await deps.intakeRepository.updateGenerationAttempt(
+              intake.id,
+              attempt,
+              retrySnapshot,
+              expectedStartedAt,
+            );
           }
 
           try {
@@ -1137,6 +1199,11 @@ export function createIntakeService(deps: IntakeServiceDeps) {
               state.expansionError = err;
             }
           }
+          pass3aTotals = summarizeUrlVerification(expandedRawChapters, checkedMap);
+          progressState.totalUrls = pass3aTotals.total;
+          progressState.verifiedUrls = pass3aTotals.checked;
+          progressState.keptUrls = pass3aTotals.kept;
+          progressState.droppedUrls = pass3aTotals.dropped;
           await updateProgress("verifying_resources", chaptersToExpandTotal, chaptersToExpandTotal);
 
           const failingChapters = chaptersToExpand.filter(
@@ -1177,74 +1244,71 @@ export function createIntakeService(deps: IntakeServiceDeps) {
               progressState.droppedUrls = dropped;
             };
 
-            await runWithConcurrency(failingChapters, chapterExpansionConcurrency, async (state, _idx, batchSignal) => {
-              let bestCandidate: VerifiedChapterCandidate | null = state.verified;
-              let lastChapterErr: unknown = state.expansionError;
-              let chapterFeedback = bestCandidate
-                ? buildChapterVerificationRetryFeedback(bestCandidate)
-                : buildChapterSchemaRetryFeedback(lastChapterErr);
-              let needsFreshSearch = Boolean(
-                bestCandidate?.hasQualityFailure || !state.dossier || state.dossier.sources.length === 0,
-              );
+            try {
+              await runWithConcurrency(failingChapters, chapterExpansionConcurrency, async (state, _idx, batchSignal) => {
+                let bestCandidate: VerifiedChapterCandidate | null = state.verified;
+                let lastChapterErr: unknown = state.expansionError;
+                let chapterFeedback = bestCandidate
+                  ? buildChapterVerificationRetryFeedback(bestCandidate)
+                  : buildChapterSchemaRetryFeedback(lastChapterErr);
+                let needsFreshSearch = Boolean(
+                  bestCandidate?.hasQualityFailure || !state.dossier || state.dossier.sources.length === 0,
+                );
 
-              for (let repairAttempt = 1; repairAttempt <= MAX_CHAPTER_REPAIR_ATTEMPTS; repairAttempt += 1) {
-                if (batchSignal.aborted) {
-                  throw batchSignal.reason ?? new DOMException("Aborted", "AbortError");
-                }
+                for (let repairAttempt = 1; repairAttempt <= MAX_CHAPTER_REPAIR_ATTEMPTS; repairAttempt += 1) {
+                  if (batchSignal.aborted) {
+                    throw batchSignal.reason ?? new DOMException("Aborted", "AbortError");
+                  }
 
-                try {
-                  if (needsFreshSearch || !state.dossier) {
-                    state.dossier = await withPerCallTimeout(signal => deps.ai.retrieveChapterResources({
+                  try {
+                    if (needsFreshSearch || !state.dossier) {
+                      state.dossier = await withPerCallTimeout(signal => deps.ai.retrieveChapterResources({
+                        topic,
+                        brief,
+                        blueprint,
+                        chapter: state.bpChapter,
+                        existingChapter: state.existingChapter,
+                        instruction: options.instruction,
+                        retryFeedback: chapterFeedback,
+                        signal,
+                      }), batchSignal);
+                      if (state.dossier.sources.length > 0) {
+                        progressState.sourcesFound += state.dossier.sources.length;
+                        await updateProgress(
+                          "repairing_chapters",
+                          Math.min(repairCompleted, chaptersToExpandTotal),
+                          chaptersToExpandTotal,
+                        );
+                      }
+                    }
+
+                    const rawRepaired = await withPerCallTimeout(signal => deps.ai.generateDraftChapter({
                       topic,
                       brief,
+                      messages,
                       blueprint,
                       chapter: state.bpChapter,
                       existingChapter: state.existingChapter,
                       instruction: options.instruction,
+                      resourceDossier: state.dossier ?? undefined,
                       retryFeedback: chapterFeedback,
                       signal,
                     }), batchSignal);
-                    if (state.dossier.sources.length > 0) {
-                      progressState.sourcesFound += state.dossier.sources.length;
-                      await updateProgress(
-                        "repairing_chapters",
-                        Math.min(repairCompleted, chaptersToExpandTotal),
-                        chaptersToExpandTotal,
-                      );
+
+                    const parsedRepaired = RawDraftChapterSchema.safeParse(rawRepaired);
+                    if (!parsedRepaired.success) {
+                      throw new ServiceUnavailableError("Generated Draft Chapter failed validation. Please try again.", {
+                        code: "DRAFT_PATH_INVALID",
+                        details: parsedRepaired.error.issues,
+                      });
                     }
-                  }
 
-                  const rawRepaired = await withPerCallTimeout(signal => deps.ai.generateDraftChapter({
-                    topic,
-                    brief,
-                    messages,
-                    blueprint,
-                    chapter: state.bpChapter,
-                    existingChapter: state.existingChapter,
-                    instruction: options.instruction,
-                    resourceDossier: state.dossier ?? undefined,
-                    retryFeedback: chapterFeedback,
-                    signal,
-                  }), batchSignal);
-
-                  const parsedRepaired = RawDraftChapterSchema.safeParse(rawRepaired);
-                  if (!parsedRepaired.success) {
-                    throw new ServiceUnavailableError("Generated Draft Chapter failed validation. Please try again.", {
-                      code: "DRAFT_PATH_INVALID",
-                      details: parsedRepaired.error.issues,
-                    });
-                  }
-
-                  const chapterUrls = collectUrlsToProbeForChapters([parsedRepaired.data]);
-                  const probeKey = `${state.bpChapter.key}:${repairAttempt}`;
-                  let sawRepairProgress = false;
-                  let chapterCheckedMap: Map<string, UrlReachabilityResult>;
-                  try {
-                    chapterCheckedMap = await raceWithAbort(
+                    const chapterUrls = collectUrlsToProbeForChapters([parsedRepaired.data]);
+                    const probeKey = `${state.bpChapter.key}:${repairAttempt}`;
+                    const chapterCheckedMap = await raceWithAbort(
                       deps.urlReachability.checkUrls(chapterUrls, {
                         signal: batchSignal,
                         onProgress(progress) {
-                          sawRepairProgress = true;
                           activeRepairProbes.set(probeKey, { ...progress });
                           syncRepairUrlTotals();
                           scheduleThrottledProgress(
@@ -1257,76 +1321,78 @@ export function createIntakeService(deps: IntakeServiceDeps) {
                       }),
                       batchSignal,
                     );
-                  }
-                  finally {
-                    clearPendingUrlFlush();
-                  }
 
-                  if (!sawRepairProgress && chapterUrls.length > 0) {
-                    let kept = 0;
-                    let dropped = 0;
-                    for (const url of chapterUrls) {
-                      if (chapterCheckedMap.get(url)?.reachable) {
-                        kept += 1;
-                      }
-                      else {
-                        dropped += 1;
-                      }
-                    }
-                    activeRepairProbes.set(probeKey, {
-                      checked: chapterUrls.length,
-                      total: chapterUrls.length,
-                      kept,
-                      dropped,
-                    });
+                    const reconciledRepairTotals = summarizeUrlVerification([parsedRepaired.data], chapterCheckedMap);
+                    const prevRepairTotals = activeRepairProbes.get(probeKey) ?? {
+                      total: 0,
+                      checked: 0,
+                      kept: 0,
+                      dropped: 0,
+                    };
+                    const repairTotalsChanged
+                      = prevRepairTotals.total !== reconciledRepairTotals.total
+                        || prevRepairTotals.checked !== reconciledRepairTotals.checked
+                        || prevRepairTotals.kept !== reconciledRepairTotals.kept
+                        || prevRepairTotals.dropped !== reconciledRepairTotals.dropped;
+                    activeRepairProbes.set(probeKey, reconciledRepairTotals);
                     syncRepairUrlTotals();
+                    if (repairTotalsChanged) {
+                      await updateProgress(
+                        "repairing_chapters",
+                        Math.min(repairCompleted, chaptersToExpandTotal),
+                        chaptersToExpandTotal,
+                      );
+                    }
+
+                    const candidate = verifyAndEvaluateChapter(
+                      state.bpChapter,
+                      parsedRepaired.data,
+                      chapterCheckedMap,
+                    );
+
+                    if (isBetterChapterCandidate(candidate, bestCandidate)) {
+                      bestCandidate = candidate;
+                    }
+
+                    if (!candidate.hasQualityFailure) {
+                      break;
+                    }
+
+                    needsFreshSearch = true;
+                    chapterFeedback = buildChapterVerificationRetryFeedback(candidate);
                   }
-
-                  const candidate = verifyAndEvaluateChapter(
-                    state.bpChapter,
-                    parsedRepaired.data,
-                    chapterCheckedMap,
-                  );
-
-                  if (isBetterChapterCandidate(candidate, bestCandidate)) {
-                    bestCandidate = candidate;
+                  catch (err) {
+                    lastChapterErr = err;
+                    if (
+                      batchSignal.aborted
+                      || (err instanceof AppError && err.code === "AI_NOT_CONFIGURED")
+                    ) {
+                      throw err;
+                    }
+                    if (state.dossier && state.dossier.sources.length === 0) {
+                      state.dossier = null;
+                    }
+                    needsFreshSearch = !state.dossier;
+                    chapterFeedback = buildChapterSchemaRetryFeedback(err);
                   }
-
-                  if (!candidate.hasQualityFailure) {
-                    break;
-                  }
-
-                  needsFreshSearch = true;
-                  chapterFeedback = buildChapterVerificationRetryFeedback(candidate);
                 }
-                catch (err) {
-                  lastChapterErr = err;
-                  if (
-                    batchSignal.aborted
-                    || (err instanceof AppError && err.code === "AI_NOT_CONFIGURED")
-                  ) {
-                    throw err;
-                  }
-                  if (state.dossier && state.dossier.sources.length === 0) {
-                    state.dossier = null;
-                  }
-                  needsFreshSearch = !state.dossier;
-                  chapterFeedback = buildChapterSchemaRetryFeedback(err);
-                }
-              }
 
-              if (batchSignal.aborted) {
-                throw batchSignal.reason ?? new DOMException("Aborted", "AbortError");
-              }
-              state.verified = bestCandidate;
-              state.expansionError = lastChapterErr;
-              if (bestCandidate) {
-                progressState.chapters[state.index]!.stepCount = bestCandidate.chapter.steps.length;
-                progressState.chapters[state.index]!.status = "ready";
-              }
-              repairCompleted += 1;
-              await updateProgress("repairing_chapters", Math.min(repairCompleted, chaptersToExpandTotal), chaptersToExpandTotal);
-            }, pipelineSignal);
+                if (batchSignal.aborted) {
+                  throw batchSignal.reason ?? new DOMException("Aborted", "AbortError");
+                }
+                state.verified = bestCandidate;
+                state.expansionError = lastChapterErr;
+                if (bestCandidate) {
+                  progressState.chapters[state.index]!.stepCount = bestCandidate.chapter.steps.length;
+                  progressState.chapters[state.index]!.status = "ready";
+                }
+                repairCompleted += 1;
+                await updateProgress("repairing_chapters", Math.min(repairCompleted, chaptersToExpandTotal), chaptersToExpandTotal);
+              }, pipelineSignal);
+            }
+            finally {
+              clearPendingUrlFlush();
+            }
           }
         }
 

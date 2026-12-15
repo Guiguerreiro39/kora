@@ -408,6 +408,7 @@ describe("drizzle IntakeRepository", () => {
         stage: "expanding_chapters",
         chaptersCompleted: 1,
         chaptersTotal: 4,
+        expectedStartedAt: new Date(),
       });
       const afterIdleUpdate = await repo.findByIdForLearner(learner.id, created.id);
       expect(afterIdleUpdate).toMatchObject({
@@ -435,6 +436,7 @@ describe("drizzle IntakeRepository", () => {
         stage: "expanding_chapters",
         chaptersCompleted: 2,
         chaptersTotal: 6,
+        expectedStartedAt: started!.generationStartedAt!,
       });
       expect(await repo.findByIdForLearner(learner.id, created.id)).toMatchObject({
         generationStage: "expanding_chapters",
@@ -452,7 +454,7 @@ describe("drizzle IntakeRepository", () => {
       });
 
       // failGeneration clears progress fields
-      await repo.startGeneration({
+      const startedForFail = await repo.startGeneration({
         learnerId: learner.id,
         intakeId: created.id,
         startedAt: new Date(),
@@ -462,6 +464,7 @@ describe("drizzle IntakeRepository", () => {
         stage: "verifying_resources",
         chaptersCompleted: 6,
         chaptersTotal: 6,
+        expectedStartedAt: startedForFail!.generationStartedAt!,
       });
       const failed = await repo.failGeneration(learner.id, created.id, "Boom");
       expect(failed).toMatchObject({
@@ -473,7 +476,7 @@ describe("drizzle IntakeRepository", () => {
 
       // recoverStaleGenerations clears progress fields
       const oldDate = new Date(Date.now() - 1_000_000);
-      await repo.startGeneration({
+      const startedForStale = await repo.startGeneration({
         learnerId: learner.id,
         intakeId: created.id,
         startedAt: oldDate,
@@ -483,6 +486,7 @@ describe("drizzle IntakeRepository", () => {
         stage: "repairing_chapters",
         chaptersCompleted: 1,
         chaptersTotal: 3,
+        expectedStartedAt: startedForStale!.generationStartedAt!,
       });
       const recoveredIds = await repo.recoverStaleGenerations({
         learnerId: learner.id,
@@ -498,7 +502,7 @@ describe("drizzle IntakeRepository", () => {
       });
 
       // discard clears progress fields
-      await repo.startGeneration({
+      const startedForDiscard = await repo.startGeneration({
         learnerId: learner.id,
         intakeId: created.id,
         startedAt: new Date(),
@@ -508,6 +512,7 @@ describe("drizzle IntakeRepository", () => {
         stage: "expanding_chapters",
         chaptersCompleted: 3,
         chaptersTotal: 5,
+        expectedStartedAt: startedForDiscard!.generationStartedAt!,
       });
       const discarded = await repo.discard(learner.id, created.id);
       expect(discarded).toMatchObject({

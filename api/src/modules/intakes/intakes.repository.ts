@@ -68,6 +68,7 @@ export interface UpdateGenerationProgressInput {
   chaptersCompleted: number | null;
   chaptersTotal: number | null;
   progress?: IntakeGenerationProgress | null;
+  expectedStartedAt: Date;
 }
 
 export interface RecoverStaleGenerationsInput {
@@ -119,7 +120,8 @@ export interface IntakeRepository {
   updateGenerationAttempt: (
     intakeId: string,
     attempts: number,
-    progress?: IntakeGenerationProgress | null,
+    progress: IntakeGenerationProgress | null | undefined,
+    expectedStartedAt: Date,
   ) => Promise<void>;
   updateGenerationProgress: (intakeId: string, progress: UpdateGenerationProgressInput) => Promise<void>;
   completeGeneration: (

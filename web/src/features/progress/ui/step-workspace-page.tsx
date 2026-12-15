@@ -213,6 +213,7 @@ function StepWorkspaceContent({
   const promptCounterRef = React.useRef(0);
   const tutorPanelRef = React.useRef<HTMLDivElement | null>(null);
   const pendingTutorFocusRef = React.useRef(false);
+  const studyGuideTriggerRef = React.useRef<HTMLButtonElement | null>(null);
 
   const [railTab, setRailTab] = React.useState<CompanionRailTab>(() =>
     activeTab === "notes" ? "notes" : "tutor",
@@ -645,6 +646,7 @@ function StepWorkspaceContent({
               studyGuideGeneratedAt={studyGuideGeneratedAt}
               studyGuideMarkdown={studyGuideMarkdown}
               timeZone={timeZone}
+              triggerRef={studyGuideTriggerRef}
             />
 
             <StepResourcesSection
@@ -671,6 +673,7 @@ function StepWorkspaceContent({
               chapterTitle={chapter.title}
               chapterTransition={detail.chapterTransition}
               completionFailure={stepFailure}
+              getFallbackFocusTarget={() => studyGuideTriggerRef.current}
               isSavingCompletion={isSaving}
               key={`quiz-${step.id}`}
               missingPrerequisiteTitles={chapter.prerequisites

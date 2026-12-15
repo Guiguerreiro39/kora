@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import { ResourceLine } from "@/features/progress/ui/resource-line";
 import { StepResourcesSection } from "@/features/progress/ui/step-resources-section";
 import { installFakeProgressServer } from "@/test/fake-progress-server";
+import { installFakeQuizServer } from "@/test/fake-quiz-server";
 import {
   branchingProgressFixture,
   lastChapterOneStepFixture,
@@ -1806,5 +1807,68 @@ describe("Step workspace", () => {
       expect(main).not.toHaveAttribute("data-viewport-lock");
     });
     expect(companionRail).not.toHaveClass("max-wide:flex-1");
+  });
+
+  it("restores focus to a live visible control when closing StepQuizSheet opened from Study Guide Take the Quiz, without breaking direct Take Quiz or Quick action focus return", async () => {
+    const server = installFakeProgressServer([progressFixture]);
+    installFakeQuizServer(server);
+    server.seedStudyGuide(
+      "apprentice-ssrf",
+      "## Overview\n\nSSRF basics.\n\n## Quick Self-Check\n\n1. What is an allowlist?",
+    );
+
+    const view = await renderAppRoutes({
+      initialEntries: [`/paths/${PATH_ID}/steps/apprentice-ssrf`],
+      user: learner,
+    });
+
+    const openGuideBtn = await screen.findByRole("button", { name: "Open Study Guide" });
+
+    // 1. Open Study Guide -> Take the Quiz -> Escape returns focus to Open Study Guide (not document.body)
+    await view.user.click(openGuideBtn);
+    const guideDialog = await screen.findByRole("dialog", { name: /Study Guide/i });
+    await view.user.click(within(guideDialog).getByRole("button", { name: "Take the Quiz" }));
+
+    const quizSheet = await screen.findByRole("dialog", { name: "Step Quiz" });
+    expect(quizSheet).toBeInTheDocument();
+    await view.user.keyboard("{Escape}");
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
+    expect(document.activeElement).not.toBe(document.body);
+    expect(document.activeElement).toBe(openGuideBtn);
+
+    // 2. Open Study Guide -> Take the Quiz -> Close Quiz button also returns focus to Open Study Guide
+    await view.user.click(openGuideBtn);
+    const guideDialog2 = await screen.findByRole("dialog", { name: /Study Guide/i });
+    await view.user.click(within(guideDialog2).getByRole("button", { name: "Take the Quiz" }));
+
+    const quizSheet2 = await screen.findByRole("dialog", { name: "Step Quiz" });
+    await view.user.click(within(quizSheet2).getByRole("button", { name: "Close Quiz" }));
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
+    expect(document.activeElement).not.toBe(document.body);
+    expect(document.activeElement).toBe(openGuideBtn);
+
+    // 3. Direct Take Quiz button -> Escape returns focus to Take Quiz
+    const takeQuizBtn = screen.getByRole("button", { name: "Take Quiz" });
+    await view.user.click(takeQuizBtn);
+    await screen.findByRole("dialog", { name: "Step Quiz" });
+    await view.user.keyboard("{Escape}");
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
+    expect(document.activeElement).toBe(takeQuizBtn);
+
+    // 4. Desktop Quick action button -> Escape returns focus to Quick action
+    const quickActionBtn = screen.getByRole("button", { name: "Quick action: Take Quiz" });
+    await view.user.click(quickActionBtn);
+    await screen.findByRole("dialog", { name: "Step Quiz" });
+    await view.user.keyboard("{Escape}");
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
+    expect(document.activeElement).toBe(quickActionBtn);
   });
 });

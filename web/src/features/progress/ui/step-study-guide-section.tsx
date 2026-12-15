@@ -27,6 +27,7 @@ export interface StepStudyGuideSectionProps {
   isCompleted: boolean;
   isLocked: boolean;
   isSavingCompletion?: boolean;
+  triggerRef?: React.RefObject<HTMLButtonElement | null>;
   onAskTutor: (prompt: string) => void;
   onPrimaryAction: () => void;
 }
@@ -55,13 +56,15 @@ function StepStudyGuideSectionInner({
   isCompleted,
   isLocked,
   isSavingCompletion = false,
+  triggerRef: externalTriggerRef,
   onAskTutor,
   onPrimaryAction,
 }: StepStudyGuideSectionProps) {
   const headingId = React.useId();
   const queryClient = useQueryClient();
   const abortRef = React.useRef<AbortController | null>(null);
-  const triggerRef = React.useRef<HTMLButtonElement | null>(null);
+  const internalTriggerRef = React.useRef<HTMLButtonElement | null>(null);
+  const triggerRef = externalTriggerRef ?? internalTriggerRef;
   const suppressCloseAutoFocusRef = React.useRef(false);
   const mountedRef = React.useRef(true);
 
