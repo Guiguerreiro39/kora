@@ -126,17 +126,17 @@ test("the Learner completes guided 3-stage Intake, async Draft Path background g
 
   const toolTablist = previewSection.getByRole("tablist", { name: "Step workspace tools" });
   await toolTablist.getByRole("tab", { name: "Tutor" }).click();
-  const tutorPanel = previewSection.getByRole("tabpanel", { name: "Tutor" });
-  await expect(tutorPanel).toContainText(/isolated from Quiz answers/i);
-  await tutorPanel.getByRole("button", { name: "Ask for a simpler analogy" }).click();
-  await expect(tutorPanel).toContainText(/Think of it like learning a recipe/i);
+  const previewTutorPanel = previewSection.getByRole("tabpanel", { name: "Tutor" });
+  await expect(previewTutorPanel).toContainText(/isolated from Quiz answers/i);
+  await previewTutorPanel.getByRole("button", { name: "Ask for a simpler analogy" }).click();
+  await expect(previewTutorPanel).toContainText(/Think of it like learning a recipe/i);
 
   await toolTablist.getByRole("tab", { name: "Quiz" }).click();
-  const quizPanel = previewSection.getByRole("tabpanel", { name: "Quiz" });
-  await quizPanel
+  const previewQuizPanel = previewSection.getByRole("tabpanel", { name: "Quiz" });
+  await previewQuizPanel
     .getByText("Completing every Prerequisite Chapter before it", { exact: true })
     .click();
-  await expect(quizPanel).toContainText("Step complete.");
+  await expect(previewQuizPanel).toContainText("Step complete.");
   await expect(previewSection).toContainText("4/4");
   await expect(previewSection).toContainText("+50");
   await expect(previewSection).toContainText("Unlocked");
