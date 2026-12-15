@@ -5,6 +5,7 @@ import {
   type PreviewToolTab,
   WORKSPACE_PREVIEW_DEMO,
 } from "@/features/landing/model/preview-fixtures";
+import { RevealBlock } from "@/features/landing/ui/landing-motion";
 import { SegmentedProgress } from "@/features/progress/ui/segmented-progress";
 import { WeekStrip } from "@/features/streak/ui/week-strip";
 import type { StreakView } from "@/shared/api/generated/models/streakView";
@@ -151,7 +152,7 @@ export function WorkspacePreview() {
       id="try-it"
     >
       <div className="mx-auto w-full max-w-[1120px] px-4 py-16 md:px-8 md:py-24">
-        <div className="max-w-[58ch]">
+        <RevealBlock className="max-w-[58ch]">
           <h2
             className="text-ink text-[clamp(1.75rem,3vw,2.5rem)] leading-[1.08] font-semibold tracking-[-0.03em] text-balance"
             id={headingId}
@@ -162,443 +163,453 @@ export function WorkspacePreview() {
             Switch between the three core study tools and answer the quick check to watch your
             progress update.
           </p>
-        </div>
+        </RevealBlock>
 
         {/* Uncluttered 2-Column Hairline Frame */}
-        <div className="border-rule bg-paper mt-10 rounded-md border md:mt-12">
-          <div className="divide-rule grid grid-cols-1 divide-y wide:grid-cols-[minmax(0,1fr)_280px] wide:divide-x wide:divide-y-0">
-            {/* Left Column: ONE Clear Step */}
-            <div className="min-w-0 p-6 md:p-8">
-              {/* A. Simple 3-Chapter Progress Bar */}
-              <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-                <div className="min-w-0">
-                  <h3 className="text-ink truncate text-[16px] leading-[24px] font-semibold tracking-[-0.01em]">
-                    {WORKSPACE_PREVIEW_DEMO.defaultPathTitle}
-                  </h3>
-                  <p className="text-graphite mt-0.5 text-sm">
-                    {WORKSPACE_PREVIEW_DEMO.activeChapterSubtitle}
-                  </p>
-                </div>
-                <span
-                  aria-live="polite"
-                  className={cn(
-                    "text-sm font-medium whitespace-nowrap",
-                    isCompleted ? "text-accent" : "text-graphite",
-                  )}
-                >
-                  <span className="font-mono tabular-nums">
-                    {currentStepsDone}/{WORKSPACE_PREVIEW_DEMO.totalSteps}
-                  </span>{" "}
-                  Steps
-                </span>
-              </div>
-
-              <ol aria-label="Path Chapters" className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-3">
-                {WORKSPACE_PREVIEW_DEMO.chapters.map((chapter) => {
-                  const status =
-                    chapter.initialState === "complete"
-                      ? "complete"
-                      : chapter.initialState === "active"
-                        ? isCompleted
-                          ? "complete"
-                          : "active"
-                        : isCompleted
-                          ? "unlocked"
-                          : "locked";
-
-                  const isHighlighted = status === "active" || status === "unlocked";
-
-                  return (
-                    <li
-                      key={chapter.id}
-                      className={cn(
-                        "rounded-md border px-3 py-2.5 transition-[background-color,border-color,color] duration-[var(--t-ui)] ease-out motion-reduce:transition-none",
-                        isHighlighted ? "border-accent bg-accent-wash" : "border-rule bg-paper",
-                      )}
-                    >
-                      <div className="flex items-center justify-between gap-2 text-sm">
-                        <span className="text-pencil font-mono font-medium tabular-nums">
-                          {chapter.label}
-                        </span>
-                        {status === "complete" ? (
-                          <span className="text-accent inline-flex items-center gap-1 font-medium">
-                            <CheckIcon />
-                            Complete
-                          </span>
-                        ) : status === "active" ? (
-                          <span className="text-accent font-medium">Active</span>
-                        ) : status === "unlocked" ? (
-                          <span className="text-accent font-medium">Unlocked</span>
-                        ) : (
-                          <span className="text-pencil">Locked</span>
-                        )}
-                      </div>
-                      <p
-                        className={cn(
-                          "mt-1 text-sm font-medium",
-                          status === "locked" ? "text-graphite" : "text-ink",
-                        )}
-                      >
-                        {chapter.title}
-                      </p>
-                    </li>
-                  );
-                })}
-              </ol>
-
-              <SegmentedProgress
-                className="mt-4"
-                done={currentStepsDone}
-                growIndex={justCompleted ? 3 : undefined}
-                label="Chapter 2 progress"
-                total={WORKSPACE_PREVIEW_DEMO.totalSteps}
-              />
-
-              {/* B. Clean 3-Tab Step Switcher (Study Guide | Tutor | Quiz) */}
-              <div className="mt-6">
-                <div
-                  aria-label="Step workspace tools"
-                  className="border-rule flex items-center gap-1 border-b"
-                  role="tablist"
-                >
-                  {TOOL_TABS.map((tool, index) => {
-                    const isSelected = index === selectedToolIndex;
-                    return (
-                      <button
-                        key={tool.id}
-                        ref={(element) => {
-                          toolTabRefs.current[index] = element;
-                        }}
-                        aria-controls={toolPanelId}
-                        aria-selected={isSelected}
-                        className={cn(
-                          "relative inline-flex min-h-[var(--hit)] shrink-0 cursor-pointer items-center gap-1.5 px-3.5 text-sm font-medium whitespace-nowrap transition-colors duration-[var(--t-press)] ease-out motion-reduce:transition-none md:min-h-10",
-                          isSelected ? "text-ink" : "text-graphite hover:text-ink",
-                        )}
-                        id={`${baseId}-tool-tab-${tool.id}`}
-                        onClick={() => {
-                          setSelectedToolIndex(index);
-                        }}
-                        onKeyDown={(event) => handleToolKeyDown(event, index)}
-                        role="tab"
-                        tabIndex={isSelected ? 0 : -1}
-                        type="button"
-                      >
-                        <span>{tool.label}</span>
-                        {tool.id === "quiz" && isCompleted ? (
-                          <CheckIcon className="text-accent" />
-                        ) : null}
-                        {isSelected ? (
-                          <m.span
-                            aria-hidden="true"
-                            className="bg-accent pointer-events-none absolute inset-x-0 bottom-0 h-[2px]"
-                            layoutId={shouldReduceMotion ? undefined : "demo-tool-underline"}
-                            transition={
-                              shouldReduceMotion
-                                ? { duration: 0 }
-                                : { duration: 0.2, ease: KORA_EASE_OUT }
-                            }
-                          />
-                        ) : null}
-                      </button>
-                    );
-                  })}
-                </div>
-
-                <div
-                  aria-labelledby={activeToolTabId}
-                  className="pt-5"
-                  id={toolPanelId}
-                  role="tabpanel"
-                >
-                  {activeTool.id === "study-guide" ? (
-                    <div className="space-y-4">
-                      {WORKSPACE_PREVIEW_DEMO.studyGuideItems.map((item, index) => (
-                        <div key={item.id} className={cn(index > 0 && "border-rule border-t pt-4")}>
-                          <p className="text-ink text-[16px] leading-[24px] font-semibold">
-                            {item.label}
-                          </p>
-                          <p className="text-graphite mt-1 text-[16px] leading-[26px] text-pretty">
-                            {item.description}
-                          </p>
-                        </div>
-                      ))}
-
-                      <div className="border-rule flex min-h-[var(--hit)] flex-wrap items-center justify-between gap-2 border-t border-b py-3.5">
-                        <div className="min-w-0">
-                          <p className="text-ink text-[16px] leading-[24px] font-semibold">
-                            {WORKSPACE_PREVIEW_DEMO.verifiedResource.title}
-                          </p>
-                          <p className="text-graphite mt-0.5 text-sm text-pretty">
-                            {WORKSPACE_PREVIEW_DEMO.verifiedResource.detail}
-                          </p>
-                        </div>
-                        <span className="text-pencil inline-flex items-center gap-1.5 text-sm font-medium whitespace-nowrap">
-                          <span>{WORKSPACE_PREVIEW_DEMO.verifiedResource.statusLabel}</span>
-                          <ExternalArrowIcon />
-                        </span>
-                      </div>
-
-                      <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-sm">
-                        <p className="text-graphite text-pretty">
-                          Ready to test it? Try the Tutor or switch to Quiz.
-                        </p>
-                        <button
-                          className="text-accent hover:text-accent-hover inline-flex min-h-[var(--hit)] cursor-pointer items-center text-sm font-medium underline underline-offset-4 transition-colors duration-[var(--t-press)] ease-out motion-reduce:transition-none md:min-h-8"
-                          onClick={handleJumpToQuiz}
-                          type="button"
-                        >
-                          Try the Quiz
-                        </button>
-                      </div>
-                    </div>
-                  ) : null}
-
-                  {activeTool.id === "tutor" ? (
-                    <div className="space-y-4">
-                      <div className="border-rule rounded-md border px-4 py-3">
-                        <p className="text-pencil text-sm font-medium">You</p>
-                        <p className="text-ink mt-1 text-[16px] leading-[26px] text-pretty">
-                          {WORKSPACE_PREVIEW_DEMO.tutor.learnerQuestion}
-                        </p>
-                      </div>
-
-                      <div className="border-rule bg-paper-2 rounded-md border px-4 py-3">
-                        <p className="text-accent text-sm font-medium">Tutor</p>
-                        <p className="text-ink mt-1 text-[16px] leading-[26px] text-pretty">
-                          {WORKSPACE_PREVIEW_DEMO.tutor.tutorReply}
-                        </p>
-                      </div>
-
-                      {askedAnalogy ? (
-                        <m.div
-                          animate={{ opacity: 1, y: 0 }}
-                          className="border-rule bg-paper-2 rounded-md border px-4 py-3"
-                          initial={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, y: 6 }}
-                          transition={{
-                            duration: shouldReduceMotion ? 0.12 : 0.2,
-                            ease: KORA_EASE_OUT,
-                          }}
-                        >
-                          <p className="text-accent text-sm font-medium">Tutor</p>
-                          <p className="text-ink mt-1 text-[16px] leading-[26px] text-pretty">
-                            {WORKSPACE_PREVIEW_DEMO.tutor.followUpReply}
-                          </p>
-                        </m.div>
-                      ) : (
-                        <div>
-                          <button
-                            className="border-rule-strong bg-paper text-ink hover:bg-paper-2 inline-flex min-h-[var(--hit)] cursor-pointer items-center rounded-md border px-3.5 py-2 text-sm font-medium transition-colors duration-[var(--t-press)] ease-out active:scale-[0.985] motion-reduce:transition-none motion-reduce:active:scale-100 md:min-h-9"
-                            onClick={() => {
-                              setAskedAnalogy(true);
-                            }}
-                            type="button"
-                          >
-                            {WORKSPACE_PREVIEW_DEMO.tutor.followUpPrompt}
-                          </button>
-                        </div>
-                      )}
-
-                      <div className="border-rule flex flex-wrap items-center justify-between gap-2 border-t pt-3 text-sm">
-                        <p className="text-pencil text-pretty">
-                          {WORKSPACE_PREVIEW_DEMO.tutor.isolationNote}
-                        </p>
-                        {askedAnalogy ? (
-                          <button
-                            className="text-graphite hover:text-ink inline-flex min-h-[var(--hit)] cursor-pointer items-center text-sm font-medium underline underline-offset-4 transition-colors duration-[var(--t-press)] ease-out motion-reduce:transition-none md:min-h-8"
-                            onClick={() => {
-                              setAskedAnalogy(false);
-                            }}
-                            type="button"
-                          >
-                            Reset
-                          </button>
-                        ) : null}
-                      </div>
-                    </div>
-                  ) : null}
-
-                  {activeTool.id === "quiz" ? (
-                    <div className="space-y-4">
-                      <p
-                        className="text-ink text-[16px] leading-[24px] font-semibold text-pretty"
-                        id={quizStemId}
-                      >
-                        {WORKSPACE_PREVIEW_DEMO.quiz.stem}
-                      </p>
-
-                      <fieldset aria-labelledby={quizStemId} className="m-0 border-0 p-0">
-                        <legend className="sr-only">Quiz answer options</legend>
-
-                        <div className="space-y-2">
-                          {WORKSPACE_PREVIEW_DEMO.quiz.options.map((option) => {
-                            const isSelected = selectedQuizOptionId === option.id;
-                            const isCorrectChoice = isSelected && option.correct;
-                            const isWrongChoice = isSelected && !option.correct;
-
-                            return (
-                              <label
-                                key={option.id}
-                                className={cn(
-                                  "has-[:focus-visible]:outline-accent flex min-h-[var(--hit)] w-full cursor-pointer items-start gap-3 rounded-md border px-3.5 py-3 text-left transition-[background-color,border-color,color] duration-[var(--t-press)] ease-out has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 motion-reduce:transition-none",
-                                  isCorrectChoice
-                                    ? "border-accent bg-accent-wash text-ink"
-                                    : isWrongChoice
-                                      ? "border-alarm bg-alarm-wash text-ink"
-                                      : "border-rule bg-paper text-graphite hover:border-rule-strong hover:bg-paper-2 hover:text-ink",
-                                )}
-                              >
-                                <input
-                                  checked={isSelected}
-                                  className="sr-only"
-                                  name={`${baseId}-quiz`}
-                                  onChange={() => {
-                                    handleSelectQuizOption(option.id, option.correct);
-                                  }}
-                                  type="radio"
-                                  value={option.id}
-                                />
-                                <span
-                                  aria-hidden="true"
-                                  className={cn(
-                                    "mt-1 flex size-4 shrink-0 items-center justify-center rounded-full border",
-                                    isCorrectChoice
-                                      ? "border-accent bg-accent"
-                                      : isWrongChoice
-                                        ? "border-alarm bg-alarm"
-                                        : "border-rule-strong bg-paper",
-                                  )}
-                                >
-                                  {isSelected ? (
-                                    <span className="bg-on-accent size-1.5 rounded-full" />
-                                  ) : null}
-                                </span>
-                                <span className="text-[16px] leading-[24px] text-pretty">
-                                  {option.label}
-                                </span>
-                              </label>
-                            );
-                          })}
-                        </div>
-                      </fieldset>
-
-                      <div aria-live="polite">
-                        {selectedQuizOption ? (
-                          selectedQuizOption.correct ? (
-                            <div className="bg-accent-wash flex flex-wrap items-center justify-between gap-3 rounded-md px-4 py-3.5">
-                              <p className="text-ink text-[16px] leading-[24px] text-pretty">
-                                {WORKSPACE_PREVIEW_DEMO.quiz.completionSummary}
-                              </p>
-                              <button
-                                className="text-accent hover:text-accent-hover inline-flex min-h-[var(--hit)] shrink-0 cursor-pointer items-center text-sm font-medium underline underline-offset-4 transition-colors duration-[var(--t-press)] ease-out motion-reduce:transition-none md:min-h-8"
-                                onClick={handleReplayDemo}
-                                type="button"
-                              >
-                                Replay demo
-                              </button>
-                            </div>
-                          ) : (
-                            <div className="bg-alarm-wash rounded-md px-4 py-3.5">
-                              <p className="text-alarm text-[16px] leading-[24px] text-pretty">
-                                {selectedQuizOption.feedback}
-                              </p>
-                            </div>
-                          )
-                        ) : (
-                          <p className="text-pencil text-sm">
-                            {WORKSPACE_PREVIEW_DEMO.quiz.promptHint}
-                          </p>
-                        )}
-                      </div>
-                    </div>
-                  ) : null}
-                </div>
-              </div>
-            </div>
-
-            {/* Right Column: Simple Progress Ledger */}
-            <aside
-              aria-label="Sample Path ledger"
-              className="bg-paper flex flex-col gap-6 p-6 md:p-8"
-            >
-              <div>
-                <div className="flex items-baseline justify-between gap-2">
-                  <h3 className="text-ink text-[16px] leading-[24px] font-semibold tracking-[-0.01em]">
-                    Weekly Streak
-                  </h3>
-                  <span className="text-ink text-sm whitespace-nowrap">
-                    <span className="font-mono font-medium tabular-nums">{liveStreak.current}</span>{" "}
-                    weeks
+        <RevealBlock className="mt-10 md:mt-12" delay={0.1} y={26}>
+          <div className="border-rule bg-paper rounded-md border">
+            <div className="divide-rule grid grid-cols-1 divide-y wide:grid-cols-[minmax(0,1fr)_280px] wide:divide-x wide:divide-y-0">
+              {/* Left Column: ONE Clear Step */}
+              <div className="min-w-0 p-6 md:p-8">
+                {/* A. Simple 3-Chapter Progress Bar */}
+                <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+                  <div className="min-w-0">
+                    <h3 className="text-ink truncate text-[16px] leading-[24px] font-semibold tracking-[-0.01em]">
+                      {WORKSPACE_PREVIEW_DEMO.defaultPathTitle}
+                    </h3>
+                    <p className="text-graphite mt-0.5 text-sm">
+                      {WORKSPACE_PREVIEW_DEMO.activeChapterSubtitle}
+                    </p>
+                  </div>
+                  <span
+                    aria-live="polite"
+                    className={cn(
+                      "text-sm font-medium whitespace-nowrap",
+                      isCompleted ? "text-accent" : "text-graphite",
+                    )}
+                  >
+                    <span className="font-mono tabular-nums">
+                      {currentStepsDone}/{WORKSPACE_PREVIEW_DEMO.totalSteps}
+                    </span>{" "}
+                    Steps
                   </span>
                 </div>
 
-                <WeekStrip className="mt-3" growThisWeek={justCompleted} streak={liveStreak} />
+                <ol
+                  aria-label="Path Chapters"
+                  className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-3"
+                >
+                  {WORKSPACE_PREVIEW_DEMO.chapters.map((chapter) => {
+                    const status =
+                      chapter.initialState === "complete"
+                        ? "complete"
+                        : chapter.initialState === "active"
+                          ? isCompleted
+                            ? "complete"
+                            : "active"
+                          : isCompleted
+                            ? "unlocked"
+                            : "locked";
 
-                <p aria-live="polite" className="mt-3 text-sm text-pretty">
-                  {isCompleted ? (
-                    <span className="text-accent font-medium">
-                      This week counted in your Streak.
-                    </span>
-                  ) : (
-                    <span className="text-pencil">Pass the Quiz to count this week.</span>
-                  )}
-                </p>
-              </div>
+                    const isHighlighted = status === "active" || status === "unlocked";
 
-              <dl className="border-rule divide-rule divide-y border-t border-b text-sm">
-                <div className="flex items-baseline justify-between gap-2 py-3">
-                  <dt className="text-graphite">Path XP</dt>
-                  <dd className="text-ink font-medium whitespace-nowrap">
-                    <span className="font-mono tabular-nums">{livePathXp}</span> XP
-                    {isCompleted ? (
-                      <span className="text-accent ml-1.5 font-mono font-medium tabular-nums">
-                        +{WORKSPACE_PREVIEW_DEMO.stepXp}
-                      </span>
-                    ) : null}
-                  </dd>
-                </div>
-                <div className="flex items-baseline justify-between gap-2 py-3">
-                  <dt className="text-graphite">Chapters</dt>
-                  <dd className="text-ink font-mono font-medium tabular-nums">
-                    {liveChaptersDone}/{WORKSPACE_PREVIEW_DEMO.totalChapters}
-                  </dd>
-                </div>
-              </dl>
+                    return (
+                      <li
+                        key={chapter.id}
+                        className={cn(
+                          "rounded-md border px-3 py-2.5 transition-[background-color,border-color,color] duration-[var(--t-ui)] ease-out motion-reduce:transition-none",
+                          isHighlighted ? "border-accent bg-accent-wash" : "border-rule bg-paper",
+                        )}
+                      >
+                        <div className="flex items-center justify-between gap-2 text-sm">
+                          <span className="text-pencil font-mono font-medium tabular-nums">
+                            {chapter.label}
+                          </span>
+                          {status === "complete" ? (
+                            <span className="text-accent inline-flex items-center gap-1 font-medium">
+                              <CheckIcon />
+                              Complete
+                            </span>
+                          ) : status === "active" ? (
+                            <span className="text-accent font-medium">Active</span>
+                          ) : status === "unlocked" ? (
+                            <span className="text-accent font-medium">Unlocked</span>
+                          ) : (
+                            <span className="text-pencil">Locked</span>
+                          )}
+                        </div>
+                        <p
+                          className={cn(
+                            "mt-1 text-sm font-medium",
+                            status === "locked" ? "text-graphite" : "text-ink",
+                          )}
+                        >
+                          {chapter.title}
+                        </p>
+                      </li>
+                    );
+                  })}
+                </ol>
 
-              <div className="flex items-start gap-3.5">
-                <BadgeRing
-                  key={isCompleted ? "earned" : "locked"}
-                  closing={justCompleted}
-                  earned={isCompleted}
-                  glyph="numeral"
-                  numeral={WORKSPACE_PREVIEW_DEMO.badge.numeral}
-                  progress={{
-                    done: currentStepsDone,
-                    total: WORKSPACE_PREVIEW_DEMO.totalSteps,
-                  }}
-                  size={40}
+                <SegmentedProgress
+                  className="mt-4"
+                  done={currentStepsDone}
+                  growIndex={justCompleted ? 3 : undefined}
+                  label="Chapter 2 progress"
+                  total={WORKSPACE_PREVIEW_DEMO.totalSteps}
                 />
-                <div className="min-w-0">
-                  <p
-                    className={cn(
-                      "text-sm font-semibold",
-                      isCompleted ? "text-accent" : "text-ink",
-                    )}
+
+                {/* B. Clean 3-Tab Step Switcher (Study Guide | Tutor | Quiz) */}
+                <div className="mt-6">
+                  <div
+                    aria-label="Step workspace tools"
+                    className="border-rule flex items-center gap-1 border-b"
+                    role="tablist"
                   >
-                    {isCompleted
-                      ? WORKSPACE_PREVIEW_DEMO.badge.earnedTitle
-                      : WORKSPACE_PREVIEW_DEMO.badge.title}
-                  </p>
-                  <p className="text-graphite mt-0.5 text-sm text-pretty">
-                    {isCompleted
-                      ? WORKSPACE_PREVIEW_DEMO.badge.earnedDescription
-                      : WORKSPACE_PREVIEW_DEMO.badge.lockedDescription}
-                  </p>
+                    {TOOL_TABS.map((tool, index) => {
+                      const isSelected = index === selectedToolIndex;
+                      return (
+                        <button
+                          key={tool.id}
+                          ref={(element) => {
+                            toolTabRefs.current[index] = element;
+                          }}
+                          aria-controls={toolPanelId}
+                          aria-selected={isSelected}
+                          className={cn(
+                            "relative inline-flex min-h-[var(--hit)] shrink-0 cursor-pointer items-center gap-1.5 px-3.5 text-sm font-medium whitespace-nowrap transition-colors duration-[var(--t-press)] ease-out motion-reduce:transition-none md:min-h-10",
+                            isSelected ? "text-ink" : "text-graphite hover:text-ink",
+                          )}
+                          id={`${baseId}-tool-tab-${tool.id}`}
+                          onClick={() => {
+                            setSelectedToolIndex(index);
+                          }}
+                          onKeyDown={(event) => handleToolKeyDown(event, index)}
+                          role="tab"
+                          tabIndex={isSelected ? 0 : -1}
+                          type="button"
+                        >
+                          <span>{tool.label}</span>
+                          {tool.id === "quiz" && isCompleted ? (
+                            <CheckIcon className="text-accent" />
+                          ) : null}
+                          {isSelected ? (
+                            <m.span
+                              aria-hidden="true"
+                              className="bg-accent pointer-events-none absolute inset-x-0 bottom-0 h-[2px]"
+                              layoutId={shouldReduceMotion ? undefined : "demo-tool-underline"}
+                              transition={
+                                shouldReduceMotion
+                                  ? { duration: 0 }
+                                  : { duration: 0.2, ease: KORA_EASE_OUT }
+                              }
+                            />
+                          ) : null}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <div
+                    aria-labelledby={activeToolTabId}
+                    className="pt-5"
+                    id={toolPanelId}
+                    role="tabpanel"
+                  >
+                    {activeTool.id === "study-guide" ? (
+                      <div className="space-y-4">
+                        {WORKSPACE_PREVIEW_DEMO.studyGuideItems.map((item, index) => (
+                          <div
+                            key={item.id}
+                            className={cn(index > 0 && "border-rule border-t pt-4")}
+                          >
+                            <p className="text-ink text-[16px] leading-[24px] font-semibold">
+                              {item.label}
+                            </p>
+                            <p className="text-graphite mt-1 text-[16px] leading-[26px] text-pretty">
+                              {item.description}
+                            </p>
+                          </div>
+                        ))}
+
+                        <div className="border-rule flex min-h-[var(--hit)] flex-wrap items-center justify-between gap-2 border-t border-b py-3.5">
+                          <div className="min-w-0">
+                            <p className="text-ink text-[16px] leading-[24px] font-semibold">
+                              {WORKSPACE_PREVIEW_DEMO.verifiedResource.title}
+                            </p>
+                            <p className="text-graphite mt-0.5 text-sm text-pretty">
+                              {WORKSPACE_PREVIEW_DEMO.verifiedResource.detail}
+                            </p>
+                          </div>
+                          <span className="text-pencil inline-flex items-center gap-1.5 text-sm font-medium whitespace-nowrap">
+                            <span>{WORKSPACE_PREVIEW_DEMO.verifiedResource.statusLabel}</span>
+                            <ExternalArrowIcon />
+                          </span>
+                        </div>
+
+                        <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-sm">
+                          <p className="text-graphite text-pretty">
+                            Ready to test it? Try the Tutor or switch to Quiz.
+                          </p>
+                          <button
+                            className="text-accent hover:text-accent-hover inline-flex min-h-[var(--hit)] cursor-pointer items-center text-sm font-medium underline underline-offset-4 transition-colors duration-[var(--t-press)] ease-out motion-reduce:transition-none md:min-h-8"
+                            onClick={handleJumpToQuiz}
+                            type="button"
+                          >
+                            Try the Quiz
+                          </button>
+                        </div>
+                      </div>
+                    ) : null}
+
+                    {activeTool.id === "tutor" ? (
+                      <div className="space-y-4">
+                        <div className="border-rule rounded-md border px-4 py-3">
+                          <p className="text-pencil text-sm font-medium">You</p>
+                          <p className="text-ink mt-1 text-[16px] leading-[26px] text-pretty">
+                            {WORKSPACE_PREVIEW_DEMO.tutor.learnerQuestion}
+                          </p>
+                        </div>
+
+                        <div className="border-rule bg-paper-2 rounded-md border px-4 py-3">
+                          <p className="text-accent text-sm font-medium">Tutor</p>
+                          <p className="text-ink mt-1 text-[16px] leading-[26px] text-pretty">
+                            {WORKSPACE_PREVIEW_DEMO.tutor.tutorReply}
+                          </p>
+                        </div>
+
+                        {askedAnalogy ? (
+                          <m.div
+                            animate={{ opacity: 1, y: 0 }}
+                            className="border-rule bg-paper-2 rounded-md border px-4 py-3"
+                            initial={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, y: 6 }}
+                            transition={{
+                              duration: shouldReduceMotion ? 0.12 : 0.2,
+                              ease: KORA_EASE_OUT,
+                            }}
+                          >
+                            <p className="text-accent text-sm font-medium">Tutor</p>
+                            <p className="text-ink mt-1 text-[16px] leading-[26px] text-pretty">
+                              {WORKSPACE_PREVIEW_DEMO.tutor.followUpReply}
+                            </p>
+                          </m.div>
+                        ) : (
+                          <div>
+                            <button
+                              className="border-rule-strong bg-paper text-ink hover:bg-paper-2 inline-flex min-h-[var(--hit)] cursor-pointer items-center rounded-md border px-3.5 py-2 text-sm font-medium transition-colors duration-[var(--t-press)] ease-out active:scale-[0.985] motion-reduce:transition-none motion-reduce:active:scale-100 md:min-h-9"
+                              onClick={() => {
+                                setAskedAnalogy(true);
+                              }}
+                              type="button"
+                            >
+                              {WORKSPACE_PREVIEW_DEMO.tutor.followUpPrompt}
+                            </button>
+                          </div>
+                        )}
+
+                        <div className="border-rule flex flex-wrap items-center justify-between gap-2 border-t pt-3 text-sm">
+                          <p className="text-pencil text-pretty">
+                            {WORKSPACE_PREVIEW_DEMO.tutor.isolationNote}
+                          </p>
+                          {askedAnalogy ? (
+                            <button
+                              className="text-graphite hover:text-ink inline-flex min-h-[var(--hit)] cursor-pointer items-center text-sm font-medium underline underline-offset-4 transition-colors duration-[var(--t-press)] ease-out motion-reduce:transition-none md:min-h-8"
+                              onClick={() => {
+                                setAskedAnalogy(false);
+                              }}
+                              type="button"
+                            >
+                              Reset
+                            </button>
+                          ) : null}
+                        </div>
+                      </div>
+                    ) : null}
+
+                    {activeTool.id === "quiz" ? (
+                      <div className="space-y-4">
+                        <p
+                          className="text-ink text-[16px] leading-[24px] font-semibold text-pretty"
+                          id={quizStemId}
+                        >
+                          {WORKSPACE_PREVIEW_DEMO.quiz.stem}
+                        </p>
+
+                        <fieldset aria-labelledby={quizStemId} className="m-0 border-0 p-0">
+                          <legend className="sr-only">Quiz answer options</legend>
+
+                          <div className="space-y-2">
+                            {WORKSPACE_PREVIEW_DEMO.quiz.options.map((option) => {
+                              const isSelected = selectedQuizOptionId === option.id;
+                              const isCorrectChoice = isSelected && option.correct;
+                              const isWrongChoice = isSelected && !option.correct;
+
+                              return (
+                                <label
+                                  key={option.id}
+                                  className={cn(
+                                    "has-[:focus-visible]:outline-accent flex min-h-[var(--hit)] w-full cursor-pointer items-start gap-3 rounded-md border px-3.5 py-3 text-left transition-[background-color,border-color,color] duration-[var(--t-press)] ease-out has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 motion-reduce:transition-none",
+                                    isCorrectChoice
+                                      ? "border-accent bg-accent-wash text-ink"
+                                      : isWrongChoice
+                                        ? "border-alarm bg-alarm-wash text-ink"
+                                        : "border-rule bg-paper text-graphite hover:border-rule-strong hover:bg-paper-2 hover:text-ink",
+                                  )}
+                                >
+                                  <input
+                                    checked={isSelected}
+                                    className="sr-only"
+                                    name={`${baseId}-quiz`}
+                                    onChange={() => {
+                                      handleSelectQuizOption(option.id, option.correct);
+                                    }}
+                                    type="radio"
+                                    value={option.id}
+                                  />
+                                  <span
+                                    aria-hidden="true"
+                                    className={cn(
+                                      "mt-1 flex size-4 shrink-0 items-center justify-center rounded-full border",
+                                      isCorrectChoice
+                                        ? "border-accent bg-accent"
+                                        : isWrongChoice
+                                          ? "border-alarm bg-alarm"
+                                          : "border-rule-strong bg-paper",
+                                    )}
+                                  >
+                                    {isSelected ? (
+                                      <span className="bg-on-accent size-1.5 rounded-full" />
+                                    ) : null}
+                                  </span>
+                                  <span className="text-[16px] leading-[24px] text-pretty">
+                                    {option.label}
+                                  </span>
+                                </label>
+                              );
+                            })}
+                          </div>
+                        </fieldset>
+
+                        <div aria-live="polite">
+                          {selectedQuizOption ? (
+                            selectedQuizOption.correct ? (
+                              <div className="bg-accent-wash flex flex-wrap items-center justify-between gap-3 rounded-md px-4 py-3.5">
+                                <p className="text-ink text-[16px] leading-[24px] text-pretty">
+                                  {WORKSPACE_PREVIEW_DEMO.quiz.completionSummary}
+                                </p>
+                                <button
+                                  className="text-accent hover:text-accent-hover inline-flex min-h-[var(--hit)] shrink-0 cursor-pointer items-center text-sm font-medium underline underline-offset-4 transition-colors duration-[var(--t-press)] ease-out motion-reduce:transition-none md:min-h-8"
+                                  onClick={handleReplayDemo}
+                                  type="button"
+                                >
+                                  Replay demo
+                                </button>
+                              </div>
+                            ) : (
+                              <div className="bg-alarm-wash rounded-md px-4 py-3.5">
+                                <p className="text-alarm text-[16px] leading-[24px] text-pretty">
+                                  {selectedQuizOption.feedback}
+                                </p>
+                              </div>
+                            )
+                          ) : (
+                            <p className="text-pencil text-sm">
+                              {WORKSPACE_PREVIEW_DEMO.quiz.promptHint}
+                            </p>
+                          )}
+                        </div>
+                      </div>
+                    ) : null}
+                  </div>
                 </div>
               </div>
-            </aside>
+
+              {/* Right Column: Simple Progress Ledger */}
+              <aside
+                aria-label="Sample Path ledger"
+                className="bg-paper flex flex-col gap-6 p-6 md:p-8"
+              >
+                <div>
+                  <div className="flex items-baseline justify-between gap-2">
+                    <h3 className="text-ink text-[16px] leading-[24px] font-semibold tracking-[-0.01em]">
+                      Weekly Streak
+                    </h3>
+                    <span className="text-ink text-sm whitespace-nowrap">
+                      <span className="font-mono font-medium tabular-nums">
+                        {liveStreak.current}
+                      </span>{" "}
+                      weeks
+                    </span>
+                  </div>
+
+                  <WeekStrip className="mt-3" growThisWeek={justCompleted} streak={liveStreak} />
+
+                  <p aria-live="polite" className="mt-3 text-sm text-pretty">
+                    {isCompleted ? (
+                      <span className="text-accent font-medium">
+                        This week counted in your Streak.
+                      </span>
+                    ) : (
+                      <span className="text-pencil">Pass the Quiz to count this week.</span>
+                    )}
+                  </p>
+                </div>
+
+                <dl className="border-rule divide-rule divide-y border-t border-b text-sm">
+                  <div className="flex items-baseline justify-between gap-2 py-3">
+                    <dt className="text-graphite">Path XP</dt>
+                    <dd className="text-ink font-medium whitespace-nowrap">
+                      <span className="font-mono tabular-nums">{livePathXp}</span> XP
+                      {isCompleted ? (
+                        <span className="text-accent ml-1.5 font-mono font-medium tabular-nums">
+                          +{WORKSPACE_PREVIEW_DEMO.stepXp}
+                        </span>
+                      ) : null}
+                    </dd>
+                  </div>
+                  <div className="flex items-baseline justify-between gap-2 py-3">
+                    <dt className="text-graphite">Chapters</dt>
+                    <dd className="text-ink font-mono font-medium tabular-nums">
+                      {liveChaptersDone}/{WORKSPACE_PREVIEW_DEMO.totalChapters}
+                    </dd>
+                  </div>
+                </dl>
+
+                <div className="flex items-start gap-3.5">
+                  <BadgeRing
+                    key={isCompleted ? "earned" : "locked"}
+                    closing={justCompleted}
+                    earned={isCompleted}
+                    glyph="numeral"
+                    numeral={WORKSPACE_PREVIEW_DEMO.badge.numeral}
+                    progress={{
+                      done: currentStepsDone,
+                      total: WORKSPACE_PREVIEW_DEMO.totalSteps,
+                    }}
+                    size={40}
+                  />
+                  <div className="min-w-0">
+                    <p
+                      className={cn(
+                        "text-sm font-semibold",
+                        isCompleted ? "text-accent" : "text-ink",
+                      )}
+                    >
+                      {isCompleted
+                        ? WORKSPACE_PREVIEW_DEMO.badge.earnedTitle
+                        : WORKSPACE_PREVIEW_DEMO.badge.title}
+                    </p>
+                    <p className="text-graphite mt-0.5 text-sm text-pretty">
+                      {isCompleted
+                        ? WORKSPACE_PREVIEW_DEMO.badge.earnedDescription
+                        : WORKSPACE_PREVIEW_DEMO.badge.lockedDescription}
+                    </p>
+                  </div>
+                </div>
+              </aside>
+            </div>
           </div>
-        </div>
+        </RevealBlock>
       </div>
     </section>
   );

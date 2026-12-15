@@ -3,6 +3,7 @@ import { EditorialContrast } from "@/features/landing/ui/editorial-contrast";
 import { LandingFooter } from "@/features/landing/ui/landing-footer";
 import { LandingHeader } from "@/features/landing/ui/landing-header";
 import { LandingHero } from "@/features/landing/ui/landing-hero";
+import { HeroParallaxBackdrop } from "@/features/landing/ui/landing-motion";
 import { LandingStages } from "@/features/landing/ui/landing-stages";
 import { LandingStarterTopics } from "@/features/landing/ui/landing-starter-topics";
 import { WorkspacePreview } from "@/features/landing/ui/workspace-preview";
@@ -17,12 +18,7 @@ export function LandingPage() {
       data-slot="landing-page"
       data-theme="dark"
     >
-      <div
-        aria-hidden="true"
-        className="kora-landing-hero-bg pointer-events-none absolute inset-x-0 top-0 z-0 h-[920px] overflow-hidden"
-      >
-        <div className="kora-drafting-grid absolute inset-0" />
-      </div>
+      <HeroParallaxBackdrop />
 
       <a
         className="focus:border-rule-strong focus:bg-paper focus:text-ink sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:inline-flex focus:min-h-[var(--hit)] focus:items-center focus:rounded-md focus:border focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:no-underline"

@@ -1,4 +1,5 @@
 import { Link } from "@tanstack/react-router";
+import { m, useReducedMotion, useScroll } from "motion/react";
 import * as React from "react";
 import { LANDING_NAV_LINKS } from "@/features/landing/model/landing-content";
 import { cn } from "@/shared/lib/utils";
@@ -7,6 +8,8 @@ import { Wordmark } from "@/shared/ui/wordmark";
 
 export function LandingHeader() {
   const [isScrolled, setIsScrolled] = React.useState(false);
+  const shouldReduceMotion = Boolean(useReducedMotion());
+  const { scrollYProgress } = useScroll();
 
   React.useEffect(() => {
     const updateScrolled = () => {
@@ -51,6 +54,17 @@ export function LandingHeader() {
           </Button>
         </nav>
       </div>
+
+      {shouldReduceMotion ? null : (
+        <m.div
+          aria-hidden="true"
+          className={cn(
+            "bg-accent pointer-events-none absolute inset-x-0 bottom-0 h-[2px] origin-left transition-opacity duration-[var(--t-ui)] ease-out",
+            isScrolled ? "opacity-100" : "opacity-0",
+          )}
+          style={{ scaleX: scrollYProgress }}
+        />
+      )}
     </header>
   );
 }

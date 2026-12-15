@@ -1,5 +1,6 @@
 import * as React from "react";
 import { LANDING_STAGES, type LandingStageId } from "@/features/landing/model/landing-content";
+import { RevealBlock } from "@/features/landing/ui/landing-motion";
 
 function ShapePathMotif() {
   return (
@@ -154,7 +155,7 @@ export function LandingStages() {
       id="how-it-works"
     >
       <div className="mx-auto w-full max-w-[1120px] px-4 py-16 md:px-8 md:py-24">
-        <div className="max-w-[60ch]">
+        <RevealBlock className="max-w-[60ch]">
           <h2
             className="text-ink max-w-[24ch] text-[clamp(1.75rem,3vw,2.5rem)] leading-[1.08] font-semibold tracking-[-0.03em] text-balance"
             id={headingId}
@@ -164,19 +165,21 @@ export function LandingStages() {
           <p className="text-graphite mt-4 text-[16px] leading-[26px] font-normal text-pretty">
             Three clear steps from a blank page to real understanding, for any subject you choose.
           </p>
-        </div>
+        </RevealBlock>
 
         <ol className="border-rule divide-rule mt-10 grid list-none grid-cols-1 divide-y border-y p-0 md:mt-12 md:grid-cols-3 md:divide-x md:divide-y-0">
-          {LANDING_STAGES.map((stage) => (
+          {LANDING_STAGES.map((stage, index) => (
             <li key={stage.id} className="py-8 md:px-8 md:py-10 md:first:pl-0 md:last:pr-0">
-              <StageMotif stageId={stage.id} />
+              <RevealBlock delay={index * 0.09} y={24}>
+                <StageMotif stageId={stage.id} />
 
-              <h3 className="text-ink mt-6 text-[16px] leading-[26px] font-semibold tracking-[-0.01em] text-balance">
-                {stage.title}
-              </h3>
-              <p className="text-graphite mt-2 text-[16px] leading-[26px] font-normal text-pretty">
-                {stage.description}
-              </p>
+                <h3 className="text-ink mt-6 text-[16px] leading-[26px] font-semibold tracking-[-0.01em] text-balance">
+                  {stage.title}
+                </h3>
+                <p className="text-graphite mt-2 text-[16px] leading-[26px] font-normal text-pretty">
+                  {stage.description}
+                </p>
+              </RevealBlock>
             </li>
           ))}
         </ol>

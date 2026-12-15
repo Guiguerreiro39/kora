@@ -1,5 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import * as React from "react";
+import { ParallaxLayer, RevealBlock } from "@/features/landing/ui/landing-motion";
 import { cn } from "@/shared/lib/utils";
 import { Button } from "@/shared/ui/button";
 
@@ -30,16 +31,17 @@ export function LandingStarterTopics() {
     >
       <div className="mx-auto w-full max-w-[1120px] px-4 py-16 md:px-8 md:py-24">
         <div className="border-rule relative border-y py-12 md:py-16">
-          <div
-            aria-hidden="true"
-            className="kora-drafting-grid-soft pointer-events-none absolute inset-0"
-          />
+          <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
+            <ParallaxLayer className="h-full w-full" offset={22}>
+              <div className="kora-drafting-grid-soft absolute -inset-y-8 inset-x-0" />
+            </ParallaxLayer>
+          </div>
           <CornerRegistrationMark className="absolute -top-[6px] left-0" />
           <CornerRegistrationMark className="absolute -top-[6px] right-0" />
           <CornerRegistrationMark className="absolute -bottom-[6px] left-0" />
           <CornerRegistrationMark className="absolute right-0 -bottom-[6px]" />
 
-          <div className="relative mx-auto max-w-[640px] px-2 text-center">
+          <RevealBlock className="relative mx-auto max-w-[640px] px-2 text-center" y={22}>
             <h2
               className="text-ink mx-auto max-w-[20ch] text-[clamp(1.75rem,3vw,2.5rem)] leading-[1.08] font-semibold tracking-[-0.03em] text-balance"
               id={headingId}
@@ -54,7 +56,7 @@ export function LandingStarterTopics() {
             <Button asChild className="mt-8 w-full sm:w-auto sm:px-7" variant="go">
               <Link to="/signup">Create account</Link>
             </Button>
-          </div>
+          </RevealBlock>
         </div>
       </div>
     </section>
