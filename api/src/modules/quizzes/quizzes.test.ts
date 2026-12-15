@@ -3,6 +3,7 @@ import type { QuizAttemptResultDto, QuizViewDto } from "@/modules/quizzes/quizze
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createSeededIntakeBrief } from "@/core/ports/ai.port";
 import { createFakeAiAdapter } from "@/infra/ai/fake-ai.adapter";
+import { stepQuiz as stepQuizTable } from "@/infra/db/schema";
 import { createTestApp } from "../../../tests/helpers/test-app";
 
 type TestApp = Awaited<ReturnType<typeof createTestApp>>;
@@ -569,6 +570,55 @@ describe("step quizzes API", () => {
       await getQuiz(ctx, learner, unlinked.pathId, unlinked.step1.id);
       expect(capturedInputs[1]?.intakeBrief).toBeNull();
       expect(capturedInputs[1]?.stepXp).toBe(50);
+    });
+
+    it("reads and grades legacy pre-Spec-139 5-question Quizzes stored in step_quiz and supports fresh regeneration", async () => {
+      const ctx = await setup();
+      const learner = await ctx.seedUser({ email: "legacy-quiz-compat@example.com" });
+      const { pathId, step1 } = await seedPath(ctx, learner);
+
+      const legacyFiveQuestions = Array.from({ length: 5 }, (_, idx) => ({
+        prompt: `Legacy question ${idx + 1}?`,
+        selectionMode: "single",
+        options: ["A", "B", "C", "D"],
+        correctIndices: [0],
+        explanation: "A is correct.",
+      }));
+      const [insertedQuiz] = await ctx.container.db
+        .insert(stepQuizTable)
+        .values({
+          learnerId: learner.user.id,
+          stepId: step1.id,
+          version: 1,
+          questionsJson: JSON.stringify(legacyFiveQuestions),
+        })
+        .returning();
+
+      const getRes = await getQuiz(ctx, learner, pathId, step1.id);
+      expect(getRes.status).toBe(200);
+      const loaded = await getRes.json() as QuizViewDto;
+      expect(loaded.id).toBe(insertedQuiz!.id);
+      expect(loaded.questions).toHaveLength(5);
+
+      const attemptRes = await ctx.app.request(`${quizUrl(pathId, step1.id)}/attempts`, {
+        method: "POST",
+        headers: { ...learner.cookieHeaders, "content-type": "application/json" },
+        body: JSON.stringify({
+          quizId: insertedQuiz!.id,
+          answers: [[0], [0], [0], [0], [0]],
+        }),
+      });
+      expect(attemptRes.status).toBe(200);
+      const attemptBody = await attemptRes.json() as QuizAttemptResultDto;
+      expect(attemptBody.passed).toBe(true);
+      expect(attemptBody.scorePercent).toBe(100);
+      expect(attemptBody.totalQuestions).toBe(5);
+
+      const freshRes = await postQuiz(ctx, learner, pathId, step1.id, { fresh: true });
+      expect(freshRes.status).toBe(200);
+      const freshBody = await freshRes.json() as QuizViewDto;
+      expect(freshBody.version).toBe(2);
+      expect(freshBody.questions).toHaveLength(6);
     });
   });
 });

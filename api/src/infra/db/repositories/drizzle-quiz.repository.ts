@@ -10,7 +10,7 @@ import type {
 } from "@/modules/quizzes/quizzes.repository";
 import { and, count, desc, eq } from "drizzle-orm";
 
-import { GeneratedQuizQuestionsSchema } from "@/core/ports/ai.port";
+import { StoredQuizQuestionsSchema } from "@/core/ports/ai.port";
 import {
   completion as completionTable,
   quizAttempt as quizAttemptTable,
@@ -19,7 +19,7 @@ import {
 
 function parseQuestionsJson(raw: string): GeneratedQuizQuestion[] {
   const parsed: unknown = JSON.parse(raw);
-  return GeneratedQuizQuestionsSchema.parse(parsed);
+  return StoredQuizQuestionsSchema.parse(parsed);
 }
 
 function parseAnswersJson(raw: string): number[][] {

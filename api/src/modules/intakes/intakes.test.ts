@@ -5012,4 +5012,69 @@ describe("intakes and AI Quotas API", () => {
       await t.cleanup();
     }
   });
+
+  it("aborts sibling workers and skips queued Chapters after a fatal Pass 2 error", async () => {
+    const startedChapters: string[] = [];
+    let releaseStalled!: () => void;
+    const stalledGate = new Promise<void>((resolve) => {
+      releaseStalled = resolve;
+    });
+
+    const base = createFakeAiAdapter();
+    const ai = createFakeAiAdapter({
+      planDraftPathBlueprint: async () => ({
+        title: "Multi-chapter Path",
+        description: "Test parallel abort",
+        chapters: [1, 2, 3, 4, 5].map(n => ({
+          key: `ch-${n}`,
+          title: `Chapter ${n}`,
+          description: `Description ${n}`,
+          prerequisiteKeys: n === 1 ? [] : [`ch-${n - 1}`],
+          targetStepCount: 1,
+          subtopics: [`Topic ${n}`],
+        })),
+      }),
+      retrieveChapterResources: async (input) => {
+        startedChapters.push(input.chapter.key);
+        if (input.chapter.key === "ch-1") {
+          throw new ServiceUnavailableError("Missing API key", { code: "AI_NOT_CONFIGURED" });
+        }
+        if (input.chapter.key === "ch-2" || input.chapter.key === "ch-3") {
+          await stalledGate;
+        }
+        return base.retrieveChapterResources(input);
+      },
+    });
+
+    const t = await createTestApp({}, { ai });
+    try {
+      const alice = await t.seedUser({ email: "abort-siblings@example.com" });
+      const created = await (await t.app.request("/api/v1/intakes", {
+        method: "POST",
+        headers: { ...alice.cookieHeaders, "content-type": "application/json" },
+        body: JSON.stringify({ topic: "AppSec" }),
+      })).json() as { id: string };
+
+      const genRes = await t.app.request(`/api/v1/intakes/${created.id}/generate`, {
+        method: "POST",
+        headers: alice.cookieHeaders,
+      });
+      expect(genRes.status).toBe(202);
+
+      const settled = await waitForGeneration(t.app, alice.cookieHeaders, created.id);
+      expect(settled.generationStatus).toBe("failed");
+
+      const callsAtFailure = [...startedChapters];
+      expect(callsAtFailure).toEqual(["ch-1", "ch-2", "ch-3"]);
+
+      releaseStalled();
+      await new Promise(resolve => setTimeout(resolve, 100));
+
+      expect(startedChapters).toEqual(callsAtFailure);
+    }
+    finally {
+      releaseStalled?.();
+      await t.cleanup();
+    }
+  });
 });

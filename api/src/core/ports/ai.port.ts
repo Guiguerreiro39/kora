@@ -459,6 +459,15 @@ export const GeneratedQuizQuestionsSchema = z
   .min(6)
   .max(8);
 
+/**
+ * Persisted Quiz rows created before Spec #139 may hold 4–5 questions while still
+ * preserving all per-question invariants. Keep AI generation strict (6–8) above.
+ */
+export const StoredQuizQuestionsSchema = z
+  .array(GeneratedQuizQuestionSchema)
+  .min(1)
+  .max(8);
+
 export type GeneratedQuizQuestion = z.infer<typeof GeneratedQuizQuestionSchema>;
 
 export interface GenerateQuizInput {

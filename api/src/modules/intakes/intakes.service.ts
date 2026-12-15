@@ -479,23 +479,45 @@ function buildChapterSchemaRetryFeedback(err: unknown): string {
 async function runWithConcurrency<T>(
   items: readonly T[],
   concurrency: number,
-  worker: (item: T, index: number) => Promise<void>,
+  worker: (item: T, index: number, batchSignal: AbortSignal) => Promise<void>,
+  signal?: AbortSignal,
 ): Promise<void> {
   if (items.length === 0) {
     return;
   }
   const workerCount = Math.min(Math.max(1, concurrency), items.length);
+  const batchController = new AbortController();
+  const batchSignal = signal
+    ? AbortSignal.any([signal, batchController.signal])
+    : batchController.signal;
   let nextIndex = 0;
+  let aborted = false;
+  let hasError = false;
+  let firstError: unknown;
 
   const runners = Array.from({ length: workerCount }, async () => {
-    while (nextIndex < items.length) {
+    while (!aborted && !batchSignal.aborted && nextIndex < items.length) {
       const idx = nextIndex;
       nextIndex += 1;
-      await worker(items[idx]!, idx);
+      try {
+        await worker(items[idx]!, idx, batchSignal);
+      }
+      catch (err) {
+        if (!hasError) {
+          hasError = true;
+          firstError = err;
+        }
+        aborted = true;
+        batchController.abort(err);
+        break;
+      }
     }
   });
 
-  await Promise.all(runners);
+  await Promise.allSettled(runners);
+  if (hasError) {
+    throw firstError;
+  }
 }
 
 function extractHttpStatus(err: unknown): number | undefined {
@@ -713,15 +735,18 @@ export function createIntakeService(deps: IntakeServiceDeps) {
         return next;
       };
 
-      const withPerCallTimeout = async <T>(fn: (signal: AbortSignal) => Promise<T>): Promise<T> => {
-        if (pipelineSignal.aborted) {
-          throw pipelineSignal.reason ?? new DOMException("Aborted", "AbortError");
+      const withPerCallTimeout = async <T>(
+        fn: (signal: AbortSignal) => Promise<T>,
+        batchSignal: AbortSignal = pipelineSignal,
+      ): Promise<T> => {
+        if (batchSignal.aborted) {
+          throw batchSignal.reason ?? new DOMException("Aborted", "AbortError");
         }
         const callController = new AbortController();
         const callTimer = setTimeout(() => {
           callController.abort(new DOMException("AI call timed out", "TimeoutError"));
         }, perCallTimeoutMs);
-        const callSignal = AbortSignal.any([pipelineSignal, callController.signal]);
+        const callSignal = AbortSignal.any([batchSignal, callController.signal]);
         try {
           return await raceWithAbort(fn(callSignal), callSignal);
         }
@@ -852,9 +877,9 @@ export function createIntakeService(deps: IntakeServiceDeps) {
         if (chaptersToExpandTotal > 0) {
           await updateProgress("expanding_chapters", 0, chaptersToExpandTotal);
 
-          await runWithConcurrency(chaptersToExpand, chapterExpansionConcurrency, async (state) => {
-            if (pipelineSignal.aborted) {
-              throw pipelineSignal.reason ?? new DOMException("Aborted", "AbortError");
+          await runWithConcurrency(chaptersToExpand, chapterExpansionConcurrency, async (state, _idx, batchSignal) => {
+            if (batchSignal.aborted) {
+              throw batchSignal.reason ?? new DOMException("Aborted", "AbortError");
             }
 
             try {
@@ -866,7 +891,7 @@ export function createIntakeService(deps: IntakeServiceDeps) {
                 existingChapter: state.existingChapter,
                 instruction: options.instruction,
                 signal,
-              }));
+              }), batchSignal);
               state.dossier = dossier;
 
               const rawChapter = await withPerCallTimeout(signal => deps.ai.generateDraftChapter({
@@ -879,7 +904,7 @@ export function createIntakeService(deps: IntakeServiceDeps) {
                 instruction: options.instruction,
                 resourceDossier: dossier,
                 signal,
-              }));
+              }), batchSignal);
 
               const parsedChapter = RawDraftChapterSchema.safeParse(rawChapter);
               if (!parsedChapter.success) {
@@ -892,7 +917,7 @@ export function createIntakeService(deps: IntakeServiceDeps) {
             }
             catch (err) {
               if (
-                pipelineSignal.aborted
+                batchSignal.aborted
                 || (err instanceof AppError && err.code === "AI_NOT_CONFIGURED")
               ) {
                 throw err;
@@ -903,9 +928,12 @@ export function createIntakeService(deps: IntakeServiceDeps) {
               state.expansionError = err;
             }
 
+            if (batchSignal.aborted) {
+              throw batchSignal.reason ?? new DOMException("Aborted", "AbortError");
+            }
             chaptersCompleted += 1;
             await updateProgress("expanding_chapters", Math.min(chaptersCompleted, chaptersToExpandTotal), chaptersToExpandTotal);
-          });
+          }, pipelineSignal);
 
           if (pipelineSignal.aborted) {
             throw pipelineSignal.reason ?? new DOMException("Aborted", "AbortError");
@@ -943,7 +971,7 @@ export function createIntakeService(deps: IntakeServiceDeps) {
             let repairCompleted = chaptersToExpandTotal - failingChapters.length;
             await updateProgress("repairing_chapters", repairCompleted, chaptersToExpandTotal);
 
-            await runWithConcurrency(failingChapters, chapterExpansionConcurrency, async (state) => {
+            await runWithConcurrency(failingChapters, chapterExpansionConcurrency, async (state, _idx, batchSignal) => {
               let bestCandidate: VerifiedChapterCandidate | null = state.verified;
               let lastChapterErr: unknown = state.expansionError;
               let chapterFeedback = bestCandidate
@@ -954,8 +982,8 @@ export function createIntakeService(deps: IntakeServiceDeps) {
               );
 
               for (let repairAttempt = 1; repairAttempt <= MAX_CHAPTER_REPAIR_ATTEMPTS; repairAttempt += 1) {
-                if (pipelineSignal.aborted) {
-                  throw pipelineSignal.reason ?? new DOMException("Aborted", "AbortError");
+                if (batchSignal.aborted) {
+                  throw batchSignal.reason ?? new DOMException("Aborted", "AbortError");
                 }
 
                 try {
@@ -969,7 +997,7 @@ export function createIntakeService(deps: IntakeServiceDeps) {
                       instruction: options.instruction,
                       retryFeedback: chapterFeedback,
                       signal,
-                    }));
+                    }), batchSignal);
                   }
 
                   const rawRepaired = await withPerCallTimeout(signal => deps.ai.generateDraftChapter({
@@ -983,7 +1011,7 @@ export function createIntakeService(deps: IntakeServiceDeps) {
                     resourceDossier: state.dossier ?? undefined,
                     retryFeedback: chapterFeedback,
                     signal,
-                  }));
+                  }), batchSignal);
 
                   const parsedRepaired = RawDraftChapterSchema.safeParse(rawRepaired);
                   if (!parsedRepaired.success) {
@@ -995,8 +1023,8 @@ export function createIntakeService(deps: IntakeServiceDeps) {
 
                   const chapterUrls = collectUrlsToProbeForChapters([parsedRepaired.data]);
                   const chapterCheckedMap = await raceWithAbort(
-                    deps.urlReachability.checkUrls(chapterUrls, { signal: pipelineSignal }),
-                    pipelineSignal,
+                    deps.urlReachability.checkUrls(chapterUrls, { signal: batchSignal }),
+                    batchSignal,
                   );
                   const candidate = verifyAndEvaluateChapter(
                     state.bpChapter,
@@ -1018,7 +1046,7 @@ export function createIntakeService(deps: IntakeServiceDeps) {
                 catch (err) {
                   lastChapterErr = err;
                   if (
-                    pipelineSignal.aborted
+                    batchSignal.aborted
                     || (err instanceof AppError && err.code === "AI_NOT_CONFIGURED")
                   ) {
                     throw err;
@@ -1031,11 +1059,14 @@ export function createIntakeService(deps: IntakeServiceDeps) {
                 }
               }
 
+              if (batchSignal.aborted) {
+                throw batchSignal.reason ?? new DOMException("Aborted", "AbortError");
+              }
               state.verified = bestCandidate;
               state.expansionError = lastChapterErr;
               repairCompleted += 1;
               await updateProgress("repairing_chapters", Math.min(repairCompleted, chaptersToExpandTotal), chaptersToExpandTotal);
-            });
+            }, pipelineSignal);
           }
         }
 

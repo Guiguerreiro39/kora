@@ -5,7 +5,7 @@ import type {
   StepTutorThreadViewDto,
   StudyGuideResultDto,
 } from "./step-learning.schema";
-import type { AiQuotaService } from "@/core/ai-quota";
+import type { AiQuotaReservation, AiQuotaService } from "@/core/ai-quota";
 import type { AiPort } from "@/core/ports/ai.port";
 import type { IntakeRepository } from "@/modules/intakes/intakes.repository";
 import type { NoteRepository } from "@/modules/notes/notes.repository";
@@ -142,11 +142,11 @@ export function createStepLearningService(deps: StepLearningServiceDeps) {
         }
       };
 
+      let reservation: AiQuotaReservation | null = null;
       try {
-        const [intakeBrief, reservation] = await Promise.all([
-          loadIntakeBrief(learnerId, path.intakeId),
-          deps.aiQuota.reserveSlot(learnerId, "study_guide"),
-        ]);
+        reservation = await deps.aiQuota.reserveSlot(learnerId, "study_guide");
+        const intakeBrief = await loadIntakeBrief(learnerId, path.intakeId);
+        const activeReservation = reservation;
 
         const resources = step.resources.map(res => ({
           title: res.title,
@@ -157,7 +157,7 @@ export function createStepLearningService(deps: StepLearningServiceDeps) {
         return {
           releaseLock,
           releaseQuota: async () => {
-            await deps.aiQuota.releaseSlot(reservation.eventId).catch(() => {});
+            await deps.aiQuota.releaseSlot(activeReservation.eventId).catch(() => {});
           },
           streamChunks: (signal?: AbortSignal) => deps.ai.streamStudyGuide({
             pathTitle: path.title,
@@ -200,6 +200,9 @@ export function createStepLearningService(deps: StepLearningServiceDeps) {
         };
       }
       catch (err) {
+        if (reservation) {
+          await deps.aiQuota.releaseSlot(reservation.eventId).catch(() => {});
+        }
         releaseLock();
         throw err;
       }
