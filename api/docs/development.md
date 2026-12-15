@@ -1,6 +1,6 @@
 # Development guide
 
-Onboarding workflows, Drizzle and PostgreSQL migrations, new `Feature Module` checklist, testing commands, environment variable reference, and the Release workflow for `hono-open-api-starter`.
+Onboarding workflows, Drizzle and PostgreSQL migrations, new `Feature Module` checklist, testing commands, environment variable reference, and the Release workflow for `kora-api`.
 
 ## Tooling setup
 

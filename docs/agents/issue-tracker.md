@@ -1,6 +1,6 @@
 # Issue tracker: GitHub
 
-Issues for this repo, `api/` and `web/` alike, live in `Guiguerreiro39/security-path`.
+Issues for this repo, `api/` and `web/` alike, live in `Guiguerreiro39/kora`.
 
 Issues and specs for this repo live as GitHub issues. Use the `gh` CLI for all operations.
 

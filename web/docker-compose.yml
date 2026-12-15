@@ -1,6 +1,6 @@
 services:
   web:
-    image: security-path-web:local
+    image: kora-web:local
     build:
       context: .
       args:

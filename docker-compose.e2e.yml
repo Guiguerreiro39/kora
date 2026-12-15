@@ -1,4 +1,4 @@
-name: security-path-e2e
+name: kora-e2e
 
 x-api-env: &api-env
   NODE_ENV: test
@@ -27,7 +27,7 @@ services:
       start_period: 5s
 
   migrate:
-    image: security-path-api-migrate:e2e
+    image: kora-api-migrate:e2e
     build:
       context: ./api
     command: [sh, -c, "node dist/src/infra/db/migrate.js && node dist/src/infra/db/seed.js"]
@@ -41,7 +41,7 @@ services:
         condition: service_healthy
 
   api:
-    image: security-path-api:e2e
+    image: kora-api:e2e
     build:
       context: ./api
     environment:
@@ -60,7 +60,7 @@ services:
       start_period: 5s
 
   web:
-    image: security-path-web:e2e
+    image: kora-web:e2e
     build:
       context: ./web
       args:

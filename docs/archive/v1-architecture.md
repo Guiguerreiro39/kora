@@ -1,3 +1,6 @@
+> [!WARNING]
+> **Superseded v1 Snapshot:** This document captures the original single-user v1 (`security-path`, static `roadmap.json`, libSQL/Turso, Fly.io) architecture draft from November 2026 and is preserved strictly for historical reference. For Kora's current multi-user PostgreSQL 17 + Coolify + AI **Path** architecture, see [api/docs/architecture.md](../../api/docs/architecture.md), [web/docs/architecture.md](../../web/docs/architecture.md), [docs/deploy.md](../deploy.md), and [docs/adr/](../adr/).
+
 # security-path: architecture (draft, Engineering Lead)
 
 Status: draft, 30 Nov 2026. Inputs: `docs/prd.md`, `GLOSSARY.md`, `DESIGN.md` + `design/mockups/` (PR #2, merged 30 Nov 2026 01:41 Lisbon time), high-level issues #3–#7, the source "security path" Page, and the three templates (`hono-open-api@2f28109`, `tanstack-open-api@33c0733`, `expo-open-api@247b5ef`).

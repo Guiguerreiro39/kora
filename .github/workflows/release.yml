@@ -71,11 +71,11 @@ jobs:
           file: api/Dockerfile
           push: true
           tags: |
-            ghcr.io/guiguerreiro39/security-path-api:${{ needs.release.outputs.api_version }}
-            ghcr.io/guiguerreiro39/security-path-api:${{ needs.release.outputs.api_tag_name }}
-            ghcr.io/guiguerreiro39/security-path-api:latest
-          cache-from: type=gha,scope=security-path-api
-          cache-to: type=gha,mode=max,scope=security-path-api
+            ghcr.io/guiguerreiro39/kora-api:${{ needs.release.outputs.api_version }}
+            ghcr.io/guiguerreiro39/kora-api:${{ needs.release.outputs.api_tag_name }}
+            ghcr.io/guiguerreiro39/kora-api:latest
+          cache-from: type=gha,scope=kora-api
+          cache-to: type=gha,mode=max,scope=kora-api
 
   publish-web:
     name: Publish web image
@@ -106,11 +106,11 @@ jobs:
           file: web/Dockerfile
           push: true
           tags: |
-            ghcr.io/guiguerreiro39/security-path-web:${{ needs.release.outputs.web_version }}
-            ghcr.io/guiguerreiro39/security-path-web:${{ needs.release.outputs.web_tag_name }}
-            ghcr.io/guiguerreiro39/security-path-web:latest
-          cache-from: type=gha,scope=security-path-web
-          cache-to: type=gha,mode=max,scope=security-path-web
+            ghcr.io/guiguerreiro39/kora-web:${{ needs.release.outputs.web_version }}
+            ghcr.io/guiguerreiro39/kora-web:${{ needs.release.outputs.web_tag_name }}
+            ghcr.io/guiguerreiro39/kora-web:latest
+          cache-from: type=gha,scope=kora-web
+          cache-to: type=gha,mode=max,scope=kora-web
 
   deploy:
     name: Deploy released images
@@ -164,10 +164,10 @@ jobs:
           file: api/Dockerfile
           push: true
           tags: |
-            ghcr.io/guiguerreiro39/security-path-api:${{ steps.meta.outputs.short_sha }}
-            ghcr.io/guiguerreiro39/security-path-api:latest
-          cache-from: type=gha,scope=security-path-api
-          cache-to: type=gha,mode=max,scope=security-path-api
+            ghcr.io/guiguerreiro39/kora-api:${{ steps.meta.outputs.short_sha }}
+            ghcr.io/guiguerreiro39/kora-api:latest
+          cache-from: type=gha,scope=kora-api
+          cache-to: type=gha,mode=max,scope=kora-api
 
       - name: Build and push web image
         uses: docker/build-push-action@v6
@@ -176,7 +176,7 @@ jobs:
           file: web/Dockerfile
           push: true
           tags: |
-            ghcr.io/guiguerreiro39/security-path-web:${{ steps.meta.outputs.short_sha }}
-            ghcr.io/guiguerreiro39/security-path-web:latest
-          cache-from: type=gha,scope=security-path-web
-          cache-to: type=gha,mode=max,scope=security-path-web
+            ghcr.io/guiguerreiro39/kora-web:${{ steps.meta.outputs.short_sha }}
+            ghcr.io/guiguerreiro39/kora-web:latest
+          cache-from: type=gha,scope=kora-web
+          cache-to: type=gha,mode=max,scope=kora-web
