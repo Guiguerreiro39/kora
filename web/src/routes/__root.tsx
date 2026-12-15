@@ -14,6 +14,10 @@ export interface RouterAppContext {
   runtime: AppRuntime;
 }
 
+const DEFAULT_DESCRIPTION =
+  "Turn any topic into a structured AI learning Path with Study Guides, Tutor coaching, Quizzes, and weekly Streaks.";
+const DEFAULT_OG_TITLE = "Kora — Structured AI learning Paths";
+
 export const Route = createRootRouteWithContext<RouterAppContext>()({
   head: () => ({
     meta: [
@@ -35,11 +39,77 @@ export const Route = createRootRouteWithContext<RouterAppContext>()({
       {
         title: "Kora",
       },
+      {
+        name: "description",
+        content: DEFAULT_DESCRIPTION,
+      },
+      {
+        property: "og:type",
+        content: "website",
+      },
+      {
+        property: "og:site_name",
+        content: "Kora",
+      },
+      {
+        property: "og:title",
+        content: DEFAULT_OG_TITLE,
+      },
+      {
+        property: "og:description",
+        content: DEFAULT_DESCRIPTION,
+      },
+      {
+        property: "og:image",
+        content: "/og-image.png",
+      },
+      {
+        property: "og:image:width",
+        content: "1200",
+      },
+      {
+        property: "og:image:height",
+        content: "630",
+      },
+      {
+        name: "twitter:card",
+        content: "summary_large_image",
+      },
+      {
+        name: "twitter:title",
+        content: DEFAULT_OG_TITLE,
+      },
+      {
+        name: "twitter:description",
+        content: DEFAULT_DESCRIPTION,
+      },
+      {
+        name: "twitter:image",
+        content: "/og-image.png",
+      },
     ],
     links: [
       {
         rel: "stylesheet",
         href: appCss || "/src/styles/index.css",
+      },
+      {
+        rel: "icon",
+        href: "/favicon.svg",
+        type: "image/svg+xml",
+      },
+      {
+        rel: "icon",
+        href: "/favicon.ico",
+        sizes: "any",
+      },
+      {
+        rel: "apple-touch-icon",
+        href: "/apple-touch-icon.png",
+      },
+      {
+        rel: "manifest",
+        href: "/site.webmanifest",
       },
     ],
     scripts: [
