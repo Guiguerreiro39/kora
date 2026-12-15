@@ -225,9 +225,9 @@
   mix-blend-mode: lighten;
 }
 
-/* Landing page is strictly dark-only regardless of app-wide light preference. */
-html:has([data-slot="landing-page"]),
-body:has([data-slot="landing-page"]) {
+/* Public landing & auth surfaces are strictly dark-only regardless of app-wide light preference. */
+html:has([data-slot="landing-page"], [data-slot="auth-page"]),
+body:has([data-slot="landing-page"], [data-slot="auth-page"]) {
   color-scheme: dark;
   background: #0a0a0a;
   color: #ededed;

@@ -135,11 +135,11 @@ export function SignUpForm({ redirectTo }: SignUpFormProps) {
 
   return (
     <div className="w-full space-y-6">
-      <div className="space-y-1">
-        <h1 className="text-ink text-xl font-semibold tracking-[-0.02em] text-balance md:text-2xl">
+      <div className="space-y-1.5">
+        <h1 className="text-ink text-[28px] leading-[34px] font-semibold tracking-[-0.03em] text-balance">
           Create account
         </h1>
-        <p className="text-graphite text-sm text-pretty">
+        <p className="text-graphite text-[15px] leading-[22px] text-pretty">
           Start tracking your learning Paths in Kora.
         </p>
       </div>
@@ -174,6 +174,7 @@ export function SignUpForm({ redirectTo }: SignUpFormProps) {
                   aria-describedby={errorText ? nameErrorId : undefined}
                   aria-invalid={Boolean(errorText)}
                   autoComplete="name"
+                  className="bg-paper-2 border-rule focus:border-accent"
                   id={nameId}
                   name={field.name}
                   onBlur={field.handleBlur}
@@ -219,6 +220,7 @@ export function SignUpForm({ redirectTo }: SignUpFormProps) {
                   autoCapitalize="none"
                   autoComplete="email"
                   autoCorrect="off"
+                  className="bg-paper-2 border-rule focus:border-accent"
                   id={emailId}
                   name={field.name}
                   onBlur={field.handleBlur}
@@ -263,6 +265,7 @@ export function SignUpForm({ redirectTo }: SignUpFormProps) {
                   aria-describedby={errorText ? passwordErrorId : undefined}
                   aria-invalid={Boolean(errorText)}
                   autoComplete="new-password"
+                  className="bg-paper-2 border-rule focus:border-accent"
                   id={passwordId}
                   name={field.name}
                   onBlur={field.handleBlur}
@@ -318,6 +321,7 @@ export function SignUpForm({ redirectTo }: SignUpFormProps) {
                     autoCapitalize="none"
                     autoComplete="off"
                     autoCorrect="off"
+                    className="bg-paper-2 border-rule focus:border-accent"
                     id={inviteId}
                     name={field.name}
                     onBlur={field.handleBlur}
@@ -354,17 +358,17 @@ export function SignUpForm({ redirectTo }: SignUpFormProps) {
 
         <form.Subscribe selector={(state) => [state.isSubmitting]}>
           {([isSubmitting]) => (
-            <Button busy={isSubmitting} className="w-full md:w-auto" type="submit" variant="go">
+            <Button busy={isSubmitting} className="mt-2 w-full md:h-10" type="submit" variant="go">
               Create account
             </Button>
           )}
         </form.Subscribe>
       </form>
 
-      <p className="border-rule text-graphite border-t pt-4 text-sm">
+      <p className="border-rule text-graphite border-t pt-5 text-sm">
         Already have an account?{" "}
         <Link
-          className="text-ink underline-offset-4 hover:underline"
+          className="text-ink font-medium underline-offset-4 hover:underline"
           search={redirectTo ? { redirect: redirectTo } : {}}
           to="/login"
         >
