@@ -256,5 +256,46 @@ describe("Documentation Suite & Kora Hygiene", () => {
       expect(readFileSync(archivedPrd, "utf8")).toContain("Superseded v1 Snapshot");
       expect(readFileSync(archivedArch, "utf8")).toContain("Superseded v1 Snapshot");
     });
+
+    it("renames the runtime verification skill to verify-kora with landing-page and updated session-redirect flows", () => {
+      expect(existsSync(resolve(repoRoot, ".agents/skills/verify-security-path"))).toBe(false);
+
+      const skillFiles = [
+        ".agents/skills/verify-kora/SKILL.md",
+        ".agents/skills/verify-kora/features/README.md",
+        ".agents/skills/verify-kora/features/landing-page.md",
+        ".agents/skills/verify-kora/features/login-page.md",
+        ".agents/skills/verify-kora/features/session-redirect.md",
+        ".agents/skills/verify-kora/scripts/verify.sh",
+      ];
+
+      for (const relPath of skillFiles) {
+        const fullPath = resolve(repoRoot, relPath);
+        expect(existsSync(fullPath), `missing skill file: ${relPath}`).toBe(true);
+        const content = readFileSync(fullPath, "utf8");
+        expect(content, `legacy reference in ${relPath}`).not.toMatch(
+          /verify-security-path|security-path|\bsecpath\b/i,
+        );
+      }
+
+      const skillMd = readFileSync(
+        resolve(repoRoot, ".agents/skills/verify-kora/SKILL.md"),
+        "utf8",
+      );
+      expect(skillMd).toContain("name: verify-kora");
+      expect(skillMd).toContain("verify-kora/state");
+      expect(skillMd).toContain("verify-kora/evidence");
+      expect(skillMd).toContain("drive landing-page");
+      expect(skillMd).toContain("drive session-redirect");
+
+      const verifySh = readFileSync(
+        resolve(repoRoot, ".agents/skills/verify-kora/scripts/verify.sh"),
+        "utf8",
+      );
+      expect(verifySh).toContain("verify-kora/state");
+      expect(verifySh).toContain("verify-kora/evidence");
+      expect(verifySh).toContain("drive_landing_page");
+      expect(verifySh).toContain("drive_session_redirect");
+    });
   });
 });

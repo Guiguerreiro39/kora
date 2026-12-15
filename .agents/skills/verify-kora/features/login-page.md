@@ -14,7 +14,7 @@
 ## Driving it with verify.sh
 
 ```bash
-.agents/skills/verify-security-path/scripts/verify.sh drive login-page
+.agents/skills/verify-kora/scripts/verify.sh drive login-page
 ```
 
 Artifacts written to `$EVIDENCE_DIR/<UTC>-login-page/`:
