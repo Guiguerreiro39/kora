@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.1.9](https://github.com/Guiguerreiro39/security-path/compare/web-v0.1.8...web-v0.1.9) (2026-12-15)
+
+
+### Features
+
+* deep, scope-calibrated AI generations across Intake, Draft Paths, and study tools ([65d7430](https://github.com/Guiguerreiro39/security-path/commit/65d7430831d8554707a4469d92fc6a87acb12db4))
+* **intakes:** add live blueprint and per-chapter generation progress ([4a31f83](https://github.com/Guiguerreiro39/security-path/commit/4a31f83408f84a8259e341e16572b97a04ffaeeb))
+* **intakes:** add live draft path generation telemetry and brief recap ([9570f23](https://github.com/Guiguerreiro39/security-path/commit/9570f239d92e0c4ed7cad9961eb292414f63d3f7))
+* **intakes:** add targeted Draft Path revisions, real progress UI, and depth chips ([d76aa22](https://github.com/Guiguerreiro39/security-path/commit/d76aa22cac02d501ed89d77ed81acf770bf5067f))
+* **intakes:** enrich Intake Brief with horizon, depth, deep grilling, and live panel ([8b6f14f](https://github.com/Guiguerreiro39/security-path/commit/8b6f14f3e64e44d8fcd5dd6075e40b5575728fa3))
+* polish workspace layouts, reading modals, and live draft path progress ([8abef9c](https://github.com/Guiguerreiro39/security-path/commit/8abef9c7c337cb7163004e386546ea8c19c37590))
+* **quizzes:** upgrade Quizzes to 6-8 scenario questions calibrated to Intake Brief ([42fff60](https://github.com/Guiguerreiro39/security-path/commit/42fff60a09d5b8a3570f6edd779fc852f0a5b0e6))
+* **web:** bottom-anchor clarify rail and clean up draft path header ([fc25204](https://github.com/Guiguerreiro39/security-path/commit/fc25204f9068381009adb6f0376782f4a326819e))
+* **web:** lock step tutor and notes companion to viewport height ([c407f4e](https://github.com/Guiguerreiro39/security-path/commit/c407f4e6723290a630bc1000c3dae07b445fa137))
+* **web:** move chapter summary into reading modal ([c1dd2d7](https://github.com/Guiguerreiro39/security-path/commit/c1dd2d76d24c144dcf9441fce92db85164b5de8a))
+* **web:** move study guide into reading modal and expand step resources ([ca125bc](https://github.com/Guiguerreiro39/security-path/commit/ca125bc322a4ff9c328f25ab692966e43d703463))
+
+
+### Bug Fixes
+
+* **intakes,progress:** resolve spec [#147](https://github.com/Guiguerreiro39/security-path/issues/147) interrogate findings ([47ecf1c](https://github.com/Guiguerreiro39/security-path/commit/47ecf1c2ffcd30c69aee1e36d8e6d0867d5e8ee1))
+
 ## [0.1.8](https://github.com/Guiguerreiro39/security-path/compare/web-v0.1.7...web-v0.1.8) (2026-12-10)
 
 

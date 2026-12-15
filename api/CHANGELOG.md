@@ -1,5 +1,28 @@
 # Changelog
 
+## [1.8.0](https://github.com/Guiguerreiro39/security-path/compare/api-v1.7.0...api-v1.8.0) (2026-12-15)
+
+
+### Features
+
+* deep, scope-calibrated AI generations across Intake, Draft Paths, and study tools ([65d7430](https://github.com/Guiguerreiro39/security-path/commit/65d7430831d8554707a4469d92fc6a87acb12db4))
+* **intakes:** add live blueprint and per-chapter generation progress ([4a31f83](https://github.com/Guiguerreiro39/security-path/commit/4a31f83408f84a8259e341e16572b97a04ffaeeb))
+* **intakes:** add live draft path generation telemetry and brief recap ([9570f23](https://github.com/Guiguerreiro39/security-path/commit/9570f239d92e0c4ed7cad9961eb292414f63d3f7))
+* **intakes:** add targeted Draft Path revisions, real progress UI, and depth chips ([d76aa22](https://github.com/Guiguerreiro39/security-path/commit/d76aa22cac02d501ed89d77ed81acf770bf5067f))
+* **intakes:** enrich Intake Brief with horizon, depth, deep grilling, and live panel ([8b6f14f](https://github.com/Guiguerreiro39/security-path/commit/8b6f14f3e64e44d8fcd5dd6075e40b5575728fa3))
+* **intakes:** implement multi-pass Draft Path pipeline and progress API ([3201541](https://github.com/Guiguerreiro39/security-path/commit/3201541c88a5587c80c1b1ebfe56ae05b5a2c81b))
+* polish workspace layouts, reading modals, and live draft path progress ([8abef9c](https://github.com/Guiguerreiro39/security-path/commit/8abef9c7c337cb7163004e386546ea8c19c37590))
+* **quizzes:** upgrade Quizzes to 6-8 scenario questions calibrated to Intake Brief ([42fff60](https://github.com/Guiguerreiro39/security-path/commit/42fff60a09d5b8a3570f6edd779fc852f0a5b0e6))
+* **step-learning:** deepen Study Guides and upgrade Step Tutor to strong model ([6c6c4cd](https://github.com/Guiguerreiro39/security-path/commit/6c6c4cd4ba01ac7007f0ba5a5bc75643864917c8))
+* **summaries:** ground Chapter Summaries in Study Guides on strong model ([20e5bb4](https://github.com/Guiguerreiro39/security-path/commit/20e5bb45382ccbe227730e0986e40f9a243d9b42))
+
+
+### Bug Fixes
+
+* **ai:** refine Intake, Study Guide, Quiz prompts and eval grader ([037e3b5](https://github.com/Guiguerreiro39/security-path/commit/037e3b5692ac337413689862d061e41a35bd4329))
+* **intakes,progress:** resolve spec [#147](https://github.com/Guiguerreiro39/security-path/issues/147) interrogate findings ([47ecf1c](https://github.com/Guiguerreiro39/security-path/commit/47ecf1c2ffcd30c69aee1e36d8e6d0867d5e8ee1))
+* resolve interrogate findings for legacy quizzes, worker abort, and quota leak ([ecba5f0](https://github.com/Guiguerreiro39/security-path/commit/ecba5f09a513909242ad343c7e40969becda71d1))
+
 ## [1.7.0](https://github.com/Guiguerreiro39/security-path/compare/api-v1.6.0...api-v1.7.0) (2026-12-09)
 
 
