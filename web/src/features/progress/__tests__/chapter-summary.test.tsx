@@ -1,19 +1,24 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import { HttpResponse, http } from "msw";
 import { describe, expect, it } from "vitest";
 import { streamChapterSummary } from "@/features/progress/api/chapter-summary";
 import { ChapterSummaryPanel } from "@/features/progress/ui/chapter-summary-panel";
 import { installFakeProgressServer } from "@/test/fake-progress-server";
-import { completeProgressFixture, progressFixture } from "@/test/fixtures/progress.fixture";
+import {
+  branchingProgressFixture,
+  completeProgressFixture,
+  progressFixture,
+} from "@/test/fixtures/progress.fixture";
 import { server } from "@/test/msw-server";
 import { renderAppRoutes, renderWithProviders } from "@/test/render";
 
 const learner = { id: "u-1", name: "Learner", email: "learner@example.com", timezone: "UTC" };
 const PATH_ID = progressFixture.path.id;
 const CH1_ID = progressFixture.chapters[0].id;
+const BRANCHING_PATH_ID = branchingProgressFixture.path.id;
 
 describe("Chapter Summaries on Path view", () => {
-  it("streams a first-time Chapter Summary reflecting Steps and Notes, renders sanitized Markdown, and shows timestamp and Regenerate action", async () => {
+  it("opens centered reading modal on linear Path Plan, streams sanitized Markdown, keeps Steps in view, and returns focus on Escape", async () => {
     const fake = installFakeProgressServer([progressFixture]);
     fake.seedNote(
       "apprentice-sql-injection",
@@ -28,46 +33,48 @@ describe("Chapter Summaries on Path view", () => {
     const ch1Heading = await screen.findByRole("heading", { name: /Learn the attacks/ });
     const ch1Section = ch1Heading.closest("section") as HTMLElement;
 
-    const toggle = within(ch1Section).getByRole("button", { name: /Chapter Summary/i });
-    expect(toggle).toHaveAttribute("aria-expanded", "false");
-    const panelId = toggle.getAttribute("aria-controls");
-    expect(panelId).toBeTruthy();
-    const panel = document.getElementById(panelId as string);
-    expect(panel).toHaveAttribute("data-state", "closed");
-    expect(panel).toHaveAttribute("aria-hidden", "true");
+    // Compact hairline trigger row without inline accordion disclosure; Steps stay visible
+    expect(within(ch1Section).getByText("Chapter Summary")).toBeInTheDocument();
+    expect(
+      within(ch1Section).getByRole("link", { name: "Open Step “Apprentice labs: SSRF”" }),
+    ).toBeInTheDocument();
 
-    await view.user.click(toggle);
-    expect(toggle).toHaveAttribute("aria-expanded", "true");
-    expect(panel).toHaveAttribute("data-state", "open");
-    expect(panel).toHaveAttribute("aria-hidden", "false");
-
-    // GET checks cache first; no POST until Learner triggers generation
-    const generateBtn = await within(ch1Section).findByRole("button", {
-      name: /Generate Chapter Summary/i,
-    });
-    expect(fake.summaryCalls).toEqual([{ method: "GET", chapterId: CH1_ID }]);
+    const generateBtn = within(ch1Section).getByRole("button", { name: "Generate" });
+    expect(generateBtn).not.toHaveAttribute("aria-expanded");
 
     await view.user.click(generateBtn);
 
-    await within(ch1Section).findByRole("heading", { name: "Key Takeaways" });
-    expect(within(ch1Section).getByText(/From Your Notes/i)).toBeInTheDocument();
+    const dialog = await screen.findByRole("dialog", { name: /Chapter Summary/i });
+    expect(dialog).toHaveAttribute("data-variant", "reading");
+    const header = dialog.querySelector('[data-slot="dialog-reading-header"]') as HTMLElement;
+    expect(header).not.toBeNull();
+    expect(within(header).getByText("Learn the attacks")).toBeInTheDocument();
     expect(
-      within(ch1Section).getByText(/Bind parameters strictly and verify/i),
+      await within(dialog).findByRole("heading", { name: "Key Takeaways" }),
     ).toBeInTheDocument();
-    // Sanitized rendering: never mounts executable <script> tags
-    expect(ch1Section.querySelector("script")).toBeNull();
+    expect(within(dialog).getByText(/From Your Notes/i)).toBeInTheDocument();
+    expect(within(dialog).getByText(/Bind parameters strictly and verify/i)).toBeInTheDocument();
+    expect(dialog.querySelector("script")).toBeNull();
 
-    // Timestamp and Regenerate action appear once finalized
-    expect(within(ch1Section).getByText(/Generated 4 Dec 2026/)).toBeInTheDocument();
-    expect(within(ch1Section).getByRole("button", { name: "Regenerate" })).toBeInTheDocument();
+    // Sticky header shows generated date, Regenerate, and Close controls
+    expect(within(dialog).getByText(/Generated 4 Dec 2026/)).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "Regenerate" })).toBeInTheDocument();
+    expect(
+      within(dialog).getByRole("button", { name: "Close Chapter Summary" }),
+    ).toBeInTheDocument();
 
-    expect(fake.summaryCalls).toEqual([
-      { method: "GET", chapterId: CH1_ID },
-      { method: "POST", chapterId: CH1_ID, regenerate: false },
-    ]);
+    expect(fake.summaryCalls).toEqual([{ method: "POST", chapterId: CH1_ID, regenerate: false }]);
+
+    // Pressing Escape dismisses the modal and returns focus to the inline Open trigger
+    await view.user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+
+    const openBtn = within(ch1Section).getByRole("button", { name: "Open" });
+    expect(document.activeElement).toBe(openBtn);
+    expect(within(ch1Section).getByText("4 Dec 2026")).toBeInTheDocument();
   });
 
-  it("loads a cached Chapter Summary via GET without triggering generation, regenerates with updated Notes, and shows clear 429 quota feedback while preserving the cached summary", async () => {
+  it("lazily loads a cached Chapter Summary inside the reading modal, regenerates with updated Notes, and preserves cached content on 429 quota error", async () => {
     const fake = installFakeProgressServer([progressFixture]);
     fake.seedChapterSummary(
       CH1_ID,
@@ -85,18 +92,23 @@ describe("Chapter Summaries on Path view", () => {
       "section",
     ) as HTMLElement;
 
-    await view.user.click(within(ch1Section).getByRole("button", { name: /Chapter Summary/i }));
+    // Lazy loading: GET is not called until the modal is opened
+    expect(within(ch1Section).getByText("20 Nov 2026")).toBeInTheDocument();
+    expect(fake.summaryCalls).toEqual([]);
 
-    expect(await within(ch1Section).findByText("Initial cached takeaway.")).toBeInTheDocument();
-    expect(within(ch1Section).getByText(/Generated 20 Nov 2026/)).toBeInTheDocument();
+    await view.user.click(within(ch1Section).getByRole("button", { name: "Open" }));
+
+    const dialog = await screen.findByRole("dialog", { name: /Chapter Summary/i });
+    expect(await within(dialog).findByText("Initial cached takeaway.")).toBeInTheDocument();
+    expect(within(dialog).getByText(/Generated 20 Nov 2026/)).toBeInTheDocument();
     expect(fake.summaryCalls).toEqual([{ method: "GET", chapterId: CH1_ID }]);
 
-    // Learner adds a Note and clicks Regenerate (consumes 1/1 quota)
+    // Learner adds a Note and clicks Regenerate inside the modal (consumes 1/1 quota)
     fake.seedNote("apprentice-ssrf", "Block cloud metadata 169.254.169.254 at egress firewall.");
-    await view.user.click(within(ch1Section).getByRole("button", { name: "Regenerate" }));
+    await view.user.click(within(dialog).getByRole("button", { name: "Regenerate" }));
 
     expect(
-      await within(ch1Section).findByText(/Block cloud metadata 169\.254\.169\.254/i),
+      await within(dialog).findByText(/Block cloud metadata 169\.254\.169\.254/i),
     ).toBeInTheDocument();
     expect(fake.summaryCalls).toContainEqual({
       method: "POST",
@@ -104,17 +116,17 @@ describe("Chapter Summaries on Path view", () => {
       regenerate: true,
     });
 
-    // Clicking Regenerate again hits 429 quota limit; error displays and cached summary stays visible
-    await view.user.click(within(ch1Section).getByRole("button", { name: "Regenerate" }));
+    // Clicking Regenerate again hits 429 quota limit; alert displays and cached summary remains visible
+    await view.user.click(within(dialog).getByRole("button", { name: "Regenerate" }));
 
-    const alert = await within(ch1Section).findByRole("alert");
+    const alert = await within(dialog).findByRole("alert");
     expect(alert).toHaveTextContent(/AI quota reached for Chapter Summaries/i);
     expect(
-      within(ch1Section).getByText(/Block cloud metadata 169\.254\.169\.254/i),
+      within(dialog).getByText(/Block cloud metadata 169\.254\.169\.254/i),
     ).toBeInTheDocument();
   });
 
-  it("highlights a subtle Chapter Summary callout when a Chapter reaches 100% completion", async () => {
+  it("upgrades 100%-complete uncached Chapter into a single accent-wash trigger row without stacked duplicate triggers", async () => {
     const fake = installFakeProgressServer([completeProgressFixture]);
 
     const view = await renderAppRoutes({
@@ -126,16 +138,24 @@ describe("Chapter Summaries on Path view", () => {
       "section",
     ) as HTMLElement;
 
-    // Uncached 100%-complete Chapter invites generating a Chapter Summary without a side-tab stripe
     const calloutText = within(ch1Section).getByText(/Chapter complete/i);
     expect(calloutText).toBeInTheDocument();
     expect(calloutText.parentElement?.className).not.toMatch(/\bborder-l-2\b/);
-    const calloutGenerateBtn = within(ch1Section).getByRole("button", {
+
+    // Single trigger row only: no separate stacked Generate/Open button
+    const generateBtn = within(ch1Section).getByRole("button", {
       name: "Generate Chapter Summary",
     });
-    await view.user.click(calloutGenerateBtn);
+    expect(within(ch1Section).queryByRole("button", { name: "Generate" })).toBeNull();
+    expect(within(ch1Section).queryByRole("button", { name: "Open" })).toBeNull();
 
-    await within(ch1Section).findByRole("heading", { name: "Key Takeaways" });
+    await view.user.click(generateBtn);
+
+    const dialog = await screen.findByRole("dialog", { name: /Chapter Summary/i });
+    expect(dialog).toHaveAttribute("data-variant", "reading");
+    expect(
+      await within(dialog).findByRole("heading", { name: "Key Takeaways" }),
+    ).toBeInTheDocument();
     await waitFor(() => {
       expect(fake.summaryCalls.some((c) => c.method === "POST" && c.chapterId === CH1_ID)).toBe(
         true,
@@ -143,7 +163,7 @@ describe("Chapter Summaries on Path view", () => {
     });
   });
 
-  it("invites reviewing an existing cached Summary in the 100%-complete Chapter callout without calling POST", async () => {
+  it("upgrades 100%-complete cached Chapter into a single Review Chapter Summary trigger row and lazily loads via GET", async () => {
     const fake = installFakeProgressServer([completeProgressFixture]);
     fake.seedChapterSummary(
       CH1_ID,
@@ -163,9 +183,12 @@ describe("Chapter Summaries on Path view", () => {
     const reviewBtn = within(ch1Section).getByRole("button", {
       name: "Review Chapter Summary",
     });
+    expect(within(ch1Section).queryByRole("button", { name: "Open" })).toBeNull();
+
     await view.user.click(reviewBtn);
 
-    expect(await within(ch1Section).findByText("Ready to review cached note.")).toBeInTheDocument();
+    const dialog = await screen.findByRole("dialog", { name: /Chapter Summary/i });
+    expect(await within(dialog).findByText("Ready to review cached note.")).toBeInTheDocument();
     expect(fake.summaryCalls).toEqual([{ method: "GET", chapterId: CH1_ID }]);
   });
 
@@ -204,7 +227,7 @@ describe("Chapter Summaries on Path view", () => {
     expect(doneCalled).toBe(true);
   });
 
-  it("keeps streaming state active when collapsing and re-opening/re-triggering while a summary stream is in flight", async () => {
+  it("keeps SSE stream alive when modal is closed mid-stream, shows inline Generating status + Open button, and resumes seamlessly on reopen", async () => {
     const firstChapter = progressFixture.chapters[0];
     if (!firstChapter) {
       throw new Error("Expected fixture chapter");
@@ -215,33 +238,19 @@ describe("Chapter Summaries on Path view", () => {
       summaryGeneratedAt: null,
     };
 
-    let releaseStream!: () => void;
+    const controllers: ReadableStreamDefaultController<Uint8Array>[] = [];
+    const signals: AbortSignal[] = [];
     let streamCount = 0;
     const encoder = new TextEncoder();
 
     server.use(
       http.post(`*/api/v1/chapters/${completedChapter.id}/summary`, ({ request }) => {
         streamCount += 1;
+        signals.push(request.signal);
         const stream = new ReadableStream<Uint8Array>({
-          async start(controller) {
+          start(controller) {
+            controllers.push(controller);
             controller.enqueue(encoder.encode('event: chunk\ndata: {"delta":"Live chunk"}\n\n'));
-            await new Promise<void>((resolve) => {
-              releaseStream = resolve;
-              request.signal.addEventListener("abort", () => {
-                try {
-                  controller.error(new DOMException("Aborted", "AbortError"));
-                } catch {}
-                resolve();
-              });
-            });
-            try {
-              controller.enqueue(
-                encoder.encode(
-                  `event: done\ndata: {"summary":{"chapterId":"${completedChapter.id}","summaryMarkdown":"Complete summary","summaryGeneratedAt":"2026-01-01T00:00:00.000Z"},"cached":false}\n\n`,
-                ),
-              );
-              controller.close();
-            } catch {}
           },
         });
         return new HttpResponse(stream, {
@@ -251,29 +260,57 @@ describe("Chapter Summaries on Path view", () => {
       }),
     );
 
-    const { user } = await renderWithProviders(
+    const { user, unmount } = await renderWithProviders(
       <ChapterSummaryPanel chapter={completedChapter} pathId={PATH_ID} />,
       { user: learner },
     );
 
     await user.click(screen.getByRole("button", { name: "Generate Chapter Summary" }));
-    expect(await screen.findByText(/Generating Chapter Summary/i)).toBeInTheDocument();
-    const streamingIndicator = document.querySelector('[data-slot="summary-streaming-indicator"]');
+    const dialog = await screen.findByRole("dialog", { name: /Chapter Summary/i });
+    expect(await within(dialog).findByText(/Generating Chapter Summary/i)).toBeInTheDocument();
+    const streamingIndicator = within(dialog)
+      .getByText(/Generating Chapter Summary/i)
+      .closest('[data-slot="summary-streaming-indicator"]');
     expect(streamingIndicator).not.toBeNull();
     expect(streamingIndicator?.querySelector("svg.kora-spinner")).not.toBeNull();
+    expect(await within(dialog).findByText("Live chunk")).toBeInTheDocument();
 
-    // Collapse panel while stream is active, then click callout button again
-    await user.click(screen.getByRole("button", { name: /Chapter Summary/i }));
-    await user.click(screen.getByRole("button", { name: "Generate Chapter Summary" }));
+    // Close modal mid-stream -> SSE stays alive, inline trigger row shows Generating… + Open
+    await user.click(within(dialog).getByRole("button", { name: "Close Chapter Summary" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(signals[0]?.aborted).toBe(false);
+    expect(screen.getByText("Generating…")).toBeInTheDocument();
 
-    await new Promise((r) => setTimeout(r, 80));
+    const openBtn = screen.getByRole("button", { name: "Open" });
+    expect(document.activeElement).toBe(openBtn);
 
-    expect(screen.queryByText(/Generating Chapter Summary/i)).not.toBeNull();
-    expect(screen.getByRole("button", { name: "Regenerate" })).toBeDisabled();
+    // Emit more chunks while modal is closed
+    act(() => {
+      controllers[0]?.enqueue(encoder.encode('event: chunk\ndata: {"delta":" while closed."}\n\n'));
+    });
+
+    // Reopen modal -> immediately shows accumulated content without starting another stream
+    await user.click(openBtn);
+    const reopenedDialog = await screen.findByRole("dialog", { name: /Chapter Summary/i });
+    expect(await within(reopenedDialog).findByText("Live chunk while closed.")).toBeInTheDocument();
+    expect(within(reopenedDialog).getByRole("button", { name: "Regenerate" })).toBeDisabled();
     expect(streamCount).toBe(1);
 
-    releaseStream?.();
-    expect(await screen.findByText("Complete summary")).toBeInTheDocument();
+    // Finish stream cleanly
+    act(() => {
+      controllers[0]?.enqueue(
+        encoder.encode(
+          `event: done\ndata: {"summary":{"chapterId":"${completedChapter.id}","summaryMarkdown":"Complete summary","summaryGeneratedAt":"2026-01-01T00:00:00.000Z"},"cached":false}\n\n`,
+        ),
+      );
+      controllers[0]?.close();
+    });
+
+    expect(await within(reopenedDialog).findByText("Complete summary")).toBeInTheDocument();
+    expect(within(reopenedDialog).getByRole("button", { name: "Regenerate" })).toBeEnabled();
+
+    // Unmounting aborts any remaining stream cleanly
+    unmount();
   });
 
   it("hides Chapter Summary controls on unreached future Chapters and reveals them once a Chapter is reached", async () => {
@@ -284,23 +321,226 @@ describe("Chapter Summaries on Path view", () => {
       user: learner,
     });
 
-    // Chapter 1 is reached (current Chapter with unlocked/completed Steps)
+    // Chapter 1 is reached
     const ch1Section = (await screen.findByRole("heading", { name: /Learn the attacks/ })).closest(
       "section",
     ) as HTMLElement;
-    expect(
-      within(ch1Section).getByRole("button", { name: /Chapter Summary/i }),
-    ).toBeInTheDocument();
+    expect(within(ch1Section).getByText("Chapter Summary")).toBeInTheDocument();
+    expect(within(ch1Section).getByRole("button", { name: "Generate" })).toBeInTheDocument();
 
-    // Chapter 2 is unreached (all Steps locked, no cached summary) — trigger & Generate hidden
+    // Chapter 2 is unreached — no trigger rendered
     const ch2Section = screen
       .getByRole("heading", { name: /Prove it/ })
       .closest("section") as HTMLElement;
-    expect(
-      within(ch2Section).queryByRole("button", { name: /Chapter Summary/i }),
-    ).not.toBeInTheDocument();
+    expect(within(ch2Section).queryByText("Chapter Summary")).not.toBeInTheDocument();
+    expect(within(ch2Section).queryByRole("button", { name: "Generate" })).not.toBeInTheDocument();
     expect(
       within(ch2Section).queryByRole("button", { name: /Generate Chapter Summary/i }),
     ).not.toBeInTheDocument();
+  });
+
+  it("renders reading modal trigger in branching Path Plan Chapter inspector and mobile disclosures, keeping Steps visible and resetting/aborting on Chapter switch", async () => {
+    const fake = installFakeProgressServer([branchingProgressFixture]);
+    fake.seedChapterSummary(
+      "ch-http-basics",
+      "## HTTP Security Foundations\n\n### Key Takeaways\n- Enforce HttpOnly and SameSite cookies.",
+      "2026-11-21T10:00:00.000Z",
+    );
+
+    const controllers: ReadableStreamDefaultController<Uint8Array>[] = [];
+    const signals: AbortSignal[] = [];
+    const encoder = new TextEncoder();
+
+    server.use(
+      http.post("*/api/v1/chapters/ch-xss-defense/summary", ({ request }) => {
+        signals.push(request.signal);
+        const stream = new ReadableStream<Uint8Array>({
+          start(controller) {
+            controllers.push(controller);
+            controller.enqueue(
+              encoder.encode('event: chunk\ndata: {"delta":"XSS defense draft"}\n\n'),
+            );
+          },
+        });
+        return new HttpResponse(stream, {
+          status: 200,
+          headers: { "content-type": "text/event-stream" },
+        });
+      }),
+    );
+
+    const view = await renderAppRoutes({
+      initialEntries: [`/paths/${BRANCHING_PATH_ID}/plan`],
+      user: learner,
+    });
+
+    const tree = await screen.findByRole("region", { name: "Path skill tree" });
+    const inspector = screen.getByRole("complementary", { name: "Chapter inspector" });
+
+    // Default selected frontier Chapter ("Frontend XSS Defense") is incomplete & reached
+    expect(
+      within(inspector).getByRole("heading", { level: 2, name: "Frontend XSS Defense" }),
+    ).toBeInTheDocument();
+    expect(
+      within(inspector).getByRole("link", { name: "Enforce Content Security Policy" }),
+    ).toBeInTheDocument();
+
+    // Start streaming XSS Defense summary, then close modal mid-stream
+    await view.user.click(within(inspector).getByRole("button", { name: "Generate" }));
+    const xssDialog = await screen.findByRole("dialog", { name: /Chapter Summary/i });
+    expect(within(xssDialog).getByText("Frontend XSS Defense")).toBeInTheDocument();
+    expect(await within(xssDialog).findByText("XSS defense draft")).toBeInTheDocument();
+
+    await view.user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(within(inspector).getByText("Generating…")).toBeInTheDocument();
+    expect(signals[0]?.aborted).toBe(false);
+
+    // Switching Chapters in inspector aborts the in-flight stream and resets state cleanly
+    await view.user.click(within(tree).getByRole("button", { name: /Backend API Hardening/i }));
+    expect(
+      within(inspector).getByRole("heading", { level: 2, name: "Backend API Hardening" }),
+    ).toBeInTheDocument();
+    expect(signals[0]?.aborted).toBe(true);
+    expect(within(inspector).queryByText("Generating…")).not.toBeInTheDocument();
+    expect(within(inspector).getByRole("button", { name: "Generate" })).toBeInTheDocument();
+
+    // Completed Chapter ("HTTP Security Foundations") upgrades to single Review Chapter Summary trigger
+    await view.user.click(within(tree).getByRole("button", { name: /HTTP Security Foundations/i }));
+    expect(
+      within(inspector).getByRole("button", { name: "Review Chapter Summary" }),
+    ).toBeInTheDocument();
+    expect(within(inspector).queryByRole("button", { name: "Open" })).toBeNull();
+    expect(
+      within(inspector).getByRole("link", { name: "Harden session cookie flags" }),
+    ).toBeInTheDocument();
+
+    await view.user.click(
+      within(inspector).getByRole("button", { name: "Review Chapter Summary" }),
+    );
+    const httpDialog = await screen.findByRole("dialog", { name: /Chapter Summary/i });
+    expect(
+      await within(httpDialog).findByText("Enforce HttpOnly and SameSite cookies."),
+    ).toBeInTheDocument();
+    await view.user.keyboard("{Escape}");
+
+    // Unreached locked Chapter ("Security Review Capstone") renders no trigger
+    await view.user.click(within(tree).getByRole("button", { name: /Security Review Capstone/i }));
+    expect(within(inspector).queryByText("Chapter Summary")).not.toBeInTheDocument();
+    expect(within(inspector).queryByRole("button", { name: "Generate" })).not.toBeInTheDocument();
+
+    // Mobile chapter disclosure also opens the centered reading modal
+    const mobileHttpToggle = screen.getByRole("button", {
+      name: /HTTP Security Foundations/i,
+      expanded: false,
+    });
+    await view.user.click(mobileHttpToggle);
+    const mobileDisclosure = mobileHttpToggle.nextElementSibling as HTMLElement;
+    const mobileReviewBtn = within(mobileDisclosure).getByRole("button", {
+      name: "Review Chapter Summary",
+    });
+    await view.user.click(mobileReviewBtn);
+
+    const mobileDialog = await screen.findByRole("dialog", { name: /Chapter Summary/i });
+    expect(
+      await within(mobileDialog).findByText("Enforce HttpOnly and SameSite cookies."),
+    ).toBeInTheDocument();
+    expect(fake.summaryCalls).toContainEqual({ method: "GET", chapterId: "ch-http-basics" });
+  });
+
+  it("handles inline GET load failure with Reload and first-time POST failure with Try again inside the reading modal", async () => {
+    const fake = installFakeProgressServer([progressFixture]);
+    fake.seedChapterSummary(
+      CH1_ID,
+      "## Learn the attacks\n\n### Key Takeaways\n- Recovered after reload.",
+      "2026-11-20T12:00:00.000Z",
+    );
+
+    let failGet = true;
+    server.use(
+      http.get(`*/api/v1/chapters/${CH1_ID}/summary`, () => {
+        if (failGet) {
+          return HttpResponse.json(
+            { error: { code: "INTERNAL_ERROR", message: "Temporary storage failure." } },
+            { status: 500 },
+          );
+        }
+        return HttpResponse.json({
+          chapterId: CH1_ID,
+          summaryMarkdown: "## Learn the attacks\n\n### Key Takeaways\n- Recovered after reload.",
+          summaryGeneratedAt: "2026-11-20T12:00:00.000Z",
+        });
+      }),
+    );
+
+    const view = await renderAppRoutes({
+      initialEntries: [`/paths/${PATH_ID}/plan`],
+      user: learner,
+    });
+
+    const ch1Section = (await screen.findByRole("heading", { name: /Learn the attacks/ })).closest(
+      "section",
+    ) as HTMLElement;
+    await view.user.click(within(ch1Section).getByRole("button", { name: "Open" }));
+
+    const dialog = await screen.findByRole("dialog", { name: /Chapter Summary/i });
+    expect(await within(dialog).findByText("Couldn’t load Chapter Summary.")).toBeInTheDocument();
+
+    failGet = false;
+    await view.user.click(within(dialog).getByRole("button", { name: "Reload" }));
+    expect(await within(dialog).findByText("Recovered after reload.")).toBeInTheDocument();
+  });
+
+  it("shows inline stream error and Try again when first-time POST generation fails", async () => {
+    installFakeProgressServer([progressFixture]);
+
+    let failPost = true;
+    server.use(
+      http.post(`*/api/v1/chapters/${CH1_ID}/summary`, () => {
+        if (failPost) {
+          return HttpResponse.json(
+            { error: { code: "AI_ERROR", message: "Upstream model timed out." } },
+            { status: 502 },
+          );
+        }
+        const encoder = new TextEncoder();
+        const stream = new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(
+              encoder.encode('event: chunk\ndata: {"delta":"Retry succeeded."}\n\n'),
+            );
+            controller.enqueue(
+              encoder.encode(
+                `event: done\ndata: {"summary":{"chapterId":"${CH1_ID}","summaryMarkdown":"Retry succeeded.","summaryGeneratedAt":"2026-12-04T12:00:00.000Z"},"cached":false}\n\n`,
+              ),
+            );
+            controller.close();
+          },
+        });
+        return new HttpResponse(stream, {
+          status: 200,
+          headers: { "content-type": "text/event-stream" },
+        });
+      }),
+    );
+
+    const view = await renderAppRoutes({
+      initialEntries: [`/paths/${PATH_ID}/plan`],
+      user: learner,
+    });
+
+    const ch1Section = (await screen.findByRole("heading", { name: /Learn the attacks/ })).closest(
+      "section",
+    ) as HTMLElement;
+    await view.user.click(within(ch1Section).getByRole("button", { name: "Generate" }));
+
+    const dialog = await screen.findByRole("dialog", { name: /Chapter Summary/i });
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+      /Upstream model timed out\./i,
+    );
+
+    failPost = false;
+    await view.user.click(within(dialog).getByRole("button", { name: "Try again" }));
+    expect(await within(dialog).findByText("Retry succeeded.")).toBeInTheDocument();
   });
 });
