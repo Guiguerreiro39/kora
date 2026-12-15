@@ -136,6 +136,41 @@ function extractFocus(text: string): string | null {
   return null;
 }
 
+function extractHorizon(text: string): string | null {
+  const labeled = text.match(
+    /\b(?:horizon|timeline)(?:\s+is|\s*:)?\s*([^.,;!?]+)/i,
+  );
+  if (labeled?.[1]) {
+    return labeled[1].trim().slice(0, 200);
+  }
+
+  const boundedWindow = text.match(
+    /\b(?:over(?:\s+the\s+next)?|within|in(?:\s+the\s+next)?|target(?:ing)?(?:\s+a)?|for(?:\s+a)?)\s+(\d+(?:\s*[-–—]\s*\d+)?\s*(?:days?|weeks?|wks?|months?|mos?)|this\s+(?:quarter|month|semester))\b/i,
+  );
+  if (boundedWindow?.[1]) {
+    return boundedWindow[1].trim().slice(0, 200);
+  }
+
+  const sprintOrDeadline = text.match(
+    /\b(\d+(?:\s*[-–—]\s*\d+)?[-\s]*(?:day|week|wk|month|mo)s?\s+(?:horizon|timeline|sprint|window|plan)|by\s+(?:the\s+end\s+of\s+)?(?:january|february|march|april|may|june|july|august|september|october|november|december|q[1-4]|next\s+month|end\s+of\s+(?:the\s+)?(?:month|quarter|year)))\b/i,
+  );
+  return sprintOrDeadline?.[1]?.trim().slice(0, 200) ?? null;
+}
+
+function extractDepth(text: string): string | null {
+  const labeled = text.match(
+    /\bdepth(?:\s+is|\s*:)?\s*([^.,;!?]+)/i,
+  );
+  if (labeled?.[1]) {
+    return labeled[1].trim().slice(0, 200);
+  }
+
+  const match = text.match(
+    /\b(production[-\s]?ready(?:\s+mastery)?|interview[-\s]?ready|working\s+fluency|conversational\s+fluency|foundational(?:\s+(?:overview|understanding))?|surface\s+overview|deep\s+(?:internal|practical|architectural)\s+(?:mastery|detail|understanding)|comprehensive\s+mastery|operational\s+mastery)\b/i,
+  );
+  return match?.[1]?.trim().slice(0, 200) ?? null;
+}
+
 function extractPreferredFormats(text: string): string[] {
   const formats: string[] = [];
   if (/\b(?:docs|documentation)\b/i.test(text)) {
@@ -217,7 +252,7 @@ function extractInScopeItems(text: string): string[] {
   const items: string[] = [];
   for (const clause of focusClauses) {
     const withoutTail = clause
-      .replace(/\b(?:instead|please|by the end.*|at work.*)\b/gi, "")
+      .replace(/\b(?:instead|please|by the end.*|at work.*|(?:over|within)\s+\d+(?:\s*[-–—]\s*\d+)?\s*(?:day|week|wk|month|mo).*|to\s+(?:production[-\s]?ready|foundational|working\s+fluency|conversational|interview[-\s]?ready|comprehensive|operational).*)\b/gi, "")
       .trim();
     const parts = withoutTail
       .split(/\s*(?:,|;|\band\b)\s*/i)
@@ -296,6 +331,16 @@ function buildScopingBriefPatch(input: StreamIntakeReplyInput, brief: IntakeBrie
     const focus = extractFocus(latest);
     if (focus && (!brief.focus || pivot)) {
       patch.focus = focus;
+    }
+
+    const horizon = extractHorizon(latest);
+    if (horizon && (!brief.horizon || pivot)) {
+      patch.horizon = horizon;
+    }
+
+    const depth = extractDepth(latest);
+    if (depth && (!brief.depth || pivot)) {
+      patch.depth = depth;
     }
 
     const structurePref = extractStructurePreference(latest);
@@ -379,6 +424,16 @@ function buildReviewBriefPatch(latestMessage: string, brief: IntakeBrief): Intak
   const focus = extractFocus(trimmed);
   if (focus) {
     patch.focus = focus;
+  }
+
+  const horizon = extractHorizon(trimmed);
+  if (horizon) {
+    patch.horizon = horizon;
+  }
+
+  const depth = extractDepth(trimmed);
+  if (depth) {
+    patch.depth = depth;
   }
 
   const structurePref = extractStructurePreference(trimmed);
@@ -548,6 +603,12 @@ function buildAdaptiveReply(
     if (brief.currentBaseline) {
       recapParts.push(`baseline: ${brief.currentBaseline}`);
     }
+    if (brief.horizon) {
+      recapParts.push(`horizon: ${brief.horizon}`);
+    }
+    if (brief.depth) {
+      recapParts.push(`depth: ${brief.depth}`);
+    }
     if (brief.inScope.length > 0) {
       recapParts.push(`in scope: ${brief.inScope.join(", ")}`);
     }
@@ -573,6 +634,12 @@ function buildAdaptiveReply(
   }
   if (!brief.goal && missingQuestions.length < 2) {
     missingQuestions.push(`What concrete outcome or project do you want to reach by the end of this ${topicPhrase} Path?`);
+  }
+  if (!brief.horizon && missingQuestions.length < 2) {
+    missingQuestions.push("What target timeline or horizon are you aiming for (e.g., 4 weeks, 3 months, or open-ended)?");
+  }
+  if (!brief.depth && missingQuestions.length < 2) {
+    missingQuestions.push("What mastery depth do you want to reach (e.g., foundational overview, working fluency, or production-ready)?");
   }
   if (!brief.pace && missingQuestions.length < 2) {
     missingQuestions.push("Roughly how many hours per week can you dedicate?");

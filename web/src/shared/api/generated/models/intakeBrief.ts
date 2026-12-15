@@ -41,13 +41,25 @@ export type IntakeBrief = {
      */
   currentBaseline?: string | null;
   /**
-     * @maxItems 12
+     * @minLength 1
+     * @maxLength 200
+     * @nullable
+     */
+  horizon?: string | null;
+  /**
+     * @minLength 1
+     * @maxLength 200
+     * @nullable
+     */
+  depth?: string | null;
+  /**
+     * @maxItems 25
      * @items.minLength 1
      * @items.maxLength 200
      */
   inScope?: string[];
   /**
-     * @maxItems 12
+     * @maxItems 25
      * @items.minLength 1
      * @items.maxLength 200
      */
