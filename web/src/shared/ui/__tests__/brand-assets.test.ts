@@ -126,4 +126,23 @@ describe("Kora Brand Asset Kit", () => {
     expect(readme).toContain("docs/assets/kora-banner-light.svg");
     expect(readme).toContain("prefers-color-scheme: dark");
   });
+
+  it("provides matched light and dark editorial illustration pairs under public/illustrations/", () => {
+    const illustrationsDir = join(publicDir, "illustrations");
+    const expectedFiles = [
+      "ledger-architecture-light.webp",
+      "ledger-architecture-dark.webp",
+      "ledger-compass-light.webp",
+      "ledger-compass-dark.webp",
+    ];
+
+    for (const file of expectedFiles) {
+      const filePath = join(illustrationsDir, file);
+      expect(existsSync(filePath), `${file} must exist`).toBe(true);
+      const buf = readFileSync(filePath);
+      expect(buf.subarray(0, 4).toString("ascii")).toBe("RIFF");
+      expect(buf.subarray(8, 12).toString("ascii")).toBe("WEBP");
+      expect(buf.byteLength).toBeGreaterThan(10_000);
+    }
+  });
 });

@@ -1,5 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import * as React from "react";
+import { WorkspacePreview } from "@/features/landing/ui/workspace-preview";
 import { Button } from "@/shared/ui/button";
 
 export interface LandingHeroProps {
@@ -44,6 +45,8 @@ export function LandingHero({ inviteCodeRequired }: LandingHeroProps) {
           </p>
         ) : null}
       </div>
+
+      <WorkspacePreview />
     </section>
   );
 }
