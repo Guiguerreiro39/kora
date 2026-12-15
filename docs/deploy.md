@@ -1,9 +1,9 @@
 # Deploy Kora to Coolify and PostgreSQL
 
 > [!NOTE]
-> This runbook documents the target self-hosted **Coolify + PostgreSQL 17** deployment architecture decided in [ADR-0005](./adr/0005-coolify-docker-compose-and-postgres.md) and tracked in #80. The underlying code, Drizzle schema, Compose manifests, and workflow changes land via #82 and #83.
+> This runbook documents the self-hosted **Coolify + PostgreSQL 17** deployment architecture decided in [ADR-0005](./adr/0005-coolify-docker-compose-and-postgres.md).
 
-This guide covers the one-time production setup for Kora (`security-path`) on your own `linux/amd64` Virtual Machine running **Coolify v4+** and **PostgreSQL 17**, plus ongoing deploys and rollbacks.
+This guide covers the one-time production setup for **Kora** on your own `linux/amd64` Virtual Machine running **Coolify v4+** and **PostgreSQL 17**, the one-time Coolify & GHCR repository rebrand cutover, plus ongoing deploys and rollbacks.
 
 The result is a same-origin HTTPS web application on your custom domain that syncs your **Paths**, **Steps**, **Notes**, **Quizzes**, **Chapter Summaries**, **XP**, **Badges**, and weekly **Streaks** across desktop and mobile.
 
@@ -13,7 +13,7 @@ The result is a same-origin HTTPS web application on your custom domain that syn
 - A custom domain (e.g., `kora.example.com`) with DNS `A` / `AAAA` records pointing to the VM's public IP
 - A GitHub Personal Access Token (classic or fine-grained) with `read:packages` scope to pull private GHCR images on the VM
 - A Google Gemini API key (`GOOGLE_GENERATIVE_AI_API_KEY`) for **Intake**, **Draft Path**, **Study Guide**, **Tutor**, **Quiz**, and **Chapter Summary** generation
-- Repository admin access on `Guiguerreiro39/security-path` to add GitHub Actions secrets
+- Repository admin access on `Guiguerreiro39/kora` to add GitHub Actions secrets
 
 Do not commit tokens, passwords, or `.env` files.
 
@@ -21,7 +21,7 @@ Do not commit tokens, passwords, or `.env` files.
 
 ### 1. Authenticate the VM to GHCR
 
-`Guiguerreiro39/security-path` is a private repository, so `ghcr.io/guiguerreiro39/security-path-api` and `ghcr.io/guiguerreiro39/security-path-web` are private container images.
+`Guiguerreiro39/kora` is a private repository, so `ghcr.io/guiguerreiro39/kora-api` and `ghcr.io/guiguerreiro39/kora-web` are private container images.
 
 SSH into the Coolify VM and log Docker in to GHCR once using your GitHub username and a PAT with `read:packages`:
 
@@ -42,7 +42,7 @@ In the Coolify dashboard, inside your project and environment:
 
 In the same Coolify project and environment:
 
-1. Select **+ New** -> **Private Repository** (via your connected GitHub App or deploy key) and choose `Guiguerreiro39/security-path`, branch `main`.
+1. Select **+ New** -> **Private Repository** (via your connected GitHub App or deploy key) and choose `Guiguerreiro39/kora`, branch `main`.
 2. Set **Build Pack** to **Docker Compose**.
 3. Set **Base Directory** to `/` and **Docker Compose Location** to `/docker-compose.coolify.yml`.
 4. Under **Network** / **Advanced** settings for the Compose application, enable **Connect to Predefined Network** so `migrate` and `api` can resolve the standalone PostgreSQL 17 container by its internal Coolify Docker hostname.
@@ -62,7 +62,7 @@ Generate a 32+ byte Better Auth secret locally:
 openssl rand -base64 32
 ```
 
-Set the environment variables in Coolify on the `security-path` Compose resource:
+Set the environment variables in Coolify on the `kora` Compose resource:
 
 | Service(s) | Name | Kind | Value / Notes |
 |---|---|---|---|
@@ -92,8 +92,8 @@ Templates for local reference live in [api/.env.example](../api/.env.example) an
 
 1. In Coolify, go to **Settings** -> **Advanced** and enable **API Access**.
 2. Go to **Keys & Tokens** -> **API Tokens**, create a token scoped strictly with the **`deploy`** permission, and copy it.
-3. Open your `security-path` Compose resource in Coolify, go to **Webhooks**, and copy the **Deploy Webhook URL** (typically `https://<coolify-host>/api/v1/deploy?uuid=<resource-uuid>&force=false`).
-4. In GitHub (`Guiguerreiro39/security-path` -> **Settings** -> **Secrets and variables** -> **Actions**), add two repository secrets:
+3. Open your `kora` Compose resource in Coolify, go to **Webhooks**, and copy the **Deploy Webhook URL** (typically `https://<coolify-host>/api/v1/deploy?uuid=<resource-uuid>&force=false`).
+4. In GitHub (`Guiguerreiro39/kora` -> **Settings** -> **Secrets and variables** -> **Actions**), add two repository secrets:
    - `COOLIFY_WEBHOOK_URL`: the copied Coolify deploy webhook URL
    - `COOLIFY_TOKEN`: the deploy-scoped Coolify API token
 
@@ -104,10 +104,33 @@ If either `COOLIFY_WEBHOOK_URL` or `COOLIFY_TOKEN` is missing, `.github/workflow
 
 ### 6. Publish initial images and run the first deploy
 
-1. In GitHub, open **Actions** -> **Release** -> **Run workflow** (with **ref** set to `main`) to build and push the initial `linux/amd64` `security-path-api` and `security-path-web` images to GHCR.
+1. In GitHub, open **Actions** -> **Release** -> **Run workflow** (with **ref** set to `main`) to build and push the initial `linux/amd64` `kora-api` and `kora-web` images to GHCR.
 2. Trigger the first deploy either from Coolify (**Deploy**) or via **Actions** -> **Deploy** -> **Run workflow**.
 
 On startup, `migrate` runs `node dist/src/infra/db/migrate.js && node dist/src/infra/db/seed.js --if-configured` before `api` boots and before `web` routes traffic.
+
+## One-Time Coolify & GHCR Cutover
+
+If migrating an existing live deployment from the legacy `Guiguerreiro39/security-path` repository and image names to **Kora**, perform these one-time operator steps after merging the rebrand to `main`:
+
+1. **Rename the GitHub repository:**
+   In GitHub, open **Settings** -> **General** -> **Repository name** and rename `Guiguerreiro39/security-path` to `Guiguerreiro39/kora`.
+2. **Update local git remotes:**
+   Update `origin` on each local clone:
+
+   ```sh
+   git remote set-url origin git@github.com:Guiguerreiro39/kora.git
+   ```
+
+   (Or use `https://github.com/Guiguerreiro39/kora.git` if cloning over HTTPS.)
+3. **Publish and verify GHCR packages:**
+   - Run **Actions** -> **Release** -> **Run workflow** (with **ref** set to `main`) to publish the new `ghcr.io/guiguerreiro39/kora-api` and `ghcr.io/guiguerreiro39/kora-web` images.
+   - In GitHub **Packages**, confirm `kora-api` and `kora-web` are linked to `Guiguerreiro39/kora` with **Private** visibility (matching the private repository) so the Coolify VM's `read:packages` PAT can pull both images. If using a fine-grained PAT scoped to specific repositories, verify it covers `Guiguerreiro39/kora` (or re-run `docker login ghcr.io` on the VM with an updated PAT).
+4. **Update Coolify's Compose resource & images:**
+   - In Coolify, open the Compose application and update its connected Git repository source to `Guiguerreiro39/kora` (and rename the Coolify resource from the legacy name to `kora` if desired).
+   - Confirm `/docker-compose.coolify.yml` resolves `ghcr.io/guiguerreiro39/kora-api:${API_IMAGE_TAG:-latest}` and `ghcr.io/guiguerreiro39/kora-web:${WEB_IMAGE_TAG:-latest}` (and clear any pinned `API_IMAGE_TAG` / `WEB_IMAGE_TAG` overrides pointing at legacy tags).
+   - Trigger **Deploy** in Coolify (or run **Actions** -> **Deploy** -> **Run workflow**), verify `migrate`, `api`, and `web` come up healthy, and run the smoke test below.
+   - Once verified, optionally delete the legacy GHCR packages after confirming no rollback to old tags is needed.
 
 ## Post-first-deploy cleanup and verification
 
@@ -117,7 +140,7 @@ Once the first deploy succeeds and the founding **Learner** and Application Secu
 
 ### Smoke-test the live deployment
 
-1. Open `https://<your-domain>/`. Confirm valid TLS and redirect to `/login`.
+1. Open `https://<your-domain>/`. Confirm valid TLS and clean page load.
 2. Sign in with the founding **Learner** account and confirm the seeded **Application Security** **Path** loads cleanly.
 3. Confirm `api` is not directly reachable on the public internet and unauthenticated requests through `web`'s proxy fail with `401`:
 
@@ -139,7 +162,7 @@ curl -i https://<your-domain>/api/v1/paths
 
 To roll back `api` or `web` to a known-good release:
 
-1. Set `API_IMAGE_TAG` and/or `WEB_IMAGE_TAG` in Coolify environment variables to the desired semver tag (e.g., `1.4.0` or `0.1.4`).
+1. Set `API_IMAGE_TAG` and/or `WEB_IMAGE_TAG` in Coolify environment variables to the desired semver tag (e.g., `1.8.0` or `0.1.9`).
 2. Redeploy the Compose stack in Coolify (or run **Actions** -> **Deploy**).
 3. Remove the pinned tag override once forward releases resume on `:latest`.
 

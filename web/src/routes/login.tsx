@@ -1,6 +1,6 @@
 import { createFileRoute, redirect } from "@tanstack/react-router";
 import { authSessionQueryOptions } from "@/features/auth/api/session";
-import { sanitizeRedirect } from "@/features/auth/model/schemas";
+import { parseRedirectTarget } from "@/features/auth/model/schemas";
 import { SignInForm } from "@/features/auth/ui/sign-in-form";
 import { Wordmark } from "@/shared/ui/wordmark";
 
@@ -15,9 +15,9 @@ export const Route = createFileRoute("/login")({
   beforeLoad: async ({ context, search }) => {
     const sessionData = await context.queryClient.ensureQueryData(authSessionQueryOptions);
     if (sessionData?.user) {
-      const dest = sanitizeRedirect(search.redirect);
-      // biome-ignore lint/suspicious/noExplicitAny: Dynamic target route string
-      throw redirect({ to: dest as any });
+      const target = parseRedirectTarget(search.redirect);
+      // biome-ignore lint/suspicious/noExplicitAny: Dynamic validated redirect target
+      throw redirect(target as any);
     }
   },
   component: LoginComponent,

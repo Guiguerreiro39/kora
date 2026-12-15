@@ -1,5 +1,5 @@
 {
-  "name": "security-path-web",
+  "name": "kora-web",
   "version": "0.1.9",
   "type": "module",
   "private": true,

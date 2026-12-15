@@ -46,6 +46,7 @@ describe("Theme Hygiene & Single-Source Tokens", () => {
     expect(existsSync(canonicalRootDesignPath)).toBe(true);
 
     const rootDesign = readFileSync(canonicalRootDesignPath, "utf8");
+    expect(rootDesign).toContain("**Landing**");
     expect(rootDesign).toContain("Path");
     expect(rootDesign).toContain("Chapter");
     expect(rootDesign).not.toContain("--burp");
@@ -66,6 +67,17 @@ describe("Theme Hygiene & Single-Source Tokens", () => {
     expect(content).toContain(".kora-spinner");
     expect(content).toContain(".kora-thinking-dot");
     expect(content).toContain(".kora-skeleton-pulse");
+    expect(content).toContain(".kora-art-light");
+    expect(content).toContain(".kora-art-dark");
+    expect(content).toMatch(/\[data-theme="dark"\]\s+\.kora-art-light\s*\{[^}]*display:\s*none/s);
+    expect(content).toMatch(/\[data-theme="dark"\]\s+\.kora-art-dark\s*\{[^}]*display:\s*block/s);
+    expect(content).toMatch(/\[data-theme="light"\]\s+\.kora-art-dark\s*\{[^}]*display:\s*none/s);
+    expect(content).toMatch(
+      /:root:not\(\[data-theme="light"\]\)\s+\.kora-art-light\s*\{[^}]*display:\s*none/s,
+    );
+    expect(content).toMatch(
+      /:root:not\(\[data-theme="light"\]\)\s+\.kora-art-dark\s*\{[^}]*display:\s*block/s,
+    );
 
     const reducedMotionBlock = content.slice(content.indexOf("prefers-reduced-motion: reduce"));
     expect(reducedMotionBlock).toContain(".kora-spinner");

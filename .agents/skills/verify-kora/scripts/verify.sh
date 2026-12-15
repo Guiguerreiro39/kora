@@ -5,9 +5,10 @@ SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd -- "${SCRIPT_DIR}/../../../.." && pwd)"
 API_DIR="${REPO_ROOT}/api"
 WEB_DIR="${REPO_ROOT}/web"
+E2E_DIR="${REPO_ROOT}/e2e"
 
-STATE_DIR="${VERIFY_STATE_DIR:-${TMPDIR:-/tmp}/verify-security-path/state}"
-EVIDENCE_DIR="${VERIFY_EVIDENCE_DIR:-${TMPDIR:-/tmp}/verify-security-path/evidence}"
+STATE_DIR="${VERIFY_STATE_DIR:-${TMPDIR:-/tmp}/verify-kora/state}"
+EVIDENCE_DIR="${VERIFY_EVIDENCE_DIR:-${TMPDIR:-/tmp}/verify-kora/evidence}"
 LEARNER_EMAIL="${VERIFY_LEARNER_EMAIL:-learner@example.com}"
 LEARNER_PASSWORD="${VERIFY_LEARNER_PASSWORD:-verify-only-learner-password}"
 AI_MODE="${VERIFY_AI_MODE:-fake}"
@@ -40,9 +41,9 @@ Commands:
   launch            Migrate, seed, and start api (:9999) and web (:3001) with AI_MODE=fake
   doctor            Read-only check of api/web pids and endpoints
   drive <feature>   Run feature check:
-                      login-page | session-redirect | auth-and-settings |
-                      intake-and-start | study-loop | chapter-summary |
-                      path-lifecycle | branching-paths
+                      landing-page | login-page | session-redirect |
+                      auth-and-settings | intake-and-start | study-loop |
+                      chapter-summary | path-lifecycle | branching-paths
   cleanup           Stop recorded api/web process groups and remove state DB/pids
 EOF
   exit 2
@@ -302,6 +303,180 @@ ensure_fresh_session() {
   fi
 }
 
+drive_landing_page() {
+  local run_dir="$1"
+
+  local root_code=""
+  root_code="$(curl -sS -D "${run_dir}/headers.txt" -o "${run_dir}/landing.html" -w '%{http_code}' "${WEB_URL}/")" || return 1
+  [[ "$root_code" == "200" ]] || { echo "FAIL: unauthenticated GET / returned HTTP ${root_code} (expected 200)" >&2; return 1; }
+
+  grep -q 'data-slot="landing-page"' "${run_dir}/landing.html" || { echo "FAIL: landing.html missing data-slot=\"landing-page\"" >&2; return 1; }
+  grep -q 'Turn any deep topic into a structured learning Path.' "${run_dir}/landing.html" || { echo "FAIL: landing.html missing hero headline" >&2; return 1; }
+  grep -q '<title>Kora — Structured AI learning Paths</title>' "${run_dir}/landing.html" || { echo "FAIL: landing.html missing expected <title>" >&2; return 1; }
+  grep -q 'property="og:title"' "${run_dir}/landing.html" || { echo "FAIL: landing.html missing og:title meta tag" >&2; return 1; }
+  grep -q '/og-image.png' "${run_dir}/landing.html" || { echo "FAIL: landing.html missing /og-image.png meta tag" >&2; return 1; }
+  grep -q '/favicon.svg' "${run_dir}/landing.html" || { echo "FAIL: landing.html missing /favicon.svg link" >&2; return 1; }
+  grep -q '/favicon.ico' "${run_dir}/landing.html" || { echo "FAIL: landing.html missing /favicon.ico link" >&2; return 1; }
+  grep -q '/apple-touch-icon.png' "${run_dir}/landing.html" || { echo "FAIL: landing.html missing /apple-touch-icon.png link" >&2; return 1; }
+  grep -q '/site.webmanifest' "${run_dir}/landing.html" || { echo "FAIL: landing.html missing /site.webmanifest link" >&2; return 1; }
+  grep -q 'kora:appearance' "${run_dir}/landing.html" || { echo "FAIL: landing.html missing kora:appearance init script" >&2; return 1; }
+
+  : > "${run_dir}/assets.txt"
+  local -a static_assets=(
+    "/favicon.svg"
+    "/favicon.ico"
+    "/apple-touch-icon.png"
+    "/icon-192.png"
+    "/icon-512.png"
+    "/og-image.png"
+    "/site.webmanifest"
+    "/illustrations/ledger-architecture-light.webp"
+    "/illustrations/ledger-architecture-dark.webp"
+    "/illustrations/ledger-compass-light.webp"
+    "/illustrations/ledger-compass-dark.webp"
+  )
+  for asset in "${static_assets[@]}"; do
+    local asset_code=""
+    asset_code="$(curl -sS -o /dev/null -w '%{http_code}' "${WEB_URL}${asset}")" || return 1
+    printf '%s\t%s\n' "$asset_code" "$asset" >> "${run_dir}/assets.txt"
+    [[ "$asset_code" == "200" ]] || { echo "FAIL: static asset ${asset} returned HTTP ${asset_code} (expected 200)" >&2; return 1; }
+  done
+
+  local browser=""
+  browser="$(find_browser)"
+  if [[ -n "$browser" ]]; then
+    ensure_deps "$E2E_DIR"
+    NODE_PATH="${E2E_DIR}/node_modules" node - "$browser" "$WEB_URL" "$run_dir" <<'NODE'
+const path = require("node:path");
+const fs = require("node:fs");
+const { chromium } = require("@playwright/test");
+
+(async () => {
+  const [executablePath, webUrl, runDir] = process.argv.slice(2);
+  const browser = await chromium.launch({ executablePath, headless: true });
+  const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  const page = await context.newPage();
+
+  const consoleErrors = [];
+  const pageErrors = [];
+  const failedResponses = [];
+  page.on("console", (msg) => {
+    if (msg.type() === "error") {
+      consoleErrors.push(`${msg.text()} (${msg.location().url || ""})`);
+    }
+  });
+  page.on("pageerror", (err) => {
+    pageErrors.push(err.message);
+  });
+  page.on("response", (res) => {
+    if (res.status() >= 400) {
+      failedResponses.push(`${res.status()} ${res.url()}`);
+    }
+  });
+
+  await page.goto(`${webUrl}/`, { waitUntil: "networkidle" });
+  await page.getByRole("heading", { level: 1, name: "Turn any deep topic into a structured learning Path." }).waitFor({ state: "visible" });
+
+  // 4-topic preview switching
+  const topicTablist = page.getByRole("tablist", { name: "Sample Path topics" });
+  const topics = [
+    "Web Application Security",
+    "Rust Systems Programming",
+    "Kubernetes & Cloud Infrastructure",
+    "SQL & Database Internals",
+  ];
+  for (const topic of topics) {
+    const tab = topicTablist.getByRole("tab", { name: topic });
+    await tab.click();
+    const selected = await tab.getAttribute("aria-selected");
+    if (selected !== "true") {
+      throw new Error(`Topic tab "${topic}" was not selected after click`);
+    }
+  }
+  const activePanel = page.getByRole("tabpanel", { name: "SQL & Database Internals" });
+  await activePanel.waitFor({ state: "visible" });
+  const panelText = await activePanel.innerText();
+  if (!panelText.includes("5/6")) {
+    throw new Error(`Expected SQL & Database Internals panel to contain "5/6", got: ${panelText.slice(0, 120)}`);
+  }
+
+  // Study Guide / Tutor / Quiz tab switching
+  const toolTablist = activePanel.getByRole("tablist", { name: "Step workspace tools" });
+  await toolTablist.getByRole("tab", { name: "Tutor" }).click();
+  const tutorPanelText = await activePanel.getByRole("tabpanel", { name: "Tutor" }).innerText();
+  if (!/isolated from Quiz answers/i.test(tutorPanelText)) {
+    throw new Error(`Expected Tutor panel text to mention isolated from Quiz answers`);
+  }
+  await toolTablist.getByRole("tab", { name: "Quiz" }).click();
+  const quizPanelText = await activePanel.getByRole("tabpanel", { name: "Quiz" }).innerText();
+  if (!/Pass/i.test(quizPanelText)) {
+    throw new Error(`Expected Quiz panel text to mention Pass`);
+  }
+  await toolTablist.getByRole("tab", { name: "Study Guide" }).click();
+
+  // Appearance toggle + illustration swap
+  const banner = page.getByRole("banner");
+  const contrastSection = page.locator('[data-slot="landing-editorial-contrast"]');
+  await contrastSection.scrollIntoViewIfNeeded();
+  await banner.getByText("Dark", { exact: true }).click();
+  await page.waitForFunction(() => document.documentElement.getAttribute("data-theme") === "dark");
+  if (!(await contrastSection.locator("img.kora-art-dark").first().isVisible())) {
+    throw new Error("Expected dark editorial illustration to be visible in Dark mode");
+  }
+  if (await contrastSection.locator("img.kora-art-light").first().isVisible()) {
+    throw new Error("Expected light editorial illustration to be hidden in Dark mode");
+  }
+  await page.screenshot({ path: path.join(runDir, "landing-dark.png") });
+
+  await banner.getByText("Light", { exact: true }).click();
+  await page.waitForFunction(() => document.documentElement.getAttribute("data-theme") === "light");
+  if (!(await contrastSection.locator("img.kora-art-light").first().isVisible())) {
+    throw new Error("Expected light editorial illustration to be visible in Light mode");
+  }
+  if (await contrastSection.locator("img.kora-art-dark").first().isVisible()) {
+    throw new Error("Expected dark editorial illustration to be hidden in Light mode");
+  }
+  await page.screenshot({ path: path.join(runDir, "landing-light.png") });
+
+  await banner.getByText("System", { exact: true }).click();
+
+  // Starter-topic handoff into /signup?redirect=/new?topic=...
+  await page
+    .locator('[data-slot="landing-starter-topics"]')
+    .getByRole("link", { name: "Rust Systems Programming" })
+    .click();
+  await page.getByRole("heading", { level: 1, name: "Create account" }).waitFor({ state: "visible" });
+  const currentUrl = new URL(page.url());
+  const redirectParam = decodeURIComponent(currentUrl.searchParams.get("redirect") || "");
+  if (currentUrl.pathname !== "/signup" || redirectParam !== "/new?topic=Rust Systems Programming") {
+    throw new Error(`Unexpected starter-topic handoff URL: ${page.url()} (redirect=${redirectParam})`);
+  }
+
+  if (failedResponses.length > 0) {
+    throw new Error(`Failed HTTP responses on Landing: ${failedResponses.join("; ")}`);
+  }
+  if (consoleErrors.length > 0) {
+    throw new Error(`Console errors on Landing: ${consoleErrors.join("; ")}`);
+  }
+  if (pageErrors.length > 0) {
+    throw new Error(`Page errors on Landing: ${pageErrors.join("; ")}`);
+  }
+
+  fs.writeFileSync(
+    path.join(runDir, "browser-check.json"),
+    JSON.stringify({ ok: true, topicsVerified: topics.length, handoffUrl: page.url() }, null, 2),
+  );
+  await browser.close();
+})().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});
+NODE
+  else
+    echo "Note: Chrome/Chromium not found; skipped interactive landing-page browser verification."
+  fi
+}
+
 drive_login_page() {
   local run_dir="$1"
 
@@ -329,18 +504,89 @@ drive_login_page() {
 
 drive_session_redirect() {
   local run_dir="$1"
-  curl -sS -o "${run_dir}/root.html" -w '%{http_code} %{redirect_url}\n' "${WEB_URL}/" > "${run_dir}/result.txt" || return 1
-  local http_code="" redirect_url=""
-  read -r http_code redirect_url < "${run_dir}/result.txt" || true
 
-  if [[ "$http_code" =~ ^3[0-9]{2}$ && "$redirect_url" == *"/login"* ]]; then
-    return 0
+  # 1. Unauthenticated GET / serves public Landing page (200)
+  curl -sS -o "${run_dir}/root-unauth.html" -w '%{http_code} %{redirect_url}\n' "${WEB_URL}/" > "${run_dir}/root-unauth.txt" || return 1
+  local root_code="" root_redirect=""
+  read -r root_code root_redirect < "${run_dir}/root-unauth.txt" || true
+  [[ "$root_code" == "200" && -z "$root_redirect" ]] || { echo "FAIL: unauthenticated GET / returned code=${root_code} redirect=${root_redirect} (expected 200 Landing)" >&2; return 1; }
+  grep -q 'data-slot="landing-page"' "${run_dir}/root-unauth.html" || { echo "FAIL: unauthenticated GET / did not serve Landing page" >&2; return 1; }
+
+  # 2. Unauthenticated protected routes redirect to /login?redirect=...
+  : > "${run_dir}/protected-redirects.txt"
+  for route_path in "/new" "/settings" "/paths/sample-path-id"; do
+    local code="" redir=""
+    read -r code redir < <(curl -sS -o "${run_dir}/protected-${route_path//\//_}.html" -w '%{http_code} %{redirect_url}\n' "${WEB_URL}${route_path}") || return 1
+    printf '%s\t%s\t%s\n' "$route_path" "$code" "$redir" >> "${run_dir}/protected-redirects.txt"
+    if [[ ! "$code" =~ ^3[0-9]{2}$ || "$redir" != *"/login"* || "$redir" != *"redirect="* ]]; then
+      echo "FAIL: unauthenticated GET ${route_path} returned code=${code} redirect=${redir} (expected 3xx -> /login?redirect=...)" >&2
+      return 1
+    fi
+  done
+
+  # 3. Authenticated GET / routes into the app shell directly (not Landing)
+  ensure_founder_session
+  curl -sS -b "$FOUNDER_COOKIE_JAR" -o "${run_dir}/root-auth.html" -w '%{http_code} %{redirect_url}\n' "${WEB_URL}/" > "${run_dir}/root-auth.txt" || return 1
+  local auth_code="" auth_redirect=""
+  read -r auth_code auth_redirect < "${run_dir}/root-auth.txt" || true
+  [[ "$auth_code" == "200" ]] || { echo "FAIL: authenticated GET / returned code=${auth_code}" >&2; return 1; }
+  if grep -q 'data-slot="landing-page"' "${run_dir}/root-auth.html"; then
+    echo "FAIL: authenticated GET / rendered Landing page instead of authenticated app" >&2
+    return 1
   fi
-  if [[ "$http_code" == "200" ]] && grep -qi "sign in" "${run_dir}/root.html"; then
-    return 0
+
+  local browser=""
+  browser="$(find_browser)"
+  if [[ -n "$browser" ]]; then
+    ensure_deps "$E2E_DIR"
+    NODE_PATH="${E2E_DIR}/node_modules" node - "$browser" "$WEB_URL" "$LEARNER_EMAIL" "$LEARNER_PASSWORD" "$run_dir" <<'NODE'
+const path = require("node:path");
+const fs = require("node:fs");
+const { chromium } = require("@playwright/test");
+
+(async () => {
+  const [executablePath, webUrl, email, password, runDir] = process.argv.slice(2);
+  const browser = await chromium.launch({ executablePath, headless: true });
+
+  // Unauthenticated protected route redirects to /login?redirect=...
+  const unauthCtx = await browser.newContext();
+  const unauthPage = await unauthCtx.newPage();
+  await unauthPage.goto(`${webUrl}/settings`, { waitUntil: "networkidle" });
+  const loginUrl = new URL(unauthPage.url());
+  if (loginUrl.pathname !== "/login" || !loginUrl.searchParams.get("redirect")?.includes("/settings")) {
+    throw new Error(`Expected unauthenticated /settings to redirect to /login?redirect=/settings, got ${unauthPage.url()}`);
+  }
+  await unauthPage.getByRole("heading", { level: 1, name: "Sign in" }).waitFor({ state: "visible" });
+  await unauthCtx.close();
+
+  // Authenticated / routes directly into active Path /paths/<id>
+  const authCtx = await browser.newContext();
+  const signInRes = await authCtx.request.post(`${webUrl}/api/auth/sign-in/email`, {
+    headers: { Origin: webUrl, "Content-Type": "application/json" },
+    data: { email, password },
+  });
+  if (signInRes.status() !== 200) {
+    throw new Error(`Browser sign-in failed with ${signInRes.status()}`);
+  }
+  const authPage = await authCtx.newPage();
+  await authPage.goto(`${webUrl}/`, { waitUntil: "networkidle" });
+  await authPage.waitForURL(/\/paths\/[^/]+$/);
+  await authPage.getByRole("heading", { level: 1, name: "Learn the attacks" }).waitFor({ state: "visible" });
+
+  fs.writeFileSync(
+    path.join(runDir, "browser-redirect.json"),
+    JSON.stringify({ ok: true, authenticatedRootRedirectedTo: authPage.url() }, null, 2),
+  );
+  await authCtx.close();
+  await browser.close();
+})().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});
+NODE
+  else
+    echo "Note: Chrome/Chromium not found; skipped browser session-redirect verification."
   fi
-  echo "FAIL: unauthenticated GET / returned http_code=${http_code} redirect_url=${redirect_url}" >&2
-  return 1
 }
 
 drive_auth_and_settings() {
@@ -1351,7 +1597,7 @@ PY
 cmd_drive() {
   local feature="${1:-}"
   case "$feature" in
-    login-page|session-redirect|auth-and-settings|intake-and-start|study-loop|chapter-summary|path-lifecycle|branching-paths)
+    landing-page|login-page|session-redirect|auth-and-settings|intake-and-start|study-loop|chapter-summary|path-lifecycle|branching-paths)
       ;;
     *)
       echo "ERROR: Unknown feature '${feature}'." >&2
@@ -1367,6 +1613,7 @@ cmd_drive() {
 
   local rc=0
   case "$feature" in
+    landing-page) drive_landing_page "$run_dir" || rc=$? ;;
     login-page) drive_login_page "$run_dir" || rc=$? ;;
     session-redirect) drive_session_redirect "$run_dir" || rc=$? ;;
     auth-and-settings) drive_auth_and_settings "$run_dir" || rc=$? ;;

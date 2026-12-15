@@ -23,7 +23,7 @@ describe("Auth Routes & Guards", () => {
     expect(screen.getByText("Kora")).toBeInTheDocument();
   });
 
-  it("redirects unauthenticated access from protected route to /login?redirect=...", async () => {
+  it("renders public Kora landing page at / for unauthenticated visitor without redirecting", async () => {
     mockAuthSession(null);
 
     const { router } = await renderAppRoutes({
@@ -32,10 +32,36 @@ describe("Auth Routes & Guards", () => {
     });
 
     await waitFor(() => {
-      expect(router.state.location.pathname).toBe("/login");
+      expect(router.state.location.pathname).toBe("/");
+    });
+    expect(
+      await screen.findByRole("heading", { level: 1, name: /structured learning path/i }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("navigation", { name: "Paths" })).toBeNull();
+  });
+
+  it("redirects unauthenticated access from protected routes (/new, /settings, /paths/:pathId) to /login?redirect=...", async () => {
+    mockAuthSession(null);
+
+    const { router: newRouter } = await renderAppRoutes({
+      initialEntries: ["/new?topic=Rust"],
+      user: null,
     });
 
-    expect(router.state.location.search).toEqual({ redirect: "/" });
+    await waitFor(() => {
+      expect(newRouter.state.location.pathname).toBe("/login");
+    });
+    expect(newRouter.state.location.search.redirect).toContain("/new?topic=Rust");
+
+    const { router: settingsRouter } = await renderAppRoutes({
+      initialEntries: ["/settings"],
+      user: null,
+    });
+
+    await waitFor(() => {
+      expect(settingsRouter.state.location.pathname).toBe("/login");
+    });
+    expect(settingsRouter.state.location.search.redirect).toBe("/settings");
     expect(screen.getByRole("heading", { name: /sign in/i })).toBeInTheDocument();
   });
 
@@ -177,5 +203,164 @@ describe("Auth Routes & Guards", () => {
     await waitFor(() => {
       expect(passwordInput).toHaveFocus();
     });
+  });
+
+  it("preserves query parameters across sign-up redirect into /new Intake topic prefill", async () => {
+    mockAuthSession(null);
+
+    const postHandler = async () => {
+      mockAuthSession({
+        id: "u-topic-1",
+        name: "Topic Learner",
+        email: "topic@example.com",
+      });
+      return HttpResponse.json({
+        user: {
+          id: "u-topic-1",
+          name: "Topic Learner",
+          email: "topic@example.com",
+          emailVerified: true,
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+        },
+        token: "token-topic-1",
+      });
+    };
+
+    server.use(
+      http.post("http://localhost:3000/api/auth/sign-up/email", postHandler),
+      http.post("http://localhost:3001/api/auth/sign-up/email", postHandler),
+      http.post("http://localhost:9999/api/auth/sign-up/email", postHandler),
+      http.post("/api/auth/sign-up/email", postHandler),
+    );
+
+    const { router, user } = await renderAppRoutes({
+      initialEntries: ["/signup?redirect=/new?topic=Rust%20Systems%20Programming"],
+      user: null,
+    });
+
+    await user.type(screen.getByLabelText(/^name$/i), "Topic Learner");
+    await user.type(screen.getByLabelText(/^email$/i), "topic@example.com");
+    await user.type(screen.getByLabelText(/^password$/i), "Password123!");
+    await user.click(screen.getByRole("button", { name: /^create account$/i }));
+
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe("/new");
+    });
+    expect(router.state.location.search).toEqual({ topic: "Rust Systems Programming" });
+    expect(await screen.findByLabelText(/what do you want to learn/i)).toHaveValue(
+      "Rust Systems Programming",
+    );
+  });
+
+  it("preserves query parameters when already authenticated on /signup or /login with redirect", async () => {
+    const testUser = {
+      id: "u-auth-redirect",
+      name: "Auth Learner",
+      email: "auth@example.com",
+    };
+
+    const { router } = await renderAppRoutes({
+      initialEntries: [
+        "/signup?redirect=%2Fnew%3Ftopic%3DSQL%2520%2526%2520Database%2520Internals",
+      ],
+      user: testUser,
+    });
+
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe("/new");
+    });
+    expect(router.state.location.search).toEqual({ topic: "SQL & Database Internals" });
+    expect(await screen.findByLabelText(/what do you want to learn/i)).toHaveValue(
+      "SQL & Database Internals",
+    );
+  });
+
+  it("preserves double-encoded symbols and literal percent signs in /signup?redirect=... for authenticated users", async () => {
+    const testUser = {
+      id: "u-auth-encoded",
+      name: "Encoded Learner",
+      email: "encoded@example.com",
+    };
+
+    const { router: literalPctRouter } = await renderAppRoutes({
+      initialEntries: ["/signup?redirect=/new?topic=foo%25bar"],
+      user: testUser,
+    });
+    await waitFor(() => {
+      expect(literalPctRouter.state.location.pathname).toBe("/new");
+    });
+    expect(literalPctRouter.state.location.search).toEqual({ topic: "foo%bar" });
+    expect(await screen.findByLabelText(/what do you want to learn/i)).toHaveValue("foo%bar");
+
+    const { router: cppRouter } = await renderAppRoutes({
+      initialEntries: ["/signup?redirect=/new?topic=C%252B%252B"],
+      user: testUser,
+    });
+    await waitFor(() => {
+      expect(cppRouter.state.location.pathname).toBe("/new");
+    });
+    expect(cppRouter.state.location.search).toEqual({ topic: "C++" });
+
+    const { router: csharpRouter } = await renderAppRoutes({
+      initialEntries: [
+        "/signup?redirect=/new?topic=C%2523%2520%2526%2520100%2525%2520%253D%2520Fun",
+      ],
+      user: testUser,
+    });
+    await waitFor(() => {
+      expect(csharpRouter.state.location.pathname).toBe("/new");
+    });
+    expect(csharpRouter.state.location.search).toEqual({ topic: "C# & 100% = Fun" });
+
+    const { router: evilRouter } = await renderAppRoutes({
+      initialEntries: ["/login?redirect=/%2f/evil.com"],
+      user: testUser,
+    });
+    await waitFor(() => {
+      expect(evilRouter.state.location.pathname).toBe("/");
+    });
+  });
+
+  it("preserves numeric and boolean topic search params on /new across unauthenticated redirect and authenticated render", async () => {
+    mockAuthSession(null);
+
+    const { router: unauthRouter } = await renderAppRoutes({
+      initialEntries: ["/new?topic=123"],
+      user: null,
+    });
+
+    await waitFor(() => {
+      expect(unauthRouter.state.location.pathname).toBe("/login");
+    });
+    expect(unauthRouter.state.location.search.redirect).toBe("/new?topic=123");
+
+    const testUser = {
+      id: "u-numeric-topic",
+      name: "Numeric Learner",
+      email: "numeric@example.com",
+    };
+    mockAuthSession(testUser);
+
+    const { router: authRouter } = await renderAppRoutes({
+      initialEntries: ["/new?topic=123"],
+      user: testUser,
+    });
+
+    await waitFor(() => {
+      expect(authRouter.state.location.pathname).toBe("/new");
+    });
+    expect(authRouter.state.location.search).toEqual({ topic: "123" });
+    expect(await screen.findByLabelText(/what do you want to learn/i)).toHaveValue("123");
+
+    const { router: boolRouter } = await renderAppRoutes({
+      initialEntries: ["/new?topic=true"],
+      user: testUser,
+    });
+
+    await waitFor(() => {
+      expect(boolRouter.state.location.pathname).toBe("/new");
+    });
+    expect(boolRouter.state.location.search).toEqual({ topic: "true" });
   });
 });

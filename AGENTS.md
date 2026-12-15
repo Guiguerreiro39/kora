@@ -4,7 +4,7 @@
 
 ### Issue tracker
 
-Issues and specs live as GitHub Issues in `Guiguerreiro39/security-path` (via `gh`). See `docs/agents/issue-tracker.md`.
+Issues and specs live as GitHub Issues in `Guiguerreiro39/kora` (via `gh`). See `docs/agents/issue-tracker.md`.
 
 ### Triage labels
 

@@ -9,10 +9,10 @@
 // Additionally, you should also exclude this file from your linter and/or formatter to prevent it from being checked or modified.
 
 import { Route as rootRouteImport } from './routes/__root'
+import { Route as IndexRouteImport } from './routes/index'
 import { Route as AppRouteImport } from './routes/_app'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as SignupRouteImport } from './routes/signup'
-import { Route as AppIndexRouteImport } from './routes/_app/index'
 import { Route as AppNewRouteImport } from './routes/_app/new'
 import { Route as AppSettingsRouteImport } from './routes/_app/settings'
 import { Route as AppPathsPathIdRouteImport } from './routes/_app/paths.$pathId'
@@ -23,6 +23,11 @@ import { Route as AppPathsPathIdNotesRouteImport } from './routes/_app/paths.$pa
 import { Route as AppPathsPathIdPlanRouteImport } from './routes/_app/paths.$pathId.plan'
 import { Route as AppPathsPathIdStepsStepIdRouteImport } from './routes/_app/paths.$pathId.steps.$stepId'
 
+const IndexRoute = IndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const AppRoute = AppRouteImport.update({
   id: '/_app',
   getParentRoute: () => rootRouteImport,
@@ -36,11 +41,6 @@ const SignupRoute = SignupRouteImport.update({
   id: '/signup',
   path: '/signup',
   getParentRoute: () => rootRouteImport,
-} as any)
-const AppIndexRoute = AppIndexRouteImport.update({
-  id: '/',
-  path: '/',
-  getParentRoute: () => AppRoute,
 } as any)
 const AppNewRoute = AppNewRouteImport.update({
   id: '/new',
@@ -90,7 +90,7 @@ const AppPathsPathIdStepsStepIdRoute =
   } as any)
 
 export interface FileRoutesByFullPath {
-  '/': typeof AppIndexRoute
+  '/': typeof IndexRoute
   '/login': typeof LoginRoute
   '/signup': typeof SignupRoute
   '/new': typeof AppNewRoute
@@ -104,11 +104,11 @@ export interface FileRoutesByFullPath {
   '/paths/$pathId/steps/$stepId': typeof AppPathsPathIdStepsStepIdRoute
 }
 export interface FileRoutesByTo {
+  '/': typeof IndexRoute
   '/login': typeof LoginRoute
   '/signup': typeof SignupRoute
   '/new': typeof AppNewRoute
   '/settings': typeof AppSettingsRoute
-  '/': typeof AppIndexRoute
   '/paths/$pathId/badges': typeof AppPathsPathIdBadgesRoute
   '/paths/$pathId/intake': typeof AppPathsPathIdIntakeRoute
   '/paths/$pathId/notes': typeof AppPathsPathIdNotesRoute
@@ -118,12 +118,12 @@ export interface FileRoutesByTo {
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
+  '/': typeof IndexRoute
   '/_app': typeof AppRouteWithChildren
   '/login': typeof LoginRoute
   '/signup': typeof SignupRoute
   '/_app/new': typeof AppNewRoute
   '/_app/settings': typeof AppSettingsRoute
-  '/_app/': typeof AppIndexRoute
   '/_app/paths/$pathId': typeof AppPathsPathIdRouteWithChildren
   '/_app/paths/$pathId/badges': typeof AppPathsPathIdBadgesRoute
   '/_app/paths/$pathId/intake': typeof AppPathsPathIdIntakeRoute
@@ -149,11 +149,11 @@ export interface FileRouteTypes {
     | '/paths/$pathId/steps/$stepId'
   fileRoutesByTo: FileRoutesByTo
   to:
+    | '/'
     | '/login'
     | '/signup'
     | '/new'
     | '/settings'
-    | '/'
     | '/paths/$pathId/badges'
     | '/paths/$pathId/intake'
     | '/paths/$pathId/notes'
@@ -162,12 +162,12 @@ export interface FileRouteTypes {
     | '/paths/$pathId/steps/$stepId'
   id:
     | '__root__'
+    | '/'
     | '/_app'
     | '/login'
     | '/signup'
     | '/_app/new'
     | '/_app/settings'
-    | '/_app/'
     | '/_app/paths/$pathId'
     | '/_app/paths/$pathId/badges'
     | '/_app/paths/$pathId/intake'
@@ -178,6 +178,7 @@ export interface FileRouteTypes {
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
+  IndexRoute: typeof IndexRoute
   AppRoute: typeof AppRouteWithChildren
   LoginRoute: typeof LoginRoute
   SignupRoute: typeof SignupRoute
@@ -185,6 +186,13 @@ export interface RootRouteChildren {
 
 declare module '@tanstack/react-router' {
   interface FileRoutesByPath {
+    '/': {
+      id: '/'
+      path: '/'
+      fullPath: '/'
+      preLoaderRoute: typeof IndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/_app': {
       id: '/_app'
       path: ''
@@ -205,13 +213,6 @@ declare module '@tanstack/react-router' {
       fullPath: '/signup'
       preLoaderRoute: typeof SignupRouteImport
       parentRoute: typeof rootRouteImport
-    }
-    '/_app/': {
-      id: '/_app/'
-      path: '/'
-      fullPath: '/'
-      preLoaderRoute: typeof AppIndexRouteImport
-      parentRoute: typeof AppRoute
     }
     '/_app/new': {
       id: '/_app/new'
@@ -304,20 +305,19 @@ const AppPathsPathIdRouteWithChildren = AppPathsPathIdRoute._addFileChildren(
 interface AppRouteChildren {
   AppNewRoute: typeof AppNewRoute
   AppSettingsRoute: typeof AppSettingsRoute
-  AppIndexRoute: typeof AppIndexRoute
   AppPathsPathIdRoute: typeof AppPathsPathIdRouteWithChildren
 }
 
 const AppRouteChildren: AppRouteChildren = {
   AppNewRoute: AppNewRoute,
   AppSettingsRoute: AppSettingsRoute,
-  AppIndexRoute: AppIndexRoute,
   AppPathsPathIdRoute: AppPathsPathIdRouteWithChildren,
 }
 
 const AppRouteWithChildren = AppRoute._addFileChildren(AppRouteChildren)
 
 const rootRouteChildren: RootRouteChildren = {
+  IndexRoute: IndexRoute,
   AppRoute: AppRouteWithChildren,
   LoginRoute: LoginRoute,
   SignupRoute: SignupRoute,

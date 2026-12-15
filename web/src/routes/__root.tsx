@@ -1,6 +1,13 @@
 import type { QueryClient } from "@tanstack/react-query";
-import { createRootRouteWithContext, HeadContent, Outlet, Scripts } from "@tanstack/react-router";
+import {
+  createRootRouteWithContext,
+  HeadContent,
+  Outlet,
+  Scripts,
+  useMatches,
+} from "@tanstack/react-router";
 import { domMax, LazyMotion, MotionConfig } from "motion/react";
+import { AuthenticatedLayout } from "@/app/authenticated-layout";
 import type { AppRuntime } from "@/app/runtime";
 import {
   APPEARANCE_INIT_SCRIPT,
@@ -13,6 +20,10 @@ export interface RouterAppContext {
   queryClient: QueryClient;
   runtime: AppRuntime;
 }
+
+const DEFAULT_DESCRIPTION =
+  "Turn any topic into a structured AI learning Path with Study Guides, Tutor coaching, Quizzes, and weekly Streaks.";
+const DEFAULT_OG_TITLE = "Kora — Structured AI learning Paths";
 
 export const Route = createRootRouteWithContext<RouterAppContext>()({
   head: () => ({
@@ -35,11 +46,77 @@ export const Route = createRootRouteWithContext<RouterAppContext>()({
       {
         title: "Kora",
       },
+      {
+        name: "description",
+        content: DEFAULT_DESCRIPTION,
+      },
+      {
+        property: "og:type",
+        content: "website",
+      },
+      {
+        property: "og:site_name",
+        content: "Kora",
+      },
+      {
+        property: "og:title",
+        content: DEFAULT_OG_TITLE,
+      },
+      {
+        property: "og:description",
+        content: DEFAULT_DESCRIPTION,
+      },
+      {
+        property: "og:image",
+        content: "/og-image.png",
+      },
+      {
+        property: "og:image:width",
+        content: "1200",
+      },
+      {
+        property: "og:image:height",
+        content: "630",
+      },
+      {
+        name: "twitter:card",
+        content: "summary_large_image",
+      },
+      {
+        name: "twitter:title",
+        content: DEFAULT_OG_TITLE,
+      },
+      {
+        name: "twitter:description",
+        content: DEFAULT_DESCRIPTION,
+      },
+      {
+        name: "twitter:image",
+        content: "/og-image.png",
+      },
     ],
     links: [
       {
         rel: "stylesheet",
         href: appCss || "/src/styles/index.css",
+      },
+      {
+        rel: "icon",
+        href: "/favicon.svg",
+        type: "image/svg+xml",
+      },
+      {
+        rel: "icon",
+        href: "/favicon.ico",
+        sizes: "any",
+      },
+      {
+        rel: "apple-touch-icon",
+        href: "/apple-touch-icon.png",
+      },
+      {
+        rel: "manifest",
+        href: "/site.webmanifest",
       },
     ],
     scripts: [
@@ -54,6 +131,13 @@ export const Route = createRootRouteWithContext<RouterAppContext>()({
 
 function RootDocument() {
   useSyncAppearance();
+  const matches = useMatches();
+  const shouldUseAuthenticatedLayout = matches.some(
+    (match) =>
+      match.routeId === "/_app" ||
+      (match.routeId === "/" &&
+        Boolean((match.context as { isAuthenticated?: boolean } | undefined)?.isAuthenticated)),
+  );
 
   return (
     <html lang="en" suppressHydrationWarning>
@@ -63,7 +147,13 @@ function RootDocument() {
       <body className="bg-paper text-ink min-h-dvh font-sans antialiased">
         <MotionConfig reducedMotion="user">
           <LazyMotion features={domMax} strict>
-            <Outlet />
+            {shouldUseAuthenticatedLayout ? (
+              <AuthenticatedLayout>
+                <Outlet />
+              </AuthenticatedLayout>
+            ) : (
+              <Outlet />
+            )}
           </LazyMotion>
         </MotionConfig>
         <Scripts />

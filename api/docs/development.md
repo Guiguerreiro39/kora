@@ -1,6 +1,6 @@
 # Development guide
 
-Onboarding workflows, Drizzle and PostgreSQL migrations, new `Feature Module` checklist, testing commands, environment variable reference, and the Release workflow for `hono-open-api-starter`.
+Onboarding workflows, Drizzle and PostgreSQL migrations, new `Feature Module` checklist, testing commands, environment variable reference, and the Release workflow for `kora-api`.
 
 ## Tooling setup
 
@@ -141,7 +141,7 @@ All 29 environment variables validated by `EnvSchema` in [src/env.ts](../src/env
 
 ## Releases and git governance (ADR-0013)
 
-A **Release** is a published semver of this template: the version, its notes, and one container image. A **Release PR** proposes the next Release and waits for a human to merge it.
+A **Release** is a published semver of a Kora package (`kora-api` or `kora-web`): the component version, its notes, and its container image. A **Release PR** proposes the next Release and waits for a human to merge it.
 
 ### Commits and local hooks
 
@@ -159,13 +159,13 @@ ALLOW_DIRECT_MAIN_PUSH=1 git push
 
 ### Pull request titles
 
-`.github/workflows/pr-title.yml` checks the same types and lowercase subject. Squash-merge so the pull request title is the commit that lands on `master`. That commit is what the next Release reads. `feat` bumps the minor, `fix` bumps the patch, and a breaking change bumps the major. Other types show up as notes on a Release that one of those commits already opened. `chore` stays out of `CHANGELOG.md`.
+`.github/workflows/pr-title.yml` checks the same types and lowercase subject. Squash-merge so the pull request title is the commit that lands on `main`. That commit is what the next Release reads. `feat` bumps the minor, `fix` bumps the patch, and a breaking change bumps the major. Other types show up as notes on a Release that one of those commits already opened. `chore` stays out of `CHANGELOG.md`.
 
 ### Release-Please
 
-A push to `master` or `main` runs `.github/workflows/release.yml`. Release-Please opens or updates one Release PR, titled `chore(master): release X.Y.Z` while the default branch is `master`. The manifest in `.release-please-manifest.json` starts at `1.0.0`, matching `package.json`.
+A push to `main` runs `.github/workflows/release.yml`. Release-Please runs as a multi-package workspace configured in `release-please-config.json` (`api` as `kora-api` and `web` as `kora-web`, with `include-component-in-tag: true`) and opens or updates a Release PR against `main`. Component versions are tracked in `.release-please-manifest.json`, matching `api/package.json` and `web/package.json`.
 
-Merging the Release PR tags `vX.Y.Z`, opens the GitHub Release, and publishes one multi-arch image (`linux/amd64`, `linux/arm64`) to `ghcr.io/<owner>/<repo>` with tags `X.Y.Z`, `X.Y`, `latest`, and `sha-<short>`, plus SLSA build provenance. The CI `docker` job still only smoke-builds. The package is `"private": true`, so this pipeline does not publish to npm.
+Merging the Release PR creates component-scoped tags (`api-vX.Y.Z`, `web-vX.Y.Z`), opens GitHub Releases, and triggers `publish-api` and `publish-web` to build and push `ghcr.io/guiguerreiro39/kora-api` and `ghcr.io/guiguerreiro39/kora-web` (tagged with version, component tag, and `latest`), followed by `deploy` (`.github/workflows/deploy.yml`). Both packages set `"private": true`, so this pipeline does not publish to npm.
 
 ### Renovate
 

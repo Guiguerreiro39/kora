@@ -297,12 +297,35 @@ describe("Production Server (server.mjs)", () => {
   });
 
   describe("SSR WinterCG Handler Delegation", () => {
+    it("renders public landing page via SSR with HTTP 200 and landing metadata on / when unauthenticated", async () => {
+      const res = await request(`${baseUrl}/`);
+      expect(res.statusCode).toBe(200);
+      expect(res.headers["content-type"]).toMatch(/text\/html/);
+      expect(res.body).toContain("<!DOCTYPE html>");
+      expect(res.body).toContain("Kora — Structured AI learning Paths");
+      expect(res.body).toContain("Intake &amp; Draft Path");
+    });
+
     it("renders HTML pages via TanStack Start SSR handler on /login", async () => {
       const res = await request(`${baseUrl}/login`);
       expect(res.statusCode).toBe(200);
       expect(res.headers["content-type"]).toMatch(/text\/html/);
       expect(res.body).toContain("<!DOCTYPE html>");
       expect(res.body).toContain("Sign in");
+    });
+
+    it("preserves numeric topic across unauthenticated SSR redirect from /new?topic=123", async () => {
+      const res = await request(`${baseUrl}/new?topic=123`);
+      expect(res.statusCode).toBe(200);
+      expect(res.body).toContain("Sign in");
+      expect(res.body).toContain("/signup?redirect=%2Fnew%3Ftopic%3D123");
+    });
+
+    it("renders /signup with encoded redirect query parameter via SSR without crashing", async () => {
+      const res = await request(`${baseUrl}/signup?redirect=%2Fnew%3Ftopic%3Dfoo%2525bar`);
+      expect(res.statusCode).toBe(200);
+      expect(res.headers["content-type"]).toMatch(/text\/html/);
+      expect(res.body).toContain("Create account");
     });
 
     it("handles SSR execution error returning 500 status", async () => {

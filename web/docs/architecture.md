@@ -1,12 +1,12 @@
-# TanStack OpenAPI Starter — Architecture Guide
+# Kora Web — Architecture Guide
 
-This document specifies the technical architecture, runtime composition, data flow, design system, and error handling of `tanstack-open-api`. It serves as the primary system reference and aligns directly with the repository's Architecture Decision Records (`ADR-0001` through `ADR-0010`).
+This document specifies the technical architecture, runtime composition, data flow, design system, and error handling of `kora-web`. It serves as the primary frontend system reference and aligns directly with the repository's Architecture Decision Records (`ADR-0001` through `ADR-0010`).
 
 ---
 
 ## 1. System Overview & ADR Index
 
-`tanstack-open-api` is a full-stack React 19 frontend starter kit designed to pair directly with [`hono-open-api`](https://github.com/Guiguerreiro39/hono-open-api). It is engineered for type-safety across the wire, per-request SSR isolation, schema-validated forms, and zero-leak telemetry.
+`kora-web` is Kora's full-stack React 19 SSR frontend, paired directly with `kora-api` (`api/`). It is engineered for type-safety across the wire, per-request SSR isolation, schema-validated forms, and zero-leak telemetry.
 
 ### Architecture Decision Records (ADRs)
 
@@ -17,7 +17,7 @@ This document specifies the technical architecture, runtime composition, data fl
 | **`ADR-0003`** | Better Auth Session Guards and RBAC                    | Isomorphic SSR header forwarding via `authSessionQueryOptions` and pathless `_app.tsx` route guards.                                     |
 | **`ADR-0004`** | Realtime SSE Live Query and Optimistic Mutations       | Historical ADR for SSE live queries and optimistic mutation buffering (demo slice removed).                                              |
 | **`ADR-0005`** | Frontend Observability and Trace Correlation           | Driver-agnostic `ObservabilityPort` (Console, Noop, Spy) with W3C `traceparent` and `X-Request-Id` trace correlation.                    |
-| **`ADR-0006`** | Single-Source Themeable Design System                  | Semantic OKLCH tokens in `src/styles/theme.css`, Tailwind v4 `@theme inline`, and `shadow-tactile` / `interactive-tactile` elevation.    |
+| **`ADR-0006`** | Single-Source Themeable Design System                  | Semantic design tokens in `src/styles/theme.css` (`DESIGN.md`), Tailwind v4 `@theme inline`, hairline rules, and `shadow-hud`.           |
 | **`ADR-0007`** | shadcn/ui Catalog, TanStack Form, and Reference Slices | `shadcn/ui` primitives and TanStack Form with Effect `Schema.standardSchemaV1`.                                                          |
 | **`ADR-0008`** | Testing Strategy and Runtime Verification              | Boundary-only Vitest 4 harness with MSW v2 and `SpyObservabilityAdapter`.                                                                |
 | **`ADR-0009`** | Biome 2 Guardrails, CI Pipeline, and Container Runtime | Biome 2 lint/format enforcement, 5-stage Dockerfile, Node 24 runtime, and `server.mjs` with reverse proxy.                               |
@@ -81,7 +81,7 @@ Data exchange between frontend and backend is governed by OpenAPI contracts and 
 
 ```mermaid
 flowchart LR
-    OpenAPI["openapi.json (from hono-open-api)"] --> Orval[Orval CLI]
+    OpenAPI["openapi.json (from kora-api)"] --> Orval[Orval CLI]
     Orval --> Schemas["@orval/effect Schemas (src/shared/api/generated/)"]
     Orval --> Hooks["React Query Hooks"]
     Schemas & Hooks --> DefCon["defineContract()"]
@@ -181,28 +181,25 @@ Telemetry is decoupled through `ObservabilityPort` (`src/shared/observability/po
 `customFetch` (`src/shared/api/fetch.ts`) automatically generates and forwards:
 
 - **`X-Request-Id`**: A unique UUID per outgoing request for cross-tier log search.
-- **W3C `traceparent`**: Distributed trace context (`00-<trace_id>-<span_id>-01`) correlating frontend network calls with backend spans in `hono-open-api`.
+- **W3C `traceparent`**: Distributed trace context (`00-<trace_id>-<span_id>-01`) correlating frontend network calls with backend spans in `kora-api`.
 
 ---
 
-## 7. Single-Source Design Tokens & Tactile Elevation (ADR-0006 & ADR-0007)
+## 7. Single-Source Design Tokens & Hairline Ledger Elevation (ADR-0006 & ADR-0007)
 
-Visual styles are anchored in `src/styles/theme.css` using standard OKLCH color spaces and bound to Tailwind CSS v4 via `@theme inline`.
+Visual styles are anchored in `src/styles/theme.css` (governed by [DESIGN.md](../../DESIGN.md)) and bound to Tailwind CSS v4 via `@theme inline`.
 
-### Theme Presets
+### Appearance Modes
 
-Themes are toggled via `[data-theme="<preset>"]` attributes on the root document:
+Appearance is controlled via `data-theme="light"` or `data-theme="dark"` on `<html>` (persisted in `localStorage` under `kora:appearance`, defaulting to OS **System** preference):
 
-- **`warm-tactile` (Default)**: Terracotta (`oklch(0.491 0.17 34.3)`), sage green, soft warm backgrounds, and tactile offset shadows.
-- **`editorial-slate`**: High-restraint monochrome slate with diffuse shadows and minimalist typography.
-- **`neo-brutalist`**: Punchy, high-contrast borders and sharp retro offset shadows.
+- **`Light` (`#FFFFFF` paper)**: Crisp `#171717` ink, `#FAFAFA` sidebar/hover `--paper-2`, 1px `--rule` hairlines (`#E8E8E8`), and burnt-orange `--accent` (`#C4460F`).
+- **`Dark` (`#0A0A0A` paper)**: Near-black `#0A0A0A` paper, `#121212` `--paper-2`, `#EDEDED` ink, `#262626` hairlines, and desaturated burnt-orange `--accent` (`#E8825A`).
 
-### Tactile Elevation Utilities
+### Hairline Ledger Elevation
 
-- **`shadow-tactile`**: Renders sharp physical box shadows (`box-shadow: var(--shadow-tactile)`).
-- **`interactive-tactile`**: Adds interactive physics:
-  - Hover: translates $-2\text{px}$ on the Y-axis and enlarges the offset shadow.
-  - Active: translates $+2\text{px}$ on both axes, collapsing the shadow into the surface.
+- **Rules, not boxes**: Surfaces, dialogs, menus, and sheets use 1px `--rule` / `--rule-strong` borders with zero drop-shadows (`shadow-sm` through `shadow-2xl` and `rounded-xl` are forbidden).
+- **`shadow-hud`**: The single elevated shadow (`--hud-shadow`) is reserved exclusively for the bottom HUD status pill (`src/shared/ui/hud.tsx`).
 
 ---
 

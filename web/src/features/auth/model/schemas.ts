@@ -34,13 +34,94 @@ export const SignUpSchema = Schema.Struct({
 export type SignInInput = Schema.Schema.Type<typeof SignInSchema>;
 export type SignUpInput = Schema.Schema.Type<typeof SignUpSchema>;
 
+const ENCODED_LEADING_SLASH_REGEX = /^\/%(?:2f|5c)/i;
+
+function hasControlCharacter(value: string): boolean {
+  for (let i = 0; i < value.length; i++) {
+    const code = value.charCodeAt(i);
+    if (code <= 0x1f || code === 0x7f) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function safeDecodeQueryComponent(raw: string): string {
+  try {
+    return decodeURIComponent(raw.replace(/\+/g, " "));
+  } catch {
+    return raw;
+  }
+}
+
 export function sanitizeRedirect(url?: string | null): string {
   if (!url || typeof url !== "string") {
     return "/";
   }
-  // Disallow protocol-relative URLs (e.g. "//evil.com", "/\evil.com") and absolute URIs
-  if (url.startsWith("/") && !url.startsWith("//") && !url.includes("://") && !url.includes("\\")) {
-    return url;
+  if (
+    hasControlCharacter(url) ||
+    !url.startsWith("/") ||
+    url.startsWith("//") ||
+    url.includes("://") ||
+    url.includes("\\") ||
+    ENCODED_LEADING_SLASH_REGEX.test(url)
+  ) {
+    return "/";
   }
-  return "/";
+  try {
+    const resolved = new URL(url, "http://localhost");
+    if (resolved.origin !== "http://localhost") {
+      return "/";
+    }
+    const decodedPathname = decodeURIComponent(resolved.pathname);
+    if (
+      hasControlCharacter(decodedPathname) ||
+      decodedPathname.startsWith("//") ||
+      decodedPathname.startsWith("/\\") ||
+      decodedPathname.includes("\\")
+    ) {
+      return "/";
+    }
+    return url;
+  } catch {
+    return "/";
+  }
+}
+
+export interface RedirectTarget {
+  to: string;
+  search?: Record<string, string>;
+  hash?: string;
+}
+
+export function parseRedirectTarget(url?: string | null): RedirectTarget {
+  const safe = sanitizeRedirect(url);
+  try {
+    const parsed = new URL(safe, "http://localhost");
+    const hashIndex = safe.indexOf("#");
+    const beforeHash = hashIndex === -1 ? safe : safe.slice(0, hashIndex);
+    const queryIndex = beforeHash.indexOf("?");
+    const rawQuery = queryIndex === -1 ? "" : beforeHash.slice(queryIndex + 1);
+
+    const search: Record<string, string> = {};
+    if (rawQuery.length > 0) {
+      for (const pair of rawQuery.split("&")) {
+        if (pair.length === 0) continue;
+        const eqIndex = pair.indexOf("=");
+        const rawKey = eqIndex === -1 ? pair : pair.slice(0, eqIndex);
+        const rawValue = eqIndex === -1 ? "" : pair.slice(eqIndex + 1);
+        const key = safeDecodeQueryComponent(rawKey);
+        search[key] = safeDecodeQueryComponent(rawValue);
+      }
+    }
+
+    const hash = parsed.hash ? parsed.hash.slice(1) : undefined;
+    return {
+      to: parsed.pathname || "/",
+      ...(Object.keys(search).length > 0 ? { search } : {}),
+      ...(hash ? { hash } : {}),
+    };
+  } catch {
+    return { to: "/" };
+  }
 }

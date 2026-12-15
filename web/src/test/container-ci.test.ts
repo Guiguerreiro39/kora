@@ -55,6 +55,7 @@ describe("Container Runtime & CI/CD Configurations", () => {
       expect(existsSync(composePath)).toBe(true);
 
       const content = readFileSync(composePath, "utf8");
+      expect(content).toContain("image: kora-web:local");
       expect(content).toContain("services:");
       expect(content).toContain("web:");
       expect(content).toMatch(/3000:3000/);
@@ -116,16 +117,49 @@ describe("Container Runtime & CI/CD Configurations", () => {
 
   describe("Release-Please configuration & manifests", () => {
     const manifestPath = resolve(rootDir, "../.release-please-manifest.json");
+    const configPath = resolve(rootDir, "../release-please-config.json");
     const pkgJsonPath = resolve(rootDir, "package.json");
+    const e2ePkgJsonPath = resolve(rootDir, "../e2e/package.json");
 
-    it(".release-please-manifest.json exists and its root version matches package.json#version", () => {
+    it(".release-please-manifest.json and package manifests use Kora names and matching versions", () => {
       expect(existsSync(manifestPath)).toBe(true);
+      expect(existsSync(configPath)).toBe(true);
 
       const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
+      const config = JSON.parse(readFileSync(configPath, "utf8"));
       const pkgJson = JSON.parse(readFileSync(pkgJsonPath, "utf8"));
+      const e2ePkgJson = JSON.parse(readFileSync(e2ePkgJsonPath, "utf8"));
 
+      expect(pkgJson.name).toBe("kora-web");
+      expect(e2ePkgJson.name).toBe("kora-e2e");
+      expect(config.packages.api["package-name"]).toBe("kora-api");
+      expect(config.packages.web["package-name"]).toBe("kora-web");
       expect(manifest.web).toBeDefined();
       expect(manifest.web).toBe(pkgJson.version);
+    });
+  });
+
+  describe("GitHub Actions workflows", () => {
+    it("use kora-api and kora-web image names with zero legacy security-path references", () => {
+      const ciYaml = readFileSync(resolve(rootDir, "../.github/workflows/ci.yml"), "utf8");
+      const releaseYaml = readFileSync(
+        resolve(rootDir, "../.github/workflows/release.yml"),
+        "utf8",
+      );
+      const deployYaml = readFileSync(resolve(rootDir, "../.github/workflows/deploy.yml"), "utf8");
+
+      expect(ciYaml).toContain("kora-api:ci");
+      expect(ciYaml).toContain("kora-web:ci");
+      expect(releaseYaml).toContain("ghcr.io/guiguerreiro39/kora-api");
+      expect(releaseYaml).toContain("ghcr.io/guiguerreiro39/kora-web");
+      expect(releaseYaml).toContain("scope=kora-api");
+      expect(releaseYaml).toContain("scope=kora-web");
+      expect(deployYaml).toContain("kora-api");
+      expect(deployYaml).toContain("kora-web");
+
+      for (const workflow of [ciYaml, releaseYaml, deployYaml]) {
+        expect(workflow).not.toMatch(/security-path/i);
+      }
     });
   });
 

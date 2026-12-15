@@ -1,0 +1,34 @@
+import { useAuthConfig } from "@/features/auth/api/auth-config";
+import { EditorialContrast } from "@/features/landing/ui/editorial-contrast";
+import { LandingFooter } from "@/features/landing/ui/landing-footer";
+import { LandingHeader } from "@/features/landing/ui/landing-header";
+import { LandingHero } from "@/features/landing/ui/landing-hero";
+import { LandingStages } from "@/features/landing/ui/landing-stages";
+import { LandingStarterTopics } from "@/features/landing/ui/landing-starter-topics";
+
+export function LandingPage() {
+  const authConfig = useAuthConfig();
+  const inviteCodeRequired = authConfig.data?.inviteCodeRequired === true;
+
+  return (
+    <div className="bg-paper text-ink flex min-h-dvh flex-col" data-slot="landing-page">
+      <a
+        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:inline-flex focus:min-h-[var(--hit)] focus:items-center focus:rounded-md focus:border focus:border-rule-strong focus:bg-paper focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:text-ink focus:no-underline"
+        href="#main-content"
+      >
+        Skip to main content
+      </a>
+
+      <LandingHeader />
+
+      <main className="flex-1" id="main-content" tabIndex={-1}>
+        <LandingHero inviteCodeRequired={inviteCodeRequired} />
+        <LandingStages />
+        <EditorialContrast />
+        <LandingStarterTopics />
+      </main>
+
+      <LandingFooter />
+    </div>
+  );
+}

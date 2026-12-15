@@ -1,23 +1,22 @@
-# Security Path
+# Kora Web
 
-Production-ready full-stack React 19 frontend starter kit built on TanStack Start, Effect, and OpenAPI contracts, pairing directly with [`hono-open-api`](https://github.com/Guiguerreiro39/hono-open-api).
+Frontend for **Kora**, built with TanStack Start (React 19 SSR), Effect, and OpenAPI contracts paired with the Kora API (`api/`).
 
-## Tech Stack Highlights
+## Tech Stack
 
-- **Framework & Routing**: [TanStack Start](https://tanstack.com/start) (React 19 SSR) + [TanStack Router](https://tanstack.com/router) with pathless guards and search validation.
+- **Framework & Routing**: [TanStack Start](https://tanstack.com/start) (React 19 SSR) + [TanStack Router](https://tanstack.com/router) with pathless session guards and search validation.
 - **State & Forms**: [TanStack Query](https://tanstack.com/query) (isomorphic hydration) + [TanStack Form](https://tanstack.com/form) with Effect StandardSchemaV1.
-- **Contract & Errors**: [Effect](https://effect.website) typed schemas, 11 status `Data.TaggedError` classes, and dual-target [Orval](https://orval.dev) generation.
-- **Authentication**: [Better Auth](https://better-auth.com) isomorphic cookie forwarding with pathless route guards.
-- **Design System**: [Tailwind CSS v4](https://tailwindcss.com) semantic tokens, [shadcn/ui](https://ui.shadcn.com) catalog, OKLCH presets, and tactile elevation.
-- **Quality & Testing**: [Biome 2](https://biomejs.dev) lint/format guardrails, [Vitest](https://vitest.dev) 4 boundary harness, and [MSW](https://mswjs.io) v2.
+- **Contracts & Errors**: [Effect](https://effect.website) schemas, 11 status `Data.TaggedError` classes, and [Orval](https://orval.dev) codegen from `openapi.json`.
+- **Authentication**: [Better Auth](https://better-auth.com) isomorphic cookie forwarding across SSR and browser requests.
+- **Design System**: [Tailwind CSS v4](https://tailwindcss.com) semantic hairline-ledger tokens (`src/styles/theme.css`, [DESIGN.md](../DESIGN.md)) and Radix UI primitives.
+- **Quality & Testing**: [Biome 2](https://biomejs.dev) lint/format, [Vitest](https://vitest.dev) 4 boundary harness, and [MSW](https://mswjs.io) v2.
 - **Observability**: Pluggable `ObservabilityPort` (Console / Noop / Spy) with W3C `traceparent` and `X-Request-Id` trace correlation.
-- **Release & Governance**: [Release-Please](https://github.com/googleapis/release-please) automated semver/changelog, [Lefthook](https://github.com/evilmartians/lefthook) + [Commitlint](https://commitlint.js.org) git hooks, multi-arch GHCR containers with [SLSA](https://slsa.dev) provenance, and [Renovate](https://docs.renovatebot.com) grouping.
 
 ## Quickstart
 
 ```bash
 pnpm install       # Install dependencies
-pnpm dev           # Start Vite dev server on http://localhost:3000
+pnpm dev           # Start Vite dev server on http://localhost:3001 (proxies /api to :9999)
 pnpm test          # Run Vitest unit and boundary suites
 pnpm build         # Build production client and server bundles
 ```
@@ -26,9 +25,9 @@ pnpm build         # Build production client and server bundles
 
 | Script          | Command                                | Purpose                                                                |
 | :-------------- | :------------------------------------- | :--------------------------------------------------------------------- |
-| `dev`           | `vite dev`                             | Start development server with HMR                                      |
+| `dev`           | `vite dev`                             | Start development server with HMR on port `3001`                       |
 | `build`         | `vite build`                           | Build production client (`dist/client`) and SSR server (`dist/server`) |
-| `start`         | `node server.mjs`                      | Run Node 24 production server with static serving & reverse proxy      |
+| `start`         | `node server.mjs`                      | Run Node 24 production server with static serving & `/api` proxy       |
 | `serve`         | `vite preview`                         | Preview production build locally via Vite                              |
 | `typecheck`     | `tsc --noEmit`                         | Check TypeScript types without emitting artifacts                      |
 | `lint`          | `biome check .`                        | Verify code style, imports, and accessibility rules                    |
@@ -37,24 +36,38 @@ pnpm build         # Build production client and server bundles
 | `test:watch`    | `vitest --project unit`                | Run Vitest in interactive watch mode                                   |
 | `test:coverage` | `vitest run --project unit --coverage` | Generate test coverage report via `@vitest/coverage-v8`                |
 | `generate:api`  | `orval`                                | Regenerate API contracts and Effect schemas from `openapi.json`        |
-| `sync:api`      | `curl ... && orval`                    | Fetch OpenAPI spec from running `hono-open-api` and regenerate         |
+| `sync:api`      | `curl ... && orval`                    | Fetch OpenAPI spec from running Kora API (`:9999`) and regenerate      |
 
 ## Route & Feature Slice Architecture
 
 Organized under Feature-Sliced Design (`src/app` -> `src/routes` -> `src/features` -> `src/shared`):
 
 ```text
-src/routes/
-├── __root.tsx          # Root shell, HTML document, theme provider, router devtools
-├── login.tsx           # Public login route (authClient, credential forms)
-└── _app.tsx            # Pathless authenticated layout and SSR session guard
-    └── _app/index.tsx  # Signed-in dashboard landing view
+src/
+├── app/
+│   └── authenticated-layout.tsx   # Authenticated AppShell layout & Quick Switcher
+├── routes/
+│   ├── __root.tsx                   # Root HTML shell, theme init, router devtools
+│   ├── index.tsx                    # Public Landing or active Path / empty-Paths home
+│   ├── login.tsx                    # Public sign-in route
+│   ├── signup.tsx                   # Public sign-up route (optional invite code)
+│   └── _app.tsx                     # Authenticated route guard & Path prefetch
+│       ├── _app/new.tsx             # 3-stage Intake & Draft Path review
+│       ├── _app/settings.tsx        # Appearance, timezone, quotas, archived Paths
+│       └── _app/paths.$pathId.*     # Today, Plan (linear/branching), Steps, Notes, Badges, Intake
+└── features/
+    ├── auth/                        # Better Auth session, sign-in, sign-up
+    ├── intakes/                     # Intake chat, Draft Path generation & revision
+    ├── progress/                    # Paths, Chapters, Steps, Study Guides, Tutor, Quizzes, Summaries
+    ├── badges/                      # Path milestone Badges & unlock band
+    ├── streak/                      # 12-week Streak strip & timezone ledger
+    └── settings/                    # Learner preferences, quotas, archived Paths
 ```
 
 ## Documentation
 
 - [Architecture Guide](docs/architecture.md): Runtime composition, FSD layers, Effect contracts, and telemetry.
-- [Development & Playbooks](docs/development.md): 3 dev modes, 4 onboarding playbooks, 7-step scaffolding, and env vars.
+- [Development Guide](docs/development.md): Dev modes, playbooks, 7-step slice checklist, testing, and env vars.
 - [Design System & Tokens](../DESIGN.md): Hairline ledger tokens, surfaces, overlays, and motion rules.
-- [Domain Glossary](GLOSSARY.md): Ubiquitous language and domain definitions.
+- [Code Glossary](GLOSSARY.md) & [Product Glossary](../GLOSSARY.md): Architectural and domain vocabulary.
 - [Architecture Decision Records](docs/adr/): Accepted ADRs (`ADR-0001` through `ADR-0010`).

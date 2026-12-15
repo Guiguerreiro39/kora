@@ -138,6 +138,41 @@
   --hud-shadow: 0 8px 24px -6px rgb(0 0 0 / 0.7);
 }
 
+/* Theme-matched editorial artwork swap (zero FOUC before hydration). */
+.kora-art-light {
+  display: block;
+}
+
+.kora-art-dark {
+  display: none;
+}
+
+[data-theme="dark"] .kora-art-light {
+  display: none;
+}
+
+[data-theme="dark"] .kora-art-dark {
+  display: block;
+}
+
+[data-theme="light"] .kora-art-light {
+  display: block;
+}
+
+[data-theme="light"] .kora-art-dark {
+  display: none;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .kora-art-light {
+    display: none;
+  }
+
+  :root:not([data-theme="light"]) .kora-art-dark {
+    display: block;
+  }
+}
+
 @custom-variant dark {
   &:where([data-theme="dark"], [data-theme="dark"] *) {
     @slot;

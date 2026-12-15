@@ -1,6 +1,6 @@
-# TanStack OpenAPI Starter
+# Kora Web — Code Glossary
 
-A reusable full-stack React frontend starter built on Feature-Sliced Design, TanStack Start/Router/Query/Form, Effect, Orval OpenAPI contracts, and Tailwind v4 + shadcn/ui, paired with `hono-open-api`.
+Code-level architectural vocabulary for `kora-web` (Feature-Sliced Design, TanStack Start/Router/Query/Form, Effect, Orval OpenAPI contracts, and Tailwind CSS v4), paired with `kora-api`. For Kora product domain terms, see [the root glossary](../GLOSSARY.md).
 
 ## Language
 

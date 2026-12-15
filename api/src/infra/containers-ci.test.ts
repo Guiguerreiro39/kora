@@ -8,6 +8,7 @@ const REPO_ROOT = path.resolve(__dirname, "../..");
 describe("package metadata", () => {
   it("pins pnpm@10.19.0 packageManager and node >=24 engine", () => {
     const pkg = JSON.parse(readFileSync(path.join(REPO_ROOT, "package.json"), "utf8")) as {
+      name?: string;
       private?: boolean;
       version?: string;
       packageManager?: string;
@@ -19,6 +20,7 @@ describe("package metadata", () => {
       readFileSync(path.join(REPO_ROOT, "../.release-please-manifest.json"), "utf8"),
     ) as { api: string };
 
+    expect(pkg.name).toBe("kora-api");
     expect(pkg.private).toBe(true);
     expect(pkg.version).toBe(manifest.api);
     expect(pkg.packageManager).toBe("pnpm@10.19.0");

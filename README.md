@@ -1,33 +1,47 @@
-# security-path
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./docs/assets/kora-banner-dark.svg" />
+  <source media="(prefers-color-scheme: light)" srcset="./docs/assets/kora-banner-light.svg" />
+  <img alt="Kora — Structured AI learning Paths" src="./docs/assets/kora-banner-light.svg" width="640" />
+</picture>
 
-Personal gamified tracker for the frontend to AppSec path
+# Kora
+
+Multi-user AI learning tracker that turns any topic into a structured **Path** with **Study Guides**, **Tutor** coaching, **Notes**, **Quizzes**, **Chapter Summaries**, and calm game mechanics (**XP**, **Badges**, and weekly **Streaks**) so **Learners** keep studying.
+
+## Core Platform
+
+- **Intake & Draft Paths**: Clarify goals, baseline, horizon, and scope in an adaptive AI **Intake** conversation to generate an asynchronous **Draft Path** (linear **Chapters** or branching **Prerequisites** and parallel **Branches**) with verified external **Resources**.
+- **Step Workspace**: Each **Step** pairs an upfront **Study Brief** with an on-demand streaming **Study Guide**, a **Quiz**-isolated **Step** **Tutor**, Markdown **Notes**, and curated **Resources**.
+- **Quizzes & Chapter Summaries**: Verify conceptual understanding through calibrated multiple-choice **Quiz** attempts (**Quiz Attempts**) or manual check-off on hands-on **Steps**, and distill finished **Chapters** into an AI-synthesized **Chapter Summary**.
+- **Ledger & Progress**: Every **Completion** awards **XP**, updates segmented **Chapter** progress, unlocks **Path**-scoped **Badges**, and sustains a Monday-to-Sunday weekly **Streak** in the **Learner**'s personal timezone.
 
 ## Requirements
 
 - Node >=24
-- pnpm 10.19 via corepack (`corepack enable`; each project pins it in `packageManager`)
+- pnpm 10.19 via Corepack (`corepack enable`; each project pins it in `packageManager`)
 - Docker and Docker Compose (for local PostgreSQL 17 and E2E)
 
 ## Layout
 
-- `api/`: Hono OpenAPI backend (independent pnpm project)
-- `web/`: TanStack Start frontend (independent pnpm project)
-- `e2e/`: Playwright check of the core loop (independent pnpm project)
-- `docs/`: PRD, architecture, ADRs, and agent docs
-- `docker-compose.coolify.yml`: production Coolify Compose stack (`migrate`, `api`, `web`)
-- `docker-compose.e2e.yml`: Playwright E2E stack backed by PostgreSQL 17
-- [docs/roadmap-editing.md](./docs/roadmap-editing.md): rules for editing `api/roadmap.json` and `api/roadmap.lock.json`
-- [docs/deploy.md](./docs/deploy.md): one-time Coolify and PostgreSQL 17 setup, and how a release reaches production
+- `api/`: Hono OpenAPI backend (`kora-api`, independent pnpm project)
+- `web/`: TanStack Start frontend (`kora-web`, independent pnpm project)
+- `e2e/`: Playwright end-to-end suite (`kora-e2e`, independent pnpm project)
+- `docs/`: Architecture Decision Records (`docs/adr/`), deployment runbook, agent guides, and archived v1 snapshots (`docs/archive/`)
+- `docker-compose.coolify.yml`: Production Coolify Compose stack (`migrate`, `api`, `web`)
+- `docker-compose.e2e.yml`: Playwright E2E stack backed by PostgreSQL 17 (`AI_MODE=fake`)
+- [GLOSSARY.md](./GLOSSARY.md): Canonical Kora product and domain vocabulary
+- [DESIGN.md](./DESIGN.md): Canonical hairline ledger design system
+- [docs/deploy.md](./docs/deploy.md): One-time Coolify/PostgreSQL 17 setup, GHCR cutover, and release operations
 
-## Run locally
+## Run Locally
 
-Start PostgreSQL 17 and the API first:
+Start PostgreSQL 17 and the API first (with optional founding AppSec sample **Path** seeding via `LEARNER_EMAIL` / `LEARNER_PASSWORD`):
 
 ```sh
-cd api && pnpm install && docker compose up -d postgres && pnpm db:migrate && pnpm db:seed && pnpm dev
+cd api && cp .env.example .env && pnpm install && docker compose up -d postgres && pnpm db:migrate && pnpm db:seed && pnpm dev
 ```
 
-Serves `http://localhost:9999`, with `/health`, `/doc` (OpenAPI JSON), and `/reference`.
+Serves `http://localhost:9999`, with `/health`, `/ready`, `/doc` (OpenAPI JSON), and `/reference`.
 
 Then start the web app:
 
@@ -37,7 +51,7 @@ cd web && pnpm install && pnpm dev
 
 Serves `http://localhost:3001` and proxies `/api` to `:9999`.
 
-## Checks
+## Verification Gates
 
 - `api/`: `pnpm typecheck && pnpm lint && pnpm test && pnpm build`
 - `web/`: `pnpm typecheck && pnpm biome ci . && pnpm test && pnpm build`
@@ -45,7 +59,7 @@ Serves `http://localhost:3001` and proxies `/api` to `:9999`.
 
 ## Deploy
 
-Production runs on a self-hosted `linux/amd64` VM with **Coolify v4+** and a standalone Coolify-managed **PostgreSQL 17** database using [docker-compose.coolify.yml](./docker-compose.coolify.yml). Coolify exposes `web` (`:3000`) over HTTPS and `web` proxies `/api/*` internally to `http://api:9999`. The one-time setup and full procedure are in [docs/deploy.md](./docs/deploy.md).
+Production runs on a self-hosted `linux/amd64` VM with **Coolify v4+** and a standalone Coolify-managed **PostgreSQL 17** database using [docker-compose.coolify.yml](./docker-compose.coolify.yml). Coolify exposes `web` (`:3000`) over HTTPS and `web` proxies `/api/*` internally to `http://api:9999`. The one-time setup, GHCR/Coolify cutover, and full procedure are in [docs/deploy.md](./docs/deploy.md).
 
 Env and secret names used in production:
 
@@ -63,9 +77,9 @@ Env and secret names used in production:
 | repo | `COOLIFY_WEBHOOK_URL` | GitHub Actions secret | Coolify resource deploy webhook URL |
 | repo | `COOLIFY_TOKEN` | GitHub Actions secret | Deploy-scoped Coolify API token |
 
-A merged change reaches production when release-please cuts a release, the Release workflow pushes new `linux/amd64` GHCR images (`:X.Y.Z` and `:latest`), and Deploy triggers Coolify via `POST` webhook. You can also run the Deploy workflow by hand.
+A merged change reaches production when Release-Please cuts a release, the Release workflow pushes new `linux/amd64` GHCR images (`ghcr.io/guiguerreiro39/kora-api` and `ghcr.io/guiguerreiro39/kora-web` tagged `:X.Y.Z` and `:latest`), and Deploy triggers Coolify via `POST` webhook. You can also run the Deploy workflow by hand.
 
-## Git hooks
+## Git Hooks
 
 - Run `cd api && pnpm install` before your first commit. It installs Lefthook and the `commitlint` binary that the `commit-msg` hook runs from `api/`.
 - Commit messages must follow Conventional Commits, and direct pushes to `main` are blocked.
