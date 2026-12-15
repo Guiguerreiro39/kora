@@ -5,8 +5,11 @@ import {
   computeChapterDepths,
   DRAFT_CHAPTER_KEY_REGEX,
   hasBranchingTopology,
+  MAX_DRAFT_PARALLEL_WIDTH,
+  MAX_DRAFT_ROOT_CHAPTERS,
   slugifyChapterKey,
   summarizeTopologyStructure,
+  validateDraftPathReadability,
   validateDraftPathTopology,
   validatePathChapterGraph,
 } from "./path-graph";
@@ -157,5 +160,61 @@ describe("path-graph", () => {
         { id: "b", prerequisiteChapterIds: ["a"] },
       ]),
     ).toThrow(/cycle/i);
+  });
+
+  it("validates Draft Path readability bounds (1-3 roots and max parallel width <= 4)", () => {
+    expect(MAX_DRAFT_ROOT_CHAPTERS).toBe(3);
+    expect(MAX_DRAFT_PARALLEL_WIDTH).toBe(4);
+
+    // 3 roots and parallel width 4 should pass
+    const validWide = validateDraftPathTopology([
+      { key: "root-1", prerequisiteKeys: [] },
+      { key: "root-2", prerequisiteKeys: [] },
+      { key: "root-3", prerequisiteKeys: [] },
+      { key: "branch-1", prerequisiteKeys: ["root-1"] },
+      { key: "branch-2", prerequisiteKeys: ["root-1"] },
+      { key: "branch-3", prerequisiteKeys: ["root-2"] },
+      { key: "branch-4", prerequisiteKeys: ["root-3"] },
+      { key: "capstone", prerequisiteKeys: ["branch-1", "branch-2", "branch-3", "branch-4"] },
+    ]);
+    expect(validWide.ok).toBe(true);
+    if (!validWide.ok) {
+      throw new Error("Expected valid wide DAG");
+    }
+    expect(validateDraftPathReadability(validWide)).toEqual({ ok: true });
+
+    // 4 roots should fail readability
+    const fourRoots = validateDraftPathTopology([
+      { key: "r1", prerequisiteKeys: [] },
+      { key: "r2", prerequisiteKeys: [] },
+      { key: "r3", prerequisiteKeys: [] },
+      { key: "r4", prerequisiteKeys: [] },
+    ]);
+    expect(fourRoots.ok).toBe(true);
+    if (!fourRoots.ok) {
+      throw new Error("Expected four roots topology to be acyclic");
+    }
+    expect(validateDraftPathReadability(fourRoots)).toMatchObject({
+      ok: false,
+      issue: { code: "TOO_MANY_ROOTS", rootCount: 4 },
+    });
+
+    // 1 root forking into 5 parallel branches (maxWidth 5) should fail readability
+    const widthFive = validateDraftPathTopology([
+      { key: "root", prerequisiteKeys: [] },
+      { key: "b1", prerequisiteKeys: ["root"] },
+      { key: "b2", prerequisiteKeys: ["root"] },
+      { key: "b3", prerequisiteKeys: ["root"] },
+      { key: "b4", prerequisiteKeys: ["root"] },
+      { key: "b5", prerequisiteKeys: ["root"] },
+    ]);
+    expect(widthFive.ok).toBe(true);
+    if (!widthFive.ok) {
+      throw new Error("Expected width-5 topology to be acyclic");
+    }
+    expect(validateDraftPathReadability(widthFive)).toMatchObject({
+      ok: false,
+      issue: { code: "PARALLEL_WIDTH_EXCEEDED", maxWidth: 5 },
+    });
   });
 });

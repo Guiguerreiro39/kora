@@ -11,6 +11,7 @@ import type {
   StartGenerationInput,
   StartPathTransactionInput,
   StartPathTransactionResult,
+  UpdateGenerationProgressInput,
 } from "@/modules/intakes/intakes.repository";
 import { and, asc, count, desc, eq, inArray, isNull, lte, or, sql } from "drizzle-orm";
 
@@ -125,6 +126,9 @@ async function hydrateIntakes(
     brief: parseBriefJson(row.briefJson),
     draftPath: parseDraftPathJson(row.draftPathJson),
     generationStatus: row.generationStatus,
+    generationStage: row.generationStage ?? null,
+    generationChaptersCompleted: row.generationChaptersCompleted ?? null,
+    generationChaptersTotal: row.generationChaptersTotal ?? null,
     generationAttempts: row.generationAttempts,
     generationError: row.generationError ?? null,
     generationStartedAt: row.generationStartedAt ?? null,
@@ -435,6 +439,9 @@ export function createDrizzleIntakeRepository(db: AppDatabase): IntakeRepository
         const result = await tx.execute<{ id: string }>(sql`
           UPDATE intake
           SET generation_status = 'generating',
+              generation_stage = 'planning_blueprint',
+              generation_chapters_completed = NULL,
+              generation_chapters_total = NULL,
               generation_attempts = 1,
               generation_error = NULL,
               generation_started_at = ${startedIso}::timestamptz,
@@ -482,6 +489,25 @@ export function createDrizzleIntakeRepository(db: AppDatabase): IntakeRepository
         ));
     },
 
+    async updateGenerationProgress(
+      intakeId: string,
+      progress: UpdateGenerationProgressInput,
+    ): Promise<void> {
+      await db
+        .update(intakeTable)
+        .set({
+          generationStage: progress.stage,
+          generationChaptersCompleted: progress.chaptersCompleted,
+          generationChaptersTotal: progress.chaptersTotal,
+          updatedAt: new Date(),
+        })
+        .where(and(
+          eq(intakeTable.id, intakeId),
+          eq(intakeTable.status, "in_progress"),
+          eq(intakeTable.generationStatus, "generating"),
+        ));
+    },
+
     async completeGeneration(
       learnerId: string,
       intakeId: string,
@@ -492,6 +518,9 @@ export function createDrizzleIntakeRepository(db: AppDatabase): IntakeRepository
         .set({
           draftPathJson: JSON.stringify(draftPath),
           generationStatus: "idle",
+          generationStage: null,
+          generationChaptersCompleted: null,
+          generationChaptersTotal: null,
           generationError: null,
           generationStartedAt: null,
           updatedAt: new Date(),
@@ -520,6 +549,9 @@ export function createDrizzleIntakeRepository(db: AppDatabase): IntakeRepository
         .update(intakeTable)
         .set({
           generationStatus: "failed",
+          generationStage: null,
+          generationChaptersCompleted: null,
+          generationChaptersTotal: null,
           generationError: errorMessage,
           generationStartedAt: null,
           updatedAt: new Date(),
@@ -571,6 +603,9 @@ export function createDrizzleIntakeRepository(db: AppDatabase): IntakeRepository
         .update(intakeTable)
         .set({
           generationStatus: "failed",
+          generationStage: null,
+          generationChaptersCompleted: null,
+          generationChaptersTotal: null,
           generationError: input.errorMessage,
           generationStartedAt: null,
           updatedAt: input.now ?? new Date(),
@@ -587,6 +622,9 @@ export function createDrizzleIntakeRepository(db: AppDatabase): IntakeRepository
         .set({
           status: "discarded",
           generationStatus: "idle",
+          generationStage: null,
+          generationChaptersCompleted: null,
+          generationChaptersTotal: null,
           generationStartedAt: null,
           updatedAt: new Date(),
         })

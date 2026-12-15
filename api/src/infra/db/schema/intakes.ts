@@ -10,6 +10,14 @@ export type IntakeStatus = (typeof INTAKE_STATUSES)[number];
 export const GENERATION_STATUSES = ["idle", "generating", "failed"] as const;
 export type IntakeGenerationStatus = (typeof GENERATION_STATUSES)[number];
 
+export const GENERATION_STAGES = [
+  "planning_blueprint",
+  "expanding_chapters",
+  "verifying_resources",
+  "repairing_chapters",
+] as const;
+export type IntakeGenerationStage = (typeof GENERATION_STAGES)[number];
+
 export const INTAKE_MESSAGE_ROLES = ["user", "assistant"] as const;
 export type IntakeMessageRole = (typeof INTAKE_MESSAGE_ROLES)[number];
 
@@ -33,6 +41,9 @@ export const intake = pgTable("intake", {
   briefJson: text(),
   draftPathJson: text(),
   generationStatus: text({ enum: GENERATION_STATUSES }).notNull().default("idle"),
+  generationStage: text({ enum: GENERATION_STAGES }),
+  generationChaptersCompleted: integer(),
+  generationChaptersTotal: integer(),
   generationAttempts: integer().notNull().default(0),
   generationError: text(),
   generationStartedAt: timestamp({ withTimezone: true, mode: "date" }),

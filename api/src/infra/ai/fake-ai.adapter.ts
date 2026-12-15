@@ -1,13 +1,19 @@
 import type {
   AiPort,
+  DraftChapterBlueprint,
+  DraftPathBlueprint,
   GeneratedQuizQuestion,
+  GenerateDraftChapterInput,
   GenerateDraftPathInput,
   GenerateQuizInput,
   IntakeBrief,
   IntakeBriefPatch,
   IntakeStreamEvent,
+  PlanDraftPathBlueprintInput,
+  RawDraftChapter,
   RawDraftPath,
   ResourceDossier,
+  RetrieveChapterResourcesInput,
   RetrieveDraftResourcesInput,
   RetrievedResourceSource,
   StreamChapterSummaryInput,
@@ -22,6 +28,9 @@ import { createSeededIntakeBrief, mergeIntakeBrief } from "@/core/ports/ai.port"
 
 export interface FakeAiAdapterOptions {
   streamIntakeReply?: (input: StreamIntakeReplyInput) => AsyncIterable<IntakeStreamEvent>;
+  planDraftPathBlueprint?: (input: PlanDraftPathBlueprintInput) => Promise<DraftPathBlueprint>;
+  retrieveChapterResources?: (input: RetrieveChapterResourcesInput) => Promise<ResourceDossier>;
+  generateDraftChapter?: (input: GenerateDraftChapterInput) => Promise<RawDraftChapter>;
   retrieveDraftResources?: (input: RetrieveDraftResourcesInput) => Promise<ResourceDossier>;
   generateDraftPath?: (input: GenerateDraftPathInput) => Promise<RawDraftPath>;
   generateQuiz?: (input: GenerateQuizInput) => Promise<GeneratedQuizQuestion[]>;
@@ -1197,6 +1206,257 @@ function buildDefaultDraftPath(input: GenerateDraftPathInput): RawDraftPath {
   };
 }
 
+type FakeScopeTier = "default" | "focused" | "milestone" | "comprehensive";
+
+function resolveFakeScopeTier(brief?: IntakeBrief | null): FakeScopeTier {
+  const combined = `${brief?.horizon ?? ""} ${brief?.depth ?? ""}`.trim().toLowerCase();
+  if (!combined) {
+    return "default";
+  }
+  if (/\b(?:comprehensive|production[-\s]?ready|mastery|12\s*months?|6\+?\s*months?|1\s*year|n[12])\b/.test(combined)) {
+    return "comprehensive";
+  }
+  if (/\b(?:milestone|working\s+fluency|conversational|stage|3\s*months?|8\s*weeks?|6\s*weeks?|n[34])\b/.test(combined)) {
+    return "milestone";
+  }
+  return "focused";
+}
+
+function buildDefaultDraftPathBlueprint(input: PlanDraftPathBlueprintInput): DraftPathBlueprint {
+  if (input.existingDraft) {
+    const revised = reviseExistingDraftPath({
+      topic: input.topic,
+      brief: input.brief,
+      messages: input.messages,
+      existingDraft: input.existingDraft,
+      instruction: input.instruction,
+      retryFeedback: input.retryFeedback,
+      signal: input.signal,
+    });
+    const origByKey = new Map(input.existingDraft.chapters.map(c => [c.key, c]));
+    return {
+      title: revised.title,
+      description: revised.description,
+      chapters: revised.chapters.map((ch) => {
+        const orig = origByKey.get(ch.key);
+        const action = !orig
+          ? "added"
+          : (
+              orig.title !== ch.title
+              || orig.description !== ch.description
+              || orig.steps.length !== ch.steps.length
+              || JSON.stringify(orig.steps.map(s => s.title)) !== JSON.stringify(ch.steps.map(s => s.title))
+            )
+              ? "revised"
+              : "unchanged";
+        return {
+          key: ch.key,
+          title: ch.title,
+          description: ch.description,
+          prerequisiteKeys: [...ch.prerequisiteKeys],
+          targetStepCount: ch.steps.length,
+          subtopics: ch.steps.map(s => s.title).slice(0, 10),
+          action,
+        };
+      }),
+    };
+  }
+
+  const tier = resolveFakeScopeTier(input.brief);
+  const topicTitle = normalizeTopicTitle(
+    input.topic || input.brief?.goal || input.messages.find(m => m.role === "user")?.content || "Focused Study",
+  );
+  const branching = shouldEmitBranchingFixture({ topic: topicTitle, brief: input.brief });
+
+  if (tier === "default") {
+    const baseDraft = buildDefaultDraftPath({
+      topic: input.topic,
+      brief: input.brief,
+      messages: input.messages,
+    });
+    return {
+      title: baseDraft.title,
+      description: baseDraft.description,
+      chapters: baseDraft.chapters.map(ch => ({
+        key: ch.key,
+        title: ch.title,
+        description: ch.description,
+        prerequisiteKeys: [...ch.prerequisiteKeys],
+        targetStepCount: ch.steps.length,
+        subtopics: ch.steps.map(s => s.title),
+      })),
+    };
+  }
+
+  const chapterCount = tier === "focused" ? 4 : tier === "milestone" ? 6 : 10;
+  const targetStepCount = tier === "focused" ? 3 : tier === "milestone" ? 4 : 5;
+  const scopeSeeds = input.brief?.inScope?.length
+    ? input.brief.inScope
+    : ["Foundations", "Core Mechanics", "Design Patterns", "Defensive Controls", "Testing & Verification", "Operations", "Advanced Scenarios", "Threat Analysis", "Architecture", "Capstone"];
+
+  const usedKeys = new Set<string>();
+  const chapters: DraftChapterBlueprint[] = [];
+
+  for (let idx = 0; idx < chapterCount; idx += 1) {
+    const seedLabel = scopeSeeds[idx % scopeSeeds.length]!;
+    const title = idx === 0
+      ? `Core Foundations of ${topicTitle}`
+      : idx === chapterCount - 1
+        ? `Capstone Synthesis: ${topicTitle}`
+        : `${seedLabel} in ${topicTitle}`;
+    const key = allocateUniqueChapterKey(title, usedKeys, idx + 1);
+    chapters.push({
+      key,
+      title: title.slice(0, 160),
+      description: `Deep-dive into ${seedLabel} for ${topicTitle}.`.slice(0, 600),
+      prerequisiteKeys: [],
+      targetStepCount,
+      subtopics: [
+        `${seedLabel} principles`,
+        `${seedLabel} patterns`,
+        `${seedLabel} verification`,
+      ],
+    });
+  }
+
+  if (branching) {
+    if (chapterCount === 4) {
+      chapters[1]!.prerequisiteKeys = [chapters[0]!.key];
+      chapters[2]!.prerequisiteKeys = [chapters[0]!.key];
+      chapters[3]!.prerequisiteKeys = [chapters[1]!.key, chapters[2]!.key];
+    }
+    else if (chapterCount === 6) {
+      chapters[1]!.prerequisiteKeys = [chapters[0]!.key];
+      chapters[2]!.prerequisiteKeys = [chapters[0]!.key];
+      chapters[3]!.prerequisiteKeys = [chapters[1]!.key];
+      chapters[4]!.prerequisiteKeys = [chapters[2]!.key];
+      chapters[5]!.prerequisiteKeys = [chapters[3]!.key, chapters[4]!.key];
+    }
+    else {
+      // 10 chapters: root -> 3 parallel tracks of depth 2 -> integration -> merge -> capstone (maxWidth = 3 <= 4)
+      chapters[1]!.prerequisiteKeys = [chapters[0]!.key];
+      chapters[2]!.prerequisiteKeys = [chapters[0]!.key];
+      chapters[3]!.prerequisiteKeys = [chapters[0]!.key];
+      chapters[4]!.prerequisiteKeys = [chapters[1]!.key];
+      chapters[5]!.prerequisiteKeys = [chapters[2]!.key];
+      chapters[6]!.prerequisiteKeys = [chapters[3]!.key];
+      chapters[7]!.prerequisiteKeys = [chapters[4]!.key, chapters[5]!.key];
+      chapters[8]!.prerequisiteKeys = [chapters[6]!.key];
+      chapters[9]!.prerequisiteKeys = [chapters[7]!.key, chapters[8]!.key];
+    }
+  }
+  else {
+    for (let idx = 1; idx < chapters.length; idx += 1) {
+      chapters[idx]!.prerequisiteKeys = [chapters[idx - 1]!.key];
+    }
+  }
+
+  return {
+    title: topicTitle,
+    description: `A ${tier} learning Path for ${topicTitle} tailored to your Intake Brief.`,
+    chapters,
+  };
+}
+
+function buildDefaultChapterResourceDossier(input: RetrieveChapterResourcesInput): ResourceDossier {
+  const topicSlug = slugify(input.blueprint.title || input.topic || "study");
+  const chSlug = slugify(input.chapter.key || input.chapter.title);
+  const sources: RetrievedResourceSource[] = [
+    {
+      title: `${input.chapter.title} official docs`,
+      url: `https://developer.mozilla.org/en-US/docs/${topicSlug}/${chSlug}`,
+    },
+    {
+      title: `${input.chapter.title} architecture guide`,
+      url: `https://web.dev/learn/${topicSlug}/${chSlug}`,
+    },
+    {
+      title: `${input.chapter.title} hands-on lab`,
+      url: `https://github.com/topics/${topicSlug}-${chSlug}`,
+    },
+  ];
+  return {
+    summaryText: [
+      `Chapter Resource dossier for ${input.chapter.title}:`,
+      ...sources.map(s => `- ${s.title}: ${s.url}`),
+    ].join("\n"),
+    sources,
+  };
+}
+
+function buildDefaultDraftChapter(input: GenerateDraftChapterInput): RawDraftChapter {
+  if (input.existingChapter && input.chapter.action === "revised") {
+    const revised = reviseExistingDraftPath({
+      topic: input.topic,
+      brief: input.brief,
+      messages: input.messages,
+      existingDraft: {
+        title: input.blueprint.title,
+        description: input.blueprint.description,
+        chapters: [input.existingChapter],
+      },
+      instruction: input.instruction,
+      retryFeedback: input.retryFeedback,
+      signal: input.signal,
+    });
+    const revisedChapter = revised.chapters[0];
+    if (revisedChapter) {
+      return {
+        ...revisedChapter,
+        key: input.chapter.key,
+        prerequisiteKeys: [...input.chapter.prerequisiteKeys],
+      };
+    }
+  }
+
+  const tier = resolveFakeScopeTier(input.brief);
+  if (tier === "default" && !input.existingChapter) {
+    const baseDraft = buildDefaultDraftPath({
+      topic: input.topic,
+      brief: input.brief,
+      messages: input.messages,
+      resourceDossier: input.resourceDossier,
+    });
+    const match = baseDraft.chapters.find(c => c.key === input.chapter.key);
+    if (match) {
+      return match;
+    }
+  }
+
+  const dossierSources = input.resourceDossier?.sources ?? [];
+  const topicSlug = slugify(input.blueprint.title || input.topic || "study");
+  const chSlug = slugify(input.chapter.key);
+  const count = Math.max(1, Math.min(30, input.chapter.targetStepCount));
+
+  const steps: RawDraftChapter["steps"] = [];
+  for (let i = 0; i < count; i += 1) {
+    const subtopic = input.chapter.subtopics[i % Math.max(1, input.chapter.subtopics.length)] ?? input.chapter.title;
+    const isLast = i === count - 1;
+    const source = dossierSources[i % Math.max(1, dossierSources.length)];
+    steps.push({
+      title: isLast ? `Apply ${input.chapter.title}` : `${subtopic} (${i + 1})`,
+      studyBriefMarkdown: `Master ${subtopic} within "${input.chapter.title}", verifying core invariants and edge cases.`,
+      xp: isLast ? 125 : 50 + (i % 3) * 25,
+      completionMode: isLast ? "manual" : "quiz",
+      resources: source
+        ? [{ title: source.title, url: source.url, kind: isLast ? "lab" : "docs" }]
+        : [{
+            title: `${input.chapter.title} reference`,
+            url: `https://developer.mozilla.org/en-US/docs/${topicSlug}/${chSlug}`,
+            kind: isLast ? "lab" : "docs",
+          }],
+    });
+  }
+
+  return {
+    key: input.chapter.key,
+    title: input.chapter.title,
+    description: input.chapter.description,
+    prerequisiteKeys: [...input.chapter.prerequisiteKeys],
+    steps,
+  };
+}
+
 function buildDefaultChapterSummary(input: StreamChapterSummaryInput): string {
   const stepLines = input.steps.map((step, index) => {
     const firstLine = step.studyBriefMarkdown.trim().split("\n")[0] ?? "";
@@ -1413,6 +1673,37 @@ export function createFakeAiAdapter(options: FakeAiAdapterOptions = {}): AiPort 
       for (const chunk of splitIntoChunks(reply)) {
         yield { type: "chunk", delta: chunk };
       }
+    },
+
+    async planDraftPathBlueprint(input: PlanDraftPathBlueprintInput): Promise<DraftPathBlueprint> {
+      if (options.planDraftPathBlueprint) {
+        return options.planDraftPathBlueprint(input);
+      }
+      return buildDefaultDraftPathBlueprint(input);
+    },
+
+    async retrieveChapterResources(input: RetrieveChapterResourcesInput): Promise<ResourceDossier> {
+      if (options.retrieveChapterResources) {
+        return options.retrieveChapterResources(input);
+      }
+      return buildDefaultChapterResourceDossier(input);
+    },
+
+    async generateDraftChapter(input: GenerateDraftChapterInput): Promise<RawDraftChapter> {
+      if (options.generateDraftChapter) {
+        return options.generateDraftChapter(input);
+      }
+      const dossier = input.resourceDossier ?? await buildDefaultChapterResourceDossier({
+        topic: input.topic,
+        brief: input.brief,
+        blueprint: input.blueprint,
+        chapter: input.chapter,
+        existingChapter: input.existingChapter,
+        instruction: input.instruction,
+        retryFeedback: input.retryFeedback,
+        signal: input.signal,
+      });
+      return buildDefaultDraftChapter({ ...input, resourceDossier: dossier });
     },
 
     async retrieveDraftResources(input: RetrieveDraftResourcesInput): Promise<ResourceDossier> {

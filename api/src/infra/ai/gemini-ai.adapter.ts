@@ -2,13 +2,18 @@ import type { TextStreamPart, ToolSet } from "ai";
 
 import type {
   AiPort,
+  DraftPathBlueprint,
   GeneratedQuizQuestion,
+  GenerateDraftChapterInput,
   GenerateDraftPathInput,
   GenerateQuizInput,
   IntakeBrief,
   IntakeStreamEvent,
+  PlanDraftPathBlueprintInput,
+  RawDraftChapter,
   RawDraftPath,
   ResourceDossier,
+  RetrieveChapterResourcesInput,
   RetrieveDraftResourcesInput,
   RetrievedResourceSource,
   StreamChapterSummaryInput,
@@ -33,15 +38,21 @@ import { z } from "zod";
 import { ServiceUnavailableError } from "@/core/errors";
 import {
   createSeededIntakeBrief,
+  DRAFT_CHAPTER_BLUEPRINT_ACTIONS,
+  DraftPathBlueprintSchema,
   GeneratedQuizQuestionsSchema,
   IntakeBriefPatchSchema,
   mergeIntakeBrief,
   QUIZ_SELECTION_MODES,
+  RawDraftChapterSchema,
   RawDraftPathSchema,
 } from "@/core/ports/ai.port";
 import { isSafeHttpsUrl } from "@/core/ports/url-reachability.port";
 import { buildChapterSummaryPrompt } from "@/infra/ai/prompts/chapter-summary.prompts";
 import {
+  buildChapterSearchPrompt,
+  buildChapterSynthesisPrompt,
+  buildDraftPathBlueprintPrompt,
   buildDraftPathSearchPrompt,
   buildDraftPathSynthesisPrompt,
 } from "@/infra/ai/prompts/draft-path.prompts";
@@ -97,6 +108,22 @@ const GeminiDraftPathOutputSchema = z.object({
   title: z.string(),
   description: z.string(),
   chapters: z.array(GeminiDraftChapterOutputSchema),
+});
+
+const GeminiDraftChapterBlueprintOutputSchema = z.object({
+  key: z.string(),
+  title: z.string(),
+  description: z.string(),
+  prerequisiteKeys: z.array(z.string()),
+  targetStepCount: z.number().int(),
+  subtopics: z.array(z.string()),
+  action: z.enum(DRAFT_CHAPTER_BLUEPRINT_ACTIONS).nullable(),
+});
+
+const GeminiDraftPathBlueprintOutputSchema = z.object({
+  title: z.string(),
+  description: z.string(),
+  chapters: z.array(GeminiDraftChapterBlueprintOutputSchema),
 });
 
 // Lightweight structural schema without nested length/count bounds so Gemini's
@@ -188,10 +215,11 @@ export function createGeminiAiAdapter(config: GeminiAiAdapterConfig): AiPort {
     return createGoogleGenerativeAI({ apiKey: config.apiKey });
   }
 
-  async function retrieveDraftResources(input: RetrieveDraftResourcesInput): Promise<ResourceDossier> {
+  async function runSearchDossier(
+    prompt: { instructions: string; prompt: string },
+    signal?: AbortSignal,
+  ): Promise<ResourceDossier> {
     const google = requireGoogleProvider();
-    const prompt = buildDraftPathSearchPrompt(input);
-
     const result = await generateText({
       model: google(config.fastModel),
       instructions: prompt.instructions,
@@ -199,14 +227,49 @@ export function createGeminiAiAdapter(config: GeminiAiAdapterConfig): AiPort {
       tools: {
         google_search: google.tools.googleSearch({}),
       },
-      abortSignal: input.signal,
+      abortSignal: signal,
     });
 
-    const sources = extractGroundingSources(result.sources, result.providerMetadata);
     return {
       summaryText: result.text,
-      sources,
+      sources: extractGroundingSources(result.sources, result.providerMetadata),
     };
+  }
+
+  async function runStructuredStrongGeneration<TOutput>(params: {
+    prompt: { instructions: string; prompt: string };
+    outputSchema: z.ZodType<TOutput>;
+    errorMessage: string;
+    signal?: AbortSignal;
+  }): Promise<TOutput> {
+    const google = requireGoogleProvider();
+    try {
+      const result = await generateText({
+        model: google(config.strongModel),
+        instructions: params.prompt.instructions,
+        prompt: params.prompt.prompt,
+        output: Output.object({ schema: params.outputSchema }),
+        abortSignal: params.signal,
+      });
+      return result.output;
+    }
+    catch (err) {
+      if (NoObjectGeneratedError.isInstance(err) || NoOutputGeneratedError.isInstance(err)) {
+        throw new ServiceUnavailableError(params.errorMessage, {
+          code: "AI_INVALID_OUTPUT",
+          cause: err,
+        });
+      }
+      throw err;
+    }
+  }
+
+  async function retrieveDraftResources(input: RetrieveDraftResourcesInput): Promise<ResourceDossier> {
+    return runSearchDossier(buildDraftPathSearchPrompt(input), input.signal);
+  }
+
+  async function retrieveChapterResources(input: RetrieveChapterResourcesInput): Promise<ResourceDossier> {
+    return runSearchDossier(buildChapterSearchPrompt(input), input.signal);
   }
 
   return {
@@ -320,38 +383,72 @@ export function createGeminiAiAdapter(config: GeminiAiAdapterConfig): AiPort {
       }
     },
 
-    retrieveDraftResources,
-
-    async generateDraftPath(input: GenerateDraftPathInput): Promise<RawDraftPath> {
-      const google = requireGoogleProvider();
-      const dossier = input.resourceDossier ?? (await retrieveDraftResources(input));
-      const prompt = buildDraftPathSynthesisPrompt({
-        ...input,
-        resourceDossier: dossier,
+    async planDraftPathBlueprint(input: PlanDraftPathBlueprintInput): Promise<DraftPathBlueprint> {
+      const rawOutput = await runStructuredStrongGeneration({
+        prompt: buildDraftPathBlueprintPrompt(input),
+        outputSchema: GeminiDraftPathBlueprintOutputSchema,
+        errorMessage: "AI returned an invalid Draft Path blueprint payload. Please try again.",
+        signal: input.signal,
       });
 
-      let result;
       try {
-        result = await generateText({
-          model: google(config.strongModel),
-          instructions: prompt.instructions,
-          prompt: prompt.prompt,
-          output: Output.object({ schema: GeminiDraftPathOutputSchema }),
-          abortSignal: input.signal,
+        return DraftPathBlueprintSchema.parse({
+          ...rawOutput,
+          chapters: rawOutput.chapters.map(ch => ({
+            ...ch,
+            action: ch.action ?? undefined,
+          })),
         });
       }
       catch (err) {
-        if (NoObjectGeneratedError.isInstance(err) || NoOutputGeneratedError.isInstance(err)) {
-          throw new ServiceUnavailableError("AI returned an invalid Draft Path payload. Please try again.", {
-            code: "AI_INVALID_OUTPUT",
-            cause: err,
-          });
-        }
-        throw err;
+        throw new ServiceUnavailableError("AI returned an invalid Draft Path blueprint payload. Please try again.", {
+          code: "AI_INVALID_OUTPUT",
+          cause: err,
+        });
       }
+    },
+
+    retrieveChapterResources,
+
+    async generateDraftChapter(input: GenerateDraftChapterInput): Promise<RawDraftChapter> {
+      const dossier = input.resourceDossier ?? (await retrieveChapterResources(input));
+      const rawOutput = await runStructuredStrongGeneration({
+        prompt: buildChapterSynthesisPrompt({
+          ...input,
+          resourceDossier: dossier,
+        }),
+        outputSchema: GeminiDraftChapterOutputSchema,
+        errorMessage: "AI returned an invalid Draft Chapter payload. Please try again.",
+        signal: input.signal,
+      });
 
       try {
-        return RawDraftPathSchema.parse(result.output);
+        return RawDraftChapterSchema.parse(rawOutput);
+      }
+      catch (err) {
+        throw new ServiceUnavailableError("AI returned an invalid Draft Chapter payload. Please try again.", {
+          code: "AI_INVALID_OUTPUT",
+          cause: err,
+        });
+      }
+    },
+
+    retrieveDraftResources,
+
+    async generateDraftPath(input: GenerateDraftPathInput): Promise<RawDraftPath> {
+      const dossier = input.resourceDossier ?? (await retrieveDraftResources(input));
+      const rawOutput = await runStructuredStrongGeneration({
+        prompt: buildDraftPathSynthesisPrompt({
+          ...input,
+          resourceDossier: dossier,
+        }),
+        outputSchema: GeminiDraftPathOutputSchema,
+        errorMessage: "AI returned an invalid Draft Path payload. Please try again.",
+        signal: input.signal,
+      });
+
+      try {
+        return RawDraftPathSchema.parse(rawOutput);
       }
       catch (err) {
         throw new ServiceUnavailableError("AI returned an invalid Draft Path payload. Please try again.", {
