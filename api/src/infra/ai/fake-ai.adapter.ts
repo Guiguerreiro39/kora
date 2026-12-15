@@ -1506,6 +1506,18 @@ export function createFakeAiAdapter(options: FakeAiAdapterOptions = {}): AiPort 
           correctIndices: [0],
           explanation: `Each Step in "${chapterLabel}" builds sequentially so earlier mental models unlock later work.`,
         },
+        {
+          prompt: `Under time or production constraints while applying "${stepLabel}", which two trade-offs remain sound?${setTag}`,
+          selectionMode: "multi",
+          options: [
+            "Dropping all validation checks to save a few lines of setup",
+            "Choosing explicit invariants and observable diagnostics over silent fallbacks",
+            "Scoping the fix to the failure mode described in the Study Brief before optimizing further",
+            "Mixing unrelated refactors into the same change before verifying behavior",
+          ],
+          correctIndices: [1, 2],
+          explanation: `Explicit diagnostics and scoped fixes preserve reliability while keeping "${stepLabel}" testable.${guideExplanationNote}`,
+        },
       ];
     },
 

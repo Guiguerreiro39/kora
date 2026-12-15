@@ -395,8 +395,8 @@ export const GeneratedQuizQuestionSchema = z.object({
 
 export const GeneratedQuizQuestionsSchema = z
   .array(GeneratedQuizQuestionSchema)
-  .min(4)
-  .max(5);
+  .min(6)
+  .max(8);
 
 export type GeneratedQuizQuestion = z.infer<typeof GeneratedQuizQuestionSchema>;
 
@@ -406,6 +406,8 @@ export interface GenerateQuizInput {
   stepTitle: string;
   studyBriefMarkdown: string;
   studyGuideMarkdown?: string | null;
+  intakeBrief?: IntakeBrief | null;
+  stepXp?: number;
   version: number;
   signal?: AbortSignal;
 }

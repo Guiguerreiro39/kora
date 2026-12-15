@@ -119,7 +119,7 @@ describe("createContainer lifecycle and teardown", () => {
         studyBriefMarkdown: draft.chapters[0].steps[0].studyBriefMarkdown,
         version: 1,
       });
-      expect(quiz.length).toBe(5);
+      expect(quiz.length).toBe(6);
     }
     finally {
       await container.close();

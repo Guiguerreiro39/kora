@@ -35,8 +35,15 @@ export interface FakeQuizCall {
   body: Record<string, unknown> | null;
 }
 
-/** Four questions per version: single [1], multi [0, 2], single [2], multi [1, 3]. */
-export const FAKE_CORRECT_ANSWERS: readonly (readonly number[])[] = [[1], [0, 2], [2], [1, 3]];
+/** Six questions per version: single [1], multi [0, 2], single [2], multi [1, 3], single [0], multi [0, 3]. */
+export const FAKE_CORRECT_ANSWERS: readonly (readonly number[])[] = [
+  [1],
+  [0, 2],
+  [2],
+  [1, 3],
+  [0],
+  [0, 3],
+];
 
 function buildQuestions(version: number): FakeQuestion[] {
   const tag = `v${version}`;
@@ -69,6 +76,20 @@ function buildQuestions(version: number): FakeQuestion[] {
       options: options("Multi four"),
       correctIndices: [1, 3],
       explanation: `Options B and D hold for question four (${tag}).`,
+    },
+    {
+      prompt: `Which option is correct for question five (${tag})?`,
+      selectionMode: "single",
+      options: options("Single five"),
+      correctIndices: [0],
+      explanation: `Option A holds for question five (${tag}).`,
+    },
+    {
+      prompt: `Select every correct option for question six (${tag}).`,
+      selectionMode: "multi",
+      options: options("Multi six"),
+      correctIndices: [0, 3],
+      explanation: `Options A and D hold for question six (${tag}).`,
     },
   ];
 }

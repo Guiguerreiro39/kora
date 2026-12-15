@@ -136,7 +136,7 @@ describe("aI adapters", () => {
     });
   });
 
-  it("fakeAiAdapter generates deterministic 5-question mixed single/multi Quizzes that vary by version", async () => {
+  it("fakeAiAdapter generates deterministic 6-question mixed single/multi Quizzes that vary by version", async () => {
     const ai = createFakeAiAdapter();
 
     const v1 = await ai.generateQuiz({
@@ -148,7 +148,7 @@ describe("aI adapters", () => {
     });
 
     const parsedV1 = GeneratedQuizQuestionsSchema.parse(v1);
-    expect(parsedV1).toHaveLength(5);
+    expect(parsedV1).toHaveLength(6);
     expect(parsedV1.some(q => q.selectionMode === "single")).toBe(true);
     expect(parsedV1.some(q => q.selectionMode === "multi")).toBe(true);
     expect(parsedV1[0].prompt).toContain("Apprentice labs: SSRF");
@@ -162,7 +162,7 @@ describe("aI adapters", () => {
     });
 
     const parsedV2 = GeneratedQuizQuestionsSchema.parse(v2);
-    expect(parsedV2).toHaveLength(5);
+    expect(parsedV2).toHaveLength(6);
     expect(parsedV2[0].prompt).not.toBe(parsedV1[0].prompt);
   });
 
@@ -644,6 +644,20 @@ describe("aI adapters", () => {
           correctIndices: [1, 3],
           explanation: "B and D are right.",
         },
+        {
+          prompt: "Q5?",
+          selectionMode: "single",
+          options: ["A", "B", "C", "D"],
+          correctIndices: [2],
+          explanation: "C is right.",
+        },
+        {
+          prompt: "Q6?",
+          selectionMode: "multi",
+          options: ["A", "B", "C", "D"],
+          correctIndices: [1, 2],
+          explanation: "B and C are right.",
+        },
       ],
     };
 
@@ -654,9 +668,7 @@ describe("aI adapters", () => {
           selectionMode: "single",
           correctIndices: [0, 1], // Invalid: single-select with 2 indices
         },
-        validQuizPayload.questions[1],
-        validQuizPayload.questions[2],
-        validQuizPayload.questions[3],
+        ...validQuizPayload.questions.slice(1),
       ],
     };
 
@@ -694,11 +706,19 @@ describe("aI adapters", () => {
         chapterTitle: "Consensus",
         stepTitle: "Raft leader election",
         studyBriefMarkdown: "Randomized election timeouts prevent split votes.",
+        intakeBrief: {
+          ...createSeededIntakeBrief({ experience: "Intermediate" }),
+          goal: "Operate production Raft clusters",
+          depth: "production-ready mastery",
+        },
+        stepXp: 150,
         version: 1,
       });
 
-      expect(questions).toHaveLength(4);
+      expect(questions).toHaveLength(6);
       expect(capturedUrls[0]).toContain("gemini-4-hydrogen");
+      expect(JSON.stringify(capturedBodies[0]!.contents)).toContain("Operate production Raft clusters");
+      expect(JSON.stringify(capturedBodies[0]!.contents)).toContain("Step XP: 150");
       const genConfig = capturedBodies[0]!.generationConfig as Record<string, unknown>;
       expect(genConfig.responseMimeType).toBe("application/json");
       expect(genConfig.responseJsonSchema).toBeDefined();
@@ -1435,9 +1455,9 @@ describe("aI adapters", () => {
       studyGuideMarkdown: quizGuide,
       version: 1,
     });
-    expect(quizWithGuide).toHaveLength(5);
+    expect(quizWithGuide).toHaveLength(6);
     expect(quizWithGuide[0]?.prompt).toContain("[Study Guide:");
-    expect(quizWithGuide.map(q => q.correctIndices)).toEqual([[0], [0, 2], [1], [1, 3], [0]]);
+    expect(quizWithGuide.map(q => q.correctIndices)).toEqual([[0], [0, 2], [1], [1, 3], [0], [1, 2]]);
   });
 
   it("geminiAiAdapter routes streamStudyGuide (strongModel) and streamStepTutorReply (strongModel) with zero tools, forwards stepXp/24k context, and simplifies Quiz Output.object schema", async () => {
@@ -1480,7 +1500,7 @@ describe("aI adapters", () => {
         }
 
         const quizPayload = {
-          questions: Array.from({ length: 4 }, (_, qIdx) => ({
+          questions: Array.from({ length: 6 }, (_, qIdx) => ({
             prompt: `Question ${qIdx + 1}?`,
             selectionMode: qIdx % 2 === 0 ? "single" : "multi",
             options: ["Opt A", "Opt B", "Opt C", "Opt D"],
@@ -1564,7 +1584,7 @@ describe("aI adapters", () => {
         studyGuideMarkdown: guideOut,
         version: 1,
       });
-      expect(quiz).toHaveLength(4);
+      expect(quiz).toHaveLength(6);
       expect(calls[2]!.url).toContain("gemini-4-hydrogen");
       expect(calls[2]!.body.tools).toBeUndefined();
       const quizSchemaStr = JSON.stringify((calls[2]!.body.generationConfig as Record<string, unknown>).responseJsonSchema);

@@ -1854,7 +1854,7 @@
               "maxItems": 6
             },
             "minItems": 1,
-            "maxItems": 5
+            "maxItems": 8
           }
         },
         "required": [
