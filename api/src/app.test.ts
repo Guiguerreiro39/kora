@@ -92,6 +92,7 @@ const stubIntakeRepository: IntakeRepository = {
   saveDraftPath: async () => null,
   startGeneration: async () => null,
   updateGenerationAttempt: async () => {},
+  updateGenerationProgress: async () => {},
   completeGeneration: async () => null,
   failGeneration: async () => null,
   countActiveGenerations: async () => 0,
@@ -238,6 +239,61 @@ describe("createApp global middleware stack", () => {
         code: "REQUEST_TIMEOUT",
         message: "Request timeout",
         requestId: "req-timeout",
+      },
+    });
+  });
+
+  it("applies the 120s extended AI timeout to Step Quiz generation instead of the 30s default timeout", async () => {
+    vi.useFakeTimers();
+
+    const env = parseEnv({ NODE_ENV: "test" });
+    const app = createApp({
+      env,
+      logger: createLogger(env),
+      auth: {
+        getSession: async () => new Promise(() => {}),
+        updateProfile: async () => {
+          throw new Error("Not implemented");
+        },
+        handler: async () => new Response("Not implemented", { status: 501 }),
+      },
+      rateLimiter: new MemoryRateLimiterAdapter(),
+      pathRepository: stubPathRepository,
+      noteRepository: stubNoteRepository,
+      chapterSummaryRepository: stubChapterSummaryRepository,
+      intakeRepository: stubIntakeRepository,
+      quizRepository: stubQuizRepository,
+      stepLearningRepository: stubStepLearningRepository,
+      aiQuotaRepository: stubAiQuotaRepository,
+      ai: createFakeAiAdapter(),
+      urlReachability: createFakeUrlReachabilityAdapter(),
+      checkDb: async () => {},
+      isShuttingDown: () => false,
+    });
+
+    let settled = false;
+    const quizPromise = Promise.resolve(
+      app.request("/api/v1/paths/path-1/steps/step-1/quiz", {
+        method: "POST",
+        headers: { "X-Request-Id": "req-quiz-timeout" },
+      }),
+    ).then((response) => {
+      settled = true;
+      return response;
+    });
+
+    await vi.advanceTimersByTimeAsync(35_000);
+    expect(settled).toBe(false);
+
+    await vi.advanceTimersByTimeAsync(85_000);
+    const res = await quizPromise;
+
+    expect(res.status).toBe(408);
+    expect(await res.json()).toEqual({
+      error: {
+        code: "REQUEST_TIMEOUT",
+        message: "AI generation timeout",
+        requestId: "req-quiz-timeout",
       },
     });
   });

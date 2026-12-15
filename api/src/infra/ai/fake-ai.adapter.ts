@@ -1,13 +1,19 @@
 import type {
   AiPort,
+  DraftChapterBlueprint,
+  DraftPathBlueprint,
   GeneratedQuizQuestion,
+  GenerateDraftChapterInput,
   GenerateDraftPathInput,
   GenerateQuizInput,
   IntakeBrief,
   IntakeBriefPatch,
   IntakeStreamEvent,
+  PlanDraftPathBlueprintInput,
+  RawDraftChapter,
   RawDraftPath,
   ResourceDossier,
+  RetrieveChapterResourcesInput,
   RetrieveDraftResourcesInput,
   RetrievedResourceSource,
   StreamChapterSummaryInput,
@@ -22,6 +28,9 @@ import { createSeededIntakeBrief, mergeIntakeBrief } from "@/core/ports/ai.port"
 
 export interface FakeAiAdapterOptions {
   streamIntakeReply?: (input: StreamIntakeReplyInput) => AsyncIterable<IntakeStreamEvent>;
+  planDraftPathBlueprint?: (input: PlanDraftPathBlueprintInput) => Promise<DraftPathBlueprint>;
+  retrieveChapterResources?: (input: RetrieveChapterResourcesInput) => Promise<ResourceDossier>;
+  generateDraftChapter?: (input: GenerateDraftChapterInput) => Promise<RawDraftChapter>;
   retrieveDraftResources?: (input: RetrieveDraftResourcesInput) => Promise<ResourceDossier>;
   generateDraftPath?: (input: GenerateDraftPathInput) => Promise<RawDraftPath>;
   generateQuiz?: (input: GenerateQuizInput) => Promise<GeneratedQuizQuestion[]>;
@@ -136,6 +145,41 @@ function extractFocus(text: string): string | null {
   return null;
 }
 
+function extractHorizon(text: string): string | null {
+  const labeled = text.match(
+    /\b(?:horizon|timeline)(?:\s+is|\s*:)?\s*([^.,;!?]+)/i,
+  );
+  if (labeled?.[1]) {
+    return labeled[1].trim().slice(0, 200);
+  }
+
+  const boundedWindow = text.match(
+    /\b(?:over(?:\s+the\s+next)?|within|in(?:\s+the\s+next)?|target(?:ing)?(?:\s+a)?|for(?:\s+a)?)\s+(\d+(?:\s*[-–—]\s*\d+)?\s*(?:days?|weeks?|wks?|months?|mos?)|this\s+(?:quarter|month|semester))\b/i,
+  );
+  if (boundedWindow?.[1]) {
+    return boundedWindow[1].trim().slice(0, 200);
+  }
+
+  const sprintOrDeadline = text.match(
+    /\b(\d+(?:\s*[-–—]\s*\d+)?[-\s]*(?:day|week|wk|month|mo)s?\s+(?:horizon|timeline|sprint|window|plan)|by\s+(?:the\s+end\s+of\s+)?(?:january|february|march|april|may|june|july|august|september|october|november|december|q[1-4]|next\s+month|end\s+of\s+(?:the\s+)?(?:month|quarter|year)))\b/i,
+  );
+  return sprintOrDeadline?.[1]?.trim().slice(0, 200) ?? null;
+}
+
+function extractDepth(text: string): string | null {
+  const labeled = text.match(
+    /\bdepth(?:\s+is|\s*:)?\s*([^.,;!?]+)/i,
+  );
+  if (labeled?.[1]) {
+    return labeled[1].trim().slice(0, 200);
+  }
+
+  const match = text.match(
+    /\b(production[-\s]?ready(?:\s+mastery)?|interview[-\s]?ready|working\s+fluency|conversational\s+fluency|foundational(?:\s+(?:overview|understanding))?|surface\s+overview|deep\s+(?:internal|practical|architectural)\s+(?:mastery|detail|understanding)|comprehensive\s+mastery|operational\s+mastery)\b/i,
+  );
+  return match?.[1]?.trim().slice(0, 200) ?? null;
+}
+
 function extractPreferredFormats(text: string): string[] {
   const formats: string[] = [];
   if (/\b(?:docs|documentation)\b/i.test(text)) {
@@ -217,7 +261,7 @@ function extractInScopeItems(text: string): string[] {
   const items: string[] = [];
   for (const clause of focusClauses) {
     const withoutTail = clause
-      .replace(/\b(?:instead|please|by the end.*|at work.*)\b/gi, "")
+      .replace(/\b(?:instead|please|by the end.*|at work.*|(?:over|within)\s+\d+(?:\s*[-–—]\s*\d+)?\s*(?:day|week|wk|month|mo).*|to\s+(?:production[-\s]?ready|foundational|working\s+fluency|conversational|interview[-\s]?ready|comprehensive|operational).*)\b/gi, "")
       .trim();
     const parts = withoutTail
       .split(/\s*(?:,|;|\band\b)\s*/i)
@@ -298,6 +342,16 @@ function buildScopingBriefPatch(input: StreamIntakeReplyInput, brief: IntakeBrie
       patch.focus = focus;
     }
 
+    const horizon = extractHorizon(latest);
+    if (horizon && (!brief.horizon || pivot)) {
+      patch.horizon = horizon;
+    }
+
+    const depth = extractDepth(latest);
+    if (depth && (!brief.depth || pivot)) {
+      patch.depth = depth;
+    }
+
     const structurePref = extractStructurePreference(latest);
     if (structurePref !== undefined) {
       patch.structurePreference = structurePref;
@@ -359,7 +413,7 @@ function isStage3RevisionRequest(latestMessage: string): boolean {
   if (/^(?:why|what|which|is\s+step|are\s+(?:there|any)|does\s+(?:this|chapter|step)|how\s+(?:does|do|is|are|many|long|much))\b/i.test(lower)) {
     return false;
   }
-  return /\b(?:drop|remove|skip|delete|add|include|shorten|change|replace|focus\s+more|make\s+(?:it|this|the)|update|revise|swap|reorder|expand|trim|split|merge|branch|linear)\b/i.test(
+  return /\b(?:drop|remove|skip|delete|add|include|shorten|compact|condense|deeper|change|replace|focus\s+more|make\s+(?:it|this|the)|update|revise|swap|reorder|expand|trim|split|merge|branch|linear)\b/i.test(
     lower,
   );
 }
@@ -379,6 +433,16 @@ function buildReviewBriefPatch(latestMessage: string, brief: IntakeBrief): Intak
   const focus = extractFocus(trimmed);
   if (focus) {
     patch.focus = focus;
+  }
+
+  const horizon = extractHorizon(trimmed);
+  if (horizon) {
+    patch.horizon = horizon;
+  }
+
+  const depth = extractDepth(trimmed);
+  if (depth) {
+    patch.depth = depth;
   }
 
   const structurePref = extractStructurePreference(trimmed);
@@ -548,6 +612,12 @@ function buildAdaptiveReply(
     if (brief.currentBaseline) {
       recapParts.push(`baseline: ${brief.currentBaseline}`);
     }
+    if (brief.horizon) {
+      recapParts.push(`horizon: ${brief.horizon}`);
+    }
+    if (brief.depth) {
+      recapParts.push(`depth: ${brief.depth}`);
+    }
     if (brief.inScope.length > 0) {
       recapParts.push(`in scope: ${brief.inScope.join(", ")}`);
     }
@@ -573,6 +643,12 @@ function buildAdaptiveReply(
   }
   if (!brief.goal && missingQuestions.length < 2) {
     missingQuestions.push(`What concrete outcome or project do you want to reach by the end of this ${topicPhrase} Path?`);
+  }
+  if (!brief.horizon && missingQuestions.length < 2) {
+    missingQuestions.push("What target timeline or horizon are you aiming for (e.g., 4 weeks, 3 months, or open-ended)?");
+  }
+  if (!brief.depth && missingQuestions.length < 2) {
+    missingQuestions.push("What mastery depth do you want to reach (e.g., foundational overview, working fluency, or production-ready)?");
   }
   if (!brief.pace && missingQuestions.length < 2) {
     missingQuestions.push("Roughly how many hours per week can you dedicate?");
@@ -804,12 +880,84 @@ function reviseExistingDraftPath(input: GenerateDraftPathInput): RawDraftPath {
     mutated = true;
   }
 
-  // Pattern 4: shorten to 3 Chapters or shorten depth while keeping valid DAG
-  if (!mutated && /\bshorten\b/.test(lower) && chapters.length > 3) {
-    while (chapters.length > 3) {
-      removeChapterAt(chapters.length - 1);
+  // Pattern 4: go deeper (more Chapters & Steps)
+  if (!mutated && /\b(?:go\s+deeper|more\s+chapters|deeper)\b/.test(lower)) {
+    if (chapters.length > 1 && chapters.length < 20) {
+      const deepTitle = `Deep Dive: ${existing.title}`.slice(0, 80);
+      const newKey = allocateUniqueChapterKey(deepTitle, usedKeys, chapters.length + 1);
+      const lastKey = chapters[chapters.length - 1]?.key;
+      chapters.push({
+        key: newKey,
+        title: deepTitle,
+        description: `Extended deep dive into ${existing.title} edge cases, internals, and applied synthesis.`,
+        prerequisiteKeys: lastKey ? [lastKey] : [],
+        steps: [
+          {
+            title: `Internals and edge cases in ${existing.title}`,
+            studyBriefMarkdown: `Examine advanced failure modes and architectural edge cases in ${existing.title}.`,
+            xp: 100,
+            completionMode: "quiz",
+            resources: [
+              {
+                title: `${existing.title} deep-dive reference`,
+                url: `https://developer.mozilla.org/en-US/docs/${slug}/refined`,
+                kind: "docs",
+              },
+            ],
+          },
+          {
+            title: `Applied deep-dive project: ${existing.title}`,
+            studyBriefMarkdown: `Build and verify a realistic ${existing.title} scenario end to end.`,
+            xp: 125,
+            completionMode: "manual",
+            resources: [
+              {
+                title: `${existing.title} hands-on lab guide`,
+                url: `https://github.com/topics/${slug}-project`,
+                kind: "lab",
+              },
+            ],
+          },
+        ],
+      });
+    }
+    else {
+      targetedChapter.steps.push({
+        title: `Deep dive: ${targetedChapter.title}`,
+        studyBriefMarkdown: `Explore advanced edge cases and trade-offs in ${targetedChapter.title}.`,
+        xp: 100,
+        completionMode: "quiz",
+        resources: [
+          {
+            title: `${existing.title} deep-dive reference`,
+            url: `https://developer.mozilla.org/en-US/docs/${slug}/refined`,
+            kind: "docs",
+          },
+        ],
+      });
     }
     mutated = true;
+  }
+
+  // Pattern 5: shorten / make more compact while keeping valid DAG
+  if (!mutated && /\b(?:shorten|compact|condense)\b/.test(lower)) {
+    if (chapters.length > 3) {
+      while (chapters.length > 3) {
+        removeChapterAt(chapters.length - 1);
+      }
+      mutated = true;
+    }
+    else if (chapters.length > 2) {
+      removeChapterAt(chapters.length - 1);
+      mutated = true;
+    }
+    else {
+      const trimTarget = [...chapters].reverse().find(ch => ch.steps.length > 1);
+      if (trimTarget) {
+        trimTarget.steps.pop();
+        mutated = true;
+      }
+    }
   }
 
   // Fallback general refinement preserving existing Chapter keys
@@ -1130,12 +1278,271 @@ function buildDefaultDraftPath(input: GenerateDraftPathInput): RawDraftPath {
   };
 }
 
+type FakeScopeTier = "default" | "focused" | "milestone" | "comprehensive";
+
+function resolveFakeScopeTier(brief?: IntakeBrief | null): FakeScopeTier {
+  const combined = `${brief?.horizon ?? ""} ${brief?.depth ?? ""}`.trim().toLowerCase();
+  if (!combined) {
+    return "default";
+  }
+  if (/\b(?:comprehensive|production[-\s]?ready|mastery|12\s*months?|6\+?\s*months?|1\s*year|n[12])\b/.test(combined)) {
+    return "comprehensive";
+  }
+  if (/\b(?:milestone|working\s+fluency|conversational|stage|3\s*months?|8\s*weeks?|6\s*weeks?|n[34])\b/.test(combined)) {
+    return "milestone";
+  }
+  return "focused";
+}
+
+function buildDefaultDraftPathBlueprint(input: PlanDraftPathBlueprintInput): DraftPathBlueprint {
+  if (input.existingDraft) {
+    const revised = reviseExistingDraftPath({
+      topic: input.topic,
+      brief: input.brief,
+      messages: input.messages,
+      existingDraft: input.existingDraft,
+      instruction: input.instruction,
+      retryFeedback: input.retryFeedback,
+      signal: input.signal,
+    });
+    const origByKey = new Map(input.existingDraft.chapters.map(c => [c.key, c]));
+    return {
+      title: revised.title,
+      description: revised.description,
+      chapters: revised.chapters.map((ch) => {
+        const orig = origByKey.get(ch.key);
+        const action = !orig
+          ? "added"
+          : (
+              orig.title !== ch.title
+              || orig.description !== ch.description
+              || orig.steps.length !== ch.steps.length
+              || JSON.stringify(orig.steps.map(s => s.title)) !== JSON.stringify(ch.steps.map(s => s.title))
+            )
+              ? "revised"
+              : "unchanged";
+        return {
+          key: ch.key,
+          title: ch.title,
+          description: ch.description,
+          prerequisiteKeys: [...ch.prerequisiteKeys],
+          targetStepCount: ch.steps.length,
+          subtopics: ch.steps.map(s => s.title).slice(0, 10),
+          action,
+        };
+      }),
+    };
+  }
+
+  const tier = resolveFakeScopeTier(input.brief);
+  const topicTitle = normalizeTopicTitle(
+    input.topic || input.brief?.goal || input.messages.find(m => m.role === "user")?.content || "Focused Study",
+  );
+  const branching = shouldEmitBranchingFixture({ topic: topicTitle, brief: input.brief });
+
+  if (tier === "default") {
+    const baseDraft = buildDefaultDraftPath({
+      topic: input.topic,
+      brief: input.brief,
+      messages: input.messages,
+    });
+    return {
+      title: baseDraft.title,
+      description: baseDraft.description,
+      chapters: baseDraft.chapters.map(ch => ({
+        key: ch.key,
+        title: ch.title,
+        description: ch.description,
+        prerequisiteKeys: [...ch.prerequisiteKeys],
+        targetStepCount: ch.steps.length,
+        subtopics: ch.steps.map(s => s.title),
+      })),
+    };
+  }
+
+  const chapterCount = tier === "focused" ? 4 : tier === "milestone" ? 6 : 10;
+  const targetStepCount = tier === "focused" ? 3 : tier === "milestone" ? 4 : 5;
+  const scopeSeeds = input.brief?.inScope?.length
+    ? input.brief.inScope
+    : ["Foundations", "Core Mechanics", "Design Patterns", "Defensive Controls", "Testing & Verification", "Operations", "Advanced Scenarios", "Threat Analysis", "Architecture", "Capstone"];
+
+  const usedKeys = new Set<string>();
+  const chapters: DraftChapterBlueprint[] = [];
+
+  for (let idx = 0; idx < chapterCount; idx += 1) {
+    const seedLabel = scopeSeeds[idx % scopeSeeds.length]!;
+    const title = idx === 0
+      ? `Core Foundations of ${topicTitle}`
+      : idx === chapterCount - 1
+        ? `Capstone Synthesis: ${topicTitle}`
+        : `${seedLabel} in ${topicTitle}`;
+    const key = allocateUniqueChapterKey(title, usedKeys, idx + 1);
+    chapters.push({
+      key,
+      title: title.slice(0, 160),
+      description: `Deep-dive into ${seedLabel} for ${topicTitle}.`.slice(0, 600),
+      prerequisiteKeys: [],
+      targetStepCount,
+      subtopics: [
+        `${seedLabel} principles`,
+        `${seedLabel} patterns`,
+        `${seedLabel} verification`,
+      ],
+    });
+  }
+
+  if (branching) {
+    if (chapterCount === 4) {
+      chapters[1]!.prerequisiteKeys = [chapters[0]!.key];
+      chapters[2]!.prerequisiteKeys = [chapters[0]!.key];
+      chapters[3]!.prerequisiteKeys = [chapters[1]!.key, chapters[2]!.key];
+    }
+    else if (chapterCount === 6) {
+      chapters[1]!.prerequisiteKeys = [chapters[0]!.key];
+      chapters[2]!.prerequisiteKeys = [chapters[0]!.key];
+      chapters[3]!.prerequisiteKeys = [chapters[1]!.key];
+      chapters[4]!.prerequisiteKeys = [chapters[2]!.key];
+      chapters[5]!.prerequisiteKeys = [chapters[3]!.key, chapters[4]!.key];
+    }
+    else {
+      // 10 chapters: root -> 3 parallel tracks of depth 2 -> integration -> merge -> capstone (maxWidth = 3 <= 4)
+      chapters[1]!.prerequisiteKeys = [chapters[0]!.key];
+      chapters[2]!.prerequisiteKeys = [chapters[0]!.key];
+      chapters[3]!.prerequisiteKeys = [chapters[0]!.key];
+      chapters[4]!.prerequisiteKeys = [chapters[1]!.key];
+      chapters[5]!.prerequisiteKeys = [chapters[2]!.key];
+      chapters[6]!.prerequisiteKeys = [chapters[3]!.key];
+      chapters[7]!.prerequisiteKeys = [chapters[4]!.key, chapters[5]!.key];
+      chapters[8]!.prerequisiteKeys = [chapters[6]!.key];
+      chapters[9]!.prerequisiteKeys = [chapters[7]!.key, chapters[8]!.key];
+    }
+  }
+  else {
+    for (let idx = 1; idx < chapters.length; idx += 1) {
+      chapters[idx]!.prerequisiteKeys = [chapters[idx - 1]!.key];
+    }
+  }
+
+  return {
+    title: topicTitle,
+    description: `A ${tier} learning Path for ${topicTitle} tailored to your Intake Brief.`,
+    chapters,
+  };
+}
+
+function buildDefaultChapterResourceDossier(input: RetrieveChapterResourcesInput): ResourceDossier {
+  const topicSlug = slugify(input.blueprint.title || input.topic || "study");
+  const chSlug = slugify(input.chapter.key || input.chapter.title);
+  const sources: RetrievedResourceSource[] = [
+    {
+      title: `${input.chapter.title} official docs`,
+      url: `https://developer.mozilla.org/en-US/docs/${topicSlug}/${chSlug}`,
+    },
+    {
+      title: `${input.chapter.title} architecture guide`,
+      url: `https://web.dev/learn/${topicSlug}/${chSlug}`,
+    },
+    {
+      title: `${input.chapter.title} hands-on lab`,
+      url: `https://github.com/topics/${topicSlug}-${chSlug}`,
+    },
+  ];
+  return {
+    summaryText: [
+      `Chapter Resource dossier for ${input.chapter.title}:`,
+      ...sources.map(s => `- ${s.title}: ${s.url}`),
+    ].join("\n"),
+    sources,
+  };
+}
+
+function buildDefaultDraftChapter(input: GenerateDraftChapterInput): RawDraftChapter {
+  if (input.existingChapter && input.chapter.action === "revised") {
+    const revised = reviseExistingDraftPath({
+      topic: input.topic,
+      brief: input.brief,
+      messages: input.messages,
+      existingDraft: {
+        title: input.blueprint.title,
+        description: input.blueprint.description,
+        chapters: [input.existingChapter],
+      },
+      instruction: input.instruction,
+      retryFeedback: input.retryFeedback,
+      signal: input.signal,
+    });
+    const revisedChapter = revised.chapters[0];
+    if (revisedChapter) {
+      return {
+        ...revisedChapter,
+        key: input.chapter.key,
+        prerequisiteKeys: [...input.chapter.prerequisiteKeys],
+      };
+    }
+  }
+
+  const tier = resolveFakeScopeTier(input.brief);
+  if (tier === "default" && !input.existingChapter) {
+    const baseDraft = buildDefaultDraftPath({
+      topic: input.topic,
+      brief: input.brief,
+      messages: input.messages,
+      resourceDossier: input.resourceDossier,
+    });
+    const match = baseDraft.chapters.find(c => c.key === input.chapter.key);
+    if (match) {
+      return match;
+    }
+  }
+
+  const dossierSources = input.resourceDossier?.sources ?? [];
+  const topicSlug = slugify(input.blueprint.title || input.topic || "study");
+  const chSlug = slugify(input.chapter.key);
+  const count = Math.max(1, Math.min(30, input.chapter.targetStepCount));
+
+  const steps: RawDraftChapter["steps"] = [];
+  for (let i = 0; i < count; i += 1) {
+    const subtopic = input.chapter.subtopics[i % Math.max(1, input.chapter.subtopics.length)] ?? input.chapter.title;
+    const isLast = i === count - 1;
+    const source = dossierSources[i % Math.max(1, dossierSources.length)];
+    steps.push({
+      title: isLast ? `Apply ${input.chapter.title}` : `${subtopic} (${i + 1})`,
+      studyBriefMarkdown: `Master ${subtopic} within "${input.chapter.title}", verifying core invariants and edge cases.`,
+      xp: isLast ? 125 : 50 + (i % 3) * 25,
+      completionMode: isLast ? "manual" : "quiz",
+      resources: source
+        ? [{ title: source.title, url: source.url, kind: isLast ? "lab" : "docs" }]
+        : [{
+            title: `${input.chapter.title} reference`,
+            url: `https://developer.mozilla.org/en-US/docs/${topicSlug}/${chSlug}`,
+            kind: isLast ? "lab" : "docs",
+          }],
+    });
+  }
+
+  return {
+    key: input.chapter.key,
+    title: input.chapter.title,
+    description: input.chapter.description,
+    prerequisiteKeys: [...input.chapter.prerequisiteKeys],
+    steps,
+  };
+}
+
+function extractChapterStepHighlight(step: StreamChapterSummaryInput["steps"][number]): string {
+  const guideLines = (step.studyGuideMarkdown ?? "")
+    .split("\n")
+    .map(line => line.trim())
+    .filter(line => line.length > 0 && !line.startsWith("#"));
+  const raw = guideLines[0] ?? (step.studyBriefMarkdown.trim().split("\n")[0] ?? "");
+  return raw.length > 160 ? `${raw.slice(0, 157).trim()}...` : raw;
+}
+
 function buildDefaultChapterSummary(input: StreamChapterSummaryInput): string {
   const stepLines = input.steps.map((step, index) => {
-    const firstLine = step.studyBriefMarkdown.trim().split("\n")[0] ?? "";
-    const briefSnippet = firstLine.length > 160 ? `${firstLine.slice(0, 157).trim()}...` : firstLine;
-    return briefSnippet
-      ? `- **Step ${index + 1}: ${step.title}** — ${briefSnippet}`
+    const snippet = extractChapterStepHighlight(step);
+    return snippet
+      ? `- **Step ${index + 1}: ${step.title}** — ${snippet}`
       : `- **Step ${index + 1}: ${step.title}**`;
   });
 
@@ -1147,14 +1554,36 @@ function buildDefaultChapterSummary(input: StreamChapterSummaryInput): string {
       ].join("\n")
     : "";
 
+  const calibrationBits: string[] = [];
+  if (input.intakeBrief?.depth) {
+    calibrationBits.push(`depth: ${input.intakeBrief.depth}`);
+  }
+  if (input.intakeBrief?.goal) {
+    calibrationBits.push(`goal: ${input.intakeBrief.goal}`);
+  }
+  const calibrationSuffix = calibrationBits.length > 0
+    ? ` Calibrated for ${calibrationBits.join(", ")}.`
+    : "";
+
+  const patternRows = input.steps.map((step, index) => {
+    const sourceLabel = step.studyGuideMarkdown?.trim() ? "Study Guide" : "Study Brief";
+    return `| Step ${index + 1}: ${step.title} | ${sourceLabel} | Apply core invariant before advancing |`;
+  });
+
   const stepWord = input.steps.length === 1 ? "Step" : "Steps";
   const sections = [
     `## ${input.chapterTitle}`,
-    `Synthesized from ${input.steps.length} ${stepWord} in **${input.pathTitle}**.`,
+    `Synthesized from ${input.steps.length} ${stepWord} in **${input.pathTitle}**.${calibrationSuffix}`,
     ["### Key Takeaways", ...stepLines].join("\n"),
     [
-      "### Mental Models",
+      "### Mental Models & Decision Rules",
       `- Treat **${input.chapterTitle}** as a connected progression: verify each Step's core mechanics before layering complexity.`,
+    ].join("\n"),
+    [
+      "### Quick-Reference Patterns",
+      "| Step | Grounding | Decision Rule |",
+      "| --- | --- | --- |",
+      ...patternRows,
     ].join("\n"),
     ...(notesBlock ? [notesBlock] : []),
     [
@@ -1348,6 +1777,37 @@ export function createFakeAiAdapter(options: FakeAiAdapterOptions = {}): AiPort 
       }
     },
 
+    async planDraftPathBlueprint(input: PlanDraftPathBlueprintInput): Promise<DraftPathBlueprint> {
+      if (options.planDraftPathBlueprint) {
+        return options.planDraftPathBlueprint(input);
+      }
+      return buildDefaultDraftPathBlueprint(input);
+    },
+
+    async retrieveChapterResources(input: RetrieveChapterResourcesInput): Promise<ResourceDossier> {
+      if (options.retrieveChapterResources) {
+        return options.retrieveChapterResources(input);
+      }
+      return buildDefaultChapterResourceDossier(input);
+    },
+
+    async generateDraftChapter(input: GenerateDraftChapterInput): Promise<RawDraftChapter> {
+      if (options.generateDraftChapter) {
+        return options.generateDraftChapter(input);
+      }
+      const dossier = input.resourceDossier ?? await buildDefaultChapterResourceDossier({
+        topic: input.topic,
+        brief: input.brief,
+        blueprint: input.blueprint,
+        chapter: input.chapter,
+        existingChapter: input.existingChapter,
+        instruction: input.instruction,
+        retryFeedback: input.retryFeedback,
+        signal: input.signal,
+      });
+      return buildDefaultDraftChapter({ ...input, resourceDossier: dossier });
+    },
+
     async retrieveDraftResources(input: RetrieveDraftResourcesInput): Promise<ResourceDossier> {
       if (options.retrieveDraftResources) {
         return options.retrieveDraftResources(input);
@@ -1438,6 +1898,18 @@ export function createFakeAiAdapter(options: FakeAiAdapterOptions = {}): AiPort 
           ],
           correctIndices: [0],
           explanation: `Each Step in "${chapterLabel}" builds sequentially so earlier mental models unlock later work.`,
+        },
+        {
+          prompt: `Under time or production constraints while applying "${stepLabel}", which two trade-offs remain sound?${setTag}`,
+          selectionMode: "multi",
+          options: [
+            "Dropping all validation checks to save a few lines of setup",
+            "Choosing explicit invariants and observable diagnostics over silent fallbacks",
+            "Scoping the fix to the failure mode described in the Study Brief before optimizing further",
+            "Mixing unrelated refactors into the same change before verifying behavior",
+          ],
+          correctIndices: [1, 2],
+          explanation: `Explicit diagnostics and scoped fixes preserve reliability while keeping "${stepLabel}" testable.${guideExplanationNote}`,
         },
       ];
     },

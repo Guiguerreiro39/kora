@@ -6,6 +6,7 @@ import { DraftPathPreview } from "@/features/intakes/ui/draft-path-preview";
 import {
   DRAFT_GENERATING_STEPS,
   DraftPathGeneratingView,
+  DraftPathRefiningBanner,
 } from "@/features/intakes/ui/intake-loaders";
 import { honoErrorResponse, server } from "@/test/msw-server";
 import { renderAppRoutes } from "@/test/render";
@@ -1440,14 +1441,23 @@ describe("New Path Intake flow", () => {
     await user.click(within(reviewActionBar).getByRole("button", { name: /refine with chat/i }));
 
     const quickRevisionChip = await screen.findByRole("button", { name: "Make it more hands-on" });
-    expect(screen.getByRole("button", { name: "Shorten to 3 Chapters" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Go deeper (more Chapters & Steps)" }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Make it more compact" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Shorten to 3 Chapters" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Add a capstone Step" })).toBeInTheDocument();
 
-    // Clicking a quick-revision chip calls POST /generate directly with instruction without calling /messages
+    // Clicking quick-revision chips calls POST /generate directly with instruction without calling /messages
     await user.click(quickRevisionChip);
 
     expect(await screen.findByText("Hands-On Rust Async Internals")).toBeInTheDocument();
-    expect(generatePayloads).toEqual([{}, { instruction: "Make it more hands-on" }]);
+    await user.click(screen.getByRole("button", { name: "Go deeper (more Chapters & Steps)" }));
+    expect(generatePayloads).toEqual([
+      {},
+      { instruction: "Make it more hands-on" },
+      { instruction: "Go deeper (more Chapters & Steps)" },
+    ]);
     expect(messageCalls).toBe(0);
     expect(sentPrompts).toEqual([]);
   });
@@ -2112,15 +2122,21 @@ describe("New Path Intake flow", () => {
   });
 });
 
-describe("DraftPathGeneratingView realistic progression", () => {
+describe("DraftPathGeneratingView and DraftPathRefiningBanner server-reported progress", () => {
   afterEach(() => {
     vi.useRealTimers();
   });
 
-  it("centers the loading card without skeleton bars, paces steps for real Gemini latency, and cleans up timers on unmount", () => {
+  it("renders server-reported stages and live k of N Chapter progress without fake stage timers, and cleans up elapsed timer on unmount", () => {
     vi.useFakeTimers();
 
-    const { container, unmount } = render(<DraftPathGeneratingView />);
+    const { container, rerender, unmount } = render(
+      <DraftPathGeneratingView
+        chaptersCompleted={null}
+        chaptersTotal={null}
+        generationStage="planning_blueprint"
+      />,
+    );
     const section = container.querySelector('[data-slot="draft-path-generating"]') as HTMLElement;
     const card = container.querySelector('[data-slot="draft-path-generating-card"]') as HTMLElement;
     const elapsed = container.querySelector('[data-slot="draft-path-elapsed"]') as HTMLElement;
@@ -2135,48 +2151,67 @@ describe("DraftPathGeneratingView realistic progression", () => {
         li.getAttribute("data-step-state"),
       );
 
-    // 0s: Step 1 active
+    // planning_blueprint: step 1 active, no chapter counter yet
     expect(getStates()).toEqual(["current", "pending", "pending"]);
+    expect(
+      container.querySelector('[data-slot="draft-path-chapter-progress"]'),
+    ).not.toBeInTheDocument();
 
-    // 4s: still on Step 1 (does not rush through in 1-2s)
+    // Advancing elapsed time by 20s does NOT fake-advance stages when server is still in planning_blueprint
     act(() => {
-      vi.advanceTimersByTime(4000);
+      vi.advanceTimersByTime(20_000);
     });
     expect(getStates()).toEqual(["current", "pending", "pending"]);
-    expect(elapsed).toHaveTextContent("4s");
+    expect(elapsed).toHaveTextContent("20s");
 
-    // 4.5s: advances to Step 2 ("Structuring Chapters & Study Briefs")
-    act(() => {
-      vi.advanceTimersByTime(500);
-    });
+    // Server reports expanding_chapters (2 of 6)
+    rerender(
+      <DraftPathGeneratingView
+        chaptersCompleted={2}
+        chaptersTotal={6}
+        generationStage="expanding_chapters"
+      />,
+    );
     expect(getStates()).toEqual(["complete", "current", "pending"]);
+    expect(container.querySelector('[data-slot="draft-path-chapter-progress"]')).toHaveTextContent(
+      "2 of 6 Chapters",
+    );
 
-    // 14s: still on Step 2 during Gemini generation
-    act(() => {
-      vi.advanceTimersByTime(9500);
-    });
-    expect(getStates()).toEqual(["complete", "current", "pending"]);
-    expect(elapsed).toHaveTextContent("14s");
-
-    // 14.5s: advances to Step 3 ("Verifying Resource links & finalizing Draft Path")
-    act(() => {
-      vi.advanceTimersByTime(500);
-    });
+    // Server reports verifying_resources (6 of 6)
+    rerender(
+      <DraftPathGeneratingView
+        chaptersCompleted={6}
+        chaptersTotal={6}
+        generationStage="verifying_resources"
+      />,
+    );
     expect(getStates()).toEqual(["complete", "complete", "current"]);
+    expect(container.querySelector('[data-slot="draft-path-chapter-progress"]')).toHaveTextContent(
+      "6 of 6 Chapters",
+    );
 
-    // 30s: Step 3 stays active until the actual request resolves (never prematurely checked off)
-    act(() => {
-      vi.advanceTimersByTime(15500);
-    });
-    expect(getStates()).toEqual(["complete", "complete", "current"]);
-    expect(elapsed).toHaveTextContent("30s");
+    // Server reports repairing_chapters (4 of 6) -> reveals step 4 as current
+    rerender(
+      <DraftPathGeneratingView
+        chaptersCompleted={4}
+        chaptersTotal={6}
+        generationStage="repairing_chapters"
+      />,
+    );
+    expect(getStates()).toEqual(["complete", "complete", "complete", "current"]);
+    expect(
+      screen.getByText("Repairing Chapter links", { selector: "li span" }),
+    ).toBeInTheDocument();
+    expect(container.querySelector('[data-slot="draft-path-chapter-progress"]')).toHaveTextContent(
+      "4 of 6 Chapters",
+    );
 
-    // Unmount cleans up all scheduled timers
+    // Unmount cleans up elapsed interval timer
     unmount();
     expect(vi.getTimerCount()).toBe(0);
   });
 
-  it("computes elapsed time from startedAt (clamped >= 0), displays Attempt X of 3 when attempts > 1, and shows updated copy", () => {
+  it("falls back gracefully when progress fields are null/absent, computes elapsed time from startedAt, and shows Attempt X of 3", () => {
     vi.useFakeTimers();
     const now = new Date("2026-12-05T12:00:30.000Z");
     vi.setSystemTime(now);
@@ -2192,20 +2227,56 @@ describe("DraftPathGeneratingView realistic progression", () => {
       screen.getByText(/this usually takes a few minutes.*leave this page.*sidebar/i),
     ).toBeInTheDocument();
 
-    // Steps already past 14.5s start immediately at step 3
+    // Absent generationStage falls back cleanly to step 1 without k of N progress
     const states = Array.from(container.querySelectorAll("ol > li")).map((li) =>
       li.getAttribute("data-step-state"),
     );
-    expect(states).toEqual(["complete", "complete", "current"]);
+    expect(states).toEqual(["current", "pending", "pending"]);
+    expect(
+      container.querySelector('[data-slot="draft-path-chapter-progress"]'),
+    ).not.toBeInTheDocument();
 
     // Future startedAt clamps elapsed time to 0s and hides Attempt X of 3 on attempt 1
     const futureStartedAt = new Date(now.getTime() + 10_000).toISOString();
-    rerender(<DraftPathGeneratingView attempts={1} startedAt={futureStartedAt} />);
+    rerender(
+      <DraftPathGeneratingView
+        attempts={1}
+        chaptersCompleted={null}
+        chaptersTotal={null}
+        generationStage={null}
+        startedAt={futureStartedAt}
+      />,
+    );
     expect(container.querySelector('[data-slot="draft-path-elapsed"]')).toHaveTextContent("0s");
     expect(screen.queryByText(/attempt \d+ of 3/i)).not.toBeInTheDocument();
 
     unmount();
     expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("renders DraftPathRefiningBanner with server stage label and inline k of N progress, falling back gracefully when absent", () => {
+    const { container, rerender } = render(
+      <DraftPathRefiningBanner
+        chaptersCompleted={2}
+        chaptersTotal={5}
+        generationStage="expanding_chapters"
+      />,
+    );
+
+    const banner = container.querySelector(
+      '[data-slot="draft-path-refining-banner"]',
+    ) as HTMLElement;
+    expect(banner).toHaveTextContent(/expanding chapters & study briefs/i);
+    expect(banner.querySelector('[data-slot="draft-path-chapter-progress"]')).toHaveTextContent(
+      "2 of 5 Chapters",
+    );
+
+    // Graceful fallback when progress fields are null/absent
+    rerender(<DraftPathRefiningBanner />);
+    expect(banner).toHaveTextContent("Updating Draft Path…");
+    expect(
+      banner.querySelector('[data-slot="draft-path-chapter-progress"]'),
+    ).not.toBeInTheDocument();
   });
 });
 
@@ -2253,6 +2324,9 @@ describe("Async Draft Path polling and failure recovery on /new", () => {
         return HttpResponse.json({
           ...baseIntake,
           generationStatus: "generating",
+          generationStage: "expanding_chapters",
+          generationChaptersCompleted: 3,
+          generationChaptersTotal: 8,
           generationAttempts: 2,
           generationStartedAt: startedAt,
         });
@@ -2261,6 +2335,9 @@ describe("Async Draft Path polling and failure recovery on /new", () => {
         ...baseIntake,
         draftPath: sampleDraftPath,
         generationStatus: "idle",
+        generationStage: null,
+        generationChaptersCompleted: null,
+        generationChaptersTotal: null,
         generationAttempts: 2,
         generationError: null,
         generationStartedAt: null,
@@ -2272,6 +2349,9 @@ describe("Async Draft Path polling and failure recovery on /new", () => {
         {
           ...baseIntake,
           generationStatus: "generating",
+          generationStage: "planning_blueprint",
+          generationChaptersCompleted: null,
+          generationChaptersTotal: null,
           generationAttempts: 1,
           generationError: null,
           generationStartedAt: startedAt,
@@ -2280,7 +2360,7 @@ describe("Async Draft Path polling and failure recovery on /new", () => {
       ),
     );
 
-    const { user } = await renderAppRoutes({
+    const { container, user } = await renderAppRoutes({
       initialEntries: [`/new?intakeId=${intakeId}`],
       user: learner,
     });
@@ -2293,11 +2373,14 @@ describe("Async Draft Path polling and failure recovery on /new", () => {
     expect(await screen.findByText(/building your draft path/i)).toBeInTheDocument();
     expect(screen.queryByText(/attempt \d+ of 3/i)).not.toBeInTheDocument();
 
-    // Advance 3000ms -> poll #1 returns generating with attempt 2
+    // Advance 3000ms -> poll #1 returns generating with attempt 2 + expanding_chapters (3 of 8)
     await act(async () => {
       await vi.advanceTimersByTimeAsync(3000);
     });
     expect(await screen.findByText(/attempt 2 of 3/i)).toBeInTheDocument();
+    expect(container.querySelector('[data-slot="draft-path-chapter-progress"]')).toHaveTextContent(
+      "3 of 8 Chapters",
+    );
     expect(getCount).toBe(2);
 
     // Advance another 3000ms -> poll #2 returns idle with draftPath
@@ -2656,6 +2739,9 @@ describe("Async Draft Path polling and failure recovery on /new", () => {
         return HttpResponse.json({
           ...baseStage3,
           generationStatus: "generating",
+          generationStage: "expanding_chapters",
+          generationChaptersCompleted: 2,
+          generationChaptersTotal: 4,
           generationAttempts: 2,
           generationStartedAt: started5sAgo,
         });
@@ -2664,6 +2750,9 @@ describe("Async Draft Path polling and failure recovery on /new", () => {
         ...baseStage3,
         draftPath: revisedDraft,
         generationStatus: "idle",
+        generationStage: null,
+        generationChaptersCompleted: null,
+        generationChaptersTotal: null,
         generationAttempts: 2,
         generationError: null,
         generationStartedAt: null,
@@ -2675,6 +2764,9 @@ describe("Async Draft Path polling and failure recovery on /new", () => {
         {
           ...baseStage3,
           generationStatus: "generating",
+          generationStage: "planning_blueprint",
+          generationChaptersCompleted: null,
+          generationChaptersTotal: null,
           generationAttempts: 1,
           generationError: null,
           generationStartedAt: started5sAgo,
@@ -2714,11 +2806,15 @@ describe("Async Draft Path polling and failure recovery on /new", () => {
       expect(refineBtn).toBeDisabled();
     }
 
-    // Advance 3s -> poll #1 returns attempt 2 (elapsed = 8s)
+    // Advance 3s -> poll #1 returns attempt 2 + expanding_chapters (2 of 4) (elapsed = 8s)
     await act(async () => {
       await vi.advanceTimersByTimeAsync(3000);
     });
     expect(await screen.findByText(/attempt 2 of 3/i)).toBeInTheDocument();
+    expect(banner).toHaveTextContent(/expanding chapters & study briefs/i);
+    expect(banner.querySelector('[data-slot="draft-path-chapter-progress"]')).toHaveTextContent(
+      "2 of 4 Chapters",
+    );
     expect(banner.querySelector('[data-slot="draft-path-elapsed"]')).toHaveTextContent("8s");
 
     // Advance 3s -> poll #2 settles to regenerated Draft Path and re-enables actions
@@ -4010,6 +4106,13 @@ describe("Async Draft Path polling and failure recovery on /new", () => {
     // Draft Path updated status shows inside the open sheet
     expect(screen.getByRole("status")).toHaveTextContent("Draft Path updated");
 
+    // Branching preset exposes depth & compact chips (not "Shorten to 3 Chapters") and prefill chip
+    expect(
+      screen.getByRole("button", { name: "Go deeper (more Chapters & Steps)" }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Make it more compact" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Shorten to 3 Chapters" })).not.toBeInTheDocument();
+
     // Branching chip "Add a parallel Branch" prefills composer without sending an HTTP request
     await user.click(screen.getByRole("button", { name: "Add a parallel Branch" }));
     expect(screen.getByLabelText(/your reply/i)).toHaveValue("Add a parallel Branch covering ");
@@ -4027,6 +4130,18 @@ describe("Async Draft Path polling and failure recovery on /new", () => {
     await user.click(screen.getByRole("button", { name: "Dismiss" }));
     expect(screen.queryByText("Draft Path replaced with 4 Chapters")).not.toBeInTheDocument();
     expect(screen.getByRole("region", { name: "Draft Path skill tree" })).toBeInTheDocument();
+
+    // Reopen Refine with chat and trigger "Make it more compact" quick-revision chip
+    await user.click(
+      within(screen.getByRole("region", { name: "Intake actions" })).getByRole("button", {
+        name: "Refine with chat",
+      }),
+    );
+    await user.click(await screen.findByRole("button", { name: "Make it more compact" }));
+    await waitFor(() => {
+      expect(generatePayloads).toHaveLength(2);
+    });
+    expect(generatePayloads[1]).toEqual({ instruction: "Make it more compact" });
   });
 
   it("supports Refine this Chapter prefill, preserves selectedChapterKey across incremental revision, and renders New/Rewired diff markers", async () => {
@@ -5042,5 +5157,286 @@ describe("Async Draft Path polling and failure recovery on /new", () => {
     } finally {
       globalThis.ResizeObserver = OriginalResizeObserver;
     }
+  });
+
+  it("renders Horizon, Depth, and up to 25 inScope/outOfScope items live over SSE without adding Stage 1 selectors", async () => {
+    const intakeId = "intake-horizon-depth-1";
+    const inScope25 = Array.from({ length: 25 }, (_, i) => `Subdomain ${i + 1}`);
+    const outOfScope25 = Array.from({ length: 25 }, (_, i) => `Excluded ${i + 1}`);
+
+    const initialIntake = {
+      id: intakeId,
+      topic: "Application Security",
+      status: "in_progress" as const,
+      brief: {
+        experience: null,
+        pace: null,
+        focus: null,
+        goal: null,
+        currentBaseline: null,
+        horizon: null,
+        depth: null,
+        inScope: [],
+        outOfScope: [],
+        constraints: [],
+        preferredFormats: [],
+        structurePreference: null,
+        readyToGenerate: false,
+      },
+      draftPath: null,
+      generationStatus: "idle" as const,
+      generationAttempts: 0,
+      generationError: null,
+      generationStartedAt: null,
+      messages: [
+        {
+          id: "msg-hd-0",
+          role: "assistant" as const,
+          content: "What timeline and mastery depth are you targeting?",
+          orderIndex: 0,
+          createdAt: "2026-12-15T10:00:00.000Z",
+        },
+      ],
+      createdAt: "2026-12-15T10:00:00.000Z",
+      updatedAt: "2026-12-15T10:00:00.000Z",
+    };
+
+    const updatedBrief = {
+      ...initialIntake.brief,
+      horizon: "8 weeks",
+      depth: "Production-ready mastery",
+      inScope: inScope25,
+      outOfScope: outOfScope25,
+    };
+
+    const updatedIntake = {
+      ...initialIntake,
+      brief: updatedBrief,
+      messages: [
+        ...initialIntake.messages,
+        {
+          id: "msg-hd-1",
+          role: "user" as const,
+          content: "8 weeks to production-ready mastery.",
+          orderIndex: 1,
+          createdAt: "2026-12-15T10:01:00.000Z",
+        },
+        {
+          id: "msg-hd-2",
+          role: "assistant" as const,
+          content: "Got it—8 weeks to production-ready mastery. What is your baseline?",
+          orderIndex: 2,
+          createdAt: "2026-12-15T10:01:02.000Z",
+        },
+      ],
+    };
+
+    registerAllOrigins("get", "/api/v1/intakes", async () => HttpResponse.json({ intakes: [] }));
+    registerAllOrigins("get", `/api/v1/intakes/${intakeId}`, async () =>
+      HttpResponse.json(initialIntake),
+    );
+    registerAllOrigins("post", `/api/v1/intakes/${intakeId}/messages`, async () => {
+      const encoder = new TextEncoder();
+      const stream = new ReadableStream({
+        start(controller) {
+          controller.enqueue(
+            encoder.encode(`event: brief\ndata: ${JSON.stringify({ brief: updatedBrief })}\n\n`),
+          );
+          controller.enqueue(
+            encoder.encode(
+              `event: chunk\ndata: ${JSON.stringify({ delta: "Got it—8 weeks to production-ready mastery." })}\n\n`,
+            ),
+          );
+          controller.enqueue(
+            encoder.encode(
+              `event: done\ndata: ${JSON.stringify({ message: updatedIntake.messages[2], intake: updatedIntake })}\n\n`,
+            ),
+          );
+          controller.close();
+        },
+      });
+      return new HttpResponse(stream, {
+        status: 200,
+        headers: { "content-type": "text/event-stream; charset=utf-8" },
+      });
+    });
+
+    // Stage 1 (/new) does not add Horizon or Depth selectors
+    const stage1 = await renderAppRoutes({
+      initialEntries: ["/new"],
+      user: learner,
+    });
+    expect(await stage1.findByLabelText(/what do you want to learn/i)).toBeInTheDocument();
+    expect(stage1.queryByText(/horizon/i)).not.toBeInTheDocument();
+    expect(stage1.queryByText(/depth/i)).not.toBeInTheDocument();
+    stage1.unmount();
+
+    // Stage 2 (/new?intakeId=...) streams Horizon, Depth, and 25 inScope/outOfScope badges into IntakeBriefPanel
+    const { user } = await renderAppRoutes({
+      initialEntries: [`/new?intakeId=${intakeId}`],
+      user: learner,
+    });
+
+    const rail = await screen.findByRole("complementary", { name: /intake summary/i });
+    expect(
+      within(rail).getByText("Details fill in as you clarify your goals."),
+    ).toBeInTheDocument();
+
+    await user.type(screen.getByLabelText(/your reply/i), "8 weeks to production-ready mastery.");
+    await user.click(screen.getByRole("button", { name: /^send$/i }));
+
+    const briefRegion = await within(rail).findByRole("region", { name: "Intake Brief" });
+    expect(await within(briefRegion).findByText("Horizon")).toBeInTheDocument();
+    expect(within(briefRegion).getByText("8 weeks")).toBeInTheDocument();
+    expect(within(briefRegion).getByText("Depth")).toBeInTheDocument();
+    expect(within(briefRegion).getByText("Production-ready mastery")).toBeInTheDocument();
+    expect(within(briefRegion).getByText("Subdomain 1")).toBeInTheDocument();
+    expect(within(briefRegion).getByText("Subdomain 25")).toBeInTheDocument();
+    expect(within(briefRegion).getByText("Excluded 1")).toBeInTheDocument();
+    expect(within(briefRegion).getByText("Excluded 25")).toBeInTheDocument();
+  });
+
+  it("renders and selects Chapters in a large 12-Chapter branching Draft Path with parallel width up to 4 in DraftSkillTreePreview", async () => {
+    const intakeId = "intake-large-branching-12";
+    const mkChapter = (
+      key: string,
+      title: string,
+      prerequisiteKeys: string[],
+      stepTitle: string,
+    ) => ({
+      key,
+      title,
+      description: `${title} description.`,
+      prerequisiteKeys,
+      steps: [
+        {
+          title: stepTitle,
+          studyBriefMarkdown: `Master ${stepTitle} in ${title}.`,
+          xp: 50,
+          completionMode: "quiz" as const,
+          resources: [
+            {
+              title: `${title} guide`,
+              url: `https://owasp.org/www-community/${key}`,
+              kind: "docs",
+              ogImageUrl: null,
+            },
+          ],
+        },
+      ],
+    });
+
+    const largeBranchingDraft: DraftPathData = {
+      title: "Comprehensive AppSec Mastery",
+      description: "12-Chapter DAG with 4 parallel tracks converging into a capstone.",
+      chapters: [
+        mkChapter("ch-1", "Core Foundations", [], "Threat Modeling Basics"),
+        mkChapter("ch-2", "Web Client Defense", ["ch-1"], "DOM XSS Mitigation"),
+        mkChapter("ch-3", "API & Auth Hardening", ["ch-1"], "OAuth2 Token Validation"),
+        mkChapter("ch-4", "Cloud & IAM Security", ["ch-1"], "Least Privilege Policies"),
+        mkChapter("ch-5", "Supply Chain Integrity", ["ch-1"], "SBOM & Provenance"),
+        mkChapter("ch-6", "Browser Isolation", ["ch-2"], "CSP & Trusted Types"),
+        mkChapter("ch-7", "Service Authorization", ["ch-3"], "ABAC & Policy Engines"),
+        mkChapter("ch-8", "Container Hardening", ["ch-4"], "Runtime Seccomp Profiles"),
+        mkChapter("ch-9", "Artifact Signing", ["ch-5"], "Sigstore Verification"),
+        mkChapter("ch-10", "App Layer Audit", ["ch-6", "ch-7"], "Full-Stack Review"),
+        mkChapter("ch-11", "Infra Layer Audit", ["ch-8", "ch-9"], "Cluster Hardening Audit"),
+        mkChapter("ch-12", "Capstone Defense", ["ch-10", "ch-11"], "End-to-End Red/Blue Lab"),
+      ],
+    };
+
+    const largeIntake = {
+      id: intakeId,
+      topic: "Application Security Mastery",
+      status: "in_progress" as const,
+      brief: {
+        experience: "Intermediate",
+        pace: "5–8h",
+        focus: "Balanced",
+        goal: "Master full-stack AppSec",
+        currentBaseline: "Backend engineer",
+        horizon: "6 months",
+        depth: "Production-ready mastery",
+        inScope: ["Web", "API", "Cloud", "Supply Chain"],
+        outOfScope: [],
+        constraints: [],
+        preferredFormats: ["docs", "labs"],
+        structurePreference: "branching" as const,
+        readyToGenerate: true,
+      },
+      draftPath: largeBranchingDraft,
+      generationStatus: "idle" as const,
+      generationStage: null,
+      generationChaptersCompleted: null,
+      generationChaptersTotal: null,
+      generationAttempts: 1,
+      generationError: null,
+      generationStartedAt: null,
+      messages: [
+        {
+          id: "msg-large-0",
+          role: "assistant" as const,
+          content: "Your 12-Chapter branching Draft Path is ready to review.",
+          orderIndex: 0,
+          createdAt: "2026-12-15T10:00:00.000Z",
+        },
+      ],
+      createdAt: "2026-12-15T10:00:00.000Z",
+      updatedAt: "2026-12-15T10:05:00.000Z",
+    };
+
+    registerAllOrigins("get", "/api/v1/intakes", async () => HttpResponse.json({ intakes: [] }));
+    registerAllOrigins("get", `/api/v1/intakes/${intakeId}`, async () =>
+      HttpResponse.json(largeIntake),
+    );
+
+    const { container, user } = await renderAppRoutes({
+      initialEntries: [`/new?intakeId=${intakeId}`],
+      user: learner,
+    });
+
+    expect(await screen.findByText("Comprehensive AppSec Mastery")).toBeInTheDocument();
+    expect(
+      screen.getByText("Starts with 1 root Chapter · Up to 4 parallel Branches"),
+    ).toBeInTheDocument();
+
+    const treeRegion = screen.getByRole("region", { name: "Draft Path skill tree" });
+    const treeNodes = treeRegion.querySelectorAll('[data-slot="draft-skill-tree-node"]');
+    expect(treeNodes).toHaveLength(12);
+
+    const inspector = screen.getByRole("complementary", { name: "Draft Chapter inspector" });
+    expect(
+      within(inspector).getByRole("heading", { name: "Core Foundations" }),
+    ).toBeInTheDocument();
+
+    // Select a Chapter in the 4th parallel branch ("Supply Chain Integrity")
+    const branch4Node = within(treeRegion).getByRole("button", {
+      name: /Supply Chain Integrity/i,
+    });
+    await user.click(branch4Node);
+    expect(branch4Node).toHaveAttribute("aria-pressed", "true");
+    expect(
+      within(inspector).getByRole("heading", { name: "Supply Chain Integrity" }),
+    ).toBeInTheDocument();
+    expect(within(inspector).getByText("SBOM & Provenance")).toBeInTheDocument();
+
+    // Select the converging capstone ("Capstone Defense") and verify multi-prerequisite display
+    const capstoneNode = within(treeRegion).getByRole("button", {
+      name: /Capstone Defense/i,
+    });
+    await user.click(capstoneNode);
+    expect(capstoneNode).toHaveAttribute("aria-pressed", "true");
+    expect(
+      within(inspector).getByRole("heading", { name: "Capstone Defense" }),
+    ).toBeInTheDocument();
+    expect(within(inspector).getByText("Requires all")).toBeInTheDocument();
+    expect(within(inspector).getByRole("button", { name: "App Layer Audit" })).toBeInTheDocument();
+    expect(
+      within(inspector).getByRole("button", { name: "Infra Layer Audit" }),
+    ).toBeInTheDocument();
+
+    const actionBar = screen.getByRole("region", { name: /intake actions/i });
+    expect(actionBar).toHaveTextContent("12 Chapters, 12 Steps");
+    expect(container.querySelector('[data-slot="draft-path-generating"]')).toBeNull();
   });
 });

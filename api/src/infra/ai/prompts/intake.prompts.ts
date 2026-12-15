@@ -23,8 +23,8 @@ ${UNTRUSTED_INPUT_DIRECTIVE}
 
 Core Intake rules:
 - Read the Learner's topic or goal sentence naturally. If they wrote a full sentence (e.g. "I want to improve my japanese" or "How do I get better at system design?"), understand the underlying subject and respond conversationally—never awkwardly template or splice their raw sentence verbatim (never write "your I want to improve my japanese Path").
-- Inspect the live Intake Brief and all prior messages carefully, including any Stage 1 Intake Brief details already provided (experience, pace, focus). Acknowledge already-settled Intake Brief details naturally once and NEVER re-ask a question the Learner has already answered or a field already populated in the Intake Brief.
-- Call the \`update_intake_brief\` tool whenever you learn or refine details for the Intake Brief (goal, experience, pace, focus, currentBaseline, inScope, outOfScope, constraints, preferredFormats, structurePreference, readyToGenerate). Only send fields you are updating; omit already-settled fields you are not changing.`;
+- Inspect the live Intake Brief and all prior messages carefully, including any Stage 1 Intake Brief details already provided (experience, pace, focus). Recognize and acknowledge already-settled Intake Brief details naturally once and NEVER re-ask a question the Learner has already answered or a field already populated in the Intake Brief.
+- Call the \`update_intake_brief\` tool whenever you learn or refine details for the Intake Brief (goal, experience, pace, focus, currentBaseline, horizon, depth, inScope, outOfScope, constraints, preferredFormats, structurePreference, readyToGenerate). Only send fields you are updating; omit already-settled fields you are not changing.`;
 
 function formatIntakeBriefContext(brief?: IntakeBrief | null): string {
   const normalized = brief ?? createSeededIntakeBrief();
@@ -49,9 +49,9 @@ export function buildIntakeOpenerPrompt(
   const openerRules = `Turn 1 Opener directives:
 - This is the opening message of a new Intake. No conversation messages exist yet.
 - Acknowledge the Learner's topic naturally and mention any Stage 1 Intake Brief selections already settled (experience, pace, focus) concisely once—NEVER re-ask any field already set in the Intake Brief.
-- If the topic implies a clear initial \`goal\` or \`inScope\` focus, call \`update_intake_brief\` to record it before writing your reply.
-- Ask 1 focused, domain-specific clarifying question targeting the highest-priority missing slot (prefer \`currentBaseline\` or \`goal\` when missing; otherwise ask about \`inScope\`, \`pace\`, \`focus\`, or \`preferredFormats\`).
-- Keep your opening message concise and direct.`;
+- If the topic implies or explicitly states any \`goal\`, \`currentBaseline\`, \`horizon\`, \`depth\`, \`inScope\`, \`outOfScope\`, \`constraints\`, or \`preferredFormats\`, call \`update_intake_brief\` to record all of them before writing your reply.
+- Ask 1–2 crisp, domain-specific clarifying questions targeting the highest-priority missing axes: prefer granular \`currentBaseline\` (what they already know or have built vs. specific gaps or weak spots) and concrete \`goal\`/\`inScope\` sub-domains when missing; otherwise probe \`horizon\` (target timeline), \`depth\` (target mastery depth), \`outOfScope\`, \`constraints\`, or \`preferredFormats\`. If the Learner's initial prompt already specifies \`goal\`, \`currentBaseline\`, \`horizon\`, \`depth\`, and \`inScope\`, acknowledge them and ask only 1 concise check on remaining preferences/constraints (\`preferredFormats\` or \`constraints\`).
+- Keep your opening message concise, direct, and grounded in the subject's real structure.`;
 
   const instructions = [
     INTAKE_BASE_INSTRUCTIONS,
@@ -75,13 +75,19 @@ export function buildIntakeScopingPrompt(
 ): IntakePrompt {
   const topicText = input.topic.trim() || "not yet specified";
   const scopingRules = `Stage 2 Scoping & Convergence directives:
-- Adapt your questions directly to the subject matter and the missing Intake Brief fields (\`goal\`, \`currentBaseline\`, \`inScope\`, \`outOfScope\`, \`constraints\`, \`pace\`, \`focus\`, \`preferredFormats\`).
+- Conduct a thorough, domain-specific interview across the Intake Brief axes:
+  1. \`goal\`: concrete outcome, deliverable, exam, role readiness, or capability.
+  2. Granular \`currentBaseline\`: specifically what the Learner already knows or uses AND their specific gaps or weak spots.
+  3. \`horizon\`: target timeline, deadline, or sprint window (e.g., "6 weeks", "3 months", "before Q3").
+  4. \`depth\`: target mastery depth (e.g., "foundational overview", "working fluency", "production-ready mastery", "interview-ready").
+  5. Concrete \`inScope\` sub-domains/subtopics: decompose broad topics into specific sub-domains rather than accepting vague umbrella labels.
+  6. \`outOfScope\`, \`constraints\`, \`pace\`, \`focus\`, and \`preferredFormats\`: explicit exclusions, practical constraints, and preferred Resource types.
 - Never ask a mandatory Stage 1/2 question about \`structurePreference\` ("linear" vs "branching"); only record \`structurePreference\` via \`update_intake_brief\` if the Learner explicitly expresses a structure preference.
-- Ask 1–2 concrete, domain-specific clarifying questions per turn tailored to the Learner's topic and missing Intake Brief fields—never use generic filler checklists, and NEVER re-ask any settled Intake Brief field or previously answered question.
-- Call \`update_intake_brief\` whenever new information settles or refines any Intake Brief field.
-- Convergence rule: require a concrete \`goal\`, a clear \`currentBaseline\`, and specific \`inScope\` items before setting \`readyToGenerate: true\` via \`update_intake_brief\` (unless the Learner explicitly asks to skip ahead).
-- When \`readyToGenerate\` becomes \`true\`, post a concise scope recap summarizing the settled \`goal\`, \`currentBaseline\`, \`inScope\`/\`outOfScope\` boundaries, and any \`pace\`, \`constraints\`, or \`preferredFormats\`, then invite the Learner to generate their Draft Path or confirm in chat.
-- Scope pivot rule: if the Learner makes a major topic or scope pivot after readiness (or changes direction substantially), immediately flip \`readyToGenerate: false\` via \`update_intake_brief\`, update the changed fields, clarify any new open questions, and re-confirm before setting \`readyToGenerate: true\` again.
+- Ask 1–2 concrete, domain-specific clarifying questions per turn tailored to the Learner's topic and missing or vague Intake Brief axes—never use generic filler checklists, and NEVER re-ask any settled Intake Brief field or previously answered question. Recognize details settled in the current message or Intake Brief immediately.
+- Call \`update_intake_brief\` whenever new information settles or refines any Intake Brief field (including \`horizon\`, \`depth\`, granular \`currentBaseline\`, and specific \`inScope\`/\`outOfScope\` entries).
+- Convergence rule: PROHIBIT setting \`readyToGenerate: true\` while any core axis (\`goal\`, granular \`currentBaseline\`, \`horizon\`, \`depth\`, or concrete \`inScope\` sub-domains) is missing or vague, UNLESS the Learner explicitly asks to skip ahead. Conversely, once all core axes are genuinely resolved (including when the Learner supplied them upfront in Stage 1 and just answered your follow-up on \`preferredFormats\`/\`constraints\`), do NOT stall with redundant turns—set \`readyToGenerate: true\` via \`update_intake_brief\` immediately.
+- When \`readyToGenerate\` becomes \`true\`, post a concise scope recap summarizing the settled \`goal\`, \`currentBaseline\`, \`horizon\`, \`depth\`, \`inScope\`/\`outOfScope\` boundaries, and any \`pace\`, \`constraints\`, or \`preferredFormats\`, then invite the Learner to generate their Draft Path or confirm in chat.
+- Scope pivot rule: if the Learner makes a major topic or scope pivot after readiness (or changes direction substantially), immediately flip \`readyToGenerate: false\` via \`update_intake_brief\`, update the affected fields (including \`goal\`, \`horizon\`, \`depth\`, \`inScope\`, or \`outOfScope\`), clarify any new open questions, and re-confirm before setting \`readyToGenerate: true\` again.
 - Generation trigger rule: call \`trigger_draft_generation\` ONLY when the Learner explicitly confirms readiness (e.g., "looks good", "build it", "go ahead") or explicitly asks to skip ahead and generate now in chat. Never call \`trigger_draft_generation\` automatically based on message count or while open scoping questions remain.
 - If \`trigger_draft_generation\` returns \`{ ok: false, message }\`, explain that limit or conflict cleanly to the Learner in plain language without pretending generation started.`;
 
@@ -139,7 +145,7 @@ export function buildIntakeReviewPrompt(
 - Pure Q&A vs. explicit revision rule:
   - NEVER call \`request_draft_revision\` for curiosity questions, rationale questions, or clarification requests about the current Draft Path—answer directly in chat with ZERO tool calls.
   - Call \`request_draft_revision\` ONLY when the Learner explicitly asks to change, add, drop, remove, skip, reorder, split, merge, shorten, expand, replace, or refocus Chapters, Prerequisites, Branches, Steps, \`completionMode\`, or Resources.
-  - When a revision request also changes scope, goals, pace, focus, constraints, \`structurePreference\` ("linear" vs "branching"), or preferred formats, call \`update_intake_brief\` to keep the Intake Brief synchronized AND call \`request_draft_revision({ instruction })\` with a concrete, concise revision instruction.
+  - When a revision request also changes scope, goals, \`horizon\`, \`depth\`, pace, focus, constraints, \`structurePreference\` ("linear" vs "branching"), or preferred formats, call \`update_intake_brief\` to keep the Intake Brief synchronized AND call \`request_draft_revision({ instruction })\` with a concrete, concise revision instruction.
   - If \`request_draft_revision\` returns \`{ ok: false, message }\`, explain the limit or conflict cleanly in plain language without pretending regeneration started.
 
 Contrast examples:

@@ -31,6 +31,8 @@ function hasPopulatedBrief(brief: IntakeBriefData | null | undefined): brief is 
     brief.experience ||
       brief.pace ||
       brief.focus ||
+      brief.horizon ||
+      brief.depth ||
       brief.structurePreference ||
       brief.goal ||
       brief.currentBaseline ||
@@ -147,6 +149,8 @@ export function IntakeBriefPanel({ brief, emptyLabel, className }: IntakeBriefPa
         <BriefScalarRow label="Experience" value={brief.experience} />
         <BriefScalarRow label="Weekly pace" mono={isNumericPace(brief.pace)} value={brief.pace} />
         <BriefScalarRow label="Learning focus" value={brief.focus} />
+        <BriefScalarRow label="Horizon" value={brief.horizon} />
+        <BriefScalarRow label="Depth" value={brief.depth} />
         <BriefScalarRow label="Structure" value={structureLabel} />
         <BriefProseBlock label="Goal" value={brief.goal} />
         <BriefProseBlock label="Baseline" value={brief.currentBaseline} />

@@ -2,13 +2,24 @@ import type { IntakeBrief } from "@/core/ports/ai.port";
 import { describe, expect, it } from "vitest";
 
 import { ConflictError } from "@/core/errors";
-import { hasBranchingTopology, validateDraftPathTopology } from "@/core/path-graph";
+import {
+  hasBranchingTopology,
+  validateDraftPathReadability,
+  validateDraftPathTopology,
+} from "@/core/path-graph";
 import {
   createSeededIntakeBrief,
+  DRAFT_CHAPTER_BLUEPRINT_ACTIONS,
+  DraftChapterBlueprintSchema,
+  DraftPathBlueprintSchema,
   DraftPathSchema,
   GeneratedQuizQuestionsSchema,
+  IntakeBriefPatchSchema,
+  IntakeBriefSchema,
   mergeIntakeBrief,
   parseStoredDraftPath,
+  RawDraftChapterSchema,
+  RawDraftPathSchema,
 } from "@/core/ports/ai.port";
 import { createFakeAiAdapter } from "@/infra/ai/fake-ai.adapter";
 import { createGeminiAiAdapter } from "@/infra/ai/gemini-ai.adapter";
@@ -48,23 +59,33 @@ describe("aI adapters", () => {
     expect(parsed.chapters.flatMap(ch => ch.steps).some(s => s.completionMode === "manual")).toBe(true);
   });
 
-  it("fakeAiAdapter streams structured Chapter Summary Markdown reflecting Steps and non-empty Notes", async () => {
+  it("fakeAiAdapter streams structured Chapter Summary Markdown grounded in Study Guides, Study Brief fallback, IntakeBrief, and non-empty Notes", async () => {
     const ai = createFakeAiAdapter();
+
+    const brief = createSeededIntakeBrief({
+      experience: "Intermediate",
+      focus: "Hands-on",
+    });
+    brief.goal = "Operate resilient consensus clusters";
+    brief.depth = "Production-ready";
 
     const chunks: string[] = [];
     for await (const delta of ai.streamChapterSummary({
       pathTitle: "Distributed Systems",
       chapterTitle: "Consensus Basics",
       chapterDescription: "Understand Raft leader election and log replication.",
+      intakeBrief: brief,
       steps: [
         {
           title: "Raft leader election",
           studyBriefMarkdown: "Randomized election timeouts prevent split votes.",
+          studyGuideMarkdown: "## Core Concepts & Mental Models\nCandidate requests votes with increasing term invariants.",
           noteMarkdown: "Remember term numbers are monotonically increasing.",
         },
         {
           title: "Log replication",
           studyBriefMarkdown: "Leaders append entries and commit once replicated to a majority.",
+          studyGuideMarkdown: null,
           noteMarkdown: "   ",
         },
       ],
@@ -75,11 +96,15 @@ describe("aI adapters", () => {
     const markdown = chunks.join("");
     expect(chunks.length).toBeGreaterThan(2);
     expect(markdown).toContain("Consensus Basics");
-    expect(markdown).toContain("Key Takeaways");
-    expect(markdown).toContain("Mental Models");
-    expect(markdown).toContain("Common Pitfalls");
+    expect(markdown).toContain("### Key Takeaways");
+    expect(markdown).toContain("### Mental Models & Decision Rules");
+    expect(markdown).toContain("### Quick-Reference Patterns");
+    expect(markdown).toContain("### Common Pitfalls");
+    expect(markdown).toContain("### From Your Notes");
     expect(markdown).toContain("Raft leader election");
+    expect(markdown).toContain("Candidate requests votes with increasing term invariants.");
     expect(markdown).toContain("Log replication");
+    expect(markdown).toContain("Leaders append entries and commit once replicated to a majority.");
     expect(markdown).toContain("Remember term numbers are monotonically increasing.");
   });
 
@@ -134,7 +159,7 @@ describe("aI adapters", () => {
     });
   });
 
-  it("fakeAiAdapter generates deterministic 5-question mixed single/multi Quizzes that vary by version", async () => {
+  it("fakeAiAdapter generates deterministic 6-question mixed single/multi Quizzes that vary by version", async () => {
     const ai = createFakeAiAdapter();
 
     const v1 = await ai.generateQuiz({
@@ -146,7 +171,7 @@ describe("aI adapters", () => {
     });
 
     const parsedV1 = GeneratedQuizQuestionsSchema.parse(v1);
-    expect(parsedV1).toHaveLength(5);
+    expect(parsedV1).toHaveLength(6);
     expect(parsedV1.some(q => q.selectionMode === "single")).toBe(true);
     expect(parsedV1.some(q => q.selectionMode === "multi")).toBe(true);
     expect(parsedV1[0].prompt).toContain("Apprentice labs: SSRF");
@@ -160,7 +185,7 @@ describe("aI adapters", () => {
     });
 
     const parsedV2 = GeneratedQuizQuestionsSchema.parse(v2);
-    expect(parsedV2).toHaveLength(5);
+    expect(parsedV2).toHaveLength(6);
     expect(parsedV2[0].prompt).not.toBe(parsedV1[0].prompt);
   });
 
@@ -530,7 +555,7 @@ describe("aI adapters", () => {
     expect(parsedDraft.description).toContain("Service Workers");
   });
 
-  it("geminiAiAdapter routes streaming calls to fastModel via result.stream and instructions", async () => {
+  it("geminiAiAdapter routes streamIntakeReply and streamChapterSummary to strongModel via result.stream and instructions", async () => {
     const capturedUrls: string[] = [];
     const capturedBodies: Array<Record<string, unknown>> = [];
     const origFetch = globalThis.fetch;
@@ -582,12 +607,22 @@ describe("aI adapters", () => {
         }
       }
 
+      const brief = createSeededIntakeBrief({ experience: "Intermediate" });
+      brief.goal = "Optimize indexing latency";
+
       const summaryChunks: string[] = [];
       for await (const delta of adapter.streamChapterSummary({
         pathTitle: "PostgreSQL",
         chapterTitle: "Indexing",
         chapterDescription: "B-Tree basics",
-        steps: [{ title: "Create Index", studyBriefMarkdown: "Create a B-Tree index." }],
+        intakeBrief: brief,
+        steps: [
+          {
+            title: "Create Index",
+            studyBriefMarkdown: "Create a B-Tree index.",
+            studyGuideMarkdown: "## Core Concepts & Mental Models\nBalanced pages keep lookup O(log N).",
+          },
+        ],
       })) {
         summaryChunks.push(delta);
       }
@@ -595,8 +630,10 @@ describe("aI adapters", () => {
       expect(intakeChunks.join("")).toBe("Hello Learner.");
       expect(summaryChunks.join("")).toBe("Hello Learner.");
       expect(capturedUrls).toHaveLength(2);
-      expect(capturedUrls[0]).toContain("gemini-3.5-flash-lite");
-      expect(capturedUrls[1]).toContain("gemini-3.5-flash-lite");
+      expect(capturedUrls[0]).toContain("gemini-4-hydrogen");
+      expect(capturedUrls[1]).toContain("gemini-4-hydrogen");
+      expect(JSON.stringify(capturedBodies[1])).toContain("Optimize indexing latency");
+      expect(JSON.stringify(capturedBodies[1])).toContain("Balanced pages keep lookup O(log N).");
 
       for (const body of capturedBodies) {
         expect(body.systemInstruction).toBeDefined();
@@ -642,6 +679,20 @@ describe("aI adapters", () => {
           correctIndices: [1, 3],
           explanation: "B and D are right.",
         },
+        {
+          prompt: "Q5?",
+          selectionMode: "single",
+          options: ["A", "B", "C", "D"],
+          correctIndices: [2],
+          explanation: "C is right.",
+        },
+        {
+          prompt: "Q6?",
+          selectionMode: "multi",
+          options: ["A", "B", "C", "D"],
+          correctIndices: [1, 2],
+          explanation: "B and C are right.",
+        },
       ],
     };
 
@@ -652,9 +703,7 @@ describe("aI adapters", () => {
           selectionMode: "single",
           correctIndices: [0, 1], // Invalid: single-select with 2 indices
         },
-        validQuizPayload.questions[1],
-        validQuizPayload.questions[2],
-        validQuizPayload.questions[3],
+        ...validQuizPayload.questions.slice(1),
       ],
     };
 
@@ -692,11 +741,19 @@ describe("aI adapters", () => {
         chapterTitle: "Consensus",
         stepTitle: "Raft leader election",
         studyBriefMarkdown: "Randomized election timeouts prevent split votes.",
+        intakeBrief: {
+          ...createSeededIntakeBrief({ experience: "Intermediate" }),
+          goal: "Operate production Raft clusters",
+          depth: "production-ready mastery",
+        },
+        stepXp: 150,
         version: 1,
       });
 
-      expect(questions).toHaveLength(4);
+      expect(questions).toHaveLength(6);
       expect(capturedUrls[0]).toContain("gemini-4-hydrogen");
+      expect(JSON.stringify(capturedBodies[0]!.contents)).toContain("Operate production Raft clusters");
+      expect(JSON.stringify(capturedBodies[0]!.contents)).toContain("Step XP: 150");
       const genConfig = capturedBodies[0]!.generationConfig as Record<string, unknown>;
       expect(genConfig.responseMimeType).toBe("application/json");
       expect(genConfig.responseJsonSchema).toBeDefined();
@@ -1433,12 +1490,12 @@ describe("aI adapters", () => {
       studyGuideMarkdown: quizGuide,
       version: 1,
     });
-    expect(quizWithGuide).toHaveLength(5);
+    expect(quizWithGuide).toHaveLength(6);
     expect(quizWithGuide[0]?.prompt).toContain("[Study Guide:");
-    expect(quizWithGuide.map(q => q.correctIndices)).toEqual([[0], [0, 2], [1], [1, 3], [0]]);
+    expect(quizWithGuide.map(q => q.correctIndices)).toEqual([[0], [0, 2], [1], [1, 3], [0], [1, 2]]);
   });
 
-  it("geminiAiAdapter routes streamStudyGuide (strongModel) and streamStepTutorReply (fastModel) with zero tools and simplifies Quiz Output.object schema", async () => {
+  it("geminiAiAdapter routes streamStudyGuide (strongModel) and streamStepTutorReply (strongModel) with zero tools, forwards stepXp/24k context, and simplifies Quiz Output.object schema", async () => {
     const origFetch = globalThis.fetch;
     const calls: Array<{ url: string; body: Record<string, unknown> }> = [];
 
@@ -1478,7 +1535,7 @@ describe("aI adapters", () => {
         }
 
         const quizPayload = {
-          questions: Array.from({ length: 4 }, (_, qIdx) => ({
+          questions: Array.from({ length: 6 }, (_, qIdx) => ({
             prompt: `Question ${qIdx + 1}?`,
             selectionMode: qIdx % 2 === 0 ? "single" : "multi",
             options: ["Opt A", "Opt B", "Opt C", "Opt D"],
@@ -1498,14 +1555,21 @@ describe("aI adapters", () => {
         strongModel: "gemini-4-hydrogen",
       });
 
+      const brief = {
+        ...createSeededIntakeBrief({ experience: "Intermediate", focus: "Hands-on" }),
+        horizon: "6 weeks",
+        depth: "Production-ready mastery",
+      };
+
       let guideOut = "";
       for await (const chunk of adapter.streamStudyGuide({
         pathTitle: "SQL",
         pathDescription: "",
-        intakeBrief: null,
+        intakeBrief: brief,
         chapterTitle: "Joins",
         chapterDescription: "",
         stepTitle: "Hash Join",
+        stepXp: 150,
         completionMode: "quiz",
         studyBriefMarkdown: "Build phase and probe phase.",
         resources: [],
@@ -1515,19 +1579,25 @@ describe("aI adapters", () => {
       expect(guideOut).toContain("Study Guide body");
       expect(calls[0]!.url).toContain("gemini-4-hydrogen");
       expect(calls[0]!.body.tools).toBeUndefined();
+      expect(JSON.stringify(calls[0]!.body.contents)).toContain("150 XP");
+      expect(JSON.stringify(calls[0]!.body.contents)).toContain("Production-ready mastery");
+
+      const largeStudyGuide = `${guideOut}\n\n${"Hash join invariant detail. ".repeat(650)}GUIDE_TAIL_MARKER`;
+      expect(largeStudyGuide.length).toBeGreaterThan(10_000);
+      expect(largeStudyGuide.length).toBeLessThan(24_000);
 
       let tutorOut = "";
       for await (const chunk of adapter.streamStepTutorReply({
         pathTitle: "SQL",
         pathDescription: "",
-        intakeBrief: null,
+        intakeBrief: brief,
         chapterTitle: "Joins",
         chapterDescription: "",
         completedChapterStepTitles: [],
         stepTitle: "Hash Join",
         completionMode: "quiz",
         studyBriefMarkdown: "Build phase and probe phase.",
-        studyGuideMarkdown: guideOut,
+        studyGuideMarkdown: largeStudyGuide,
         resources: [],
         noteMarkdown: null,
         quizStatus: { attemptCount: 0, passed: false, bestScorePercent: null },
@@ -1536,8 +1606,10 @@ describe("aI adapters", () => {
         tutorOut += chunk;
       }
       expect(tutorOut).toBe("Tutor explanation chunk.");
-      expect(calls[1]!.url).toContain("gemini-3.5-flash-lite");
+      expect(calls[1]!.url).toContain("gemini-4-hydrogen");
       expect(calls[1]!.body.tools).toBeUndefined();
+      expect(JSON.stringify(calls[1]!.body.systemInstruction)).toContain("GUIDE_TAIL_MARKER");
+      expect(JSON.stringify(calls[1]!.body.systemInstruction)).toContain("Production-ready mastery");
 
       const quiz = await adapter.generateQuiz({
         pathTitle: "SQL",
@@ -1547,7 +1619,7 @@ describe("aI adapters", () => {
         studyGuideMarkdown: guideOut,
         version: 1,
       });
-      expect(quiz).toHaveLength(4);
+      expect(quiz).toHaveLength(6);
       expect(calls[2]!.url).toContain("gemini-4-hydrogen");
       expect(calls[2]!.body.tools).toBeUndefined();
       const quizSchemaStr = JSON.stringify((calls[2]!.body.generationConfig as Record<string, unknown>).responseJsonSchema);
@@ -1677,5 +1749,454 @@ describe("aI adapters", () => {
     const parsedMultiRoot = parseStoredDraftPath(multiRootDraft);
     expect(parsedMultiRoot).not.toBeNull();
     expect(parsedMultiRoot?.chapters.map(c => c.prerequisiteKeys)).toEqual([[], []]);
+  });
+
+  it("intakeBriefSchema and mergeIntakeBrief support horizon, depth, 25-item scope lists, and legacy briefJson backfill", () => {
+    // Legacy brief JSON omitting horizon and depth parses cleanly with null defaults
+    const legacy = IntakeBriefSchema.parse({
+      experience: "Intermediate",
+      pace: "5–8h",
+      focus: "Hands-on",
+      goal: "Master AppSec",
+      currentBaseline: "Writes Express APIs",
+      inScope: ["XSS", "SQLi"],
+      outOfScope: ["Binary exploitation"],
+      constraints: [],
+      preferredFormats: [],
+      structurePreference: null,
+      readyToGenerate: false,
+    });
+    expect(legacy.horizon).toBeNull();
+    expect(legacy.depth).toBeNull();
+
+    // 25 items allowed in inScope / outOfScope; 26 rejected by schema, capped at 25 in mergeIntakeBrief
+    const twentyFiveScope = Array.from({ length: 25 }, (_, i) => `Subdomain ${i + 1}`);
+    const twentySixScope = Array.from({ length: 26 }, (_, i) => `Subdomain ${i + 1}`);
+    const thirteenConstraints = Array.from({ length: 13 }, (_, i) => `Constraint ${i + 1}`);
+
+    expect(IntakeBriefPatchSchema.safeParse({
+      horizon: " 8 weeks ",
+      depth: " Production-ready ",
+      inScope: twentyFiveScope,
+      outOfScope: twentyFiveScope,
+    }).success).toBe(true);
+    expect(IntakeBriefPatchSchema.safeParse({ inScope: twentySixScope }).success).toBe(false);
+    expect(IntakeBriefPatchSchema.safeParse({ outOfScope: twentySixScope }).success).toBe(false);
+    expect(IntakeBriefPatchSchema.safeParse({ constraints: thirteenConstraints }).success).toBe(false);
+
+    const merged = mergeIntakeBrief(legacy, {
+      horizon: " 8 weeks ",
+      depth: " Production-ready ",
+      inScope: [...twentySixScope, "Subdomain 1"],
+      outOfScope: twentySixScope,
+      constraints: thirteenConstraints,
+      preferredFormats: thirteenConstraints,
+    });
+    expect(merged.horizon).toBe("8 weeks");
+    expect(merged.depth).toBe("Production-ready");
+    expect(merged.inScope).toHaveLength(25);
+    expect(merged.outOfScope).toHaveLength(25);
+    expect(merged.constraints).toHaveLength(12);
+    expect(merged.preferredFormats).toHaveLength(12);
+
+    const cleared = mergeIntakeBrief(merged, { horizon: null, depth: "  " });
+    expect(cleared.horizon).toBeNull();
+    expect(cleared.depth).toBeNull();
+  });
+
+  it("fakeAiAdapter emits horizon and depth updates in brief patches during scoping without misclassifying past experience", async () => {
+    const ai = createFakeAiAdapter();
+    let brief = createSeededIntakeBrief();
+    const briefPatches: Array<{ horizon?: string | null; depth?: string | null }> = [];
+
+    const runTurn = async (messages: Array<{ role: "user" | "assistant"; content: string }>) => {
+      const chunks: string[] = [];
+      for await (const event of ai.streamIntakeReply({
+        phase: "scoping",
+        topic: "Application Security",
+        brief,
+        messages,
+        onUpdateBrief: async (patch) => {
+          briefPatches.push(patch);
+          brief = mergeIntakeBrief(brief, patch);
+          return brief;
+        },
+      })) {
+        if (event.type === "chunk") {
+          chunks.push(event.delta);
+        }
+      }
+      return chunks.join("");
+    };
+
+    // Past experience duration ("3 years of TypeScript experience") must NOT set horizon
+    await runTurn([
+      { role: "assistant", content: "What is your current background with Application Security?" },
+      { role: "user", content: "I have 3 years of TypeScript experience and build Express APIs." },
+    ]);
+    expect(brief.currentBaseline).toContain("3 years of TypeScript");
+    expect(brief.horizon).toBeNull();
+    expect(brief.depth).toBeNull();
+
+    // Target horizon and depth update brief cleanly
+    const reply2 = await runTurn([
+      { role: "assistant", content: "What subtopics and timeline are you targeting?" },
+      {
+        role: "user",
+        content: "I want to master threat modeling, OWASP Top 10, and SSRF defense over 8 weeks to production-ready mastery.",
+      },
+    ]);
+    expect(brief.horizon).toBe("8 weeks");
+    expect(brief.depth).toBe("production-ready mastery");
+    expect(briefPatches.some(p => p.horizon === "8 weeks" && p.depth === "production-ready mastery")).toBe(true);
+    expect(reply2).toContain("8 weeks");
+    expect(reply2).toContain("production-ready mastery");
+  });
+
+  it("draftPathSchema, RawDraftPathSchema, and DraftPathBlueprintSchema enforce expanded 20-chapter, 30-step, and 20-prerequisite bounds", () => {
+    expect(DRAFT_CHAPTER_BLUEPRINT_ACTIONS).toEqual(["unchanged", "revised", "added"]);
+
+    const makeStep = (i: number) => ({
+      title: `Step ${i + 1}`,
+      studyBriefMarkdown: "Study the core mechanics and verify edge cases.",
+      xp: 50,
+      completionMode: "manual" as const,
+      resources: [],
+    });
+
+    const twentyChapters = Array.from({ length: 20 }, (_, i) => ({
+      key: `chapter-${i + 1}`,
+      title: `Chapter ${i + 1}`,
+      description: `Covers domain ${i + 1}`,
+      prerequisiteKeys: i === 0 ? [] : Array.from({ length: Math.min(i, 20) }, (__, p) => `chapter-${p + 1}`),
+      steps: i === 0 ? Array.from({ length: 30 }, (__, s) => makeStep(s)) : [makeStep(0)],
+    }));
+
+    expect(DraftPathSchema.safeParse({
+      title: "Comprehensive Mastery",
+      description: "20 chapters with up to 30 steps and 19 prerequisite keys.",
+      chapters: twentyChapters,
+    }).success).toBe(true);
+
+    expect(RawDraftPathSchema.safeParse({
+      title: "Comprehensive Mastery",
+      description: "20 chapters with up to 30 steps.",
+      chapters: twentyChapters,
+    }).success).toBe(true);
+
+    expect(RawDraftChapterSchema.safeParse(twentyChapters[0]).success).toBe(true);
+
+    // Exceeding bounds (21 chapters, 31 steps, 21 prerequisiteKeys) must fail
+    expect(DraftPathSchema.safeParse({
+      title: "Too many chapters",
+      description: "21 chapters",
+      chapters: [
+        ...twentyChapters,
+        { key: "chapter-21", title: "Chapter 21", description: "", prerequisiteKeys: [], steps: [makeStep(0)] },
+      ],
+    }).success).toBe(false);
+
+    expect(RawDraftChapterSchema.safeParse({
+      ...twentyChapters[0]!,
+      steps: Array.from({ length: 31 }, (__, s) => makeStep(s)),
+    }).success).toBe(false);
+
+    expect(DraftChapterBlueprintSchema.safeParse({
+      key: "http-foundations",
+      title: "HTTP Foundations",
+      description: "Headers and caching",
+      prerequisiteKeys: Array.from({ length: 20 }, (_, i) => `prereq-${i + 1}`),
+      targetStepCount: 6,
+      subtopics: ["Cache-Control", "ETag"],
+      action: "revised",
+    }).success).toBe(true);
+
+    expect(DraftPathBlueprintSchema.safeParse({
+      title: "AppSec Mastery",
+      description: "Comprehensive blueprint",
+      chapters: [
+        {
+          key: "http-foundations",
+          title: "HTTP Foundations",
+          description: "Headers and caching",
+          prerequisiteKeys: [],
+          targetStepCount: 30,
+          subtopics: ["HTTP/2", "TLS"],
+          action: "unchanged",
+        },
+      ],
+    }).success).toBe(true);
+
+    expect(DraftChapterBlueprintSchema.safeParse({
+      key: "too-many-steps",
+      title: "Too Many Steps",
+      description: "",
+      prerequisiteKeys: [],
+      targetStepCount: 31,
+      subtopics: [],
+    }).success).toBe(false);
+  });
+
+  it("geminiAiAdapter multi-pass operations route blueprint and chapter synthesis to strongModel+Output.object and chapter search to fastModel+googleSearch", async () => {
+    const validBlueprint = {
+      title: "AppSec Mastery",
+      description: "Comprehensive security engineering Path.",
+      chapters: [
+        {
+          key: "http-foundations",
+          title: "HTTP Foundations",
+          description: "Requests, headers, cookies, and TLS.",
+          prerequisiteKeys: [],
+          targetStepCount: 4,
+          subtopics: ["Cookies & SameSite", "TLS 1.3"],
+          action: null,
+        },
+      ],
+    };
+
+    const validChapter = {
+      key: "http-foundations",
+      title: "HTTP Foundations",
+      description: "Requests, headers, cookies, and TLS.",
+      prerequisiteKeys: [],
+      steps: [
+        {
+          title: "Inspect SameSite cookie attributes",
+          studyBriefMarkdown: "Trace SameSite=Lax vs Strict behavior across cross-site requests.",
+          xp: 50,
+          completionMode: "quiz",
+          resources: [
+            {
+              title: "MDN Set-Cookie",
+              url: "https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Set-Cookie",
+              kind: "docs",
+            },
+          ],
+        },
+      ],
+    };
+
+    const capturedCalls: Array<{ url: string; body: Record<string, unknown> }> = [];
+    const origFetch = globalThis.fetch;
+
+    try {
+      let callCount = 0;
+      globalThis.fetch = (async (input, init) => {
+        callCount += 1;
+        const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+        const body = typeof init?.body === "string" ? JSON.parse(init.body) as Record<string, unknown> : {};
+        capturedCalls.push({ url, body });
+
+        if (callCount === 1) {
+          return new Response(JSON.stringify({
+            candidates: [{
+              content: { role: "model", parts: [{ text: JSON.stringify(validBlueprint) }] },
+              finishReason: "STOP",
+            }],
+            usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 30, totalTokenCount: 40 },
+          }), { status: 200, headers: { "content-type": "application/json" } });
+        }
+
+        if (url.includes("gemini-3.5-flash-lite")) {
+          return new Response(JSON.stringify({
+            candidates: [{
+              content: {
+                role: "model",
+                parts: [{ text: "Chapter dossier:\n- MDN Set-Cookie: https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Set-Cookie" }],
+              },
+              finishReason: "STOP",
+              groundingMetadata: {
+                groundingChunks: [
+                  { web: { uri: "https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Set-Cookie", title: "MDN Set-Cookie" } },
+                ],
+              },
+            }],
+            usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 20, totalTokenCount: 30 },
+          }), { status: 200, headers: { "content-type": "application/json" } });
+        }
+
+        if (callCount === 4) {
+          // Malformed chapter output triggers 503 AI_INVALID_OUTPUT
+          return new Response(JSON.stringify({
+            candidates: [{
+              content: { role: "model", parts: [{ text: "{\"key\":\"Invalid Key!\",\"steps\":[]}" }] },
+              finishReason: "STOP",
+            }],
+            usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 10, totalTokenCount: 20 },
+          }), { status: 200, headers: { "content-type": "application/json" } });
+        }
+
+        return new Response(JSON.stringify({
+          candidates: [{
+            content: { role: "model", parts: [{ text: JSON.stringify(validChapter) }] },
+            finishReason: "STOP",
+          }],
+          usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 30, totalTokenCount: 40 },
+        }), { status: 200, headers: { "content-type": "application/json" } });
+      }) as typeof fetch;
+
+      const adapter = createGeminiAiAdapter({
+        apiKey: "fake-key",
+        fastModel: "gemini-3.5-flash-lite",
+        strongModel: "gemini-4-hydrogen",
+      });
+
+      const blueprint = await adapter.planDraftPathBlueprint({
+        topic: "Application Security",
+        brief: createSeededIntakeBrief({ experience: "Intermediate" }),
+        messages: [{ role: "user", content: "Teach me AppSec" }],
+      });
+      expect(blueprint.title).toBe("AppSec Mastery");
+      expect(blueprint.chapters[0]?.action).toBeUndefined();
+      expect(capturedCalls[0]!.url).toContain("gemini-4-hydrogen");
+      const bpSchemaStr = JSON.stringify((capturedCalls[0]!.body.generationConfig as Record<string, unknown>).responseJsonSchema);
+      expect(bpSchemaStr).not.toContain("minItems");
+      expect(bpSchemaStr).not.toContain("maxItems");
+
+      const dossier = await adapter.retrieveChapterResources({
+        topic: "Application Security",
+        brief: createSeededIntakeBrief(),
+        blueprint,
+        chapter: blueprint.chapters[0]!,
+      });
+      expect(dossier.sources).toEqual([
+        { title: "MDN Set-Cookie", url: "https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Set-Cookie" },
+      ]);
+      expect(capturedCalls[1]!.url).toContain("gemini-3.5-flash-lite");
+      expect(JSON.stringify(capturedCalls[1]!.body.tools)).toContain("googleSearch");
+
+      const chapter = await adapter.generateDraftChapter({
+        topic: "Application Security",
+        brief: createSeededIntakeBrief(),
+        messages: [],
+        blueprint,
+        chapter: blueprint.chapters[0]!,
+        resourceDossier: dossier,
+      });
+      expect(chapter.key).toBe("http-foundations");
+      expect(chapter.steps).toHaveLength(1);
+      expect(capturedCalls[2]!.url).toContain("gemini-4-hydrogen");
+      expect(capturedCalls[2]!.body.tools).toBeUndefined();
+
+      await expect(adapter.generateDraftChapter({
+        topic: "Application Security",
+        brief: createSeededIntakeBrief(),
+        messages: [],
+        blueprint,
+        chapter: blueprint.chapters[0]!,
+        resourceDossier: dossier,
+      })).rejects.toMatchObject({
+        status: 503,
+        code: "AI_INVALID_OUTPUT",
+      });
+    }
+    finally {
+      globalThis.fetch = origFetch;
+    }
+  });
+
+  it("fakeAiAdapter multi-pass methods scale across Focused/Sprint, Milestone/Stage, and Comprehensive/Mastery tiers and preserve keys on revision", async () => {
+    const ai = createFakeAiAdapter();
+
+    // 1. Focused/Sprint tier (3-5 chapters x 3-5 steps)
+    const sprintBp = await ai.planDraftPathBlueprint({
+      topic: "HTTP Caching",
+      brief: {
+        ...createSeededIntakeBrief({ experience: "Intermediate" }),
+        horizon: "2 weeks",
+        depth: "Foundational overview",
+      },
+      messages: [],
+    });
+    expect(sprintBp.chapters.length).toBeGreaterThanOrEqual(3);
+    expect(sprintBp.chapters.length).toBeLessThanOrEqual(5);
+    const sprintTopo = validateDraftPathTopology(sprintBp.chapters);
+    expect(sprintTopo.ok).toBe(true);
+    if (sprintTopo.ok) {
+      expect(validateDraftPathReadability(sprintTopo).ok).toBe(true);
+    }
+
+    // 2. Milestone/Stage tier (6-10 chapters x 4-8 steps)
+    const milestoneBp = await ai.planDraftPathBlueprint({
+      topic: "Japanese N4 to N3",
+      brief: {
+        ...createSeededIntakeBrief({ experience: "Intermediate" }),
+        horizon: "3 months",
+        depth: "Working fluency",
+      },
+      messages: [],
+    });
+    expect(milestoneBp.chapters.length).toBeGreaterThanOrEqual(6);
+    expect(milestoneBp.chapters.length).toBeLessThanOrEqual(10);
+    const milestoneTopo = validateDraftPathTopology(milestoneBp.chapters);
+    expect(milestoneTopo.ok).toBe(true);
+    if (milestoneTopo.ok) {
+      expect(validateDraftPathReadability(milestoneTopo).ok).toBe(true);
+    }
+
+    // 3. Comprehensive/Mastery tier (10-18 chapters x 5-10 steps)
+    const masteryBp = await ai.planDraftPathBlueprint({
+      topic: "Application Security",
+      brief: {
+        ...createSeededIntakeBrief({ experience: "Intermediate", structurePreference: "branching" }),
+        horizon: "12 months",
+        depth: "Production-ready mastery",
+        inScope: ["Threat Modeling", "Auth", "SSRF", "Container Security", "CI/CD Security"],
+      },
+      messages: [],
+    });
+    expect(masteryBp.chapters.length).toBeGreaterThanOrEqual(10);
+    expect(masteryBp.chapters.length).toBeLessThanOrEqual(18);
+    expect(hasBranchingTopology(masteryBp.chapters)).toBe(true);
+    const masteryTopo = validateDraftPathTopology(masteryBp.chapters);
+    expect(masteryTopo.ok).toBe(true);
+    if (masteryTopo.ok) {
+      expect(validateDraftPathReadability(masteryTopo).ok).toBe(true);
+    }
+
+    // Expand one chapter from the blueprint
+    const targetCh = masteryBp.chapters[0]!;
+    const dossier = await ai.retrieveChapterResources({
+      topic: "Application Security",
+      brief: null,
+      blueprint: masteryBp,
+      chapter: targetCh,
+    });
+    expect(dossier.sources.length).toBeGreaterThanOrEqual(1);
+    const expandedCh = await ai.generateDraftChapter({
+      topic: "Application Security",
+      brief: null,
+      messages: [],
+      blueprint: masteryBp,
+      chapter: targetCh,
+      resourceDossier: dossier,
+    });
+    expect(expandedCh.key).toBe(targetCh.key);
+    expect(expandedCh.steps.length).toBe(targetCh.targetStepCount);
+
+    // Stage 3 revision marks unaffected chapters "unchanged" and preserves keys
+    const existingDraft = DraftPathSchema.parse({
+      title: sprintBp.title,
+      description: sprintBp.description,
+      chapters: await Promise.all(sprintBp.chapters.map(ch =>
+        ai.generateDraftChapter({
+          topic: "HTTP Caching",
+          brief: null,
+          messages: [],
+          blueprint: sprintBp,
+          chapter: ch,
+        }),
+      )),
+    });
+    const revisedBp = await ai.planDraftPathBlueprint({
+      topic: "HTTP Caching",
+      brief: null,
+      messages: [{ role: "user", content: "Add a hands-on project to Chapter 2" }],
+      existingDraft,
+      instruction: "Add a hands-on project to Chapter 2",
+    });
+    expect(revisedBp.chapters.map(c => c.key)).toEqual(existingDraft.chapters.map(c => c.key));
+    expect(revisedBp.chapters[0]?.action).toBe("unchanged");
+    expect(revisedBp.chapters[1]?.action).toBe("revised");
   });
 });

@@ -1,4 +1,3 @@
-import type { IntakeBrief } from "@/core/ports/ai.port";
 import type { ResetStepTutorResultDto, StepTutorThreadViewDto } from "@/modules/step-learning/step-learning.schema";
 import { afterEach, describe, expect, it } from "vitest";
 import { createSeededIntakeBrief } from "@/core/ports/ai.port";
@@ -70,6 +69,8 @@ describe("step learning API (Study Guides & Step Tutor)", () => {
         pace: "5–8h",
         focus: "Hands-on",
         currentBaseline: "Knows TCP and HTTP",
+        horizon: "6 weeks",
+        depth: "Production-ready mastery",
         inScope: ["TLS 1.3 handshake"],
         outOfScope: ["SSLv3"],
         constraints: ["No video lectures"],
@@ -184,8 +185,8 @@ describe("step learning API (Study Guides & Step Tutor)", () => {
     expect(await lockedTutorDel.json()).toMatchObject({ error: { code: "STEP_LOCKED" } });
   });
 
-  it("streams and persists Study Guide on StepDetailView, threads IntakeBrief, overwrites on Regenerate independently of Notes/Tutor, and keeps PathProgressView lightweight", async () => {
-    const receivedBriefs: Array<IntakeBrief | null | undefined> = [];
+  it("streams and persists Study Guide on StepDetailView, threads IntakeBrief and Step XP, overwrites on Regenerate independently of Notes/Tutor, and keeps PathProgressView lightweight", async () => {
+    const receivedInputs: Array<Parameters<ReturnType<typeof createFakeAiAdapter>["streamStudyGuide"]>[0]> = [];
     let genCount = 0;
     const base = createFakeAiAdapter();
 
@@ -193,7 +194,7 @@ describe("step learning API (Study Guides & Step Tutor)", () => {
       ...base,
       async* streamStudyGuide(input: Parameters<typeof base.streamStudyGuide>[0]) {
         genCount += 1;
-        receivedBriefs.push(input.intakeBrief);
+        receivedInputs.push(input);
         yield `## How to approach this Step\n\n`;
         yield `Guide generation #${genCount} for ${input.stepTitle}. Ready to test yourself? Take the Quiz.`;
       },
@@ -235,7 +236,10 @@ describe("step learning API (Study Guides & Step Tutor)", () => {
       studyGuideGeneratedAt: expect.any(String),
     });
 
-    expect(receivedBriefs[0]?.goal).toBe("Trace TLS 1.3 packets fluently");
+    expect(receivedInputs[0]?.intakeBrief?.goal).toBe("Trace TLS 1.3 packets fluently");
+    expect(receivedInputs[0]?.intakeBrief?.horizon).toBe("6 weeks");
+    expect(receivedInputs[0]?.intakeBrief?.depth).toBe("Production-ready mastery");
+    expect(receivedInputs[0]?.stepXp).toBe(50);
 
     // StepDetailView exposes studyGuideMarkdown + studyGuideGeneratedAt at top level
     const stepDetail1 = await (await ctx.app.request(`/api/v1/paths/${pathId}/steps/${step1.id}`, {
@@ -395,7 +399,7 @@ describe("step learning API (Study Guides & Step Tutor)", () => {
     expect(quotaJson.quotas.find(q => q.operation === "study_guide")?.limit).toBe(30);
     expect(quotaJson.quotas.find(q => q.operation === "step_tutor")?.limit).toBe(100);
 
-    // Start a Quiz on step1 and submit a failed attempt so quizStatus shows attemptCount=1, bestScorePercent=60
+    // Start a Quiz on step1 and submit a failed attempt so quizStatus shows attemptCount=1, bestScorePercent=67
     const quiz = await (await ctx.app.request(`/api/v1/paths/${pathId}/steps/${step1.id}/quiz`, {
       method: "POST",
       headers: { ...alice.cookieHeaders, "content-type": "application/json" },
@@ -406,7 +410,7 @@ describe("step learning API (Study Guides & Step Tutor)", () => {
     const failAttemptRes = await ctx.app.request(`/api/v1/paths/${pathId}/steps/${step1.id}/quiz/attempts`, {
       method: "POST",
       headers: { ...alice.cookieHeaders, "content-type": "application/json" },
-      body: JSON.stringify({ quizId: quiz.id, answers: [[0], [0, 2], [1], [0], [1]] }),
+      body: JSON.stringify({ quizId: quiz.id, answers: [[0], [0, 2], [1], [0], [1], [1, 2]] }),
     });
     expect(failAttemptRes.status).toBe(200);
 
@@ -444,13 +448,15 @@ describe("step learning API (Study Guides & Step Tutor)", () => {
     await turn2.text();
 
     expect(capturedInputs).toHaveLength(2);
+    expect(capturedInputs[0]?.intakeBrief?.horizon).toBe("6 weeks");
+    expect(capturedInputs[0]?.intakeBrief?.depth).toBe("Production-ready mastery");
     expect(capturedInputs[0]?.noteMarkdown).toBe("Fresh Note content v1");
     expect(capturedInputs[1]?.noteMarkdown).toBe("Updated Note content v2");
     expect(capturedInputs[1]?.studyGuideMarkdown).toContain("## How to approach this Step");
     expect(capturedInputs[1]?.quizStatus).toEqual({
       attemptCount: 1,
       passed: false,
-      bestScorePercent: 60,
+      bestScorePercent: 67,
     });
     // Active quiz question prompt must NEVER appear in Tutor input
     expect(JSON.stringify(capturedInputs)).not.toContain(quizSecretPrompt);
@@ -459,7 +465,7 @@ describe("step learning API (Study Guides & Step Tutor)", () => {
     const passAttemptRes = await ctx.app.request(`/api/v1/paths/${pathId}/steps/${step1.id}/quiz/attempts`, {
       method: "POST",
       headers: { ...alice.cookieHeaders, "content-type": "application/json" },
-      body: JSON.stringify({ quizId: quiz.id, answers: [[0], [0, 2], [1], [1, 3], [0]] }),
+      body: JSON.stringify({ quizId: quiz.id, answers: [[0], [0, 2], [1], [1, 3], [0], [1, 2]] }),
     });
     expect(passAttemptRes.status).toBe(200);
     await (await ctx.app.request(`/api/v1/paths/${pathId}/steps/${step2.id}/tutor/messages`, {
@@ -497,5 +503,70 @@ describe("step learning API (Study Guides & Step Tutor)", () => {
     });
     const lingering = await ctx.container.stepLearningRepository.listTutorMessages(alice.user.id, step2.id);
     expect(lingering).toHaveLength(0);
+  });
+
+  it("releases the study_guide quota slot and lock when loading the IntakeBrief rejects", async () => {
+    const ctx = await createTestApp();
+    cleanups.push(ctx.cleanup);
+    const alice = await ctx.seedUser({ email: "guide-quota-leak@example.com" });
+    const intake = await ctx.container.intakeRepository.create({
+      learnerId: alice.user.id,
+      topic: "AppSec",
+      brief: createSeededIntakeBrief(),
+    });
+    const path = await ctx.container.pathRepository.create({
+      learnerId: alice.user.id,
+      intakeId: intake.id,
+      title: "AppSec",
+      description: "Test",
+      status: "active",
+      chapters: [
+        {
+          orderIndex: 0,
+          title: "Ch 1",
+          description: "Desc",
+          steps: [
+            {
+              orderIndex: 0,
+              title: "Step 1",
+              studyBriefMarkdown: "Learn parameterized SQL queries cleanly.",
+              xp: 50,
+              completionMode: "quiz",
+              resources: [],
+            },
+          ],
+        },
+      ],
+    });
+    const step = path.chapters[0]!.steps[0]!;
+
+    const origFind = ctx.container.intakeRepository.findByIdForLearner;
+    ctx.container.intakeRepository.findByIdForLearner = async () => {
+      throw new Error("Simulated transient DB failure");
+    };
+
+    try {
+      const res = await ctx.app.request(`/api/v1/paths/${path.id}/steps/${step.id}/study-guide`, {
+        method: "POST",
+        headers: alice.cookieHeaders,
+      });
+      expect(res.status).toBe(500);
+    }
+    finally {
+      ctx.container.intakeRepository.findByIdForLearner = origFind;
+    }
+
+    const quotas = await (await ctx.app.request("/api/v1/ai/quotas", {
+      headers: alice.cookieHeaders,
+    })).json() as { quotas: Array<{ operation: string; used: number }> };
+    expect(quotas.quotas.find(q => q.operation === "study_guide")?.used).toBe(0);
+
+    // Confirm lock was also released so a subsequent Study Guide generation succeeds
+    const retryRes = await ctx.app.request(`/api/v1/paths/${path.id}/steps/${step.id}/study-guide`, {
+      method: "POST",
+      headers: alice.cookieHeaders,
+    });
+    expect(retryRes.status).toBe(200);
+    await retryRes.text();
   });
 });

@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { ServiceUnavailableError } from "@/core/errors";
 import {
   buildEvalSuiteJsonReport,
+  buildRubricJudgePrompt,
   computeRequiredPasses,
   evaluateRubricJudgement,
   evaluateScenario,
@@ -15,6 +16,7 @@ import {
   isTransientEvalError,
   loadEvalEnvConfig,
   parseEvalRunCount,
+  RUBRIC_JUDGE_INSTRUCTIONS,
   writeEvalJsonReport,
 } from "@/eval/grader";
 
@@ -345,20 +347,59 @@ describe("eval grader", () => {
     expect(parsed.summary.passedScenarios).toBe(1);
   });
 
-  it("throws actionable setup guidance when GOOGLE_GENERATIVE_AI_API_KEY is missing", () => {
+  it("throws actionable setup guidance when GOOGLE_GENERATIVE_AI_API_KEY is missing and resolves Spec #139 model defaults", () => {
     // eslint-disable-next-line node/no-process-env
     const originalKey = process.env.GOOGLE_GENERATIVE_AI_API_KEY;
     // eslint-disable-next-line node/no-process-env
+    const originalFast = process.env.AI_MODEL_FAST;
+    // eslint-disable-next-line node/no-process-env
+    const originalStrong = process.env.AI_MODEL_STRONG;
+    // eslint-disable-next-line node/no-process-env
     delete process.env.GOOGLE_GENERATIVE_AI_API_KEY;
+    // eslint-disable-next-line node/no-process-env
+    delete process.env.AI_MODEL_FAST;
+    // eslint-disable-next-line node/no-process-env
+    delete process.env.AI_MODEL_STRONG;
 
     try {
       expect(() => loadEvalEnvConfig({ skipDotenvFallback: true })).toThrow(/GOOGLE_GENERATIVE_AI_API_KEY is required/);
+
+      // eslint-disable-next-line node/no-process-env
+      process.env.GOOGLE_GENERATIVE_AI_API_KEY = "test-key";
+      const resolved = loadEvalEnvConfig({ skipDotenvFallback: true });
+      expect(resolved.fastModel).toBe("gemini-3.5-flash-lite");
+      expect(resolved.strongModel).toBe("gemini-4-hydrogen");
+      expect(resolved.runs).toBe(1);
     }
     finally {
       if (originalKey !== undefined) {
         // eslint-disable-next-line node/no-process-env
         process.env.GOOGLE_GENERATIVE_AI_API_KEY = originalKey;
       }
+      else {
+        // eslint-disable-next-line node/no-process-env
+        delete process.env.GOOGLE_GENERATIVE_AI_API_KEY;
+      }
+      if (originalFast !== undefined) {
+        // eslint-disable-next-line node/no-process-env
+        process.env.AI_MODEL_FAST = originalFast;
+      }
+      if (originalStrong !== undefined) {
+        // eslint-disable-next-line node/no-process-env
+        process.env.AI_MODEL_STRONG = originalStrong;
+      }
     }
+  });
+
+  it("includes all six Spec #139 AI surfaces in rubric judge instructions and formats rubric prompts", () => {
+    expect(RUBRIC_JUDGE_INSTRUCTIONS).toContain("horizon and depth");
+    expect(RUBRIC_JUDGE_INSTRUCTIONS).toContain("Study Guide");
+    expect(RUBRIC_JUDGE_INSTRUCTIONS).toContain("Quiz");
+    expect(RUBRIC_JUDGE_INSTRUCTIONS).toContain("Chapter Summary");
+    expect(RUBRIC_JUDGE_INSTRUCTIONS).toContain("Tutor reply");
+
+    const prompt = buildRubricJudgePrompt(createRubricSpec());
+    expect(prompt).toContain("Scenario goal:");
+    expect(prompt).toContain("no_repetition");
   });
 });

@@ -37,6 +37,7 @@ const STREAMING_PATH_PATTERNS = [
 ];
 const EXTENDED_TIMEOUT_PATH_PATTERNS = [
   /^\/api\/v1\/intakes\/[^/]+\/generate$/,
+  /^\/api\/v1\/paths\/[^/]+\/steps\/[^/]+\/quiz$/,
 ];
 
 const defaultBodyLimit = bodyLimit({

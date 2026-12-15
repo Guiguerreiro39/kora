@@ -29,6 +29,10 @@ const deterministicQuestionAnswers: ReadonlyArray<ReadonlyArray<string>> = [
   [
     "It establishes a foundational concept reused by later Steps in the Chapter",
   ],
+  [
+    "Choosing explicit invariants and observable diagnostics over silent fallbacks",
+    "Scoping the fix to the failure mode described in the Study Brief before optimizing further",
+  ],
 ];
 
 const deterministicKeyboardKeys: ReadonlyArray<ReadonlyArray<string>> = [
@@ -37,6 +41,7 @@ const deterministicKeyboardKeys: ReadonlyArray<ReadonlyArray<string>> = [
   ["2"],
   ["2", "4"],
   ["1"],
+  ["2", "3"],
 ];
 
 test("the Learner completes guided 3-stage Intake, async Draft Path background generation, two-column Intake layouts, interactive Resources with YouTube player, stepped Quiz runner, reload persistence, URL-synced Chapters, and Chapter Summary", async ({
@@ -538,12 +543,18 @@ test("the Learner completes guided 3-stage Intake, async Draft Path background g
         (item) => ({
           ...item,
           generationStatus: "generating",
+          generationStage: "expanding_chapters",
+          generationChaptersCompleted: 1,
+          generationChaptersTotal: 2,
           hasDraftPath: false,
           draftPathTitle: null,
         }),
       );
     } else if ("generationStatus" in json) {
       json.generationStatus = "generating";
+      json.generationStage = "expanding_chapters";
+      json.generationChaptersCompleted = 1;
+      json.generationChaptersTotal = 2;
       json.draftPath = null;
     }
     await route.fulfill({ response: res, json });
@@ -572,6 +583,8 @@ test("the Learner completes guided 3-stage Intake, async Draft Path background g
   await expect(generatingView).toContainText(
     "This usually takes a few minutes — you can leave this page and check the sidebar anytime.",
   );
+  await expect(generatingView).toContainText("Expanding Chapters & Study Briefs");
+  await expect(generatingView).toContainText("1 of 2 Chapters");
 
   // Navigate away while generating -> Settings
   if (isMobile) {
@@ -656,7 +669,7 @@ test("the Learner completes guided 3-stage Intake, async Draft Path background g
   await expect(draftStep1Toggle).toHaveAttribute("aria-expanded", "true");
   await expect(
     draftPreview.getByText(
-      `Read the "${topic} official overview" doc section and "${topic} architecture notes" article to map core terminology, architecture boundaries, and primary failure modes, then summarize three invariants in your Notes.`,
+      'Read the "Core Mental Models official docs" doc section and "Core Mental Models architecture guide" article to map core terminology, architecture boundaries, and primary failure modes, then summarize three invariants in your Notes.',
     ),
   ).toBeVisible();
 
@@ -671,6 +684,12 @@ test("the Learner completes guided 3-stage Intake, async Draft Path background g
     .click();
   const refineDialog = page.getByRole("dialog", { name: "Refine Draft Path" });
   await expect(refineDialog).toBeVisible();
+  await expect(
+    refineDialog.getByRole("button", { name: "Go deeper (more Chapters & Steps)" }),
+  ).toBeVisible();
+  await expect(
+    refineDialog.getByRole("button", { name: "Make it more compact" }),
+  ).toBeVisible();
 
   const stage3QaGenerateRequests: string[] = [];
   const trackStage3QaGenerate = (req: import("@playwright/test").Request) => {
@@ -804,7 +823,7 @@ test("the Learner completes guided 3-stage Intake, async Draft Path background g
   ).toBeVisible();
   await expect(
     page.getByText(
-      `Read the "${topic} official overview" doc section and "${topic} architecture notes" article to map core terminology, architecture boundaries, and primary failure modes, then summarize three invariants in your Notes.`,
+      'Read the "Core Mental Models official docs" doc section and "Core Mental Models architecture guide" article to map core terminology, architecture boundaries, and primary failure modes, then summarize three invariants in your Notes.',
     ),
   ).toBeVisible();
 
@@ -818,7 +837,7 @@ test("the Learner completes guided 3-stage Intake, async Draft Path background g
   ).toHaveAttribute("aria-expanded", "true");
 
   // Optimistic Resource removal + 5-second Undo HUD
-  const firstResourceTitle = `${topic} official overview`;
+  const firstResourceTitle = "Core Mental Models official docs";
   const firstResourceLink = page.getByRole("link", {
     name: new RegExp(firstResourceTitle),
   });
@@ -1057,9 +1076,9 @@ test("the Learner completes guided 3-stage Intake, async Draft Path background g
   await page.getByRole("button", { name: "Take Quiz", exact: true }).click();
   const quizDialog = page.getByRole("dialog", { name: "Step Quiz" });
   await expect(quizDialog).toBeVisible();
-  await expect(quizDialog.getByText("Question 1 of 5")).toBeVisible();
+  await expect(quizDialog.getByText("Question 1 of 6")).toBeVisible();
 
-  // Answer Question 1, close sheet, verify "Resume Quiz (1/5)" preserves in-memory answers
+  // Answer Question 1, close sheet, verify "Resume Quiz (1/6)" preserves in-memory answers
   if (isMobile) {
     await quizDialog
       .locator("label", { hasText: deterministicQuestionAnswers[0][0] })
@@ -1071,7 +1090,7 @@ test("the Learner completes guided 3-stage Intake, async Draft Path background g
   }
 
   await expect(quizDialog).toBeHidden();
-  const resumeButton = page.getByRole("button", { name: "Resume Quiz (1/5)", exact: true });
+  const resumeButton = page.getByRole("button", { name: "Resume Quiz (1/6)", exact: true });
   await expect(resumeButton).toBeVisible();
   await resumeButton.click();
 
@@ -1080,12 +1099,12 @@ test("the Learner completes guided 3-stage Intake, async Draft Path background g
     quizDialog.getByLabel(deterministicQuestionAnswers[0][0]),
   ).toBeChecked();
 
-  // Complete all 5 questions (keyboard shortcuts on desktop; tap + Next/Submit on mobile)
+  // Complete all 6 questions (keyboard shortcuts on desktop; tap + Next/Submit on mobile)
   if (isMobile) {
     await quizDialog.getByRole("button", { name: "Next" }).click();
     for (let q = 1; q < deterministicQuestionAnswers.length; q += 1) {
       await expect(
-        quizDialog.getByText(`Question ${q + 1} of 5`),
+        quizDialog.getByText(`Question ${q + 1} of 6`),
       ).toBeVisible();
       for (const answerLabel of deterministicQuestionAnswers[q]) {
         await quizDialog.locator("label", { hasText: answerLabel }).click();
@@ -1101,15 +1120,15 @@ test("the Learner completes guided 3-stage Intake, async Draft Path background g
   } else {
     // Advance Q1 -> Q2 with Enter, verify ArrowLeft goes back to Q1, then Enter back to Q2
     await page.keyboard.press("Enter");
-    await expect(quizDialog.getByText("Question 2 of 5")).toBeVisible();
+    await expect(quizDialog.getByText("Question 2 of 6")).toBeVisible();
     await page.keyboard.press("ArrowLeft");
-    await expect(quizDialog.getByText("Question 1 of 5")).toBeVisible();
+    await expect(quizDialog.getByText("Question 1 of 6")).toBeVisible();
     await page.keyboard.press("Enter");
-    await expect(quizDialog.getByText("Question 2 of 5")).toBeVisible();
+    await expect(quizDialog.getByText("Question 2 of 6")).toBeVisible();
 
     for (let q = 1; q < deterministicKeyboardKeys.length; q += 1) {
       await expect(
-        quizDialog.getByText(`Question ${q + 1} of 5`),
+        quizDialog.getByText(`Question ${q + 1} of 6`),
       ).toBeVisible();
       for (const key of deterministicKeyboardKeys[q]) {
         await page.keyboard.press(key);
@@ -1852,7 +1871,7 @@ test("the Learner creates, refines, navigates, and completes a Branching Path (S
 
   for (let q = 0; q < deterministicQuestionAnswers.length; q += 1) {
     await expect(
-      quizDialog.getByText(`Question ${q + 1} of 5`),
+      quizDialog.getByText(`Question ${q + 1} of 6`),
     ).toBeVisible();
     for (const answerLabel of deterministicQuestionAnswers[q]) {
       await quizDialog.locator("label", { hasText: answerLabel }).click();

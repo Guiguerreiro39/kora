@@ -287,7 +287,7 @@ describe("parseEnv", () => {
     expect(testEnv.URL_REACHABILITY_TIMEOUT_MS).toBe(4000);
     expect(testEnv.URL_REACHABILITY_CONCURRENCY).toBe(6);
     expect(testEnv.AI_QUOTA_WINDOW_MINUTES).toBe(1440);
-    expect(testEnv.AI_QUOTA_INTAKE_CHAT_LIMIT).toBe(60);
+    expect(testEnv.AI_QUOTA_INTAKE_CHAT_LIMIT).toBe(120);
     expect(testEnv.AI_QUOTA_DRAFT_PATH_LIMIT).toBe(10);
     expect(testEnv.AI_QUOTA_QUIZ_GENERATE_LIMIT).toBe(30);
     expect(testEnv.AI_QUOTA_CHAPTER_SUMMARY_LIMIT).toBe(20);

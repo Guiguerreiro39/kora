@@ -38,7 +38,7 @@ export const RequestQuizBodySchema = z.object({
 
 export const SubmitQuizAttemptBodySchema = z.object({
   quizId: z.string().min(1),
-  answers: z.array(z.array(z.number().int().min(0)).max(6)).min(1).max(5),
+  answers: z.array(z.array(z.number().int().min(0)).max(6)).min(1).max(8),
 }).openapi("SubmitQuizAttemptBody");
 
 export const QuizQuestionResultSchema = z.object({

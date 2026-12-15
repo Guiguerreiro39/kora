@@ -1,4 +1,6 @@
 export const DRAFT_CHAPTER_KEY_REGEX = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+export const MAX_DRAFT_ROOT_CHAPTERS = 3;
+export const MAX_DRAFT_PARALLEL_WIDTH = 4;
 
 export type TopologyStructurePreference = "linear" | "branching" | null;
 
@@ -17,6 +19,22 @@ export interface GraphTopologyIssue {
   nodeId?: string;
   prerequisiteId?: string;
 }
+
+export type GraphReadabilityIssueCode
+  = | "NO_ROOT_CHAPTER"
+    | "TOO_MANY_ROOTS"
+    | "PARALLEL_WIDTH_EXCEEDED";
+
+export interface GraphReadabilityIssue {
+  code: GraphReadabilityIssueCode;
+  message: string;
+  rootCount?: number;
+  maxWidth?: number;
+}
+
+export type GraphReadabilityResult
+  = | { ok: true }
+    | { ok: false; issue: GraphReadabilityIssue };
 
 export interface DraftGraphNodeInput {
   key: string;
@@ -267,6 +285,42 @@ export function validateDraftPathTopology(
       validateSlugKey: true,
     })),
   );
+}
+
+export function validateDraftPathReadability(
+  topology: Pick<ComputedGraphLayout, "roots" | "maxWidth">,
+): GraphReadabilityResult {
+  if (topology.roots.length < 1) {
+    return {
+      ok: false,
+      issue: {
+        code: "NO_ROOT_CHAPTER",
+        rootCount: 0,
+        message: "Path must contain at least one root Chapter with no prerequisites.",
+      },
+    };
+  }
+  if (topology.roots.length > MAX_DRAFT_ROOT_CHAPTERS) {
+    return {
+      ok: false,
+      issue: {
+        code: "TOO_MANY_ROOTS",
+        rootCount: topology.roots.length,
+        message: `Path has ${topology.roots.length} root Chapters; keep between 1 and ${MAX_DRAFT_ROOT_CHAPTERS} root Chapters.`,
+      },
+    };
+  }
+  if (topology.maxWidth > MAX_DRAFT_PARALLEL_WIDTH) {
+    return {
+      ok: false,
+      issue: {
+        code: "PARALLEL_WIDTH_EXCEEDED",
+        maxWidth: topology.maxWidth,
+        message: `Path has parallel width ${topology.maxWidth}; keep maximum parallel width <= ${MAX_DRAFT_PARALLEL_WIDTH}.`,
+      },
+    };
+  }
+  return { ok: true };
 }
 
 export function validatePathChapterGraph(

@@ -35,7 +35,10 @@ export interface PlatformDeps {
   isShuttingDown?: () => boolean;
   intakeGenerationRegistry?: IntakeGenerationRegistry;
   intakeGenerationOptions?: {
+    perCallTimeoutMs?: number;
     perAttemptTimeoutMs?: number;
+    overallGenerationTimeoutMs?: number;
+    chapterExpansionConcurrency?: number;
     staleGenerationMs?: number;
     now?: () => Date;
   };

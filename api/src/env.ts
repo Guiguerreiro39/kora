@@ -107,7 +107,7 @@ const RawEnvSchema = z.object({
   URL_REACHABILITY_TIMEOUT_MS: z.preprocess(emptyToUndefined, z.coerce.number().int().positive().default(4000)),
   URL_REACHABILITY_CONCURRENCY: z.preprocess(emptyToUndefined, z.coerce.number().int().positive().max(20).default(6)),
   AI_QUOTA_WINDOW_MINUTES: z.preprocess(emptyToUndefined, z.coerce.number().int().positive().default(1440)),
-  AI_QUOTA_INTAKE_CHAT_LIMIT: z.preprocess(emptyToUndefined, z.coerce.number().int().positive().default(60)),
+  AI_QUOTA_INTAKE_CHAT_LIMIT: z.preprocess(emptyToUndefined, z.coerce.number().int().positive().default(120)),
   AI_QUOTA_DRAFT_PATH_LIMIT: z.preprocess(emptyToUndefined, z.coerce.number().int().positive().default(10)),
   AI_QUOTA_QUIZ_GENERATE_LIMIT: z.preprocess(emptyToUndefined, z.coerce.number().int().positive().default(30)),
   AI_QUOTA_CHAPTER_SUMMARY_LIMIT: z.preprocess(emptyToUndefined, z.coerce.number().int().positive().default(20)),

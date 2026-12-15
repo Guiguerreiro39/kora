@@ -1,6 +1,9 @@
+import type { GenerateQuizInput } from "@/core/ports/ai.port";
 import type { QuizAttemptResultDto, QuizViewDto } from "@/modules/quizzes/quizzes.schema";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { createSeededIntakeBrief } from "@/core/ports/ai.port";
 import { createFakeAiAdapter } from "@/infra/ai/fake-ai.adapter";
+import { stepQuiz as stepQuizTable } from "@/infra/db/schema";
 import { createTestApp } from "../../../tests/helpers/test-app";
 
 type TestApp = Awaited<ReturnType<typeof createTestApp>>;
@@ -110,7 +113,7 @@ describe("step quizzes API", () => {
     expect((await ctx.app.request(`${quizUrl("p", "s")}/attempts`, { method: "POST" })).status).toBe(401);
   });
 
-  it("lazily generates a 4-5 question Quiz on first request, caches it, and never leaks answers or explanations", async () => {
+  it("lazily generates a 6-8 question Quiz on first request, caches it, and never leaks answers or explanations", async () => {
     const ctx = await setup();
     const learner = await ctx.seedUser();
     const { pathId, step1 } = await seedPath(ctx, learner);
@@ -121,8 +124,8 @@ describe("step quizzes API", () => {
 
     expect(quiz.version).toBe(1);
     expect(quiz.stepId).toBe(step1.id);
-    expect(quiz.questions.length).toBeGreaterThanOrEqual(4);
-    expect(quiz.questions.length).toBeLessThanOrEqual(5);
+    expect(quiz.questions.length).toBeGreaterThanOrEqual(6);
+    expect(quiz.questions.length).toBeLessThanOrEqual(8);
     expect(quiz.questions.map(q => q.selectionMode)).toContain("single");
     expect(quiz.questions.map(q => q.selectionMode)).toContain("multi");
     expect(quiz.latestAttempt).toBeNull();
@@ -213,16 +216,16 @@ describe("step quizzes API", () => {
       });
     }
 
-    // Fake AI: q1 single [0], q2 multi [0,2], q3 single [1], q4 multi [1,3], q5 single [0]
-    const CORRECT = [[0], [0, 2], [1], [1, 3], [0]];
-    const WRONG_ONE = [[0], [0, 2], [1], [1, 3], [3]];
-    const WRONG_TWO = [[0], [0, 2], [1], [0], [3]];
+    // Fake AI: q1 single [0], q2 multi [0,2], q3 single [1], q4 multi [1,3], q5 single [0], q6 multi [1,2]
+    const CORRECT = [[0], [0, 2], [1], [1, 3], [0], [1, 2]];
+    const WRONG_ONE = [[0], [0, 2], [1], [1, 3], [0], [0]]; // 5/6 = 83% (>= 80% passes)
+    const WRONG_TWO = [[0], [0, 2], [1], [0], [3], [1, 2]]; // 4/6 = 67% (< 80% fails)
 
     async function startQuiz(ctx: TestApp, learner: Learner, pathId: string, stepId: string) {
       return await (await getQuiz(ctx, learner, pathId, stepId)).json() as QuizViewDto;
     }
 
-    it("grades exactly at the 80% boundary, reveals correct indices and explanations, and records a sticky quiz Completion with the progress delta", async () => {
+    it("grades at the 80% threshold (5/6 = 83% passes), reveals correct indices and explanations, and records a sticky quiz Completion with the progress delta", async () => {
       const ctx = await setup();
       const learner = await ctx.seedUser();
       const { pathId, step1, step2 } = await seedPath(ctx, learner);
@@ -232,11 +235,11 @@ describe("step quizzes API", () => {
       expect(res.status).toBe(200);
       const result = await res.json() as QuizAttemptResultDto;
 
-      expect(result.scorePercent).toBe(80);
+      expect(result.scorePercent).toBe(83);
       expect(result.passed).toBe(true);
       expect(result.practice).toBe(false);
-      expect(result.results).toHaveLength(5);
-      expect(result.results[4]).toMatchObject({ isCorrect: false, correctIndices: [0], selectedIndices: [3] });
+      expect(result.results).toHaveLength(6);
+      expect(result.results[5]).toMatchObject({ isCorrect: false, correctIndices: [1, 2], selectedIndices: [0] });
       expect(result.results[1]).toMatchObject({ isCorrect: true, correctIndices: [0, 2] });
       expect(result.results[0].explanation.length).toBeGreaterThan(0);
 
@@ -252,10 +255,10 @@ describe("step quizzes API", () => {
       expect(unlocked.status).toBe(200);
 
       const latest = await startQuiz(ctx, learner, pathId, step1.id);
-      expect(latest.latestAttempt).toMatchObject({ scorePercent: 80, passed: true });
+      expect(latest.latestAttempt).toMatchObject({ scorePercent: 83, passed: true });
     });
 
-    it("fails below 80%, keeps the Step locked, and lets the Learner retake without Completion", async () => {
+    it("fails below 80% (4/6 = 67%), keeps the Step locked, and lets the Learner retake without Completion", async () => {
       const ctx = await setup();
       const learner = await ctx.seedUser();
       const { pathId, step1, step2 } = await seedPath(ctx, learner);
@@ -266,7 +269,7 @@ describe("step quizzes API", () => {
         answers: WRONG_TWO,
       })).json() as QuizAttemptResultDto;
 
-      expect(failed.scorePercent).toBe(60);
+      expect(failed.scorePercent).toBe(67);
       expect(failed.passed).toBe(false);
       expect(failed.completion).toBeNull();
       expect((await getQuiz(ctx, learner, pathId, step2.id)).status).toBe(409);
@@ -321,11 +324,11 @@ describe("step quizzes API", () => {
       expect((await submit(ctx, alice, pathId, step1.id, { quizId: quiz.id, answers: [[0]] })).status).toBe(422);
       expect((await submit(ctx, alice, pathId, step1.id, {
         quizId: quiz.id,
-        answers: [[9], [0], [0], [0], [0]],
+        answers: [[9], [0], [0], [0], [0], [0]],
       })).status).toBe(422);
       expect((await submit(ctx, alice, pathId, step1.id, {
         quizId: quiz.id,
-        answers: [[0, 1], [0], [0], [0], [0]],
+        answers: [[0, 1], [0], [0], [0], [0], [0]],
       })).status).toBe(422);
       expect((await submit(ctx, alice, pathId, step1.id, { quizId: "nope", answers: CORRECT })).status).toBe(404);
       expect((await submit(ctx, alice, pathId, step2.id, { quizId: quiz.id, answers: CORRECT })).status).toBe(409);
@@ -465,7 +468,7 @@ describe("step quizzes API", () => {
 
       // Without cached Study Guide -> studyGuideMarkdown is null
       const q1 = await startQuiz(ctx, learner, pathId, step1.id);
-      expect(q1.questions).toHaveLength(5);
+      expect(q1.questions).toHaveLength(6);
       expect(capturedStudyGuides[0]).toBeNull();
 
       // Generate Study Guide on step1 -> request fresh Quiz -> studyGuideMarkdown threaded in
@@ -480,6 +483,142 @@ describe("step quizzes API", () => {
       expect(q2.version).toBe(2);
       expect(capturedStudyGuides[1]).toContain("## How to approach this Step");
       expect(q2.questions[0]?.prompt).toContain("[Study Guide:");
+    });
+
+    it("loads the Path's IntakeBrief and passes it with stepXp to ai.generateQuiz, and accepts 6-8 question attempt payloads", async () => {
+      const capturedInputs: GenerateQuizInput[] = [];
+      const base = createFakeAiAdapter();
+      const spyingAi = {
+        ...base,
+        async generateQuiz(input: GenerateQuizInput) {
+          capturedInputs.push(input);
+          return base.generateQuiz(input);
+        },
+      };
+
+      const ctx = await createTestApp({}, { ai: spyingAi });
+      cleanups.push(ctx.cleanup);
+      const learner = await ctx.seedUser({ email: "quiz-intake-brief@example.com" });
+
+      const intake = await ctx.container.intakeRepository.create({
+        learnerId: learner.user.id,
+        topic: "Distributed Consensus",
+        brief: createSeededIntakeBrief(),
+      });
+      await ctx.container.intakeRepository.updateBrief(learner.user.id, intake.id, {
+        ...createSeededIntakeBrief(),
+        experience: "Intermediate",
+        currentBaseline: "Knows HTTP and RPCs, weak on Raft safety proofs",
+        goal: "Implement Raft leader election and log replication",
+        horizon: "6 weeks",
+        depth: "production-ready mastery",
+        inScope: ["leader election", "split votes"],
+        outOfScope: ["Byzantine fault tolerance"],
+        readyToGenerate: true,
+      });
+
+      const linkedPath = await ctx.container.pathRepository.create({
+        learnerId: learner.user.id,
+        intakeId: intake.id,
+        title: "Distributed Consensus",
+        description: "Raft from first principles",
+        status: "active",
+        chapters: [
+          {
+            orderIndex: 0,
+            title: "Election Safety",
+            description: "Leader election",
+            steps: [
+              {
+                orderIndex: 0,
+                title: "Randomized Election Timeouts",
+                studyBriefMarkdown: "Prevent split votes with randomized election timeouts.",
+                xp: 150,
+                completionMode: "quiz",
+                resources: [],
+              },
+            ],
+          },
+        ],
+      });
+      const linkedStep = linkedPath.chapters[0].steps[0];
+
+      const res = await getQuiz(ctx, learner, linkedPath.id, linkedStep.id);
+      expect(res.status).toBe(200);
+      const quiz = await res.json() as QuizViewDto;
+      expect(quiz.questions).toHaveLength(6);
+
+      expect(capturedInputs[0]?.stepXp).toBe(150);
+      expect(capturedInputs[0]?.intakeBrief).toMatchObject({
+        experience: "Intermediate",
+        currentBaseline: "Knows HTTP and RPCs, weak on Raft safety proofs",
+        goal: "Implement Raft leader election and log replication",
+        horizon: "6 weeks",
+        depth: "production-ready mastery",
+        inScope: ["leader election", "split votes"],
+        outOfScope: ["Byzantine fault tolerance"],
+      });
+
+      const attemptRes = await submit(ctx, learner, linkedPath.id, linkedStep.id, {
+        quizId: quiz.id,
+        answers: CORRECT,
+      });
+      expect(attemptRes.status).toBe(200);
+
+      // Path without an Intake passes intakeBrief: null and stepXp
+      const unlinked = await seedPath(ctx, learner);
+      await getQuiz(ctx, learner, unlinked.pathId, unlinked.step1.id);
+      expect(capturedInputs[1]?.intakeBrief).toBeNull();
+      expect(capturedInputs[1]?.stepXp).toBe(50);
+    });
+
+    it("reads and grades legacy pre-Spec-139 5-question Quizzes stored in step_quiz and supports fresh regeneration", async () => {
+      const ctx = await setup();
+      const learner = await ctx.seedUser({ email: "legacy-quiz-compat@example.com" });
+      const { pathId, step1 } = await seedPath(ctx, learner);
+
+      const legacyFiveQuestions = Array.from({ length: 5 }, (_, idx) => ({
+        prompt: `Legacy question ${idx + 1}?`,
+        selectionMode: "single",
+        options: ["A", "B", "C", "D"],
+        correctIndices: [0],
+        explanation: "A is correct.",
+      }));
+      const [insertedQuiz] = await ctx.container.db
+        .insert(stepQuizTable)
+        .values({
+          learnerId: learner.user.id,
+          stepId: step1.id,
+          version: 1,
+          questionsJson: JSON.stringify(legacyFiveQuestions),
+        })
+        .returning();
+
+      const getRes = await getQuiz(ctx, learner, pathId, step1.id);
+      expect(getRes.status).toBe(200);
+      const loaded = await getRes.json() as QuizViewDto;
+      expect(loaded.id).toBe(insertedQuiz!.id);
+      expect(loaded.questions).toHaveLength(5);
+
+      const attemptRes = await ctx.app.request(`${quizUrl(pathId, step1.id)}/attempts`, {
+        method: "POST",
+        headers: { ...learner.cookieHeaders, "content-type": "application/json" },
+        body: JSON.stringify({
+          quizId: insertedQuiz!.id,
+          answers: [[0], [0], [0], [0], [0]],
+        }),
+      });
+      expect(attemptRes.status).toBe(200);
+      const attemptBody = await attemptRes.json() as QuizAttemptResultDto;
+      expect(attemptBody.passed).toBe(true);
+      expect(attemptBody.scorePercent).toBe(100);
+      expect(attemptBody.totalQuestions).toBe(5);
+
+      const freshRes = await postQuiz(ctx, learner, pathId, step1.id, { fresh: true });
+      expect(freshRes.status).toBe(200);
+      const freshBody = await freshRes.json() as QuizViewDto;
+      expect(freshBody.version).toBe(2);
+      expect(freshBody.questions).toHaveLength(6);
     });
   });
 });

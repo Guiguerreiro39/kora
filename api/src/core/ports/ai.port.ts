@@ -51,20 +51,46 @@ export const DraftChapterSchema = z.object({
     z.string().trim().regex(DRAFT_CHAPTER_KEY_REGEX, {
       message: "Prerequisite key must be lowercase kebab-case",
     }),
-  ).max(12).default([]),
-  steps: z.array(DraftStepSchema).min(1).max(20),
+  ).max(20).default([]),
+  steps: z.array(DraftStepSchema).min(1).max(30),
 }).openapi("DraftChapter");
 
 export const DraftPathSchema = z.object({
   title: z.string().trim().min(1).max(160),
   description: z.string().trim().min(1).max(1000),
-  chapters: z.array(DraftChapterSchema).min(1).max(12),
+  chapters: z.array(DraftChapterSchema).min(1).max(20),
 }).openapi("DraftPath");
 
 export type DraftResource = z.infer<typeof DraftResourceSchema>;
 export type DraftStep = z.infer<typeof DraftStepSchema>;
 export type DraftChapter = z.infer<typeof DraftChapterSchema>;
 export type DraftPath = z.infer<typeof DraftPathSchema>;
+
+export const DRAFT_CHAPTER_BLUEPRINT_ACTIONS = ["unchanged", "revised", "added"] as const;
+export type DraftChapterBlueprintAction = (typeof DRAFT_CHAPTER_BLUEPRINT_ACTIONS)[number];
+
+export const DraftChapterBlueprintSchema = z.object({
+  key: z.string().trim().regex(DRAFT_CHAPTER_KEY_REGEX, {
+    message: "Chapter key must be lowercase kebab-case",
+  }),
+  title: z.string().trim().min(1).max(160),
+  description: z.string().trim().max(600).default(""),
+  prerequisiteKeys: z.array(
+    z.string().trim().min(1),
+  ).max(20).default([]),
+  targetStepCount: z.number().int().min(1).max(30),
+  subtopics: z.array(z.string().trim().min(1).max(200)).max(20).default([]),
+  action: z.enum(DRAFT_CHAPTER_BLUEPRINT_ACTIONS).optional(),
+});
+
+export const DraftPathBlueprintSchema = z.object({
+  title: z.string().trim().min(1).max(160),
+  description: z.string().trim().min(1).max(1000),
+  chapters: z.array(DraftChapterBlueprintSchema).min(1).max(20),
+});
+
+export type DraftChapterBlueprint = z.infer<typeof DraftChapterBlueprintSchema>;
+export type DraftPathBlueprint = z.infer<typeof DraftPathBlueprintSchema>;
 
 /**
  * Unverified Draft Path returned directly from an AI model prior to
@@ -92,16 +118,17 @@ export const RawDraftChapterSchema = z.object({
   description: z.string().trim().max(600).default(""),
   prerequisiteKeys: z.array(
     z.string().trim().min(1),
-  ).max(12).default([]).describe("Unique kebab-case keys of Prerequisite Chapters that must complete before this Chapter unlocks ([] for root Chapters)."),
-  steps: z.array(RawDraftStepSchema).min(1).max(20),
+  ).max(20).default([]).describe("Unique kebab-case keys of Prerequisite Chapters that must complete before this Chapter unlocks ([] for root Chapters)."),
+  steps: z.array(RawDraftStepSchema).min(1).max(30),
 });
 
 export const RawDraftPathSchema = z.object({
   title: z.string().trim().min(1).max(160),
   description: z.string().trim().min(1).max(1000),
-  chapters: z.array(RawDraftChapterSchema).min(1).max(12),
+  chapters: z.array(RawDraftChapterSchema).min(1).max(20),
 });
 
+export type RawDraftChapter = z.infer<typeof RawDraftChapterSchema>;
 export type RawDraftPath = z.infer<typeof RawDraftPathSchema>;
 
 /**
@@ -189,8 +216,10 @@ export const IntakeBriefSchema = z.object({
   focus: z.string().trim().min(1).max(100).nullable().default(null),
   goal: z.string().trim().min(1).max(400).nullable().default(null),
   currentBaseline: z.string().trim().min(1).max(400).nullable().default(null),
-  inScope: z.array(z.string().trim().min(1).max(200)).max(12).default([]),
-  outOfScope: z.array(z.string().trim().min(1).max(200)).max(12).default([]),
+  horizon: z.string().trim().min(1).max(200).nullable().default(null),
+  depth: z.string().trim().min(1).max(200).nullable().default(null),
+  inScope: z.array(z.string().trim().min(1).max(200)).max(25).default([]),
+  outOfScope: z.array(z.string().trim().min(1).max(200)).max(25).default([]),
   constraints: z.array(z.string().trim().min(1).max(200)).max(12).default([]),
   preferredFormats: z.array(z.string().trim().min(1).max(100)).max(12).default([]),
   structurePreference: StructurePreferenceSchema.nullable().default(null),
@@ -205,13 +234,15 @@ export const IntakeBriefPatchSchema = z.object({
   pace: z.string().trim().min(1).max(100).nullable().optional().describe("Single concise string for weekly time commitment (e.g. 5-8h)."),
   focus: z.string().trim().min(1).max(100).nullable().optional().describe("Single concise string for learning focus (e.g. Hands-on, Conceptual, Balanced)."),
   goal: z.string().trim().min(1).max(400).nullable().optional().describe("Single concise string summarizing the Learner's end goal (must be a string, not an array)."),
-  currentBaseline: z.string().trim().min(1).max(400).nullable().optional().describe("Single concise string summarizing the Learner's current background/baseline (must be a string, not an array)."),
-  inScope: z.array(z.string().trim().min(1).max(200)).max(12).optional().describe("Array of topics/skills explicitly in scope."),
-  outOfScope: z.array(z.string().trim().min(1).max(200)).max(12).optional().describe("Array of topics/skills explicitly out of scope."),
+  currentBaseline: z.string().trim().min(1).max(400).nullable().optional().describe("Single concise string summarizing what the Learner already knows and specific gaps/weak spots (must be a string, not an array)."),
+  horizon: z.string().trim().min(1).max(200).nullable().optional().describe("Single concise string for the Learner's target timeline or horizon (e.g. '6 weeks', '3 months', 'by Q3')."),
+  depth: z.string().trim().min(1).max(200).nullable().optional().describe("Single concise string for target mastery depth (e.g. 'foundational overview', 'working fluency', 'production-ready mastery')."),
+  inScope: z.array(z.string().trim().min(1).max(200)).max(25).optional().describe("Array of specific sub-domains/topics/skills explicitly in scope (up to 25)."),
+  outOfScope: z.array(z.string().trim().min(1).max(200)).max(25).optional().describe("Array of topics/skills explicitly out of scope (up to 25)."),
   constraints: z.array(z.string().trim().min(1).max(200)).max(12).optional().describe("Array of practical constraints (e.g. time, tooling, format restrictions)."),
   preferredFormats: z.array(z.string().trim().min(1).max(100)).max(12).optional().describe("Array of preferred Resource formats (e.g. docs, labs, articles, videos, books)."),
   structurePreference: StructurePreferenceSchema.nullable().optional().describe("Optional Path structure preference ('linear' or 'branching'), set only if the Learner explicitly expresses one."),
-  readyToGenerate: z.boolean().optional().describe("Boolean indicating whether goal, currentBaseline, and inScope are concrete enough to generate a Draft Path."),
+  readyToGenerate: z.boolean().optional().describe("Boolean indicating whether goal, granular currentBaseline, horizon, depth, and concrete inScope are settled enough to generate a Draft Path (or the Learner asked to skip ahead)."),
 });
 
 export type IntakeBriefPatch = z.infer<typeof IntakeBriefPatchSchema>;
@@ -224,7 +255,7 @@ function normalizeOptionalBriefScalar(value: string | null | undefined): string 
   return trimmed.length > 0 ? trimmed : null;
 }
 
-function normalizeBriefList(items: readonly string[] | undefined, maxItemLen: number): string[] {
+function normalizeBriefList(items: readonly string[] | undefined, maxItemLen: number, maxItems = 12): string[] {
   if (!items || items.length === 0) {
     return [];
   }
@@ -241,7 +272,7 @@ function normalizeBriefList(items: readonly string[] | undefined, maxItemLen: nu
     }
     seen.add(key);
     result.push(trimmed);
-    if (result.length >= 12) {
+    if (result.length >= maxItems) {
       break;
     }
   }
@@ -280,11 +311,13 @@ export function mergeIntakeBrief(current: IntakeBrief | null | undefined, patch:
     focus: resolveScalar(patch.focus, base.focus),
     goal: resolveScalar(patch.goal, base.goal),
     currentBaseline: resolveScalar(patch.currentBaseline, base.currentBaseline),
-    inScope: patch.inScope !== undefined ? normalizeBriefList(patch.inScope, 200) : base.inScope,
-    outOfScope: patch.outOfScope !== undefined ? normalizeBriefList(patch.outOfScope, 200) : base.outOfScope,
-    constraints: patch.constraints !== undefined ? normalizeBriefList(patch.constraints, 200) : base.constraints,
+    horizon: resolveScalar(patch.horizon, base.horizon),
+    depth: resolveScalar(patch.depth, base.depth),
+    inScope: patch.inScope !== undefined ? normalizeBriefList(patch.inScope, 200, 25) : base.inScope,
+    outOfScope: patch.outOfScope !== undefined ? normalizeBriefList(patch.outOfScope, 200, 25) : base.outOfScope,
+    constraints: patch.constraints !== undefined ? normalizeBriefList(patch.constraints, 200, 12) : base.constraints,
     preferredFormats: patch.preferredFormats !== undefined
-      ? normalizeBriefList(patch.preferredFormats, 100)
+      ? normalizeBriefList(patch.preferredFormats, 100, 12)
       : base.preferredFormats,
     structurePreference: patch.structurePreference !== undefined
       ? patch.structurePreference
@@ -351,6 +384,40 @@ export interface GenerateDraftPathInput {
   signal?: AbortSignal;
 }
 
+export interface PlanDraftPathBlueprintInput {
+  topic: string;
+  brief?: IntakeBrief | null;
+  messages: readonly IntakeConversationMessage[];
+  existingDraft?: DraftPath | null;
+  instruction?: string;
+  retryFeedback?: string;
+  signal?: AbortSignal;
+}
+
+export interface RetrieveChapterResourcesInput {
+  topic: string;
+  brief?: IntakeBrief | null;
+  blueprint: DraftPathBlueprint;
+  chapter: DraftChapterBlueprint;
+  existingChapter?: DraftChapter | null;
+  instruction?: string;
+  retryFeedback?: string;
+  signal?: AbortSignal;
+}
+
+export interface GenerateDraftChapterInput {
+  topic: string;
+  brief?: IntakeBrief | null;
+  messages: readonly IntakeConversationMessage[];
+  blueprint: DraftPathBlueprint;
+  chapter: DraftChapterBlueprint;
+  existingChapter?: DraftChapter | null;
+  instruction?: string;
+  resourceDossier?: ResourceDossier;
+  retryFeedback?: string;
+  signal?: AbortSignal;
+}
+
 export const QUIZ_SELECTION_MODES = ["single", "multi"] as const;
 export type QuizSelectionMode = (typeof QUIZ_SELECTION_MODES)[number];
 
@@ -389,8 +456,17 @@ export const GeneratedQuizQuestionSchema = z.object({
 
 export const GeneratedQuizQuestionsSchema = z
   .array(GeneratedQuizQuestionSchema)
-  .min(4)
-  .max(5);
+  .min(6)
+  .max(8);
+
+/**
+ * Persisted Quiz rows created before Spec #139 may hold 4–5 questions while still
+ * preserving all per-question invariants. Keep AI generation strict (6–8) above.
+ */
+export const StoredQuizQuestionsSchema = z
+  .array(GeneratedQuizQuestionSchema)
+  .min(1)
+  .max(8);
 
 export type GeneratedQuizQuestion = z.infer<typeof GeneratedQuizQuestionSchema>;
 
@@ -400,6 +476,8 @@ export interface GenerateQuizInput {
   stepTitle: string;
   studyBriefMarkdown: string;
   studyGuideMarkdown?: string | null;
+  intakeBrief?: IntakeBrief | null;
+  stepXp?: number;
   version: number;
   signal?: AbortSignal;
 }
@@ -408,9 +486,11 @@ export interface StreamChapterSummaryInput {
   pathTitle: string;
   chapterTitle: string;
   chapterDescription: string;
+  intakeBrief?: IntakeBrief | null;
   steps: ReadonlyArray<{
     title: string;
     studyBriefMarkdown: string;
+    studyGuideMarkdown?: string | null;
     noteMarkdown?: string | null;
   }>;
   signal?: AbortSignal;
@@ -429,6 +509,7 @@ export interface StreamStudyGuideInput {
   chapterTitle: string;
   chapterDescription: string;
   stepTitle: string;
+  stepXp?: number;
   studyBriefMarkdown: string;
   completionMode: "quiz" | "manual";
   resources: readonly StepResourceContext[];
@@ -466,6 +547,9 @@ export interface StreamStepTutorReplyInput {
 
 export interface AiPort {
   streamIntakeReply: (input: StreamIntakeReplyInput) => AsyncIterable<IntakeStreamEvent>;
+  planDraftPathBlueprint: (input: PlanDraftPathBlueprintInput) => Promise<DraftPathBlueprint>;
+  retrieveChapterResources: (input: RetrieveChapterResourcesInput) => Promise<ResourceDossier>;
+  generateDraftChapter: (input: GenerateDraftChapterInput) => Promise<RawDraftChapter>;
   retrieveDraftResources: (input: RetrieveDraftResourcesInput) => Promise<ResourceDossier>;
   generateDraftPath: (input: GenerateDraftPathInput) => Promise<RawDraftPath>;
   generateQuiz: (input: GenerateQuizInput) => Promise<GeneratedQuizQuestion[]>;

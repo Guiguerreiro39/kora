@@ -1232,6 +1232,9 @@ export const GetApiV1Intakes200Response = S.Struct({
   "hasDraftPath": S.Boolean,
   "draftPathTitle": S.NullOr(S.String),
   "generationStatus": S.Literal('idle', 'generating', 'failed'),
+  "generationStage": S.NullOr(S.Union(S.Literal('planning_blueprint'), S.Literal('expanding_chapters'), S.Literal('verifying_resources'), S.Literal('repairing_chapters'), S.Literal(null))),
+  "generationChaptersCompleted": S.NullOr(S.Number),
+  "generationChaptersTotal": S.NullOr(S.Number),
   "generationAttempts": S.Number,
   "generationError": S.NullOr(S.String),
   "generationStartedAt": S.NullOr(S.String.pipe(S.pattern(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:?\d{2})?$/))),
@@ -1291,13 +1294,19 @@ export const postApiV1Intakes201ResponseBriefGoalMax = 400;
 export const postApiV1Intakes201ResponseBriefCurrentBaselineDefault = null;
 export const postApiV1Intakes201ResponseBriefCurrentBaselineMax = 400;
 
+export const postApiV1Intakes201ResponseBriefHorizonDefault = null;
+export const postApiV1Intakes201ResponseBriefHorizonMax = 200;
+
+export const postApiV1Intakes201ResponseBriefDepthDefault = null;
+export const postApiV1Intakes201ResponseBriefDepthMax = 200;
+
 export const postApiV1Intakes201ResponseBriefInScopeDefault = [];
-export const postApiV1Intakes201ResponseBriefInScopeMax = 12;
+export const postApiV1Intakes201ResponseBriefInScopeMax = 25;
 
 export const postApiV1Intakes201ResponseBriefInScopeItemMax = 200;
 
 export const postApiV1Intakes201ResponseBriefOutOfScopeDefault = [];
-export const postApiV1Intakes201ResponseBriefOutOfScopeMax = 12;
+export const postApiV1Intakes201ResponseBriefOutOfScopeMax = 25;
 
 export const postApiV1Intakes201ResponseBriefOutOfScopeItemMax = 200;
 
@@ -1317,7 +1326,7 @@ export const postApiV1Intakes201ResponseDraftPathTitleMax = 160;
 
 export const postApiV1Intakes201ResponseDraftPathDescriptionMax = 1000;
 
-export const postApiV1Intakes201ResponseDraftPathChaptersMax = 12;
+export const postApiV1Intakes201ResponseDraftPathChaptersMax = 20;
 
 export const postApiV1Intakes201ResponseDraftPathChaptersItemKeyRegExp = new RegExp('^[a-z0-9]+(?:-[a-z0-9]+)*$');
 export const postApiV1Intakes201ResponseDraftPathChaptersItemTitleMax = 160;
@@ -1326,10 +1335,10 @@ export const postApiV1Intakes201ResponseDraftPathChaptersItemDescriptionDefault 
 export const postApiV1Intakes201ResponseDraftPathChaptersItemDescriptionMax = 600;
 
 export const postApiV1Intakes201ResponseDraftPathChaptersItemPrerequisiteKeysDefault = [];
-export const postApiV1Intakes201ResponseDraftPathChaptersItemPrerequisiteKeysMax = 12;
+export const postApiV1Intakes201ResponseDraftPathChaptersItemPrerequisiteKeysMax = 20;
 
 export const postApiV1Intakes201ResponseDraftPathChaptersItemPrerequisiteKeysItemRegExp = new RegExp('^[a-z0-9]+(?:-[a-z0-9]+)*$');
-export const postApiV1Intakes201ResponseDraftPathChaptersItemStepsMax = 20;
+export const postApiV1Intakes201ResponseDraftPathChaptersItemStepsMax = 30;
 
 export const postApiV1Intakes201ResponseDraftPathChaptersItemStepsItemTitleMax = 160;
 
@@ -1359,6 +1368,8 @@ export const PostApiV1Intakes201Response = S.Struct({
   "focus": S.optionalWith(S.NullOr(S.String.pipe(S.minLength(1), S.maxLength(postApiV1Intakes201ResponseBriefFocusMax))), { default: () => postApiV1Intakes201ResponseBriefFocusDefault }),
   "goal": S.optionalWith(S.NullOr(S.String.pipe(S.minLength(1), S.maxLength(postApiV1Intakes201ResponseBriefGoalMax))), { default: () => postApiV1Intakes201ResponseBriefGoalDefault }),
   "currentBaseline": S.optionalWith(S.NullOr(S.String.pipe(S.minLength(1), S.maxLength(postApiV1Intakes201ResponseBriefCurrentBaselineMax))), { default: () => postApiV1Intakes201ResponseBriefCurrentBaselineDefault }),
+  "horizon": S.optionalWith(S.NullOr(S.String.pipe(S.minLength(1), S.maxLength(postApiV1Intakes201ResponseBriefHorizonMax))), { default: () => postApiV1Intakes201ResponseBriefHorizonDefault }),
+  "depth": S.optionalWith(S.NullOr(S.String.pipe(S.minLength(1), S.maxLength(postApiV1Intakes201ResponseBriefDepthMax))), { default: () => postApiV1Intakes201ResponseBriefDepthDefault }),
   "inScope": S.optionalWith(S.Array(S.String.pipe(S.minLength(1), S.maxLength(postApiV1Intakes201ResponseBriefInScopeItemMax))).pipe(S.maxItems(postApiV1Intakes201ResponseBriefInScopeMax)), { default: () => postApiV1Intakes201ResponseBriefInScopeDefault }),
   "outOfScope": S.optionalWith(S.Array(S.String.pipe(S.minLength(1), S.maxLength(postApiV1Intakes201ResponseBriefOutOfScopeItemMax))).pipe(S.maxItems(postApiV1Intakes201ResponseBriefOutOfScopeMax)), { default: () => postApiV1Intakes201ResponseBriefOutOfScopeDefault }),
   "constraints": S.optionalWith(S.Array(S.String.pipe(S.minLength(1), S.maxLength(postApiV1Intakes201ResponseBriefConstraintsItemMax))).pipe(S.maxItems(postApiV1Intakes201ResponseBriefConstraintsMax)), { default: () => postApiV1Intakes201ResponseBriefConstraintsDefault }),
@@ -1389,6 +1400,9 @@ export const PostApiV1Intakes201Response = S.Struct({
 })).pipe(S.minItems(1), S.maxItems(postApiV1Intakes201ResponseDraftPathChaptersMax))
 })),
   "generationStatus": S.Literal('idle', 'generating', 'failed'),
+  "generationStage": S.NullOr(S.Union(S.Literal('planning_blueprint'), S.Literal('expanding_chapters'), S.Literal('verifying_resources'), S.Literal('repairing_chapters'), S.Literal(null))),
+  "generationChaptersCompleted": S.NullOr(S.Number),
+  "generationChaptersTotal": S.NullOr(S.Number),
   "generationAttempts": S.Number,
   "generationError": S.NullOr(S.String),
   "generationStartedAt": S.NullOr(S.String.pipe(S.pattern(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:?\d{2})?$/))),
@@ -1444,13 +1458,19 @@ export const getApiV1IntakesIntakeId200ResponseBriefGoalMax = 400;
 export const getApiV1IntakesIntakeId200ResponseBriefCurrentBaselineDefault = null;
 export const getApiV1IntakesIntakeId200ResponseBriefCurrentBaselineMax = 400;
 
+export const getApiV1IntakesIntakeId200ResponseBriefHorizonDefault = null;
+export const getApiV1IntakesIntakeId200ResponseBriefHorizonMax = 200;
+
+export const getApiV1IntakesIntakeId200ResponseBriefDepthDefault = null;
+export const getApiV1IntakesIntakeId200ResponseBriefDepthMax = 200;
+
 export const getApiV1IntakesIntakeId200ResponseBriefInScopeDefault = [];
-export const getApiV1IntakesIntakeId200ResponseBriefInScopeMax = 12;
+export const getApiV1IntakesIntakeId200ResponseBriefInScopeMax = 25;
 
 export const getApiV1IntakesIntakeId200ResponseBriefInScopeItemMax = 200;
 
 export const getApiV1IntakesIntakeId200ResponseBriefOutOfScopeDefault = [];
-export const getApiV1IntakesIntakeId200ResponseBriefOutOfScopeMax = 12;
+export const getApiV1IntakesIntakeId200ResponseBriefOutOfScopeMax = 25;
 
 export const getApiV1IntakesIntakeId200ResponseBriefOutOfScopeItemMax = 200;
 
@@ -1470,7 +1490,7 @@ export const getApiV1IntakesIntakeId200ResponseDraftPathTitleMax = 160;
 
 export const getApiV1IntakesIntakeId200ResponseDraftPathDescriptionMax = 1000;
 
-export const getApiV1IntakesIntakeId200ResponseDraftPathChaptersMax = 12;
+export const getApiV1IntakesIntakeId200ResponseDraftPathChaptersMax = 20;
 
 export const getApiV1IntakesIntakeId200ResponseDraftPathChaptersItemKeyRegExp = new RegExp('^[a-z0-9]+(?:-[a-z0-9]+)*$');
 export const getApiV1IntakesIntakeId200ResponseDraftPathChaptersItemTitleMax = 160;
@@ -1479,10 +1499,10 @@ export const getApiV1IntakesIntakeId200ResponseDraftPathChaptersItemDescriptionD
 export const getApiV1IntakesIntakeId200ResponseDraftPathChaptersItemDescriptionMax = 600;
 
 export const getApiV1IntakesIntakeId200ResponseDraftPathChaptersItemPrerequisiteKeysDefault = [];
-export const getApiV1IntakesIntakeId200ResponseDraftPathChaptersItemPrerequisiteKeysMax = 12;
+export const getApiV1IntakesIntakeId200ResponseDraftPathChaptersItemPrerequisiteKeysMax = 20;
 
 export const getApiV1IntakesIntakeId200ResponseDraftPathChaptersItemPrerequisiteKeysItemRegExp = new RegExp('^[a-z0-9]+(?:-[a-z0-9]+)*$');
-export const getApiV1IntakesIntakeId200ResponseDraftPathChaptersItemStepsMax = 20;
+export const getApiV1IntakesIntakeId200ResponseDraftPathChaptersItemStepsMax = 30;
 
 export const getApiV1IntakesIntakeId200ResponseDraftPathChaptersItemStepsItemTitleMax = 160;
 
@@ -1512,6 +1532,8 @@ export const GetApiV1IntakesIntakeId200Response = S.Struct({
   "focus": S.optionalWith(S.NullOr(S.String.pipe(S.minLength(1), S.maxLength(getApiV1IntakesIntakeId200ResponseBriefFocusMax))), { default: () => getApiV1IntakesIntakeId200ResponseBriefFocusDefault }),
   "goal": S.optionalWith(S.NullOr(S.String.pipe(S.minLength(1), S.maxLength(getApiV1IntakesIntakeId200ResponseBriefGoalMax))), { default: () => getApiV1IntakesIntakeId200ResponseBriefGoalDefault }),
   "currentBaseline": S.optionalWith(S.NullOr(S.String.pipe(S.minLength(1), S.maxLength(getApiV1IntakesIntakeId200ResponseBriefCurrentBaselineMax))), { default: () => getApiV1IntakesIntakeId200ResponseBriefCurrentBaselineDefault }),
+  "horizon": S.optionalWith(S.NullOr(S.String.pipe(S.minLength(1), S.maxLength(getApiV1IntakesIntakeId200ResponseBriefHorizonMax))), { default: () => getApiV1IntakesIntakeId200ResponseBriefHorizonDefault }),
+  "depth": S.optionalWith(S.NullOr(S.String.pipe(S.minLength(1), S.maxLength(getApiV1IntakesIntakeId200ResponseBriefDepthMax))), { default: () => getApiV1IntakesIntakeId200ResponseBriefDepthDefault }),
   "inScope": S.optionalWith(S.Array(S.String.pipe(S.minLength(1), S.maxLength(getApiV1IntakesIntakeId200ResponseBriefInScopeItemMax))).pipe(S.maxItems(getApiV1IntakesIntakeId200ResponseBriefInScopeMax)), { default: () => getApiV1IntakesIntakeId200ResponseBriefInScopeDefault }),
   "outOfScope": S.optionalWith(S.Array(S.String.pipe(S.minLength(1), S.maxLength(getApiV1IntakesIntakeId200ResponseBriefOutOfScopeItemMax))).pipe(S.maxItems(getApiV1IntakesIntakeId200ResponseBriefOutOfScopeMax)), { default: () => getApiV1IntakesIntakeId200ResponseBriefOutOfScopeDefault }),
   "constraints": S.optionalWith(S.Array(S.String.pipe(S.minLength(1), S.maxLength(getApiV1IntakesIntakeId200ResponseBriefConstraintsItemMax))).pipe(S.maxItems(getApiV1IntakesIntakeId200ResponseBriefConstraintsMax)), { default: () => getApiV1IntakesIntakeId200ResponseBriefConstraintsDefault }),
@@ -1542,6 +1564,9 @@ export const GetApiV1IntakesIntakeId200Response = S.Struct({
 })).pipe(S.minItems(1), S.maxItems(getApiV1IntakesIntakeId200ResponseDraftPathChaptersMax))
 })),
   "generationStatus": S.Literal('idle', 'generating', 'failed'),
+  "generationStage": S.NullOr(S.Union(S.Literal('planning_blueprint'), S.Literal('expanding_chapters'), S.Literal('verifying_resources'), S.Literal('repairing_chapters'), S.Literal(null))),
+  "generationChaptersCompleted": S.NullOr(S.Number),
+  "generationChaptersTotal": S.NullOr(S.Number),
   "generationAttempts": S.Number,
   "generationError": S.NullOr(S.String),
   "generationStartedAt": S.NullOr(S.String.pipe(S.pattern(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:?\d{2})?$/))),
@@ -1729,13 +1754,19 @@ export const postApiV1IntakesIntakeIdGenerate202ResponseBriefGoalMax = 400;
 export const postApiV1IntakesIntakeIdGenerate202ResponseBriefCurrentBaselineDefault = null;
 export const postApiV1IntakesIntakeIdGenerate202ResponseBriefCurrentBaselineMax = 400;
 
+export const postApiV1IntakesIntakeIdGenerate202ResponseBriefHorizonDefault = null;
+export const postApiV1IntakesIntakeIdGenerate202ResponseBriefHorizonMax = 200;
+
+export const postApiV1IntakesIntakeIdGenerate202ResponseBriefDepthDefault = null;
+export const postApiV1IntakesIntakeIdGenerate202ResponseBriefDepthMax = 200;
+
 export const postApiV1IntakesIntakeIdGenerate202ResponseBriefInScopeDefault = [];
-export const postApiV1IntakesIntakeIdGenerate202ResponseBriefInScopeMax = 12;
+export const postApiV1IntakesIntakeIdGenerate202ResponseBriefInScopeMax = 25;
 
 export const postApiV1IntakesIntakeIdGenerate202ResponseBriefInScopeItemMax = 200;
 
 export const postApiV1IntakesIntakeIdGenerate202ResponseBriefOutOfScopeDefault = [];
-export const postApiV1IntakesIntakeIdGenerate202ResponseBriefOutOfScopeMax = 12;
+export const postApiV1IntakesIntakeIdGenerate202ResponseBriefOutOfScopeMax = 25;
 
 export const postApiV1IntakesIntakeIdGenerate202ResponseBriefOutOfScopeItemMax = 200;
 
@@ -1755,7 +1786,7 @@ export const postApiV1IntakesIntakeIdGenerate202ResponseDraftPathTitleMax = 160;
 
 export const postApiV1IntakesIntakeIdGenerate202ResponseDraftPathDescriptionMax = 1000;
 
-export const postApiV1IntakesIntakeIdGenerate202ResponseDraftPathChaptersMax = 12;
+export const postApiV1IntakesIntakeIdGenerate202ResponseDraftPathChaptersMax = 20;
 
 export const postApiV1IntakesIntakeIdGenerate202ResponseDraftPathChaptersItemKeyRegExp = new RegExp('^[a-z0-9]+(?:-[a-z0-9]+)*$');
 export const postApiV1IntakesIntakeIdGenerate202ResponseDraftPathChaptersItemTitleMax = 160;
@@ -1764,10 +1795,10 @@ export const postApiV1IntakesIntakeIdGenerate202ResponseDraftPathChaptersItemDes
 export const postApiV1IntakesIntakeIdGenerate202ResponseDraftPathChaptersItemDescriptionMax = 600;
 
 export const postApiV1IntakesIntakeIdGenerate202ResponseDraftPathChaptersItemPrerequisiteKeysDefault = [];
-export const postApiV1IntakesIntakeIdGenerate202ResponseDraftPathChaptersItemPrerequisiteKeysMax = 12;
+export const postApiV1IntakesIntakeIdGenerate202ResponseDraftPathChaptersItemPrerequisiteKeysMax = 20;
 
 export const postApiV1IntakesIntakeIdGenerate202ResponseDraftPathChaptersItemPrerequisiteKeysItemRegExp = new RegExp('^[a-z0-9]+(?:-[a-z0-9]+)*$');
-export const postApiV1IntakesIntakeIdGenerate202ResponseDraftPathChaptersItemStepsMax = 20;
+export const postApiV1IntakesIntakeIdGenerate202ResponseDraftPathChaptersItemStepsMax = 30;
 
 export const postApiV1IntakesIntakeIdGenerate202ResponseDraftPathChaptersItemStepsItemTitleMax = 160;
 
@@ -1797,6 +1828,8 @@ export const PostApiV1IntakesIntakeIdGenerate202Response = S.Struct({
   "focus": S.optionalWith(S.NullOr(S.String.pipe(S.minLength(1), S.maxLength(postApiV1IntakesIntakeIdGenerate202ResponseBriefFocusMax))), { default: () => postApiV1IntakesIntakeIdGenerate202ResponseBriefFocusDefault }),
   "goal": S.optionalWith(S.NullOr(S.String.pipe(S.minLength(1), S.maxLength(postApiV1IntakesIntakeIdGenerate202ResponseBriefGoalMax))), { default: () => postApiV1IntakesIntakeIdGenerate202ResponseBriefGoalDefault }),
   "currentBaseline": S.optionalWith(S.NullOr(S.String.pipe(S.minLength(1), S.maxLength(postApiV1IntakesIntakeIdGenerate202ResponseBriefCurrentBaselineMax))), { default: () => postApiV1IntakesIntakeIdGenerate202ResponseBriefCurrentBaselineDefault }),
+  "horizon": S.optionalWith(S.NullOr(S.String.pipe(S.minLength(1), S.maxLength(postApiV1IntakesIntakeIdGenerate202ResponseBriefHorizonMax))), { default: () => postApiV1IntakesIntakeIdGenerate202ResponseBriefHorizonDefault }),
+  "depth": S.optionalWith(S.NullOr(S.String.pipe(S.minLength(1), S.maxLength(postApiV1IntakesIntakeIdGenerate202ResponseBriefDepthMax))), { default: () => postApiV1IntakesIntakeIdGenerate202ResponseBriefDepthDefault }),
   "inScope": S.optionalWith(S.Array(S.String.pipe(S.minLength(1), S.maxLength(postApiV1IntakesIntakeIdGenerate202ResponseBriefInScopeItemMax))).pipe(S.maxItems(postApiV1IntakesIntakeIdGenerate202ResponseBriefInScopeMax)), { default: () => postApiV1IntakesIntakeIdGenerate202ResponseBriefInScopeDefault }),
   "outOfScope": S.optionalWith(S.Array(S.String.pipe(S.minLength(1), S.maxLength(postApiV1IntakesIntakeIdGenerate202ResponseBriefOutOfScopeItemMax))).pipe(S.maxItems(postApiV1IntakesIntakeIdGenerate202ResponseBriefOutOfScopeMax)), { default: () => postApiV1IntakesIntakeIdGenerate202ResponseBriefOutOfScopeDefault }),
   "constraints": S.optionalWith(S.Array(S.String.pipe(S.minLength(1), S.maxLength(postApiV1IntakesIntakeIdGenerate202ResponseBriefConstraintsItemMax))).pipe(S.maxItems(postApiV1IntakesIntakeIdGenerate202ResponseBriefConstraintsMax)), { default: () => postApiV1IntakesIntakeIdGenerate202ResponseBriefConstraintsDefault }),
@@ -1827,6 +1860,9 @@ export const PostApiV1IntakesIntakeIdGenerate202Response = S.Struct({
 })).pipe(S.minItems(1), S.maxItems(postApiV1IntakesIntakeIdGenerate202ResponseDraftPathChaptersMax))
 })),
   "generationStatus": S.Literal('idle', 'generating', 'failed'),
+  "generationStage": S.NullOr(S.Union(S.Literal('planning_blueprint'), S.Literal('expanding_chapters'), S.Literal('verifying_resources'), S.Literal('repairing_chapters'), S.Literal(null))),
+  "generationChaptersCompleted": S.NullOr(S.Number),
+  "generationChaptersTotal": S.NullOr(S.Number),
   "generationAttempts": S.Number,
   "generationError": S.NullOr(S.String),
   "generationStartedAt": S.NullOr(S.String.pipe(S.pattern(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:?\d{2})?$/))),
@@ -1918,13 +1954,19 @@ export const postApiV1IntakesIntakeIdDiscard200ResponseBriefGoalMax = 400;
 export const postApiV1IntakesIntakeIdDiscard200ResponseBriefCurrentBaselineDefault = null;
 export const postApiV1IntakesIntakeIdDiscard200ResponseBriefCurrentBaselineMax = 400;
 
+export const postApiV1IntakesIntakeIdDiscard200ResponseBriefHorizonDefault = null;
+export const postApiV1IntakesIntakeIdDiscard200ResponseBriefHorizonMax = 200;
+
+export const postApiV1IntakesIntakeIdDiscard200ResponseBriefDepthDefault = null;
+export const postApiV1IntakesIntakeIdDiscard200ResponseBriefDepthMax = 200;
+
 export const postApiV1IntakesIntakeIdDiscard200ResponseBriefInScopeDefault = [];
-export const postApiV1IntakesIntakeIdDiscard200ResponseBriefInScopeMax = 12;
+export const postApiV1IntakesIntakeIdDiscard200ResponseBriefInScopeMax = 25;
 
 export const postApiV1IntakesIntakeIdDiscard200ResponseBriefInScopeItemMax = 200;
 
 export const postApiV1IntakesIntakeIdDiscard200ResponseBriefOutOfScopeDefault = [];
-export const postApiV1IntakesIntakeIdDiscard200ResponseBriefOutOfScopeMax = 12;
+export const postApiV1IntakesIntakeIdDiscard200ResponseBriefOutOfScopeMax = 25;
 
 export const postApiV1IntakesIntakeIdDiscard200ResponseBriefOutOfScopeItemMax = 200;
 
@@ -1944,7 +1986,7 @@ export const postApiV1IntakesIntakeIdDiscard200ResponseDraftPathTitleMax = 160;
 
 export const postApiV1IntakesIntakeIdDiscard200ResponseDraftPathDescriptionMax = 1000;
 
-export const postApiV1IntakesIntakeIdDiscard200ResponseDraftPathChaptersMax = 12;
+export const postApiV1IntakesIntakeIdDiscard200ResponseDraftPathChaptersMax = 20;
 
 export const postApiV1IntakesIntakeIdDiscard200ResponseDraftPathChaptersItemKeyRegExp = new RegExp('^[a-z0-9]+(?:-[a-z0-9]+)*$');
 export const postApiV1IntakesIntakeIdDiscard200ResponseDraftPathChaptersItemTitleMax = 160;
@@ -1953,10 +1995,10 @@ export const postApiV1IntakesIntakeIdDiscard200ResponseDraftPathChaptersItemDesc
 export const postApiV1IntakesIntakeIdDiscard200ResponseDraftPathChaptersItemDescriptionMax = 600;
 
 export const postApiV1IntakesIntakeIdDiscard200ResponseDraftPathChaptersItemPrerequisiteKeysDefault = [];
-export const postApiV1IntakesIntakeIdDiscard200ResponseDraftPathChaptersItemPrerequisiteKeysMax = 12;
+export const postApiV1IntakesIntakeIdDiscard200ResponseDraftPathChaptersItemPrerequisiteKeysMax = 20;
 
 export const postApiV1IntakesIntakeIdDiscard200ResponseDraftPathChaptersItemPrerequisiteKeysItemRegExp = new RegExp('^[a-z0-9]+(?:-[a-z0-9]+)*$');
-export const postApiV1IntakesIntakeIdDiscard200ResponseDraftPathChaptersItemStepsMax = 20;
+export const postApiV1IntakesIntakeIdDiscard200ResponseDraftPathChaptersItemStepsMax = 30;
 
 export const postApiV1IntakesIntakeIdDiscard200ResponseDraftPathChaptersItemStepsItemTitleMax = 160;
 
@@ -1986,6 +2028,8 @@ export const PostApiV1IntakesIntakeIdDiscard200Response = S.Struct({
   "focus": S.optionalWith(S.NullOr(S.String.pipe(S.minLength(1), S.maxLength(postApiV1IntakesIntakeIdDiscard200ResponseBriefFocusMax))), { default: () => postApiV1IntakesIntakeIdDiscard200ResponseBriefFocusDefault }),
   "goal": S.optionalWith(S.NullOr(S.String.pipe(S.minLength(1), S.maxLength(postApiV1IntakesIntakeIdDiscard200ResponseBriefGoalMax))), { default: () => postApiV1IntakesIntakeIdDiscard200ResponseBriefGoalDefault }),
   "currentBaseline": S.optionalWith(S.NullOr(S.String.pipe(S.minLength(1), S.maxLength(postApiV1IntakesIntakeIdDiscard200ResponseBriefCurrentBaselineMax))), { default: () => postApiV1IntakesIntakeIdDiscard200ResponseBriefCurrentBaselineDefault }),
+  "horizon": S.optionalWith(S.NullOr(S.String.pipe(S.minLength(1), S.maxLength(postApiV1IntakesIntakeIdDiscard200ResponseBriefHorizonMax))), { default: () => postApiV1IntakesIntakeIdDiscard200ResponseBriefHorizonDefault }),
+  "depth": S.optionalWith(S.NullOr(S.String.pipe(S.minLength(1), S.maxLength(postApiV1IntakesIntakeIdDiscard200ResponseBriefDepthMax))), { default: () => postApiV1IntakesIntakeIdDiscard200ResponseBriefDepthDefault }),
   "inScope": S.optionalWith(S.Array(S.String.pipe(S.minLength(1), S.maxLength(postApiV1IntakesIntakeIdDiscard200ResponseBriefInScopeItemMax))).pipe(S.maxItems(postApiV1IntakesIntakeIdDiscard200ResponseBriefInScopeMax)), { default: () => postApiV1IntakesIntakeIdDiscard200ResponseBriefInScopeDefault }),
   "outOfScope": S.optionalWith(S.Array(S.String.pipe(S.minLength(1), S.maxLength(postApiV1IntakesIntakeIdDiscard200ResponseBriefOutOfScopeItemMax))).pipe(S.maxItems(postApiV1IntakesIntakeIdDiscard200ResponseBriefOutOfScopeMax)), { default: () => postApiV1IntakesIntakeIdDiscard200ResponseBriefOutOfScopeDefault }),
   "constraints": S.optionalWith(S.Array(S.String.pipe(S.minLength(1), S.maxLength(postApiV1IntakesIntakeIdDiscard200ResponseBriefConstraintsItemMax))).pipe(S.maxItems(postApiV1IntakesIntakeIdDiscard200ResponseBriefConstraintsMax)), { default: () => postApiV1IntakesIntakeIdDiscard200ResponseBriefConstraintsDefault }),
@@ -2016,6 +2060,9 @@ export const PostApiV1IntakesIntakeIdDiscard200Response = S.Struct({
 })).pipe(S.minItems(1), S.maxItems(postApiV1IntakesIntakeIdDiscard200ResponseDraftPathChaptersMax))
 })),
   "generationStatus": S.Literal('idle', 'generating', 'failed'),
+  "generationStage": S.NullOr(S.Union(S.Literal('planning_blueprint'), S.Literal('expanding_chapters'), S.Literal('verifying_resources'), S.Literal('repairing_chapters'), S.Literal(null))),
+  "generationChaptersCompleted": S.NullOr(S.Number),
+  "generationChaptersTotal": S.NullOr(S.Number),
   "generationAttempts": S.Number,
   "generationError": S.NullOr(S.String),
   "generationStartedAt": S.NullOr(S.String.pipe(S.pattern(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:?\d{2})?$/))),
@@ -2278,7 +2325,7 @@ export const PostApiV1PathsPathIdStepsStepIdQuizAttemptsParams = S.Struct({
 })
 
 
-export const postApiV1PathsPathIdStepsStepIdQuizAttemptsBodyAnswersMax = 5;
+export const postApiV1PathsPathIdStepsStepIdQuizAttemptsBodyAnswersMax = 8;
 
 export const postApiV1PathsPathIdStepsStepIdQuizAttemptsBodyAnswersItemMax = 6;
 

@@ -357,4 +357,169 @@ describe("drizzle IntakeRepository", () => {
       await close();
     }
   });
+
+  it("tracks generation progress stages/counters only while generating and clears them on complete, fail, stale recovery, and discard", async () => {
+    const env = parseEnv({ NODE_ENV: "test", DATABASE_URL: ":memory:" });
+    const { db, close } = createDb(env);
+
+    try {
+      await migrateDatabase(db);
+      const repo = createDrizzleIntakeRepository(db);
+      const [learner] = await db
+        .insert(userTable)
+        .values({ name: "Progress Learner", email: "progress-repo@example.com" })
+        .returning({ id: userTable.id });
+
+      const draft = {
+        title: "Progress Path",
+        description: "Test path",
+        chapters: [
+          {
+            key: "ch-1",
+            title: "Chapter 1",
+            description: "",
+            prerequisiteKeys: [],
+            steps: [
+              {
+                title: "Step 1",
+                studyBriefMarkdown: "Read docs and verify invariants.",
+                xp: 50,
+                completionMode: "quiz" as const,
+                resources: [],
+              },
+            ],
+          },
+        ],
+      };
+
+      const created = await repo.create({
+        learnerId: learner.id,
+        topic: "AppSec",
+        brief: createSeededIntakeBrief(),
+      });
+      expect(created).toMatchObject({
+        generationStage: null,
+        generationChaptersCompleted: null,
+        generationChaptersTotal: null,
+      });
+
+      // Ignored while idle
+      await repo.updateGenerationProgress(created.id, {
+        stage: "expanding_chapters",
+        chaptersCompleted: 1,
+        chaptersTotal: 4,
+      });
+      const afterIdleUpdate = await repo.findByIdForLearner(learner.id, created.id);
+      expect(afterIdleUpdate).toMatchObject({
+        generationStage: null,
+        generationChaptersCompleted: null,
+        generationChaptersTotal: null,
+      });
+
+      // startGeneration initializes planning_blueprint with null chapter counters
+      const started = await repo.startGeneration({
+        learnerId: learner.id,
+        intakeId: created.id,
+        startedAt: new Date(),
+        maxConcurrentForLearner: 2,
+      });
+      expect(started).toMatchObject({
+        generationStatus: "generating",
+        generationStage: "planning_blueprint",
+        generationChaptersCompleted: null,
+        generationChaptersTotal: null,
+      });
+
+      // updateGenerationProgress advances stage & chapter counters
+      await repo.updateGenerationProgress(created.id, {
+        stage: "expanding_chapters",
+        chaptersCompleted: 2,
+        chaptersTotal: 6,
+      });
+      expect(await repo.findByIdForLearner(learner.id, created.id)).toMatchObject({
+        generationStage: "expanding_chapters",
+        generationChaptersCompleted: 2,
+        generationChaptersTotal: 6,
+      });
+
+      // completeGeneration clears progress fields
+      const completed = await repo.completeGeneration(learner.id, created.id, draft);
+      expect(completed).toMatchObject({
+        generationStatus: "idle",
+        generationStage: null,
+        generationChaptersCompleted: null,
+        generationChaptersTotal: null,
+      });
+
+      // failGeneration clears progress fields
+      await repo.startGeneration({
+        learnerId: learner.id,
+        intakeId: created.id,
+        startedAt: new Date(),
+        maxConcurrentForLearner: 2,
+      });
+      await repo.updateGenerationProgress(created.id, {
+        stage: "verifying_resources",
+        chaptersCompleted: 6,
+        chaptersTotal: 6,
+      });
+      const failed = await repo.failGeneration(learner.id, created.id, "Boom");
+      expect(failed).toMatchObject({
+        generationStatus: "failed",
+        generationStage: null,
+        generationChaptersCompleted: null,
+        generationChaptersTotal: null,
+      });
+
+      // recoverStaleGenerations clears progress fields
+      const oldDate = new Date(Date.now() - 1_000_000);
+      await repo.startGeneration({
+        learnerId: learner.id,
+        intakeId: created.id,
+        startedAt: oldDate,
+        maxConcurrentForLearner: 2,
+      });
+      await repo.updateGenerationProgress(created.id, {
+        stage: "repairing_chapters",
+        chaptersCompleted: 1,
+        chaptersTotal: 3,
+      });
+      const recoveredIds = await repo.recoverStaleGenerations({
+        learnerId: learner.id,
+        staleBefore: new Date(Date.now() - 500_000),
+        errorMessage: "Timed out",
+      });
+      expect(recoveredIds).toEqual([created.id]);
+      expect(await repo.findByIdForLearner(learner.id, created.id)).toMatchObject({
+        generationStatus: "failed",
+        generationStage: null,
+        generationChaptersCompleted: null,
+        generationChaptersTotal: null,
+      });
+
+      // discard clears progress fields
+      await repo.startGeneration({
+        learnerId: learner.id,
+        intakeId: created.id,
+        startedAt: new Date(),
+        maxConcurrentForLearner: 2,
+      });
+      await repo.updateGenerationProgress(created.id, {
+        stage: "expanding_chapters",
+        chaptersCompleted: 3,
+        chaptersTotal: 5,
+      });
+      const discarded = await repo.discard(learner.id, created.id);
+      expect(discarded).toMatchObject({
+        status: "discarded",
+        generationStatus: "idle",
+        generationStage: null,
+        generationChaptersCompleted: null,
+        generationChaptersTotal: null,
+      });
+    }
+    finally {
+      await close();
+    }
+  });
 });

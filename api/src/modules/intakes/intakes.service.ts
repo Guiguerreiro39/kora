@@ -1,5 +1,6 @@
 import type { Logger } from "pino";
 import type {
+  IntakeGenerationStage,
   IntakeGenerationStatus,
   IntakeMessageRecord,
   IntakeRecord,
@@ -11,16 +12,19 @@ import type { AiQuotaReservation, AiQuotaService } from "@/core/ai-quota";
 import type { ActiveIntakeGeneration, IntakeGenerationRegistry } from "@/core/intake-generation-registry";
 import type {
   AiPort,
+  DraftChapter,
+  DraftChapterBlueprint,
   DraftPath,
+  DraftPathBlueprint,
   IntakeBrief,
   IntakeBriefPatch,
   IntakeConversationMessage,
-  RawDraftPath,
+  RawDraftChapter,
   ResourceDossier,
   StructurePreference,
   TriggerGenerationToolResult,
 } from "@/core/ports/ai.port";
-import type { UrlReachabilityPort } from "@/core/ports/url-reachability.port";
+import type { UrlReachabilityPort, UrlReachabilityResult } from "@/core/ports/url-reachability.port";
 import {
   AppError,
   ConflictError,
@@ -30,16 +34,26 @@ import {
   ValidationError,
 } from "@/core/errors";
 import { createIntakeGenerationRegistry } from "@/core/intake-generation-registry";
-import { validateDraftPathTopology } from "@/core/path-graph";
-import { createSeededIntakeBrief, DraftPathSchema, mergeIntakeBrief } from "@/core/ports/ai.port";
+import { validateDraftPathReadability, validateDraftPathTopology } from "@/core/path-graph";
+import {
+  createSeededIntakeBrief,
+  DraftChapterSchema,
+  DraftPathBlueprintSchema,
+  DraftPathSchema,
+  mergeIntakeBrief,
+  RawDraftChapterSchema,
+} from "@/core/ports/ai.port";
 import { isSafeHttpsUrl } from "@/core/ports/url-reachability.port";
 import { wrapUntrustedInput } from "@/infra/ai/prompts/shared";
 
-export const DEFAULT_PER_ATTEMPT_TIMEOUT_MS = 180_000;
+export const DEFAULT_PER_CALL_TIMEOUT_MS = 60_000;
+export const DEFAULT_OVERALL_GENERATION_TIMEOUT_MS = 360_000;
+export const DEFAULT_CHAPTER_EXPANSION_CONCURRENCY = 3;
 export const DEFAULT_STALE_GENERATION_MS = 600_000;
-export const MAX_GENERATION_ATTEMPTS = 3;
+export const MAX_BLUEPRINT_ATTEMPTS = 3;
+export const MAX_CHAPTER_REPAIR_ATTEMPTS = 2;
 export const MAX_CONCURRENT_GENERATIONS_PER_LEARNER = 2;
-const MAX_DROPPED_URL_RATIO = 0.4;
+export const MAX_DROPPED_URL_RATIO = 0.4;
 const STALE_GENERATION_ERROR_MESSAGE = "Draft Path generation timed out or was interrupted. Please retry.";
 
 export interface IntakeServiceDeps {
@@ -48,7 +62,10 @@ export interface IntakeServiceDeps {
   urlReachability: UrlReachabilityPort;
   aiQuota: AiQuotaService;
   generationRegistry?: IntakeGenerationRegistry;
+  perCallTimeoutMs?: number;
   perAttemptTimeoutMs?: number;
+  overallGenerationTimeoutMs?: number;
+  chapterExpansionConcurrency?: number;
   staleGenerationMs?: number;
   now?: () => Date;
   logger?: Pick<Logger, "warn" | "error" | "info">;
@@ -69,6 +86,9 @@ export interface IntakeView {
   brief: IntakeBrief | null;
   draftPath: DraftPath | null;
   generationStatus: IntakeGenerationStatus;
+  generationStage: IntakeGenerationStage | null;
+  generationChaptersCompleted: number | null;
+  generationChaptersTotal: number | null;
   generationAttempts: number;
   generationError: string | null;
   generationStartedAt: string | null;
@@ -85,6 +105,9 @@ export interface IntakeSummaryView {
   hasDraftPath: boolean;
   draftPathTitle: string | null;
   generationStatus: IntakeGenerationStatus;
+  generationStage: IntakeGenerationStage | null;
+  generationChaptersCompleted: number | null;
+  generationChaptersTotal: number | null;
   generationAttempts: number;
   generationError: string | null;
   generationStartedAt: string | null;
@@ -120,6 +143,9 @@ export function serializeIntake(record: IntakeRecord): IntakeView {
     brief: record.brief,
     draftPath: record.draftPath,
     generationStatus: record.generationStatus,
+    generationStage: record.generationStage,
+    generationChaptersCompleted: record.generationChaptersCompleted,
+    generationChaptersTotal: record.generationChaptersTotal,
     generationAttempts: record.generationAttempts,
     generationError: record.generationError,
     generationStartedAt: record.generationStartedAt ? record.generationStartedAt.toISOString() : null,
@@ -138,6 +164,9 @@ export function serializeIntakeSummary(record: IntakeRecord): IntakeSummaryView 
     hasDraftPath: record.draftPath !== null,
     draftPathTitle: record.draftPath?.title ?? null,
     generationStatus: record.generationStatus,
+    generationStage: record.generationStage,
+    generationChaptersCompleted: record.generationChaptersCompleted,
+    generationChaptersTotal: record.generationChaptersTotal,
     generationAttempts: record.generationAttempts,
     generationError: record.generationError,
     generationStartedAt: record.generationStartedAt ? record.generationStartedAt.toISOString() : null,
@@ -167,14 +196,16 @@ interface StepVerificationReport {
   droppedEntries: DroppedResourceEntry[];
 }
 
-interface VerifiedDraftCandidate {
-  draftPath: DraftPath;
-  verificationSummary: UrlVerificationSummary;
-  stepReports: StepVerificationReport[];
-  zeroResourceStepCount: number;
-  zeroResourceManualStepCount: number;
+interface VerifiedChapterCandidate {
+  chapter: DraftChapter;
+  checked: number;
+  kept: number;
+  dropped: number;
   keptRatio: number;
   droppedRatio: number;
+  hasQuizStep: boolean;
+  hasQualityFailure: boolean;
+  stepReports: StepVerificationReport[];
 }
 
 function isBareRootHomepageUrl(rawUrl: string): boolean {
@@ -201,179 +232,163 @@ function classifyPrecheckDropReason(url: string, kind: string): DroppedUrlReason
   return null;
 }
 
-async function verifyAndValidateDraftPath(
-  rawDraft: RawDraftPath,
-  urlReachability: UrlReachabilityPort,
-  signal?: AbortSignal,
-): Promise<VerifiedDraftCandidate> {
-  const urlsToProbe: string[] = [];
-  for (const ch of rawDraft.chapters) {
+function collectUrlsToProbeForChapters(chapters: ReadonlyArray<RawDraftChapter>): string[] {
+  const seen = new Set<string>();
+  const urls: string[] = [];
+  for (const ch of chapters) {
     for (const step of ch.steps) {
       for (const res of step.resources) {
-        if (classifyPrecheckDropReason(res.url, res.kind) === null) {
-          urlsToProbe.push(res.url);
+        if (classifyPrecheckDropReason(res.url, res.kind) === null && !seen.has(res.url)) {
+          seen.add(res.url);
+          urls.push(res.url);
         }
       }
     }
   }
+  return urls;
+}
 
-  const checkedMap = await urlReachability.checkUrls(urlsToProbe, { signal });
+function verifyAndEvaluateChapter(
+  bpChapter: DraftChapterBlueprint,
+  rawChapter: RawDraftChapter,
+  checkedMap: Map<string, UrlReachabilityResult>,
+): VerifiedChapterCandidate {
   let checked = 0;
   let kept = 0;
   let dropped = 0;
   const stepReports: StepVerificationReport[] = [];
 
-  const filteredCandidate = {
-    title: rawDraft.title,
-    description: rawDraft.description,
-    chapters: rawDraft.chapters.map(ch => ({
-      key: ch.key,
-      title: ch.title,
-      description: ch.description,
-      prerequisiteKeys: Array.from(new Set(ch.prerequisiteKeys)),
-      steps: ch.steps.map((step) => {
-        const droppedEntries: DroppedResourceEntry[] = [];
-        const verifiedResources = step.resources.flatMap((res) => {
-          checked += 1;
+  const filteredChapterCandidate = {
+    key: bpChapter.key,
+    title: rawChapter.title,
+    description: rawChapter.description,
+    prerequisiteKeys: Array.from(new Set(bpChapter.prerequisiteKeys)),
+    steps: rawChapter.steps.map((step) => {
+      const droppedEntries: DroppedResourceEntry[] = [];
+      const verifiedResources = step.resources.flatMap((res) => {
+        checked += 1;
 
-          const precheckReason = classifyPrecheckDropReason(res.url, res.kind);
-          if (precheckReason) {
-            dropped += 1;
-            droppedEntries.push({ url: res.url, reason: precheckReason });
-            return [];
-          }
+        const precheckReason = classifyPrecheckDropReason(res.url, res.kind);
+        if (precheckReason) {
+          dropped += 1;
+          droppedEntries.push({ url: res.url, reason: precheckReason });
+          return [];
+        }
 
-          const result = checkedMap.get(res.url);
-          if (!result?.reachable) {
-            dropped += 1;
-            const reason: DroppedUrlReason = result?.reason === "invalid_or_non_https_url"
-              ? "invalid-url"
-              : "unreachable";
-            droppedEntries.push({ url: res.url, reason });
-            return [];
-          }
+        const result = checkedMap.get(res.url);
+        if (!result?.reachable) {
+          dropped += 1;
+          const reason: DroppedUrlReason = result?.reason === "invalid_or_non_https_url"
+            ? "invalid-url"
+            : "unreachable";
+          droppedEntries.push({ url: res.url, reason });
+          return [];
+        }
 
-          if (!isLabResourceKind(res.kind) && result.finalUrl && isBareRootHomepageUrl(result.finalUrl)) {
-            dropped += 1;
-            droppedEntries.push({ url: res.url, reason: "root-domain homepage" });
-            return [];
-          }
+        if (!isLabResourceKind(res.kind) && result.finalUrl && isBareRootHomepageUrl(result.finalUrl)) {
+          dropped += 1;
+          droppedEntries.push({ url: res.url, reason: "root-domain homepage" });
+          return [];
+        }
 
-          kept += 1;
-          const safeOgImageUrl = result.ogImageUrl && isSafeHttpsUrl(result.ogImageUrl)
-            ? result.ogImageUrl
-            : null;
-          return [{
-            ...res,
-            ogImageUrl: safeOgImageUrl,
-          }];
-        }).slice(0, 8);
+        kept += 1;
+        const safeOgImageUrl = result.ogImageUrl && isSafeHttpsUrl(result.ogImageUrl)
+          ? result.ogImageUrl
+          : null;
+        return [{
+          ...res,
+          ogImageUrl: safeOgImageUrl,
+        }];
+      }).slice(0, 8);
 
-        stepReports.push({
-          stepTitle: step.title,
-          completionMode: step.completionMode,
-          keptCount: verifiedResources.length,
-          droppedEntries,
-        });
+      stepReports.push({
+        stepTitle: step.title,
+        completionMode: step.completionMode,
+        keptCount: verifiedResources.length,
+        droppedEntries,
+      });
 
-        return {
-          title: step.title,
-          studyBriefMarkdown: step.studyBriefMarkdown,
-          xp: step.xp,
-          completionMode: step.completionMode,
-          resources: verifiedResources,
-        };
-      }),
-    })),
+      return {
+        title: step.title,
+        studyBriefMarkdown: step.studyBriefMarkdown,
+        xp: step.xp,
+        completionMode: step.completionMode,
+        resources: verifiedResources,
+      };
+    }),
   };
 
-  const validated = DraftPathSchema.safeParse(filteredCandidate);
+  const validated = DraftChapterSchema.safeParse(filteredChapterCandidate);
   if (!validated.success) {
-    throw new ServiceUnavailableError("Generated Draft Path failed validation. Please try again.", {
+    throw new ServiceUnavailableError("Generated Draft Chapter failed validation. Please try again.", {
       code: "DRAFT_PATH_INVALID",
       details: validated.error.issues,
     });
   }
 
-  const topology = validateDraftPathTopology(validated.data.chapters);
-  if (!topology.ok) {
-    throw new ServiceUnavailableError(
-      `Generated Draft Path has invalid Chapter prerequisites (${topology.issue.message}). Please try again.`,
-      {
-        code: "DRAFT_PATH_TOPOLOGY_INVALID",
-        details: topology.issue,
-      },
-    );
-  }
-
-  const zeroResourceStepCount = stepReports.filter(r => r.keptCount === 0).length;
-  const zeroResourceManualStepCount = stepReports.filter(
-    r => r.completionMode === "manual" && r.keptCount === 0,
-  ).length;
   const keptRatio = checked > 0 ? kept / checked : 0;
   const droppedRatio = checked > 0 ? dropped / checked : 0;
+  const hasQuizStep = validated.data.steps.some(step => step.completionMode === "quiz");
+  const hasQualityFailure
+    = (checked > 0 && droppedRatio > MAX_DROPPED_URL_RATIO)
+      || (kept === 0 && (checked > 0 || hasQuizStep));
 
   return {
-    draftPath: validated.data,
-    verificationSummary: { checked, kept, dropped },
-    stepReports,
-    zeroResourceStepCount,
-    zeroResourceManualStepCount,
+    chapter: validated.data,
+    checked,
+    kept,
+    dropped,
     keptRatio,
     droppedRatio,
+    hasQuizStep,
+    hasQualityFailure,
+    stepReports,
   };
 }
 
-function hasVerificationQualityFailure(candidate: VerifiedDraftCandidate): boolean {
-  return (
-    candidate.zeroResourceManualStepCount > 0
-    || candidate.verificationSummary.kept === 0
-    || candidate.droppedRatio > MAX_DROPPED_URL_RATIO
-  );
-}
-
-function isBetterDraftCandidate(
-  next: VerifiedDraftCandidate,
-  currentBest: VerifiedDraftCandidate | null,
+function isBetterChapterCandidate(
+  next: VerifiedChapterCandidate,
+  currentBest: VerifiedChapterCandidate | null,
 ): boolean {
   if (!currentBest) {
     return true;
   }
-  const nextHasKept = next.verificationSummary.kept > 0;
-  const currentHasKept = currentBest.verificationSummary.kept > 0;
+  const nextAcceptableZero = !next.hasQualityFailure;
+  const currentAcceptableZero = !currentBest.hasQualityFailure;
+  if (nextAcceptableZero !== currentAcceptableZero) {
+    return nextAcceptableZero;
+  }
+  const nextHasKept = next.kept > 0;
+  const currentHasKept = currentBest.kept > 0;
   if (nextHasKept !== currentHasKept) {
     return nextHasKept;
-  }
-  if (next.zeroResourceManualStepCount !== currentBest.zeroResourceManualStepCount) {
-    return next.zeroResourceManualStepCount < currentBest.zeroResourceManualStepCount;
   }
   if (next.keptRatio !== currentBest.keptRatio) {
     return next.keptRatio > currentBest.keptRatio;
   }
-  return next.verificationSummary.kept >= currentBest.verificationSummary.kept;
+  return next.kept >= currentBest.kept;
 }
 
-function buildVerificationRetryFeedback(candidate: VerifiedDraftCandidate): string {
+function buildChapterVerificationRetryFeedback(candidate: VerifiedChapterCandidate): string {
   const issues: string[] = [];
 
-  if (candidate.verificationSummary.kept === 0) {
+  if (candidate.kept === 0) {
     issues.push(
-      "The Draft Path has 0 surviving Resources across all Steps. Provide reachable, deep-linked https:// Resources grounded in real labs, sandboxes, or docs.",
+      `Chapter "${candidate.chapter.title}" has 0 surviving Resources. Provide reachable, deep-linked https:// Resources grounded in real labs, sandboxes, or docs (self-contained practice/deliverable manual Steps may carry 0 Resources only if the Chapter has no quiz Steps and no broken URLs).`,
     );
   }
 
-  if (candidate.verificationSummary.checked > 0 && candidate.droppedRatio > MAX_DROPPED_URL_RATIO) {
+  if (candidate.checked > 0 && candidate.droppedRatio > MAX_DROPPED_URL_RATIO) {
     const pct = Math.round(candidate.droppedRatio * 100);
     issues.push(
-      `${candidate.verificationSummary.dropped} of ${candidate.verificationSummary.checked} Resource URLs were rejected (${pct}% dropped).`,
+      `${candidate.dropped} of ${candidate.checked} Resource URLs in Chapter "${candidate.chapter.title}" were rejected (${pct}% dropped).`,
     );
   }
 
   for (const report of candidate.stepReports) {
     const needsStepFeedback
       = report.droppedEntries.length > 0
-        || (report.keptCount === 0
-          && (report.completionMode === "manual" || candidate.verificationSummary.kept === 0));
+        || (report.keptCount === 0 && candidate.kept === 0 && report.completionMode === "quiz");
     if (needsStepFeedback) {
       const wrappedStepTitle = wrapUntrustedInput("step_title", report.stepTitle);
       if (report.droppedEntries.length > 0) {
@@ -399,45 +414,110 @@ function buildVerificationRetryFeedback(candidate: VerifiedDraftCandidate): stri
   return issues.join("\n");
 }
 
-function buildSchemaValidationRetryFeedback(err: unknown): string {
+function formatZodIssues(details: unknown): string[] {
+  if (!Array.isArray(details)) {
+    return [];
+  }
+  return details.slice(0, 6).map((issue) => {
+    if (issue && typeof issue === "object") {
+      const path = Array.isArray((issue as { path?: unknown }).path)
+        ? (issue as { path: unknown[] }).path.join(".")
+        : "";
+      const msg = (issue as { message?: unknown }).message;
+      const wrappedMsg = wrapUntrustedInput("validation_error", String(msg));
+      return path ? `- ${wrapUntrustedInput("validation_path", path)}: ${wrappedMsg}` : `- ${wrappedMsg}`;
+    }
+    return `- ${wrapUntrustedInput("validation_error", String(issue))}`;
+  });
+}
+
+function buildBlueprintRetryFeedback(err: unknown): string {
   if (err instanceof AppError && err.code === "DRAFT_PATH_TOPOLOGY_INVALID") {
     const issueMsg = err.details && typeof err.details === "object" && "message" in err.details
       ? String((err.details as { message: unknown }).message)
       : err.message;
     const wrappedIssue = wrapUntrustedInput("topology_error", issueMsg);
     return [
-      `Prior Draft Path output failed Chapter Prerequisite graph validation: ${wrappedIssue}.`,
-      "Fix the Chapter prerequisite DAG so every Chapter has a unique kebab-case `key`, all `prerequisiteKeys` reference valid earlier Chapter keys, there are no self-loops or cycles, and at least 1 root Chapter has `prerequisiteKeys: []`. Keep using ONLY URLs from the Step 1 Resource dossier.",
+      `Prior Draft Path Blueprint failed Chapter Prerequisite graph validation: ${wrappedIssue}.`,
+      "Fix the Chapter prerequisite DAG so every Chapter has a unique kebab-case `key`, all `prerequisiteKeys` reference valid Chapter keys in the Blueprint, there are no self-loops or cycles, there are 1 to 3 root Chapters (`prerequisiteKeys: []`), and maximum parallel width is <= 4.",
     ].join("\n");
   }
 
-  if (err instanceof AppError && err.code === "DRAFT_PATH_INVALID" && Array.isArray(err.details)) {
-    const issueLines = err.details
-      .slice(0, 6)
-      .map((issue) => {
-        if (issue && typeof issue === "object") {
-          const path = Array.isArray((issue as { path?: unknown }).path)
-            ? (issue as { path: unknown[] }).path.join(".")
-            : "";
-          const msg = (issue as { message?: unknown }).message;
-          const wrappedMsg = wrapUntrustedInput("validation_error", String(msg));
-          return path ? `- ${wrapUntrustedInput("validation_path", path)}: ${wrappedMsg}` : `- ${wrappedMsg}`;
-        }
-        return `- ${wrapUntrustedInput("validation_error", String(issue))}`;
-      });
-
+  if (err instanceof AppError && err.code === "DRAFT_PATH_INVALID") {
+    const issueLines = formatZodIssues(err.details);
     return [
-      "Prior Draft Path output failed schema validation after Resource verification:",
+      "Prior Draft Path Blueprint failed schema validation:",
       ...issueLines,
-      "Fix every schema issue (valid unique kebab-case keys, valid prerequisiteKeys, title, description, 2-8 Chapters, 1-20 Steps per Chapter, studyBriefMarkdown >= 10 chars, XP 25-250, valid https:// URLs strictly from the Step 1 Resource dossier).",
+      "Return a valid Blueprint with 1 to 20 Chapters, valid unique kebab-case keys, targetStepCount between 1 and 30, and valid title/description.",
     ].join("\n");
   }
 
   const causeMsg = err instanceof Error && err.cause instanceof Error
     ? ` (${wrapUntrustedInput("validation_cause", err.cause.message)})`
     : "";
-  const message = wrapUntrustedInput("validation_error", err instanceof Error ? err.message : "Invalid Draft Path schema");
-  return `Prior Draft Path output failed structured schema validation: ${message}${causeMsg}. Return a valid Draft Path matching the schema strictly and using ONLY URLs from the Step 1 Resource dossier.`;
+  const message = wrapUntrustedInput("validation_error", err instanceof Error ? err.message : "Invalid Blueprint schema");
+  return `Prior Draft Path Blueprint failed structured validation: ${message}${causeMsg}. Return a valid Draft Path Blueprint matching the schema strictly.`;
+}
+
+function buildChapterSchemaRetryFeedback(err: unknown): string {
+  if (err instanceof AppError && err.code === "DRAFT_PATH_INVALID") {
+    const issueLines = formatZodIssues(err.details);
+    return [
+      "Prior Draft Chapter output failed schema validation:",
+      ...issueLines,
+      "Fix every schema issue (valid unique kebab-case key, title, description, 1-30 Steps, studyBriefMarkdown >= 10 chars, XP 25-250, valid https:// URLs strictly from the Chapter Resource dossier).",
+    ].join("\n");
+  }
+
+  const causeMsg = err instanceof Error && err.cause instanceof Error
+    ? ` (${wrapUntrustedInput("validation_cause", err.cause.message)})`
+    : "";
+  const message = wrapUntrustedInput("validation_error", err instanceof Error ? err.message : "Invalid Draft Chapter schema");
+  return `Prior Draft Chapter output failed structured schema validation: ${message}${causeMsg}. Return a valid Draft Chapter matching the schema strictly and using ONLY URLs from the Chapter Resource dossier.`;
+}
+
+async function runWithConcurrency<T>(
+  items: readonly T[],
+  concurrency: number,
+  worker: (item: T, index: number, batchSignal: AbortSignal) => Promise<void>,
+  signal?: AbortSignal,
+): Promise<void> {
+  if (items.length === 0) {
+    return;
+  }
+  const workerCount = Math.min(Math.max(1, concurrency), items.length);
+  const batchController = new AbortController();
+  const batchSignal = signal
+    ? AbortSignal.any([signal, batchController.signal])
+    : batchController.signal;
+  let nextIndex = 0;
+  let aborted = false;
+  let hasError = false;
+  let firstError: unknown;
+
+  const runners = Array.from({ length: workerCount }, async () => {
+    while (!aborted && !batchSignal.aborted && nextIndex < items.length) {
+      const idx = nextIndex;
+      nextIndex += 1;
+      try {
+        await worker(items[idx]!, idx, batchSignal);
+      }
+      catch (err) {
+        if (!hasError) {
+          hasError = true;
+          firstError = err;
+        }
+        aborted = true;
+        batchController.abort(err);
+        break;
+      }
+    }
+  });
+
+  await Promise.allSettled(runners);
+  if (hasError) {
+    throw firstError;
+  }
 }
 
 function extractHttpStatus(err: unknown): number | undefined {
@@ -515,7 +595,9 @@ function raceWithAbort<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> 
 
 export function createIntakeService(deps: IntakeServiceDeps) {
   const registry = deps.generationRegistry ?? createIntakeGenerationRegistry();
-  const perAttemptTimeoutMs = deps.perAttemptTimeoutMs ?? DEFAULT_PER_ATTEMPT_TIMEOUT_MS;
+  const perCallTimeoutMs = deps.perCallTimeoutMs ?? deps.perAttemptTimeoutMs ?? DEFAULT_PER_CALL_TIMEOUT_MS;
+  const overallGenerationTimeoutMs = deps.overallGenerationTimeoutMs ?? DEFAULT_OVERALL_GENERATION_TIMEOUT_MS;
+  const chapterExpansionConcurrency = deps.chapterExpansionConcurrency ?? DEFAULT_CHAPTER_EXPANSION_CONCURRENCY;
   const staleGenerationMs = deps.staleGenerationMs ?? DEFAULT_STALE_GENERATION_MS;
   const now = deps.now ?? (() => new Date());
 
@@ -626,106 +708,411 @@ export function createIntakeService(deps: IntakeServiceDeps) {
       const brief = options.briefOverride !== undefined ? options.briefOverride : intake.brief;
       const messages = options.messagesOverride ?? intake.messages.map(m => ({ role: m.role, content: m.content }));
       let lastErr: unknown;
-      let bestCandidate: VerifiedDraftCandidate | null = null;
-      const cachedDossier: { current: ResourceDossier | null } = { current: null };
-      let retryFeedback: string | undefined;
+
+      const overallController = new AbortController();
+      const overallTimer = setTimeout(() => {
+        overallController.abort(new DOMException("Draft Path generation timed out", "TimeoutError"));
+      }, overallGenerationTimeoutMs);
+      const pipelineSignal = AbortSignal.any([controller.signal, overallController.signal]);
+
+      let progressChain: Promise<void> = Promise.resolve();
+      const updateProgress = (
+        stage: IntakeGenerationStage,
+        chaptersCompleted: number | null,
+        chaptersTotal: number | null,
+      ): Promise<void> => {
+        const next = progressChain.then(async () => {
+          if (controller.signal.aborted) {
+            return;
+          }
+          await deps.intakeRepository.updateGenerationProgress(intake.id, {
+            stage,
+            chaptersCompleted,
+            chaptersTotal,
+          });
+        });
+        progressChain = next.catch(() => {});
+        return next;
+      };
+
+      const withPerCallTimeout = async <T>(
+        fn: (signal: AbortSignal) => Promise<T>,
+        batchSignal: AbortSignal = pipelineSignal,
+      ): Promise<T> => {
+        if (batchSignal.aborted) {
+          throw batchSignal.reason ?? new DOMException("Aborted", "AbortError");
+        }
+        const callController = new AbortController();
+        const callTimer = setTimeout(() => {
+          callController.abort(new DOMException("AI call timed out", "TimeoutError"));
+        }, perCallTimeoutMs);
+        const callSignal = AbortSignal.any([batchSignal, callController.signal]);
+        try {
+          return await raceWithAbort(fn(callSignal), callSignal);
+        }
+        finally {
+          clearTimeout(callTimer);
+        }
+      };
 
       try {
-        for (let attempt = 1; attempt <= MAX_GENERATION_ATTEMPTS; attempt += 1) {
-          if (controller.signal.aborted) {
-            break;
-          }
+        // Pass 1: Blueprint planning with DAG topology + readability validation (up to 3 attempts)
+        let blueprint: DraftPathBlueprint | null = null;
+        let blueprintFeedback: string | undefined;
 
+        for (let attempt = 1; attempt <= MAX_BLUEPRINT_ATTEMPTS; attempt += 1) {
+          if (pipelineSignal.aborted) {
+            throw pipelineSignal.reason ?? new DOMException("Aborted", "AbortError");
+          }
           if (attempt > 1) {
             await deps.intakeRepository.updateGenerationAttempt(intake.id, attempt);
           }
 
-          const timeoutController = new AbortController();
-          const timeoutTimer = setTimeout(() => {
-            timeoutController.abort(new DOMException("Draft Path generation attempt timed out", "TimeoutError"));
-          }, perAttemptTimeoutMs);
-          const attemptSignal = AbortSignal.any([controller.signal, timeoutController.signal]);
-
           try {
-            const verified = await raceWithAbort(
-              (async () => {
-                if (!cachedDossier.current) {
-                  cachedDossier.current = await deps.ai.retrieveDraftResources({
-                    topic,
-                    brief,
-                    messages,
-                    existingDraft: intake.draftPath,
-                    instruction: options.instruction,
-                    retryFeedback,
-                    signal: attemptSignal,
-                  });
-                }
+            const rawBlueprint = await withPerCallTimeout(signal => deps.ai.planDraftPathBlueprint({
+              topic,
+              brief,
+              messages,
+              existingDraft: intake.draftPath,
+              instruction: options.instruction,
+              retryFeedback: blueprintFeedback,
+              signal,
+            }));
 
-                const rawDraft = await deps.ai.generateDraftPath({
-                  topic,
-                  brief,
-                  messages,
-                  existingDraft: intake.draftPath,
-                  instruction: options.instruction,
-                  resourceDossier: cachedDossier.current,
-                  retryFeedback,
-                  signal: attemptSignal,
-                });
-                return verifyAndValidateDraftPath(rawDraft, deps.urlReachability, attemptSignal);
-              })(),
-              attemptSignal,
-            );
-
-            if (controller.signal.aborted) {
-              await releaseQuotaOnce();
-              return;
+            const parsedBp = DraftPathBlueprintSchema.safeParse(rawBlueprint);
+            if (!parsedBp.success) {
+              throw new ServiceUnavailableError("Generated Draft Path failed validation. Please try again.", {
+                code: "DRAFT_PATH_INVALID",
+                details: parsedBp.error.issues,
+              });
             }
 
-            if (isBetterDraftCandidate(verified, bestCandidate)) {
-              bestCandidate = verified;
+            const topology = validateDraftPathTopology(parsedBp.data.chapters);
+            if (!topology.ok) {
+              throw new ServiceUnavailableError(
+                `Generated Draft Path has invalid Chapter prerequisites (${topology.issue.message}). Please try again.`,
+                {
+                  code: "DRAFT_PATH_TOPOLOGY_INVALID",
+                  details: topology.issue,
+                },
+              );
             }
 
-            if (attempt < MAX_GENERATION_ATTEMPTS && hasVerificationQualityFailure(verified)) {
-              cachedDossier.current = null;
-              retryFeedback = buildVerificationRetryFeedback(verified);
-              continue;
+            const readability = validateDraftPathReadability(topology);
+            if (!readability.ok) {
+              throw new ServiceUnavailableError(
+                `Generated Draft Path failed readability validation (${readability.issue.message}). Please try again.`,
+                {
+                  code: "DRAFT_PATH_TOPOLOGY_INVALID",
+                  details: readability.issue,
+                },
+              );
             }
 
-            await saveDraftAndSettleQuota(bestCandidate?.draftPath ?? verified.draftPath);
-            return;
+            blueprint = parsedBp.data;
+            break;
           }
           catch (err) {
             lastErr = err;
-            if (!isRetryableGenerationError(err, controller.signal)) {
-              break;
+            if (!isRetryableGenerationError(err, pipelineSignal)) {
+              throw err;
             }
-            if (cachedDossier.current && cachedDossier.current.sources.length === 0) {
-              cachedDossier.current = null;
-            }
-            if (
-              err instanceof AppError
-              && (
-                err.code === "AI_INVALID_OUTPUT"
-                || err.code === "DRAFT_PATH_INVALID"
-                || err.code === "DRAFT_PATH_TOPOLOGY_INVALID"
-              )
-            ) {
-              retryFeedback = buildSchemaValidationRetryFeedback(err);
-            }
-          }
-          finally {
-            clearTimeout(timeoutTimer);
+            blueprintFeedback = buildBlueprintRetryFeedback(err);
           }
         }
 
-        if (!controller.signal.aborted && bestCandidate) {
-          await saveDraftAndSettleQuota(bestCandidate.draftPath);
-          return;
+        if (!blueprint) {
+          throw lastErr ?? new ServiceUnavailableError("Failed to generate Draft Path blueprint. Please try again.");
         }
+
+        // Pass 2: Bounded parallel per-Chapter expansion (reusing untouched Chapters on Stage 3 revisions)
+        const existingChapterByKey = new Map<string, DraftChapter>(
+          intake.draftPath?.chapters.map(ch => [ch.key, ch]) ?? [],
+        );
+
+        interface ChapterWorkState {
+          index: number;
+          bpChapter: DraftChapterBlueprint;
+          existingChapter: DraftChapter | null;
+          copiedUnchanged: DraftChapter | null;
+          dossier: ResourceDossier | null;
+          rawChapter: RawDraftChapter | null;
+          expansionError: unknown;
+          verified: VerifiedChapterCandidate | null;
+        }
+
+        const chapterStates: ChapterWorkState[] = blueprint.chapters.map((bpChapter, index) => {
+          const existingChapter = existingChapterByKey.get(bpChapter.key) ?? null;
+          if (bpChapter.action === "unchanged" && existingChapter) {
+            return {
+              index,
+              bpChapter,
+              existingChapter,
+              copiedUnchanged: {
+                ...existingChapter,
+                prerequisiteKeys: Array.from(new Set(bpChapter.prerequisiteKeys)),
+              },
+              dossier: null,
+              rawChapter: null,
+              expansionError: null,
+              verified: null,
+            };
+          }
+          return {
+            index,
+            bpChapter,
+            existingChapter: bpChapter.action === "added" ? null : existingChapter,
+            copiedUnchanged: null,
+            dossier: null,
+            rawChapter: null,
+            expansionError: null,
+            verified: null,
+          };
+        });
+
+        const chaptersToExpand = chapterStates.filter(state => state.copiedUnchanged === null);
+        const chaptersToExpandTotal = chaptersToExpand.length;
+        let chaptersCompleted = 0;
+
+        if (chaptersToExpandTotal > 0) {
+          await updateProgress("expanding_chapters", 0, chaptersToExpandTotal);
+
+          await runWithConcurrency(chaptersToExpand, chapterExpansionConcurrency, async (state, _idx, batchSignal) => {
+            if (batchSignal.aborted) {
+              throw batchSignal.reason ?? new DOMException("Aborted", "AbortError");
+            }
+
+            try {
+              const dossier = await withPerCallTimeout(signal => deps.ai.retrieveChapterResources({
+                topic,
+                brief,
+                blueprint,
+                chapter: state.bpChapter,
+                existingChapter: state.existingChapter,
+                instruction: options.instruction,
+                signal,
+              }), batchSignal);
+              state.dossier = dossier;
+
+              const rawChapter = await withPerCallTimeout(signal => deps.ai.generateDraftChapter({
+                topic,
+                brief,
+                messages,
+                blueprint,
+                chapter: state.bpChapter,
+                existingChapter: state.existingChapter,
+                instruction: options.instruction,
+                resourceDossier: dossier,
+                signal,
+              }), batchSignal);
+
+              const parsedChapter = RawDraftChapterSchema.safeParse(rawChapter);
+              if (!parsedChapter.success) {
+                throw new ServiceUnavailableError("Generated Draft Chapter failed validation. Please try again.", {
+                  code: "DRAFT_PATH_INVALID",
+                  details: parsedChapter.error.issues,
+                });
+              }
+              state.rawChapter = parsedChapter.data;
+            }
+            catch (err) {
+              if (
+                batchSignal.aborted
+                || (err instanceof AppError && err.code === "AI_NOT_CONFIGURED")
+              ) {
+                throw err;
+              }
+              if (state.dossier && state.dossier.sources.length === 0) {
+                state.dossier = null;
+              }
+              state.expansionError = err;
+            }
+
+            if (batchSignal.aborted) {
+              throw batchSignal.reason ?? new DOMException("Aborted", "AbortError");
+            }
+            chaptersCompleted += 1;
+            await updateProgress("expanding_chapters", Math.min(chaptersCompleted, chaptersToExpandTotal), chaptersToExpandTotal);
+          }, pipelineSignal);
+
+          if (pipelineSignal.aborted) {
+            throw pipelineSignal.reason ?? new DOMException("Aborted", "AbortError");
+          }
+
+          // Pass 3: Parallel URL verification & targeted per-Chapter repair
+          await updateProgress("verifying_resources", chaptersToExpandTotal, chaptersToExpandTotal);
+
+          const expandedRawChapters = chaptersToExpand
+            .map(state => state.rawChapter)
+            .filter((ch): ch is RawDraftChapter => ch !== null);
+          const urlsToProbe = collectUrlsToProbeForChapters(expandedRawChapters);
+          const checkedMap = await raceWithAbort(
+            deps.urlReachability.checkUrls(urlsToProbe, { signal: pipelineSignal }),
+            pipelineSignal,
+          );
+
+          for (const state of chaptersToExpand) {
+            if (!state.rawChapter) {
+              continue;
+            }
+            try {
+              state.verified = verifyAndEvaluateChapter(state.bpChapter, state.rawChapter, checkedMap);
+            }
+            catch (err) {
+              state.expansionError = err;
+            }
+          }
+
+          const failingChapters = chaptersToExpand.filter(
+            state => !state.verified || state.verified.hasQualityFailure,
+          );
+
+          if (failingChapters.length > 0) {
+            let repairCompleted = chaptersToExpandTotal - failingChapters.length;
+            await updateProgress("repairing_chapters", repairCompleted, chaptersToExpandTotal);
+
+            await runWithConcurrency(failingChapters, chapterExpansionConcurrency, async (state, _idx, batchSignal) => {
+              let bestCandidate: VerifiedChapterCandidate | null = state.verified;
+              let lastChapterErr: unknown = state.expansionError;
+              let chapterFeedback = bestCandidate
+                ? buildChapterVerificationRetryFeedback(bestCandidate)
+                : buildChapterSchemaRetryFeedback(lastChapterErr);
+              let needsFreshSearch = Boolean(
+                bestCandidate?.hasQualityFailure || !state.dossier || state.dossier.sources.length === 0,
+              );
+
+              for (let repairAttempt = 1; repairAttempt <= MAX_CHAPTER_REPAIR_ATTEMPTS; repairAttempt += 1) {
+                if (batchSignal.aborted) {
+                  throw batchSignal.reason ?? new DOMException("Aborted", "AbortError");
+                }
+
+                try {
+                  if (needsFreshSearch || !state.dossier) {
+                    state.dossier = await withPerCallTimeout(signal => deps.ai.retrieveChapterResources({
+                      topic,
+                      brief,
+                      blueprint,
+                      chapter: state.bpChapter,
+                      existingChapter: state.existingChapter,
+                      instruction: options.instruction,
+                      retryFeedback: chapterFeedback,
+                      signal,
+                    }), batchSignal);
+                  }
+
+                  const rawRepaired = await withPerCallTimeout(signal => deps.ai.generateDraftChapter({
+                    topic,
+                    brief,
+                    messages,
+                    blueprint,
+                    chapter: state.bpChapter,
+                    existingChapter: state.existingChapter,
+                    instruction: options.instruction,
+                    resourceDossier: state.dossier ?? undefined,
+                    retryFeedback: chapterFeedback,
+                    signal,
+                  }), batchSignal);
+
+                  const parsedRepaired = RawDraftChapterSchema.safeParse(rawRepaired);
+                  if (!parsedRepaired.success) {
+                    throw new ServiceUnavailableError("Generated Draft Chapter failed validation. Please try again.", {
+                      code: "DRAFT_PATH_INVALID",
+                      details: parsedRepaired.error.issues,
+                    });
+                  }
+
+                  const chapterUrls = collectUrlsToProbeForChapters([parsedRepaired.data]);
+                  const chapterCheckedMap = await raceWithAbort(
+                    deps.urlReachability.checkUrls(chapterUrls, { signal: batchSignal }),
+                    batchSignal,
+                  );
+                  const candidate = verifyAndEvaluateChapter(
+                    state.bpChapter,
+                    parsedRepaired.data,
+                    chapterCheckedMap,
+                  );
+
+                  if (isBetterChapterCandidate(candidate, bestCandidate)) {
+                    bestCandidate = candidate;
+                  }
+
+                  if (!candidate.hasQualityFailure) {
+                    break;
+                  }
+
+                  needsFreshSearch = true;
+                  chapterFeedback = buildChapterVerificationRetryFeedback(candidate);
+                }
+                catch (err) {
+                  lastChapterErr = err;
+                  if (
+                    batchSignal.aborted
+                    || (err instanceof AppError && err.code === "AI_NOT_CONFIGURED")
+                  ) {
+                    throw err;
+                  }
+                  if (state.dossier && state.dossier.sources.length === 0) {
+                    state.dossier = null;
+                  }
+                  needsFreshSearch = !state.dossier;
+                  chapterFeedback = buildChapterSchemaRetryFeedback(err);
+                }
+              }
+
+              if (batchSignal.aborted) {
+                throw batchSignal.reason ?? new DOMException("Aborted", "AbortError");
+              }
+              state.verified = bestCandidate;
+              state.expansionError = lastChapterErr;
+              repairCompleted += 1;
+              await updateProgress("repairing_chapters", Math.min(repairCompleted, chaptersToExpandTotal), chaptersToExpandTotal);
+            }, pipelineSignal);
+          }
+        }
+
+        if (pipelineSignal.aborted) {
+          throw pipelineSignal.reason ?? new DOMException("Aborted", "AbortError");
+        }
+
+        const unresolvedChapter = chaptersToExpand.find(state => state.verified === null);
+        if (unresolvedChapter) {
+          throw unresolvedChapter.expansionError ?? new ServiceUnavailableError(
+            "Generated Draft Path failed validation. Please try again.",
+          );
+        }
+
+        const assembledChapters = chapterStates.map((state) => {
+          if (state.copiedUnchanged) {
+            return state.copiedUnchanged;
+          }
+          return state.verified!.chapter;
+        });
+
+        const finalDraft = DraftPathSchema.parse({
+          title: blueprint.title,
+          description: blueprint.description,
+          chapters: assembledChapters,
+        });
+
+        const finalTopology = validateDraftPathTopology(finalDraft.chapters);
+        if (!finalTopology.ok) {
+          throw new ServiceUnavailableError(finalTopology.issue.message, {
+            code: "DRAFT_PATH_TOPOLOGY_INVALID",
+            details: finalTopology.issue,
+          });
+        }
+
+        await saveDraftAndSettleQuota(finalDraft);
+        return;
       }
       catch (err) {
         lastErr = err;
-        deps.logger?.error({ err, intakeId: intake.id }, "Unexpected Draft Path generation persistence failure");
+        if (!controller.signal.aborted && !(err instanceof AppError)) {
+          deps.logger?.error({ err, intakeId: intake.id }, "Unexpected Draft Path generation failure");
+        }
+      }
+      finally {
+        clearTimeout(overallTimer);
       }
 
       await releaseQuotaOnce();

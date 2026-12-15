@@ -98,6 +98,7 @@ export function createChapterSummaryService(deps: ChapterSummaryServiceDeps) {
       const aiSteps = source.steps.map(step => ({
         title: step.title,
         studyBriefMarkdown: step.studyBriefMarkdown,
+        studyGuideMarkdown: step.studyGuideMarkdown,
         noteMarkdown: step.noteMarkdown,
       }));
 
@@ -107,6 +108,7 @@ export function createChapterSummaryService(deps: ChapterSummaryServiceDeps) {
           pathTitle: source.pathTitle,
           chapterTitle: source.chapterTitle,
           chapterDescription: source.chapterDescription,
+          intakeBrief: source.intakeBrief,
           steps: aiSteps,
           signal,
         }),

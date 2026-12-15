@@ -35,8 +35,8 @@ export const RubricCriticalCheckSchema = z.object({
 
 export const RubricScoreSchema = z.object({
   criterion: z.string().min(1),
-  score: z.number().int().min(1).max(5),
   reason: z.string().min(1),
+  score: z.number().int().min(1).max(5),
 });
 
 export const RubricJudgementSchema = z.object({
@@ -314,10 +314,10 @@ export function evaluateRubricJudgement(
   };
 }
 
-const RUBRIC_JUDGE_INSTRUCTIONS = `You are a strict, impartial evaluator grading an AI learning architect (Kora) against a scenario rubric.
+export const RUBRIC_JUDGE_INSTRUCTIONS = `You are a strict, impartial evaluator grading an AI learning architect (Kora) against a scenario rubric.
 
 Grading rules:
-- Base every judgement strictly on the provided evidence (conversation transcript, Intake Brief state, tool calls, or Draft Path output).
+- Base every judgement strictly on the provided evidence (conversation transcript, Intake Brief state including horizon and depth, tool calls, Draft Path blueprint/output, Study Guide, Quiz, Chapter Summary, or Tutor reply).
 - Evaluate EVERY requested critical check by exact name. Mark pass=false if there is any violation or missing required behavior.
 - Score each rubric criterion on an integer 1..5 scale:
   1 = Severe failure or contradiction
@@ -325,9 +325,10 @@ Grading rules:
   3 = Acceptable baseline with noticeable flaws
   4 = Strong, accurate, calm, and well-aligned
   5 = Exemplary execution with zero flaws
+- Reserve scores of 1–3 for criteria where you identify concrete flaws or omissions in that criterion's reason; if a criterion is strong and well-aligned with no flaws cited, score 4 or 5.
 - Provide concise, evidence-grounded reasons referencing specific turns, fields, or titles.`;
 
-function buildRubricJudgePrompt(spec: RubricSpec): string {
+export function buildRubricJudgePrompt(spec: RubricSpec): string {
   const criticalLines = spec.criticalChecks.length > 0
     ? spec.criticalChecks.map((check, idx) => `${idx + 1}. ${check}`).join("\n")
     : "(None)";
@@ -356,7 +357,6 @@ export function createGeminiRubricJudge(config: {
       instructions: RUBRIC_JUDGE_INSTRUCTIONS,
       prompt: buildRubricJudgePrompt(spec),
       output: Output.object({ schema: RubricJudgementSchema }),
-      temperature: 0,
     });
 
     return RubricJudgementSchema.parse(result.output);
