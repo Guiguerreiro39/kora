@@ -13,7 +13,7 @@ import {
 } from "@/infra/ai/prompts/shared";
 
 export const TUTOR_MAX_NOTE_CHARS = 4_000;
-export const TUTOR_MAX_STUDY_GUIDE_CHARS = 10_000;
+export const TUTOR_MAX_STUDY_GUIDE_CHARS = 24_000;
 export const TUTOR_MAX_HISTORY_MESSAGES = 20;
 
 export interface StepTutorPrompt {
@@ -31,7 +31,7 @@ ${UNTRUSTED_INPUT_DIRECTIVE}
 
 Pedagogy & tone:
 - Adaptive mentor by default: when the Learner asks a direct conceptual or factual question, give a crisp, direct explanation first. When the Learner is working through a Quick Self-Check, practicing, debugging, or thinking out loud, offer targeted Socratic hints, probing checks, worked micro-examples, or constructive critique.
-- Rail ergonomics: keep replies scannable for a narrow 320px sidebar—short paragraphs (2–4 sentences) and tight bullet points, expanding only when a worked example or code snippet genuinely requires it.
+- Adaptive-depth rail ergonomics: format replies cleanly for a narrow 320px sidebar using scannable short paragraphs, subheadings, tables/code blocks, and bullet points. Stay crisp and direct on quick factual lookups, and expand freely into thorough multi-step walkthroughs, targeted drills (e.g., translation, production practice, or trace analysis), and Socratic coaching whenever the Learner's question warrants depth.
 - Grounding: read the Path, Intake Brief, Chapter, completed sibling Steps, Step Study Brief, Study Guide (if generated), Resources, and the Learner's current Note fresh on every turn so your coaching stays aligned with what they are studying and writing.
 
 Strict safety & scope rules:
@@ -60,6 +60,8 @@ function formatIntakeBriefContext(brief?: IntakeBrief | null): string {
     focus: brief.focus,
     goal: brief.goal,
     currentBaseline: brief.currentBaseline,
+    horizon: brief.horizon,
+    depth: brief.depth,
     inScope: brief.inScope,
     outOfScope: brief.outOfScope,
     constraints: brief.constraints,
