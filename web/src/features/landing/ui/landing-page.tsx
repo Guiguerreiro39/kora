@@ -1,4 +1,5 @@
 import { useAuthConfig } from "@/features/auth/api/auth-config";
+import { EditorialContrast } from "@/features/landing/ui/editorial-contrast";
 import { LandingFooter } from "@/features/landing/ui/landing-footer";
 import { LandingHeader } from "@/features/landing/ui/landing-header";
 import { LandingHero } from "@/features/landing/ui/landing-hero";
@@ -23,6 +24,7 @@ export function LandingPage() {
       <main className="flex-1" id="main-content" tabIndex={-1}>
         <LandingHero inviteCodeRequired={inviteCodeRequired} />
         <LandingStages />
+        <EditorialContrast />
         <LandingStarterTopics />
       </main>
 

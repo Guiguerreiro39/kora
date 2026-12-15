@@ -81,6 +81,57 @@ describe("Public Landing Page (/)", () => {
       within(main).getByRole("heading", { level: 3, name: "A ledger, not a game board" }),
     ).toBeInTheDocument();
 
+    // Interactive 4-topic Kora workspace preview mounted inside hero
+    const previewTablist = within(main).getByRole("tablist", { name: /sample path topics/i });
+    expect(within(previewTablist).getAllByRole("tab")).toHaveLength(4);
+
+    // "Why it holds up in week 4" editorial contrast section + matched light/dark artwork
+    const contrastSection = main.querySelector('[data-slot="landing-editorial-contrast"]');
+    expect(contrastSection).not.toBeNull();
+    expect(
+      within(contrastSection as HTMLElement).getByRole("heading", {
+        level: 2,
+        name: /why it holds up in week 4/i,
+      }),
+    ).toBeInTheDocument();
+    expect(
+      within(contrastSection as HTMLElement).getByRole("heading", {
+        level: 3,
+        name: /verified external resources/i,
+      }),
+    ).toBeInTheDocument();
+    expect(
+      within(contrastSection as HTMLElement).getByRole("heading", {
+        level: 3,
+        name: /quiz-isolated tutor/i,
+      }),
+    ).toBeInTheDocument();
+    expect(
+      within(contrastSection as HTMLElement).getByRole("heading", {
+        level: 3,
+        name: /chapter summaries/i,
+      }),
+    ).toBeInTheDocument();
+    expect(
+      within(contrastSection as HTMLElement).getByRole("heading", {
+        level: 3,
+        name: /desktop and mobile sync/i,
+      }),
+    ).toBeInTheDocument();
+
+    const lightArt = (contrastSection as HTMLElement).querySelectorAll("img.kora-art-light");
+    const darkArt = (contrastSection as HTMLElement).querySelectorAll("img.kora-art-dark");
+    expect(lightArt).toHaveLength(2);
+    expect(darkArt).toHaveLength(2);
+    expect(lightArt[0]).toHaveAttribute("src", "/illustrations/ledger-architecture-light.webp");
+    expect(darkArt[0]).toHaveAttribute("src", "/illustrations/ledger-architecture-dark.webp");
+    expect(lightArt[1]).toHaveAttribute("src", "/illustrations/ledger-compass-light.webp");
+    expect(darkArt[1]).toHaveAttribute("src", "/illustrations/ledger-compass-dark.webp");
+    for (const img of [...lightArt, ...darkArt]) {
+      expect(img).toHaveAttribute("loading", "lazy");
+      expect(img.getAttribute("alt")).toBeTruthy();
+    }
+
     // Footer includes Wordmark and auth links, omits private GitHub link
     expect(within(footer).getByRole("link", { name: "Kora" })).toHaveAttribute("href", "/");
     expect(within(footer).getByRole("link", { name: "Sign in" })).toHaveAttribute("href", "/login");
