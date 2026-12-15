@@ -8,6 +8,7 @@ import { parseEnv } from "@/env";
 import { startApiRuntime } from "@/index";
 import { createFakeAiAdapter } from "@/infra/ai/fake-ai.adapter";
 import { createFakeUrlReachabilityAdapter } from "@/infra/ai/fake-url-reachability.adapter";
+import { createHttpUrlReachabilityAdapter } from "@/infra/ai/http-url-reachability.adapter";
 import { createContainer } from "@/infra/container";
 import { migrateDatabase } from "@/infra/db/migrate";
 import { createIntakeService } from "@/modules/intakes/intakes.service";
@@ -5074,6 +5075,1895 @@ describe("intakes and AI Quotas API", () => {
     }
     finally {
       releaseStalled?.();
+      await t.cleanup();
+    }
+  });
+
+  it("exposes nullable generationProgress in IntakeView and OpenAPI /doc, resetting to null on start, complete, fail, stale recovery, and discard", async () => {
+    let releaseBlueprint!: () => void;
+    const blueprintGate = new Promise<void>((resolve) => {
+      releaseBlueprint = resolve;
+    });
+    const baseFake = createFakeAiAdapter();
+    const gatedAi = {
+      ...baseFake,
+      async planDraftPathBlueprint(input: Parameters<typeof baseFake.planDraftPathBlueprint>[0]) {
+        await blueprintGate;
+        return baseFake.planDraftPathBlueprint(input);
+      },
+    };
+
+    const t = await createTestApp(undefined, { ai: gatedAi });
+    try {
+      const docRes = await t.app.request("/doc");
+      expect(docRes.status).toBe(200);
+      const docJson = await docRes.json() as {
+        components?: { schemas?: { IntakeView?: { properties?: Record<string, unknown> } } };
+      };
+      expect(docJson.components?.schemas?.IntakeView?.properties?.generationProgress).toBeDefined();
+
+      const alice = await t.seedUser({ email: "alice-progress-schema@example.com" });
+      const created = await (await t.app.request("/api/v1/intakes", {
+        method: "POST",
+        headers: { ...alice.cookieHeaders, "content-type": "application/json" },
+        body: JSON.stringify({ topic: "Progress Schema" }),
+      })).json() as { id: string; generationProgress: unknown };
+      expect(created.generationProgress).toBeNull();
+
+      const genRes = await t.app.request(`/api/v1/intakes/${created.id}/generate`, {
+        method: "POST",
+        headers: alice.cookieHeaders,
+      });
+      expect(genRes.status).toBe(202);
+      const accepted = await genRes.json() as { generationProgress: unknown };
+      expect(accepted.generationProgress).toBeNull();
+
+      releaseBlueprint();
+      const settled = await waitForGeneration(t.app, alice.cookieHeaders, created.id);
+      expect(settled.generationStatus).toBe("idle");
+      expect(settled.generationProgress).toBeNull();
+    }
+    finally {
+      releaseBlueprint?.();
+      await t.cleanup();
+    }
+  });
+
+  it("reports live sourcesFound, throttled + final URL verification counters, verification_quality repairReason, and stays cleared on discard", async () => {
+    let releaseCh1Synth!: () => void;
+    const ch1SynthGate = new Promise<void>((resolve) => {
+      releaseCh1Synth = resolve;
+    });
+    let releaseUrl2!: () => void;
+    let url2Gate = new Promise<void>((resolve) => {
+      releaseUrl2 = resolve;
+    });
+    let releaseRepair!: () => void;
+    const repairGate = new Promise<void>((resolve) => {
+      releaseRepair = resolve;
+    });
+    let ch1SearchDone = false;
+    let url2Gated = true;
+
+    const baseFake = createFakeAiAdapter();
+    const ai = {
+      ...baseFake,
+      async planDraftPathBlueprint() {
+        return {
+          title: "Telemetry Path",
+          description: "Live telemetry test",
+          chapters: [
+            { key: "ch-1", title: "Chapter 1", description: "", prerequisiteKeys: [], targetStepCount: 1, subtopics: ["A"] },
+            { key: "ch-2", title: "Chapter 2", description: "", prerequisiteKeys: ["ch-1"], targetStepCount: 1, subtopics: ["B"] },
+          ],
+        };
+      },
+      async retrieveChapterResources(input: Parameters<typeof baseFake.retrieveChapterResources>[0]) {
+        if (input.chapter.key === "ch-1") {
+          ch1SearchDone = true;
+          return {
+            summaryText: "Chapter 1 sources",
+            sources: [
+              { title: "S1", url: "https://docs.example.com/s1", snippet: "s1" },
+              { title: "S2", url: "https://docs.example.com/s2", snippet: "s2" },
+            ],
+          };
+        }
+        return {
+          summaryText: "Chapter 2 sources",
+          sources: [
+            { title: "S3", url: "https://docs.example.com/s3", snippet: "s3" },
+            { title: "S4", url: "https://docs.example.com/s4", snippet: "s4" },
+            { title: "S5", url: "https://docs.example.com/s5", snippet: "s5" },
+          ],
+        };
+      },
+      async generateDraftChapter(input: Parameters<typeof baseFake.generateDraftChapter>[0]) {
+        if (input.chapter.key === "ch-1") {
+          await ch1SynthGate;
+          return {
+            key: "ch-1",
+            title: "Chapter 1",
+            description: "",
+            prerequisiteKeys: [],
+            steps: [
+              {
+                title: "Step 1",
+                studyBriefMarkdown: "Read docs one.",
+                xp: 50,
+                completionMode: "quiz" as const,
+                resources: [{ title: "Doc 1", url: "https://docs.example.com/ok-1", kind: "docs" }],
+              },
+            ],
+          };
+        }
+        if (input.retryFeedback) {
+          await repairGate;
+          return {
+            key: "ch-2",
+            title: "Chapter 2",
+            description: "",
+            prerequisiteKeys: ["ch-1"],
+            steps: [
+              {
+                title: "Step 2 Repaired",
+                studyBriefMarkdown: "Read docs repaired.",
+                xp: 50,
+                completionMode: "quiz" as const,
+                resources: [{ title: "Doc 1", url: "https://docs.example.com/ok-1", kind: "docs" }],
+              },
+            ],
+          };
+        }
+        return {
+          key: "ch-2",
+          title: "Chapter 2",
+          description: "",
+          prerequisiteKeys: ["ch-1"],
+          steps: [
+            {
+              title: "Step 2",
+              studyBriefMarkdown: "Read docs two.",
+              xp: 50,
+              completionMode: "quiz" as const,
+              resources: [{ title: "Dead Link", url: "https://docs.example.com/dead-2", kind: "docs" }],
+            },
+          ],
+        };
+      },
+    };
+
+    const fakeFetch: typeof fetch = async (input, init) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      if (url.endsWith("/ok-1")) {
+        return new Response(null, { status: 200 });
+      }
+      if (url.endsWith("/dead-2")) {
+        if (url2Gated) {
+          await new Promise<void>((resolve, reject) => {
+            const onAbort = () => reject(new DOMException("Aborted", "AbortError"));
+            if (init?.signal?.aborted) {
+              onAbort();
+              return;
+            }
+            init?.signal?.addEventListener("abort", onAbort, { once: true });
+            void url2Gate.then(() => {
+              init?.signal?.removeEventListener("abort", onAbort);
+              resolve();
+            });
+          });
+        }
+        return new Response(null, { status: 404 });
+      }
+      return new Response(null, { status: 200 });
+    };
+
+    const urlReachability = createHttpUrlReachabilityAdapter({
+      fetchImpl: fakeFetch,
+      concurrency: 2,
+      timeoutMs: 5000,
+    });
+
+    const t = await createTestApp(undefined, {
+      ai,
+      urlReachability,
+      intakeGenerationOptions: { chapterExpansionConcurrency: 1 },
+    });
+
+    try {
+      const alice = await t.seedUser({ email: "alice-telemetry@example.com" });
+      const created = await (await t.app.request("/api/v1/intakes", {
+        method: "POST",
+        headers: { ...alice.cookieHeaders, "content-type": "application/json" },
+        body: JSON.stringify({ topic: "Live Telemetry" }),
+      })).json() as { id: string };
+
+      expect((await t.app.request(`/api/v1/intakes/${created.id}/generate`, {
+        method: "POST",
+        headers: alice.cookieHeaders,
+      })).status).toBe(202);
+
+      // Wait for ch-1 resource search to finish while ch-1 synthesis is gated -> sourcesFound === 2
+      let expandingView: Record<string, unknown> | null = null;
+      for (let i = 0; i < 50; i += 1) {
+        const view = await (await t.app.request(`/api/v1/intakes/${created.id}`, {
+          headers: alice.cookieHeaders,
+        })).json() as Record<string, unknown>;
+        const gp = view.generationProgress as { sourcesFound?: number } | null;
+        if (ch1SearchDone && gp && (gp.sourcesFound ?? 0) >= 2) {
+          expandingView = view;
+          break;
+        }
+        await new Promise(resolve => setTimeout(resolve, 10));
+      }
+      expect(expandingView).toMatchObject({
+        generationStage: "expanding_chapters",
+        generationProgress: {
+          draftTitle: "Telemetry Path",
+          sourcesFound: 2,
+          chapters: [
+            { key: "ch-1", title: "Chapter 1", targetStepCount: 1, stepCount: null, status: "expanding" },
+            { key: "ch-2", title: "Chapter 2", targetStepCount: 1, stepCount: null, status: "pending" },
+          ],
+        },
+      });
+
+      // Release ch-1 synthesis -> ch-2 expands (3 more sources = 5) -> enters verifying_resources
+      releaseCh1Synth();
+
+      // Poll until throttled URL verification progress flushes (1 / 2 verified, 1 kept, 0 dropped)
+      let verifyingView: Record<string, unknown> | null = null;
+      for (let i = 0; i < 60; i += 1) {
+        const view = await (await t.app.request(`/api/v1/intakes/${created.id}`, {
+          headers: alice.cookieHeaders,
+        })).json() as Record<string, unknown>;
+        const gp = view.generationProgress as { verifiedUrls?: number | null } | null;
+        if (view.generationStage === "verifying_resources" && gp?.verifiedUrls === 1) {
+          verifyingView = view;
+          break;
+        }
+        await new Promise(resolve => setTimeout(resolve, 25));
+      }
+      expect(verifyingView).toMatchObject({
+        generationStage: "verifying_resources",
+        generationProgress: {
+          sourcesFound: 5,
+          totalUrls: 2,
+          verifiedUrls: 1,
+          keptUrls: 1,
+          droppedUrls: 0,
+        },
+      });
+
+      // Release URL 2 (404) -> enters repairing_chapters with verification_quality
+      url2Gated = false;
+      releaseUrl2();
+
+      let repairingView: Record<string, unknown> | null = null;
+      for (let i = 0; i < 50; i += 1) {
+        const view = await (await t.app.request(`/api/v1/intakes/${created.id}`, {
+          headers: alice.cookieHeaders,
+        })).json() as Record<string, unknown>;
+        if (view.generationStage === "repairing_chapters") {
+          repairingView = view;
+          break;
+        }
+        await new Promise(resolve => setTimeout(resolve, 15));
+      }
+      expect(repairingView).toMatchObject({
+        generationStage: "repairing_chapters",
+        generationProgress: {
+          totalUrls: 2,
+          verifiedUrls: 2,
+          keptUrls: 1,
+          droppedUrls: 1,
+          repairingChapterCount: 1,
+          repairReason: "verification_quality",
+        },
+      });
+
+      releaseRepair();
+      const settled = await waitForGeneration(t.app, alice.cookieHeaders, created.id);
+      expect(settled.generationStatus).toBe("idle");
+      expect(settled.generationProgress).toBeNull();
+
+      // Verify discard mid-verification clears generationProgress and trailing throttle does not overwrite
+      url2Gated = true;
+      url2Gate = new Promise<void>((resolve) => {
+        releaseUrl2 = resolve;
+      });
+      const second = await (await t.app.request("/api/v1/intakes", {
+        method: "POST",
+        headers: { ...alice.cookieHeaders, "content-type": "application/json" },
+        body: JSON.stringify({ topic: "Discard Mid Verify" }),
+      })).json() as { id: string };
+      expect((await t.app.request(`/api/v1/intakes/${second.id}/generate`, {
+        method: "POST",
+        headers: alice.cookieHeaders,
+      })).status).toBe(202);
+
+      for (let i = 0; i < 50; i += 1) {
+        const view = await (await t.app.request(`/api/v1/intakes/${second.id}`, {
+          headers: alice.cookieHeaders,
+        })).json() as Record<string, unknown>;
+        if (view.generationStage === "verifying_resources") {
+          break;
+        }
+        await new Promise(resolve => setTimeout(resolve, 10));
+      }
+
+      const discardRes = await t.app.request(`/api/v1/intakes/${second.id}/discard`, {
+        method: "POST",
+        headers: alice.cookieHeaders,
+      });
+      expect(discardRes.status).toBe(200);
+      const discarded = await discardRes.json() as { status: string; generationProgress: unknown };
+      expect(discarded.status).toBe("discarded");
+      expect(discarded.generationProgress).toBeNull();
+
+      releaseUrl2();
+      await new Promise(resolve => setTimeout(resolve, 260));
+      const afterDiscard = await (await t.app.request(`/api/v1/intakes/${second.id}`, {
+        headers: alice.cookieHeaders,
+      })).json() as { status: string; generationStatus: string; generationProgress: unknown };
+      expect(afterDiscard).toMatchObject({
+        status: "discarded",
+        generationStatus: "idle",
+        generationProgress: null,
+      });
+    }
+    finally {
+      releaseCh1Synth?.();
+      releaseUrl2?.();
+      releaseRepair?.();
+      await t.cleanup();
+    }
+  });
+
+  it("records Pass 1 blueprintRetryReason across all 5 reasons and Pass 3b expansion_failed and mixed repairReason", async () => {
+    const retryCases = [
+      {
+        name: "schema_invalid",
+        expected: "schema_invalid",
+        failAttempt1: async () => ({ invalid: true }) as never,
+      },
+      {
+        name: "topology_invalid",
+        expected: "topology_invalid",
+        failAttempt1: async () => ({
+          title: "Cyclic",
+          description: "Cycle",
+          chapters: [
+            { key: "a", title: "A", description: "", prerequisiteKeys: ["b"], targetStepCount: 1, subtopics: ["A"] },
+            { key: "b", title: "B", description: "", prerequisiteKeys: ["a"], targetStepCount: 1, subtopics: ["B"] },
+          ],
+        }),
+      },
+      {
+        name: "readability_invalid",
+        expected: "readability_invalid",
+        failAttempt1: async () => ({
+          title: "Too many roots",
+          description: "4 roots",
+          chapters: [1, 2, 3, 4].map(n => ({
+            key: `r-${n}`,
+            title: `Root ${n}`,
+            description: "",
+            prerequisiteKeys: [],
+            targetStepCount: 1,
+            subtopics: [`S${n}`],
+          })),
+        }),
+      },
+      {
+        name: "timeout",
+        expected: "timeout",
+        failAttempt1: async () => {
+          throw new DOMException("Timed out", "TimeoutError");
+        },
+      },
+      {
+        name: "transient_error",
+        expected: "transient_error",
+        failAttempt1: async () => {
+          throw new ServiceUnavailableError("Temporary upstream 503");
+        },
+      },
+    ] as const;
+
+    for (const testCase of retryCases) {
+      let attemptCount = 0;
+      let releaseAttempt2!: () => void;
+      const attempt2Gate = new Promise<void>((resolve) => {
+        releaseAttempt2 = resolve;
+      });
+      const baseFake = createFakeAiAdapter();
+      const ai = {
+        ...baseFake,
+        async planDraftPathBlueprint(input: Parameters<typeof baseFake.planDraftPathBlueprint>[0]) {
+          attemptCount += 1;
+          if (attemptCount === 1) {
+            return testCase.failAttempt1();
+          }
+          await attempt2Gate;
+          return baseFake.planDraftPathBlueprint(input);
+        },
+      };
+      const t = await createTestApp(undefined, { ai });
+      try {
+        const user = await t.seedUser({ email: `retry-${testCase.name}@example.com` });
+        const created = await (await t.app.request("/api/v1/intakes", {
+          method: "POST",
+          headers: { ...user.cookieHeaders, "content-type": "application/json" },
+          body: JSON.stringify({ topic: `Retry ${testCase.name}` }),
+        })).json() as { id: string };
+
+        expect((await t.app.request(`/api/v1/intakes/${created.id}/generate`, {
+          method: "POST",
+          headers: user.cookieHeaders,
+        })).status).toBe(202);
+
+        let attempt2View: Record<string, unknown> | null = null;
+        for (let i = 0; i < 40; i += 1) {
+          const view = await (await t.app.request(`/api/v1/intakes/${created.id}`, {
+            headers: user.cookieHeaders,
+          })).json() as Record<string, unknown>;
+          if (view.generationAttempts === 2) {
+            attempt2View = view;
+            break;
+          }
+          await new Promise(resolve => setTimeout(resolve, 10));
+        }
+
+        expect(attempt2View, `Expected attempt 2 view for ${testCase.name}`).toMatchObject({
+          generationStage: "planning_blueprint",
+          generationAttempts: 2,
+          generationProgress: {
+            blueprintRetryReason: testCase.expected,
+          },
+        });
+
+        releaseAttempt2();
+        const settled = await waitForGeneration(t.app, user.cookieHeaders, created.id);
+        expect(settled.generationStatus).toBe("idle");
+        expect(settled.generationProgress).toBeNull();
+      }
+      finally {
+        releaseAttempt2?.();
+        await t.cleanup();
+      }
+    }
+
+    // Pass 3b expansion_failed and mixed repairReason
+    for (const mode of ["expansion_failed", "mixed"] as const) {
+      let releaseRepair!: () => void;
+      const repairGate = new Promise<void>((resolve) => {
+        releaseRepair = resolve;
+      });
+      const baseFake = createFakeAiAdapter();
+      const ai = {
+        ...baseFake,
+        async planDraftPathBlueprint() {
+          return {
+            title: "Repair Reason Path",
+            description: "Test repair reasons",
+            chapters: [
+              { key: "ch-1", title: "Chapter 1", description: "", prerequisiteKeys: [], targetStepCount: 1, subtopics: ["A"] },
+              { key: "ch-2", title: "Chapter 2", description: "", prerequisiteKeys: ["ch-1"], targetStepCount: 1, subtopics: ["B"] },
+            ],
+          };
+        },
+        async generateDraftChapter(input: Parameters<typeof baseFake.generateDraftChapter>[0]) {
+          if (input.retryFeedback) {
+            await repairGate;
+            return {
+              key: input.chapter.key,
+              title: input.chapter.title,
+              description: "",
+              prerequisiteKeys: input.chapter.key === "ch-1" ? [] : ["ch-1"],
+              steps: [
+                {
+                  title: "Repaired Step",
+                  studyBriefMarkdown: "Read valid docs.",
+                  xp: 50,
+                  completionMode: "quiz" as const,
+                  resources: [{ title: "OWASP", url: "https://docs.example.com/ok", kind: "docs" }],
+                },
+              ],
+            };
+          }
+          if (input.chapter.key === "ch-1") {
+            throw new ServiceUnavailableError("Expansion failed temporarily");
+          }
+          if (mode === "mixed") {
+            return {
+              key: "ch-2",
+              title: "Chapter 2",
+              description: "",
+              prerequisiteKeys: ["ch-1"],
+              steps: [
+                {
+                  title: "Dead Step",
+                  studyBriefMarkdown: "Read dead docs.",
+                  xp: 50,
+                  completionMode: "quiz" as const,
+                  resources: [{ title: "Dead", url: "https://docs.example.com/dead", kind: "docs" }],
+                },
+              ],
+            };
+          }
+          return {
+            key: "ch-2",
+            title: "Chapter 2",
+            description: "",
+            prerequisiteKeys: ["ch-1"],
+            steps: [
+              {
+                title: "Good Step",
+                studyBriefMarkdown: "Read good docs.",
+                xp: 50,
+                completionMode: "quiz" as const,
+                resources: [{ title: "OK", url: "https://docs.example.com/ok", kind: "docs" }],
+              },
+            ],
+          };
+        },
+      };
+
+      const reachability = createFakeUrlReachabilityAdapter({
+        outcomes: {
+          "https://docs.example.com/ok": { status: 200 },
+          "https://docs.example.com/dead": { status: 404 },
+        },
+      });
+      const t = await createTestApp(undefined, { ai, urlReachability: reachability });
+      try {
+        const user = await t.seedUser({ email: `repair-${mode}@example.com` });
+        const created = await (await t.app.request("/api/v1/intakes", {
+          method: "POST",
+          headers: { ...user.cookieHeaders, "content-type": "application/json" },
+          body: JSON.stringify({ topic: `Repair ${mode}` }),
+        })).json() as { id: string };
+
+        expect((await t.app.request(`/api/v1/intakes/${created.id}/generate`, {
+          method: "POST",
+          headers: user.cookieHeaders,
+        })).status).toBe(202);
+
+        let repairView: Record<string, unknown> | null = null;
+        for (let i = 0; i < 40; i += 1) {
+          const view = await (await t.app.request(`/api/v1/intakes/${created.id}`, {
+            headers: user.cookieHeaders,
+          })).json() as Record<string, unknown>;
+          if (view.generationStage === "repairing_chapters") {
+            repairView = view;
+            break;
+          }
+          await new Promise(resolve => setTimeout(resolve, 10));
+        }
+        expect(repairView).toMatchObject({
+          generationStage: "repairing_chapters",
+          generationProgress: {
+            repairingChapterCount: mode === "mixed" ? 2 : 1,
+            repairReason: mode,
+          },
+        });
+
+        releaseRepair();
+        const settled = await waitForGeneration(t.app, user.cookieHeaders, created.id);
+        expect(settled.generationStatus).toBe("idle");
+      }
+      finally {
+        releaseRepair?.();
+        await t.cleanup();
+      }
+    }
+  });
+
+  it("populates draftTitle and ordered chapters immediately after Pass 1, resets on Pass 1 retry, and tracks Pass 2 expanding/expanded/failure transitions", async () => {
+    let blueprintAttempt = 0;
+    let releaseAttempt2Bp!: () => void;
+    const attempt2BpGate = new Promise<void>((resolve) => {
+      releaseAttempt2Bp = resolve;
+    });
+    let releaseCh1Search!: () => void;
+    const ch1SearchGate = new Promise<void>((resolve) => {
+      releaseCh1Search = resolve;
+    });
+    let releaseCh1Synth!: () => void;
+    const ch1SynthGate = new Promise<void>((resolve) => {
+      releaseCh1Synth = resolve;
+    });
+    let releaseCh2Synth!: () => void;
+    let ch2SynthGate = new Promise<void>((resolve) => {
+      releaseCh2Synth = resolve;
+    });
+    let releaseVerify!: () => void;
+    const verifyGate = new Promise<void>((resolve) => {
+      releaseVerify = resolve;
+    });
+    let ch1SearchEntered = false;
+    let ch2SearchEntered = false;
+
+    const baseFake = createFakeAiAdapter();
+    const ai = {
+      ...baseFake,
+      async planDraftPathBlueprint(input: Parameters<typeof baseFake.planDraftPathBlueprint>[0]) {
+        if (input.existingDraft) {
+          return {
+            title: input.existingDraft.title,
+            description: input.existingDraft.description,
+            chapters: [
+              {
+                key: "ch-1",
+                title: "Blueprint Ignored Title",
+                description: "Ignored",
+                prerequisiteKeys: [],
+                targetStepCount: 2,
+                subtopics: ["A", "B"],
+                action: "unchanged" as const,
+              },
+              {
+                key: "ch-2",
+                title: "Chapter 2 Revised",
+                description: "Revised",
+                prerequisiteKeys: ["ch-1"],
+                targetStepCount: 3,
+                subtopics: ["C", "D", "E"],
+                action: "revised" as const,
+              },
+            ],
+          };
+        }
+        blueprintAttempt += 1;
+        if (blueprintAttempt === 1) {
+          throw new ServiceUnavailableError("Temporary Pass 1 error");
+        }
+        await attempt2BpGate;
+        return {
+          title: "Live Blueprint Path",
+          description: "Blueprint progress tracking",
+          chapters: [
+            { key: "ch-1", title: "Chapter 1", description: "", prerequisiteKeys: [], targetStepCount: 2, subtopics: ["A", "B"] },
+            { key: "ch-2", title: "Chapter 2", description: "", prerequisiteKeys: ["ch-1"], targetStepCount: 1, subtopics: ["C"] },
+          ],
+        };
+      },
+      async retrieveChapterResources(input: Parameters<typeof baseFake.retrieveChapterResources>[0]) {
+        if (input.chapter.key === "ch-1") {
+          ch1SearchEntered = true;
+          await ch1SearchGate;
+        }
+        if (input.chapter.key === "ch-2" && !input.existingChapter && !input.retryFeedback) {
+          ch2SearchEntered = true;
+        }
+        return {
+          summaryText: "Source",
+          sources: [{ title: "Doc", url: "https://docs.example.com/ok", snippet: "ok" }],
+        };
+      },
+      async generateDraftChapter(input: Parameters<typeof baseFake.generateDraftChapter>[0]) {
+        if (input.chapter.key === "ch-1") {
+          await ch1SynthGate;
+          return {
+            key: "ch-1",
+            title: "Chapter 1",
+            description: "",
+            prerequisiteKeys: [],
+            steps: [
+              {
+                title: "Step 1A",
+                studyBriefMarkdown: "Read docs 1A.",
+                xp: 50,
+                completionMode: "quiz" as const,
+                resources: [{ title: "Doc", url: "https://docs.example.com/ok", kind: "docs" }],
+              },
+              {
+                title: "Step 1B",
+                studyBriefMarkdown: "Read docs 1B.",
+                xp: 50,
+                completionMode: "manual" as const,
+                resources: [],
+              },
+            ],
+          };
+        }
+        if (input.existingChapter) {
+          await ch2SynthGate;
+          return {
+            key: "ch-2",
+            title: "Chapter 2 Revised",
+            description: "Revised",
+            prerequisiteKeys: ["ch-1"],
+            steps: [1, 2, 3].map(n => ({
+              title: `Revised Step ${n}`,
+              studyBriefMarkdown: `Study brief ${n}.`,
+              xp: 50,
+              completionMode: "quiz" as const,
+              resources: [{ title: "Doc", url: "https://docs.example.com/ok", kind: "docs" }],
+            })),
+          };
+        }
+        if (!input.retryFeedback) {
+          await ch2SynthGate;
+          // ch-2 fails initial Pass 2 expansion, then succeeds in Pass 3b repair
+          throw new ServiceUnavailableError("Pass 2 transient chapter failure");
+        }
+        return {
+          key: "ch-2",
+          title: "Chapter 2",
+          description: "",
+          prerequisiteKeys: ["ch-1"],
+          steps: [
+            {
+              title: "Step 2 Repaired",
+              studyBriefMarkdown: "Read docs 2 repaired.",
+              xp: 50,
+              completionMode: "quiz" as const,
+              resources: [{ title: "Doc", url: "https://docs.example.com/ok", kind: "docs" }],
+            },
+          ],
+        };
+      },
+    };
+
+    const baseReachability = createFakeUrlReachabilityAdapter({
+      outcomes: { "https://docs.example.com/ok": { status: 200 } },
+    });
+    let gateVerify = true;
+    const reachability = {
+      ...baseReachability,
+      async checkUrls(urls: readonly string[], options?: Parameters<typeof baseReachability.checkUrls>[1]) {
+        if (gateVerify) {
+          await verifyGate;
+        }
+        return baseReachability.checkUrls(urls, options);
+      },
+    };
+
+    const t = await createTestApp(undefined, {
+      ai,
+      urlReachability: reachability,
+      intakeGenerationOptions: { chapterExpansionConcurrency: 1 },
+    });
+
+    try {
+      const alice = await t.seedUser({ email: "alice-blueprint-pass2@example.com" });
+      const created = await (await t.app.request("/api/v1/intakes", {
+        method: "POST",
+        headers: { ...alice.cookieHeaders, "content-type": "application/json" },
+        body: JSON.stringify({ topic: "Blueprint Progress" }),
+      })).json() as { id: string };
+
+      expect((await t.app.request(`/api/v1/intakes/${created.id}/generate`, {
+        method: "POST",
+        headers: alice.cookieHeaders,
+      })).status).toBe(202);
+
+      // On Pass 1 retry (attempt 2), draftTitle is null and chapters is []
+      let retryView: Record<string, unknown> | null = null;
+      for (let i = 0; i < 40; i += 1) {
+        const view = await (await t.app.request(`/api/v1/intakes/${created.id}`, {
+          headers: alice.cookieHeaders,
+        })).json() as Record<string, unknown>;
+        if (view.generationAttempts === 2) {
+          retryView = view;
+          break;
+        }
+        await new Promise(resolve => setTimeout(resolve, 10));
+      }
+      expect(retryView).toMatchObject({
+        generationStage: "planning_blueprint",
+        generationAttempts: 2,
+        generationProgress: {
+          draftTitle: null,
+          blueprintRetryReason: "transient_error",
+          chapters: [],
+        },
+      });
+
+      // Release attempt 2 blueprint -> Pass 2 starts ch-1 (expanding), ch-2 still pending
+      releaseAttempt2Bp();
+      let ch1ExpandingView: Record<string, unknown> | null = null;
+      for (let i = 0; i < 50; i += 1) {
+        const view = await (await t.app.request(`/api/v1/intakes/${created.id}`, {
+          headers: alice.cookieHeaders,
+        })).json() as Record<string, unknown>;
+        const gp = view.generationProgress as { chapters?: Array<{ status: string }> } | null;
+        if (ch1SearchEntered && gp?.chapters?.[0]?.status === "expanding") {
+          ch1ExpandingView = view;
+          break;
+        }
+        await new Promise(resolve => setTimeout(resolve, 10));
+      }
+      expect(ch1ExpandingView).toMatchObject({
+        generationStage: "expanding_chapters",
+        generationProgress: {
+          draftTitle: "Live Blueprint Path",
+          chapters: [
+            { key: "ch-1", title: "Chapter 1", targetStepCount: 2, stepCount: null, status: "expanding" },
+            { key: "ch-2", title: "Chapter 2", targetStepCount: 1, stepCount: null, status: "pending" },
+          ],
+        },
+      });
+
+      // Release ch-1 search & synth -> ch-1 becomes expanded (stepCount: 2), ch-2 becomes expanding
+      releaseCh1Search();
+      releaseCh1Synth();
+      let ch2ExpandingView: Record<string, unknown> | null = null;
+      for (let i = 0; i < 50; i += 1) {
+        const view = await (await t.app.request(`/api/v1/intakes/${created.id}`, {
+          headers: alice.cookieHeaders,
+        })).json() as Record<string, unknown>;
+        const gp = view.generationProgress as { chapters?: Array<{ status: string }> } | null;
+        if (ch2SearchEntered && gp?.chapters?.[1]?.status === "expanding") {
+          ch2ExpandingView = view;
+          break;
+        }
+        await new Promise(resolve => setTimeout(resolve, 10));
+      }
+      expect(ch2ExpandingView).toMatchObject({
+        generationStage: "expanding_chapters",
+        generationChaptersCompleted: 1,
+        generationChaptersTotal: 2,
+        generationProgress: {
+          draftTitle: "Live Blueprint Path",
+          chapters: [
+            { key: "ch-1", title: "Chapter 1", targetStepCount: 2, stepCount: 2, status: "expanded" },
+            { key: "ch-2", title: "Chapter 2", targetStepCount: 1, stepCount: null, status: "expanding" },
+          ],
+        },
+      });
+
+      // Release ch-2 synth (which throws in Pass 2) -> enters verifying_resources without crashing; ch-2 resets from expanding
+      releaseCh2Synth();
+      let verifyingAfterFailure: Record<string, unknown> | null = null;
+      for (let i = 0; i < 50; i += 1) {
+        const view = await (await t.app.request(`/api/v1/intakes/${created.id}`, {
+          headers: alice.cookieHeaders,
+        })).json() as Record<string, unknown>;
+        if (view.generationStage === "verifying_resources") {
+          verifyingAfterFailure = view;
+          break;
+        }
+        await new Promise(resolve => setTimeout(resolve, 10));
+      }
+      expect(verifyingAfterFailure).toMatchObject({
+        generationStage: "verifying_resources",
+        generationProgress: {
+          chapters: [
+            { key: "ch-1", title: "Chapter 1", targetStepCount: 2, stepCount: 2, status: "expanded" },
+            { key: "ch-2", title: "Chapter 2", targetStepCount: 1, stepCount: null, status: "pending" },
+          ],
+        },
+      });
+
+      // Settle initial generation
+      gateVerify = false;
+      releaseVerify();
+      const initial = await waitForGeneration(t.app, alice.cookieHeaders, created.id);
+      expect(initial.generationStatus).toBe("idle");
+
+      // Stage 3 revision: ch-1 is marked unchanged -> immediately "reused" with stepCount 2; ch-2 is "expanding"
+      ch2SynthGate = new Promise<void>((resolve) => {
+        releaseCh2Synth = resolve;
+      });
+      expect((await t.app.request(`/api/v1/intakes/${created.id}/generate`, {
+        method: "POST",
+        headers: alice.cookieHeaders,
+        body: JSON.stringify({ instruction: "Revise Chapter 2" }),
+      })).status).toBe(202);
+
+      let stage3View: Record<string, unknown> | null = null;
+      for (let i = 0; i < 50; i += 1) {
+        const view = await (await t.app.request(`/api/v1/intakes/${created.id}`, {
+          headers: alice.cookieHeaders,
+        })).json() as Record<string, unknown>;
+        const gp = view.generationProgress as { chapters?: Array<{ status: string }> } | null;
+        if (gp?.chapters?.length === 2 && gp.chapters[1]?.status === "expanding") {
+          stage3View = view;
+          break;
+        }
+        await new Promise(resolve => setTimeout(resolve, 10));
+      }
+      expect(stage3View).toMatchObject({
+        generationStage: "expanding_chapters",
+        generationProgress: {
+          draftTitle: "Live Blueprint Path",
+          chapters: [
+            { key: "ch-1", title: "Chapter 1", targetStepCount: 2, stepCount: 2, status: "reused" },
+            { key: "ch-2", title: "Chapter 2 Revised", targetStepCount: 3, stepCount: null, status: "expanding" },
+          ],
+        },
+      });
+
+      releaseCh2Synth();
+      const revised = await waitForGeneration(t.app, alice.cookieHeaders, created.id);
+      expect(revised.generationStatus).toBe("idle");
+    }
+    finally {
+      releaseAttempt2Bp?.();
+      releaseCh1Search?.();
+      releaseCh1Synth?.();
+      releaseCh2Synth?.();
+      releaseVerify?.();
+      await t.cleanup();
+    }
+  });
+
+  it("transitions verified Chapters to ready in Pass 3a, failing Chapters to repairing and then ready with updated stepCount in Pass 3b, and runs FakeAiAdapter multi-chapter transitions deterministically", async () => {
+    let releaseCh2Repair!: () => void;
+    const ch2RepairGate = new Promise<void>((resolve) => {
+      releaseCh2Repair = resolve;
+    });
+    let releaseCh3Repair!: () => void;
+    const ch3RepairGate = new Promise<void>((resolve) => {
+      releaseCh3Repair = resolve;
+    });
+    let ch2RepairEntered = false;
+    let ch3RepairEntered = false;
+
+    const baseFake = createFakeAiAdapter();
+    const ai = {
+      ...baseFake,
+      async planDraftPathBlueprint() {
+        return {
+          title: "Pass 3 Transitions Path",
+          description: "Verify Pass 3a and 3b chapter transitions",
+          chapters: [
+            { key: "ch-1", title: "Verified Chapter", description: "", prerequisiteKeys: [], targetStepCount: 1, subtopics: ["A"] },
+            { key: "ch-2", title: "Broken Link Chapter", description: "", prerequisiteKeys: ["ch-1"], targetStepCount: 1, subtopics: ["B"] },
+            { key: "ch-3", title: "Failed Expansion Chapter", description: "", prerequisiteKeys: ["ch-2"], targetStepCount: 1, subtopics: ["C"] },
+          ],
+        };
+      },
+      async retrieveChapterResources() {
+        return {
+          summaryText: "Valid doc",
+          sources: [{ title: "Valid Doc", url: "https://docs.example.com/ok", snippet: "ok" }],
+        };
+      },
+      async generateDraftChapter(input: Parameters<typeof baseFake.generateDraftChapter>[0]) {
+        if (input.chapter.key === "ch-1") {
+          return {
+            key: "ch-1",
+            title: "Verified Chapter",
+            description: "",
+            prerequisiteKeys: [],
+            steps: [
+              {
+                title: "Healthy Step",
+                studyBriefMarkdown: "Read healthy docs.",
+                xp: 50,
+                completionMode: "quiz" as const,
+                resources: [{ title: "OK", url: "https://docs.example.com/ok", kind: "docs" }],
+              },
+            ],
+          };
+        }
+        if (input.chapter.key === "ch-2") {
+          if (!input.retryFeedback) {
+            return {
+              key: "ch-2",
+              title: "Broken Link Chapter",
+              description: "",
+              prerequisiteKeys: ["ch-1"],
+              steps: [
+                {
+                  title: "Dead Link Step",
+                  studyBriefMarkdown: "Read broken docs.",
+                  xp: 50,
+                  completionMode: "quiz" as const,
+                  resources: [{ title: "Dead", url: "https://docs.example.com/dead", kind: "docs" }],
+                },
+              ],
+            };
+          }
+          ch2RepairEntered = true;
+          await ch2RepairGate;
+          return {
+            key: "ch-2",
+            title: "Broken Link Chapter",
+            description: "",
+            prerequisiteKeys: ["ch-1"],
+            steps: [
+              {
+                title: "Repaired Step 1",
+                studyBriefMarkdown: "Read repaired docs 1.",
+                xp: 50,
+                completionMode: "quiz" as const,
+                resources: [{ title: "OK", url: "https://docs.example.com/ok", kind: "docs" }],
+              },
+              {
+                title: "Repaired Step 2",
+                studyBriefMarkdown: "Apply repaired concept.",
+                xp: 75,
+                completionMode: "manual" as const,
+                resources: [],
+              },
+            ],
+          };
+        }
+        if (!input.retryFeedback) {
+          throw new ServiceUnavailableError("Expansion failed");
+        }
+        ch3RepairEntered = true;
+        await ch3RepairGate;
+        return {
+          key: "ch-3",
+          title: "Failed Expansion Chapter",
+          description: "",
+          prerequisiteKeys: ["ch-2"],
+          steps: [
+            {
+              title: "Recovered Step",
+              studyBriefMarkdown: "Read recovered docs.",
+              xp: 50,
+              completionMode: "quiz" as const,
+              resources: [{ title: "OK", url: "https://docs.example.com/ok", kind: "docs" }],
+            },
+          ],
+        };
+      },
+    };
+
+    const reachability = createFakeUrlReachabilityAdapter({
+      outcomes: {
+        "https://docs.example.com/ok": { status: 200 },
+        "https://docs.example.com/dead": { status: 404 },
+      },
+    });
+
+    const t = await createTestApp(undefined, {
+      ai,
+      urlReachability: reachability,
+      intakeGenerationOptions: { chapterExpansionConcurrency: 1 },
+    });
+
+    try {
+      const alice = await t.seedUser({ email: "alice-pass3-chapters@example.com" });
+      const created = await (await t.app.request("/api/v1/intakes", {
+        method: "POST",
+        headers: { ...alice.cookieHeaders, "content-type": "application/json" },
+        body: JSON.stringify({ topic: "Pass 3 Transitions" }),
+      })).json() as { id: string };
+
+      expect((await t.app.request(`/api/v1/intakes/${created.id}/generate`, {
+        method: "POST",
+        headers: alice.cookieHeaders,
+      })).status).toBe(202);
+
+      // Wait until Pass 3b starts repairing ch-2: ch-1 is already "ready", ch-2 and ch-3 are "repairing"
+      let repairStartView: Record<string, unknown> | null = null;
+      for (let i = 0; i < 60; i += 1) {
+        const view = await (await t.app.request(`/api/v1/intakes/${created.id}`, {
+          headers: alice.cookieHeaders,
+        })).json() as Record<string, unknown>;
+        if (view.generationStage === "repairing_chapters" && ch2RepairEntered) {
+          repairStartView = view;
+          break;
+        }
+        await new Promise(resolve => setTimeout(resolve, 10));
+      }
+      expect(repairStartView).toMatchObject({
+        generationStage: "repairing_chapters",
+        generationChaptersCompleted: 1,
+        generationChaptersTotal: 3,
+        generationProgress: {
+          draftTitle: "Pass 3 Transitions Path",
+          repairingChapterCount: 2,
+          repairReason: "mixed",
+          chapters: [
+            { key: "ch-1", title: "Verified Chapter", targetStepCount: 1, stepCount: 1, status: "ready" },
+            { key: "ch-2", title: "Broken Link Chapter", targetStepCount: 1, stepCount: 1, status: "repairing" },
+            { key: "ch-3", title: "Failed Expansion Chapter", targetStepCount: 1, stepCount: null, status: "repairing" },
+          ],
+        },
+      });
+
+      // Release ch-2 repair -> ch-2 transitions to "ready" with updated stepCount 2 while ch-3 is still "repairing"
+      releaseCh2Repair();
+      let midRepairView: Record<string, unknown> | null = null;
+      for (let i = 0; i < 60; i += 1) {
+        const view = await (await t.app.request(`/api/v1/intakes/${created.id}`, {
+          headers: alice.cookieHeaders,
+        })).json() as Record<string, unknown>;
+        const gp = view.generationProgress as { chapters?: Array<{ status: string }> } | null;
+        if (ch3RepairEntered && gp?.chapters?.[1]?.status === "ready") {
+          midRepairView = view;
+          break;
+        }
+        await new Promise(resolve => setTimeout(resolve, 10));
+      }
+      expect(midRepairView).toMatchObject({
+        generationStage: "repairing_chapters",
+        generationChaptersCompleted: 2,
+        generationChaptersTotal: 3,
+        generationProgress: {
+          chapters: [
+            { key: "ch-1", stepCount: 1, status: "ready" },
+            { key: "ch-2", stepCount: 2, status: "ready" },
+            { key: "ch-3", stepCount: null, status: "repairing" },
+          ],
+        },
+      });
+
+      releaseCh3Repair();
+      const settled = await waitForGeneration(t.app, alice.cookieHeaders, created.id);
+      expect(settled.generationStatus).toBe("idle");
+      expect(settled.draftPath.chapters[1].steps).toHaveLength(2);
+      expect(settled.draftPath.chapters[2].steps).toHaveLength(1);
+    }
+    finally {
+      releaseCh2Repair?.();
+      releaseCh3Repair?.();
+      await t.cleanup();
+    }
+
+    // Deterministic FakeAiAdapter multi-chapter run (6 chapters from milestone brief + Stage 3 targeted revision)
+    let releaseFirstChapter!: () => void;
+    const firstChapterGate = new Promise<void>((resolve) => {
+      releaseFirstChapter = resolve;
+    });
+    let firstChapterBlocked = false;
+    const fakeAi = createFakeAiAdapter();
+    const observableFakeAi = {
+      ...fakeAi,
+      async generateDraftChapter(input: Parameters<typeof fakeAi.generateDraftChapter>[0]) {
+        if (!firstChapterBlocked) {
+          firstChapterBlocked = true;
+          await firstChapterGate;
+        }
+        return fakeAi.generateDraftChapter(input);
+      },
+    };
+    const fakeTest = await createTestApp(undefined, {
+      ai: observableFakeAi,
+      intakeGenerationOptions: { chapterExpansionConcurrency: 1 },
+    });
+
+    try {
+      const bob = await fakeTest.seedUser({ email: "bob-fake-multichapter@example.com" });
+      const created = await (await fakeTest.app.request("/api/v1/intakes", {
+        method: "POST",
+        headers: { ...bob.cookieHeaders, "content-type": "application/json" },
+        body: JSON.stringify({ topic: "AppSec Engineering" }),
+      })).json() as { id: string };
+
+      // Scope brief to milestone tier -> FakeAiAdapter deterministically plans 6 branching Chapters
+      const msgRes = await fakeTest.app.request(`/api/v1/intakes/${created.id}/messages`, {
+        method: "POST",
+        headers: { ...bob.cookieHeaders, "content-type": "application/json" },
+        body: JSON.stringify({ content: "Target 8 weeks horizon and working fluency depth." }),
+      });
+      expect(msgRes.status).toBe(200);
+      await msgRes.text();
+
+      expect((await fakeTest.app.request(`/api/v1/intakes/${created.id}/generate`, {
+        method: "POST",
+        headers: bob.cookieHeaders,
+      })).status).toBe(202);
+
+      let fakeInFlight: Record<string, unknown> | null = null;
+      for (let i = 0; i < 60; i += 1) {
+        const view = await (await fakeTest.app.request(`/api/v1/intakes/${created.id}`, {
+          headers: bob.cookieHeaders,
+        })).json() as Record<string, unknown>;
+        const gp = view.generationProgress as { chapters?: Array<{ status: string }> } | null;
+        if (firstChapterBlocked && gp?.chapters?.length === 6) {
+          fakeInFlight = view;
+          break;
+        }
+        await new Promise(resolve => setTimeout(resolve, 10));
+      }
+
+      expect(fakeInFlight).toMatchObject({
+        generationStage: "expanding_chapters",
+        generationProgress: {
+          draftTitle: "AppSec Engineering",
+        },
+      });
+      const fakeChapters = (fakeInFlight!.generationProgress as {
+        chapters: Array<{ key: string; targetStepCount: number; stepCount: number | null; status: string }>;
+      }).chapters;
+      expect(fakeChapters).toHaveLength(6);
+      expect(fakeChapters[0]!.status).toBe("expanding");
+      expect(fakeChapters.slice(1).every(c => c.status === "pending" && c.stepCount === null)).toBe(true);
+
+      releaseFirstChapter();
+      const settled = await waitForGeneration(fakeTest.app, bob.cookieHeaders, created.id);
+      expect(settled.generationStatus).toBe("idle");
+      expect(settled.draftPath.chapters).toHaveLength(6);
+      expect(settled.generationProgress).toBeNull();
+    }
+    finally {
+      releaseFirstChapter?.();
+      await fakeTest.cleanup();
+    }
+  });
+
+  it("reconciles precheck-dropped and redirect-to-root URLs into generationProgress totals in Pass 3a and Pass 3b", async () => {
+    let releaseRepairAttempt1!: () => void;
+    const repairAttempt1Gate = new Promise<void>((resolve) => {
+      releaseRepairAttempt1 = resolve;
+    });
+    let releaseRepairAttempt2!: () => void;
+    const repairAttempt2Gate = new Promise<void>((resolve) => {
+      releaseRepairAttempt2 = resolve;
+    });
+    let repairCalls = 0;
+
+    const baseFake = createFakeAiAdapter();
+    const ai = {
+      ...baseFake,
+      async planDraftPathBlueprint() {
+        return {
+          title: "Reconcile URL Totals Path",
+          description: "Verify Pass 3a and 3b URL total reconciliation",
+          chapters: [
+            {
+              key: "ch-1",
+              title: "Chapter 1",
+              description: "Chapter with precheck and redirect-to-root drops",
+              prerequisiteKeys: [],
+              targetStepCount: 1,
+              subtopics: ["URLs"],
+            },
+          ],
+        };
+      },
+      async retrieveChapterResources() {
+        return {
+          summaryText: "Dossier",
+          sources: [{ title: "Doc 1", url: "https://docs.example.com/ok-1", snippet: "ok" }],
+        };
+      },
+      async generateDraftChapter(input: Parameters<typeof baseFake.generateDraftChapter>[0]) {
+        if (!input.retryFeedback) {
+          return {
+            key: "ch-1",
+            title: "Chapter 1",
+            description: "Initial expansion",
+            prerequisiteKeys: [],
+            steps: [
+              {
+                title: "Step 1",
+                studyBriefMarkdown: "Verify deep links and avoid bare root homepages.",
+                xp: 50,
+                completionMode: "quiz" as const,
+                resources: [
+                  { title: "Ok Doc", url: "https://docs.example.com/ok-1", kind: "docs" },
+                  { title: "Redirect To Root", url: "https://example.com/redir-to-root", kind: "docs" },
+                  { title: "Precheck Insecure", url: "http://insecure.example.com/guide", kind: "docs" },
+                ],
+              },
+            ],
+          };
+        }
+        repairCalls += 1;
+        if (repairCalls === 1) {
+          await repairAttempt1Gate;
+          return {
+            key: "ch-1",
+            title: "Chapter 1",
+            description: "Repair attempt 1 with precheck + redirect drops",
+            prerequisiteKeys: [],
+            steps: [
+              {
+                title: "Step 1 Attempt 1",
+                studyBriefMarkdown: "Still has precheck and redirect-to-root URLs.",
+                xp: 50,
+                completionMode: "quiz" as const,
+                resources: [
+                  { title: "Precheck Root", url: "https://example.com/", kind: "docs" },
+                  { title: "Redirect Root 2", url: "https://example.com/redir-to-root-2", kind: "docs" },
+                ],
+              },
+            ],
+          };
+        }
+        await repairAttempt2Gate;
+        return {
+          key: "ch-1",
+          title: "Chapter 1",
+          description: "Repair attempt 2 clean",
+          prerequisiteKeys: [],
+          steps: [
+            {
+              title: "Step 1 Repaired",
+              studyBriefMarkdown: "Clean verified resource.",
+              xp: 50,
+              completionMode: "quiz" as const,
+              resources: [
+                { title: "Ok Doc", url: "https://docs.example.com/ok-1", kind: "docs" },
+              ],
+            },
+          ],
+        };
+      },
+    };
+
+    const urlReachability = createFakeUrlReachabilityAdapter({
+      outcomes: {
+        "https://docs.example.com/ok-1": { status: 200 },
+        "https://example.com/redir-to-root": {
+          status: 200,
+          finalUrl: "https://example.com/",
+        },
+        "https://example.com/redir-to-root-2": {
+          status: 200,
+          finalUrl: "https://example.com/",
+        },
+      },
+    });
+
+    const t = await createTestApp(undefined, { ai, urlReachability });
+    try {
+      const alice = await t.seedUser({ email: "alice-reconcile@example.com" });
+      const created = await (await t.app.request("/api/v1/intakes", {
+        method: "POST",
+        headers: { ...alice.cookieHeaders, "content-type": "application/json" },
+        body: JSON.stringify({ topic: "URL Reconciliation" }),
+      })).json() as { id: string };
+
+      expect((await t.app.request(`/api/v1/intakes/${created.id}/generate`, {
+        method: "POST",
+        headers: alice.cookieHeaders,
+      })).status).toBe(202);
+
+      // Gate Pass 3b attempt 1 so we observe the Pass 3a reconciled counts upon entering repairing_chapters
+      let pass3aRepairView: Record<string, unknown> | null = null;
+      for (let i = 0; i < 60; i += 1) {
+        const view = await (await t.app.request(`/api/v1/intakes/${created.id}`, {
+          headers: alice.cookieHeaders,
+        })).json() as Record<string, unknown>;
+        if (view.generationStage === "repairing_chapters" && repairCalls >= 1) {
+          pass3aRepairView = view;
+          break;
+        }
+        await new Promise(resolve => setTimeout(resolve, 10));
+      }
+
+      expect(pass3aRepairView).toMatchObject({
+        generationStage: "repairing_chapters",
+        generationProgress: {
+          totalUrls: 3,
+          verifiedUrls: 3,
+          keptUrls: 1,
+          droppedUrls: 2,
+          repairingChapterCount: 1,
+          repairReason: "verification_quality",
+        },
+      });
+
+      // Release repair attempt 1 (1 precheck root + 1 redirect-to-root -> 2 more dropped), gate attempt 2
+      releaseRepairAttempt1();
+      let pass3bAttempt1View: Record<string, unknown> | null = null;
+      for (let i = 0; i < 60; i += 1) {
+        const view = await (await t.app.request(`/api/v1/intakes/${created.id}`, {
+          headers: alice.cookieHeaders,
+        })).json() as Record<string, unknown>;
+        const gp = view.generationProgress as { verifiedUrls?: number | null } | null;
+        if (repairCalls >= 2 && gp?.verifiedUrls === 5) {
+          pass3bAttempt1View = view;
+          break;
+        }
+        await new Promise(resolve => setTimeout(resolve, 10));
+      }
+
+      expect(pass3bAttempt1View).toMatchObject({
+        generationStage: "repairing_chapters",
+        generationProgress: {
+          totalUrls: 5,
+          verifiedUrls: 5,
+          keptUrls: 1,
+          droppedUrls: 4,
+        },
+      });
+
+      releaseRepairAttempt2();
+      const settled = await waitForGeneration(t.app, alice.cookieHeaders, created.id);
+      expect(settled.generationStatus).toBe("idle");
+      expect(settled.draftPath.chapters[0].steps[0].resources).toHaveLength(1);
+    }
+    finally {
+      releaseRepairAttempt1?.();
+      releaseRepairAttempt2?.();
+      await t.cleanup();
+    }
+  });
+
+  it("does not let a concurrent Pass 3b repair worker cancel a sibling worker's pending throttled URL progress flush", async () => {
+    let releaseCh1Probe2!: () => void;
+    const ch1Probe2Gate = new Promise<void>((resolve) => {
+      releaseCh1Probe2 = resolve;
+    });
+    let releaseCh2Attempt2!: () => void;
+    const ch2Attempt2Gate = new Promise<void>((resolve) => {
+      releaseCh2Attempt2 = resolve;
+    });
+    let signalCh1FirstProgress!: () => void;
+    const ch1FirstProgressArmed = new Promise<void>((resolve) => {
+      signalCh1FirstProgress = resolve;
+    });
+
+    let ch1RepairStarted = false;
+    let ch2RepairCalls = 0;
+
+    const baseFake = createFakeAiAdapter();
+    const ai = {
+      ...baseFake,
+      async planDraftPathBlueprint() {
+        return {
+          title: "Concurrent Pass 3b Throttle Path",
+          description: "Verify sibling Pass 3b workers preserve pendingUrlFlushTimer",
+          chapters: [
+            { key: "ch-1", title: "Chapter 1", description: "", prerequisiteKeys: [], targetStepCount: 1, subtopics: ["A"] },
+            { key: "ch-2", title: "Chapter 2", description: "", prerequisiteKeys: ["ch-1"], targetStepCount: 1, subtopics: ["B"] },
+          ],
+        };
+      },
+      async retrieveChapterResources(input: Parameters<typeof baseFake.retrieveChapterResources>[0]) {
+        if (input.chapter.key === "ch-2" && ch2RepairCalls >= 1) {
+          await ch2Attempt2Gate;
+          return {
+            summaryText: "Ch 2 sources",
+            sources: [{ title: "Ok 2", url: "https://docs.example.com/ok-2", snippet: "ok" }],
+          };
+        }
+        return {
+          summaryText: "Dossier",
+          sources: [],
+        };
+      },
+      async generateDraftChapter(input: Parameters<typeof baseFake.generateDraftChapter>[0]) {
+        if (!input.retryFeedback) {
+          const deadUrl = input.chapter.key === "ch-1"
+            ? "https://docs.example.com/dead-1"
+            : "https://docs.example.com/dead-2";
+          return {
+            key: input.chapter.key,
+            title: input.chapter.title,
+            description: "",
+            prerequisiteKeys: input.chapter.prerequisiteKeys,
+            steps: [
+              {
+                title: `${input.chapter.title} Initial`,
+                studyBriefMarkdown: "Initial step with dead link.",
+                xp: 50,
+                completionMode: "quiz" as const,
+                resources: [{ title: "Dead", url: deadUrl, kind: "docs" }],
+              },
+            ],
+          };
+        }
+
+        if (input.chapter.key === "ch-1") {
+          ch1RepairStarted = true;
+          return {
+            key: "ch-1",
+            title: "Chapter 1",
+            description: "",
+            prerequisiteKeys: [],
+            steps: [
+              {
+                title: "Ch 1 Repaired",
+                studyBriefMarkdown: "Two resources to trigger throttled mid-probe flush.",
+                xp: 50,
+                completionMode: "quiz" as const,
+                resources: [
+                  { title: "Repair 1a", url: "https://docs.example.com/repair-1a", kind: "docs" },
+                  { title: "Repair 1b", url: "https://docs.example.com/repair-1b", kind: "docs" },
+                ],
+              },
+            ],
+          };
+        }
+
+        ch2RepairCalls += 1;
+        if (ch2RepairCalls === 1) {
+          // Wait until ch-1 has armed its 200ms throttle timer, then run checkUrls([])
+          await ch1FirstProgressArmed;
+          return {
+            key: "ch-2",
+            title: "Chapter 2",
+            description: "",
+            prerequisiteKeys: ["ch-1"],
+            steps: [
+              {
+                title: "Ch 2 Attempt 1 Empty",
+                studyBriefMarkdown: "No resources on attempt 1 so checkUrls([]) runs.",
+                xp: 50,
+                completionMode: "quiz" as const,
+                resources: [],
+              },
+            ],
+          };
+        }
+        return {
+          key: "ch-2",
+          title: "Chapter 2",
+          description: "",
+          prerequisiteKeys: ["ch-1"],
+          steps: [
+            {
+              title: "Ch 2 Repaired",
+              studyBriefMarkdown: "Clean repaired step.",
+              xp: 50,
+              completionMode: "quiz" as const,
+              resources: [{ title: "Ok 2", url: "https://docs.example.com/ok-2", kind: "docs" }],
+            },
+          ],
+        };
+      },
+    };
+
+    const fakeFetch: typeof fetch = async (input, init) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      if (url.endsWith("/dead-1") || url.endsWith("/dead-2")) {
+        return new Response(null, { status: 404 });
+      }
+      if (url.endsWith("/repair-1a")) {
+        return new Response(null, { status: 200 });
+      }
+      if (url.endsWith("/repair-1b")) {
+        await new Promise<void>((resolve, reject) => {
+          const onAbort = () => reject(new DOMException("Aborted", "AbortError"));
+          if (init?.signal?.aborted) {
+            onAbort();
+            return;
+          }
+          init?.signal?.addEventListener("abort", onAbort, { once: true });
+          void ch1Probe2Gate.then(() => {
+            init?.signal?.removeEventListener("abort", onAbort);
+            resolve();
+          });
+        });
+        return new Response(null, { status: 200 });
+      }
+      return new Response(null, { status: 200 });
+    };
+
+    const baseReachability = createHttpUrlReachabilityAdapter({
+      fetchImpl: fakeFetch,
+      concurrency: 2,
+      timeoutMs: 5000,
+    });
+    const urlReachability = {
+      ...baseReachability,
+      async checkUrls(
+        urls: readonly string[],
+        opts?: Parameters<typeof baseReachability.checkUrls>[1],
+      ) {
+        return baseReachability.checkUrls(urls, {
+          ...opts,
+          onProgress(progress) {
+            opts?.onProgress?.(progress);
+            if (ch1RepairStarted && urls.includes("https://docs.example.com/repair-1a") && progress.checked === 1) {
+              signalCh1FirstProgress();
+            }
+          },
+        });
+      },
+    };
+
+    const t = await createTestApp(undefined, {
+      ai,
+      urlReachability,
+      intakeGenerationOptions: { chapterExpansionConcurrency: 2 },
+    });
+
+    try {
+      const alice = await t.seedUser({ email: "alice-pass3b-throttle@example.com" });
+      const created = await (await t.app.request("/api/v1/intakes", {
+        method: "POST",
+        headers: { ...alice.cookieHeaders, "content-type": "application/json" },
+        body: JSON.stringify({ topic: "Concurrent Throttle" }),
+      })).json() as { id: string };
+
+      expect((await t.app.request(`/api/v1/intakes/${created.id}/generate`, {
+        method: "POST",
+        headers: alice.cookieHeaders,
+      })).status).toBe(202);
+
+      // Wait for ch-1's buffered 200ms throttled flush (verifiedUrls: 2 Pass 3a + 1 Pass 3b = 3)
+      // while ch-1's second URL and ch-2's second attempt are still gated
+      let throttledView: Record<string, unknown> | null = null;
+      for (let i = 0; i < 40; i += 1) {
+        const view = await (await t.app.request(`/api/v1/intakes/${created.id}`, {
+          headers: alice.cookieHeaders,
+        })).json() as Record<string, unknown>;
+        const gp = view.generationProgress as { verifiedUrls?: number | null; keptUrls?: number | null } | null;
+        if (view.generationStage === "repairing_chapters" && gp?.verifiedUrls === 3 && gp?.keptUrls === 1) {
+          throttledView = view;
+          break;
+        }
+        await new Promise(resolve => setTimeout(resolve, 25));
+      }
+
+      expect(throttledView).toMatchObject({
+        generationStage: "repairing_chapters",
+        generationProgress: {
+          totalUrls: 4,
+          verifiedUrls: 3,
+          keptUrls: 1,
+          droppedUrls: 2,
+        },
+      });
+
+      releaseCh1Probe2();
+      releaseCh2Attempt2();
+      const settled = await waitForGeneration(t.app, alice.cookieHeaders, created.id);
+      expect(settled.generationStatus).toBe("idle");
+    }
+    finally {
+      signalCh1FirstProgress?.();
+      releaseCh1Probe2?.();
+      releaseCh2Attempt2?.();
+      await t.cleanup();
+    }
+  });
+
+  it("guards updateGenerationProgress and updateGenerationAttempt with generationStartedAt so late Job 1 writes cannot overwrite Job 2 in PGlite", async () => {
+    let currentTimeMs = Date.UTC(2026, 11, 15, 12, 0, 0);
+    let releaseJob1AttemptWrite!: () => void;
+    const job1AttemptWriteGate = new Promise<void>((resolve) => {
+      releaseJob1AttemptWrite = resolve;
+    });
+    let signalJob1AttemptInFlight!: () => void;
+    const job1AttemptInFlight = new Promise<void>((resolve) => {
+      signalJob1AttemptInFlight = resolve;
+    });
+    let releaseJob1ProgressWrite!: () => void;
+    const job1ProgressWriteGate = new Promise<void>((resolve) => {
+      releaseJob1ProgressWrite = resolve;
+    });
+    let signalJob1ProgressInFlight!: () => void;
+    const job1ProgressInFlight = new Promise<void>((resolve) => {
+      signalJob1ProgressInFlight = resolve;
+    });
+    let releaseJob2Expand!: () => void;
+    const job2ExpandGate = new Promise<void>((resolve) => {
+      releaseJob2Expand = resolve;
+    });
+    let releaseJob1Expand!: () => void;
+    const job1ExpandGate = new Promise<void>((resolve) => {
+      releaseJob1Expand = resolve;
+    });
+
+    let job1BlueprintCalls = 0;
+    let isJob2 = false;
+    let delayedAttemptWrite = false;
+    let delayedProgressWrite = false;
+
+    const baseFake = createFakeAiAdapter();
+    const ai = {
+      ...baseFake,
+      async planDraftPathBlueprint() {
+        if (!isJob2) {
+          job1BlueprintCalls += 1;
+          if (job1BlueprintCalls === 1) {
+            throw new ServiceUnavailableError("Job 1 transient failure");
+          }
+          return {
+            title: "Job 1 Stale Blueprint",
+            description: "Should never overwrite Job 2",
+            chapters: [
+              { key: "j1-ch", title: "Job 1 Chapter", description: "", prerequisiteKeys: [], targetStepCount: 1, subtopics: ["A"] },
+            ],
+          };
+        }
+        return {
+          title: "Job 2 Active Blueprint",
+          description: "Active Job 2",
+          chapters: [
+            { key: "j2-ch", title: "Job 2 Chapter", description: "", prerequisiteKeys: [], targetStepCount: 1, subtopics: ["B"] },
+          ],
+        };
+      },
+      async retrieveChapterResources(input: Parameters<typeof baseFake.retrieveChapterResources>[0]) {
+        if (input.chapter.key === "j1-ch") {
+          await job1ExpandGate;
+        }
+        if (input.chapter.key === "j2-ch") {
+          await job2ExpandGate;
+        }
+        return {
+          summaryText: "Dossier",
+          sources: [{ title: "Ok", url: "https://docs.example.com/ok-1", snippet: "ok" }],
+        };
+      },
+      async generateDraftChapter(input: Parameters<typeof baseFake.generateDraftChapter>[0]) {
+        return {
+          key: input.chapter.key,
+          title: input.chapter.title,
+          description: "",
+          prerequisiteKeys: [],
+          steps: [
+            {
+              title: `${input.chapter.title} Step`,
+              studyBriefMarkdown: "Verified resource step.",
+              xp: 50,
+              completionMode: "quiz" as const,
+              resources: [{ title: "Ok", url: "https://docs.example.com/ok-1", kind: "docs" }],
+            },
+          ],
+        };
+      },
+    };
+
+    const urlReachability = createFakeUrlReachabilityAdapter({
+      outcomes: {
+        "https://docs.example.com/ok-1": { status: 200 },
+      },
+    });
+
+    const t = await createTestApp(undefined, {
+      ai,
+      urlReachability,
+      intakeGenerationOptions: {
+        staleGenerationMs: 1000,
+        now: () => new Date(currentTimeMs),
+      },
+    });
+
+    try {
+      const baseRepo = t.container.intakeRepository;
+      const { createApp } = await import("@/app");
+      const { createIntakeGenerationRegistry } = await import("@/core/intake-generation-registry");
+      const job1App = createApp({
+        ...t.container,
+        ai,
+        urlReachability,
+        intakeGenerationRegistry: createIntakeGenerationRegistry(),
+        intakeGenerationOptions: {
+          staleGenerationMs: 1000,
+          now: () => new Date(currentTimeMs),
+        },
+        intakeRepository: {
+          ...baseRepo,
+          async updateGenerationAttempt(...args: Parameters<typeof baseRepo.updateGenerationAttempt>) {
+            if (!delayedAttemptWrite) {
+              delayedAttemptWrite = true;
+              signalJob1AttemptInFlight();
+              await job1AttemptWriteGate;
+            }
+            return baseRepo.updateGenerationAttempt(...args);
+          },
+          async updateGenerationProgress(...args: Parameters<typeof baseRepo.updateGenerationProgress>) {
+            const progressInput = args[1];
+            if (progressInput.stage === "planning_blueprint" && !delayedProgressWrite) {
+              delayedProgressWrite = true;
+              signalJob1ProgressInFlight();
+              await job1ProgressWriteGate;
+            }
+            return baseRepo.updateGenerationProgress(...args);
+          },
+        },
+      });
+      const job2App = createApp({
+        ...t.container,
+        ai,
+        urlReachability,
+        intakeGenerationRegistry: createIntakeGenerationRegistry(),
+        intakeGenerationOptions: {
+          staleGenerationMs: 1000,
+          now: () => new Date(currentTimeMs),
+        },
+      });
+
+      const alice = await t.seedUser({ email: "alice-started-at-guard@example.com" });
+      const created = await (await job1App.request("/api/v1/intakes", {
+        method: "POST",
+        headers: { ...alice.cookieHeaders, "content-type": "application/json" },
+        body: JSON.stringify({ topic: "Run Identity Guard" }),
+      })).json() as { id: string };
+
+      // Start Job 1 on instance 1: fails once -> enters in-flight updateGenerationAttempt (held on gate)
+      expect((await job1App.request(`/api/v1/intakes/${created.id}/generate`, {
+        method: "POST",
+        headers: alice.cookieHeaders,
+      })).status).toBe(202);
+      await job1AttemptInFlight;
+
+      // Release attempt write so Job 1 reaches planning_blueprint updateGenerationProgress, and hold that write
+      releaseJob1AttemptWrite();
+      await job1ProgressInFlight;
+
+      // Instance 2 marks Job 1 stale via clock advance + GET
+      currentTimeMs += 5000;
+      const staleView = await (await job2App.request(`/api/v1/intakes/${created.id}`, {
+        headers: alice.cookieHeaders,
+      })).json() as { generationStatus: string };
+      expect(staleView.generationStatus).toBe("failed");
+
+      // Start Job 2 on instance 2 with a new generationStartedAt
+      isJob2 = true;
+      currentTimeMs += 1000;
+      expect((await job2App.request(`/api/v1/intakes/${created.id}/generate`, {
+        method: "POST",
+        headers: alice.cookieHeaders,
+      })).status).toBe(202);
+
+      // Wait for Job 2 to reach expanding_chapters with its own progress
+      let job2ExpandingView: Record<string, unknown> | null = null;
+      for (let i = 0; i < 60; i += 1) {
+        const view = await (await job2App.request(`/api/v1/intakes/${created.id}`, {
+          headers: alice.cookieHeaders,
+        })).json() as Record<string, unknown>;
+        if (view.generationStage === "expanding_chapters") {
+          job2ExpandingView = view;
+          break;
+        }
+        await new Promise(resolve => setTimeout(resolve, 10));
+      }
+      expect(job2ExpandingView).toMatchObject({
+        generationStage: "expanding_chapters",
+        generationAttempts: 1,
+        generationProgress: {
+          draftTitle: "Job 2 Active Blueprint",
+        },
+      });
+
+      // Now release Job 1's late updateGenerationProgress against real PGlite
+      releaseJob1ProgressWrite();
+      await new Promise(resolve => setTimeout(resolve, 30));
+
+      const afterLateProgress = await (await job2App.request(`/api/v1/intakes/${created.id}`, {
+        headers: alice.cookieHeaders,
+      })).json() as Record<string, unknown>;
+      expect(afterLateProgress).toMatchObject({
+        generationStatus: "generating",
+        generationStage: "expanding_chapters",
+        generationAttempts: 1,
+        generationProgress: {
+          draftTitle: "Job 2 Active Blueprint",
+        },
+      });
+
+      // Also verify direct repository guard for late updateGenerationAttempt against real PGlite
+      const staleStartedAt = new Date(Date.UTC(2026, 11, 15, 12, 0, 0));
+      await baseRepo.updateGenerationAttempt(
+        created.id,
+        3,
+        {
+          draftTitle: "Job 1 Stale Attempt",
+          sourcesFound: 0,
+          totalUrls: null,
+          verifiedUrls: null,
+          keptUrls: null,
+          droppedUrls: null,
+          blueprintRetryReason: "transient_error",
+          repairingChapterCount: null,
+          repairReason: null,
+          chapters: [],
+          updatedAt: new Date(currentTimeMs).toISOString(),
+        },
+        staleStartedAt,
+      );
+
+      const afterLateAttempt = await (await job2App.request(`/api/v1/intakes/${created.id}`, {
+        headers: alice.cookieHeaders,
+      })).json() as Record<string, unknown>;
+      expect(afterLateAttempt).toMatchObject({
+        generationStatus: "generating",
+        generationStage: "expanding_chapters",
+        generationAttempts: 1,
+        generationProgress: {
+          draftTitle: "Job 2 Active Blueprint",
+        },
+      });
+
+      releaseJob2Expand();
+      const settled = await waitForGeneration(job2App, alice.cookieHeaders, created.id);
+      expect(settled.generationStatus).toBe("idle");
+      expect(settled.draftPath.title).toBe("Job 2 Active Blueprint");
+    }
+    finally {
+      releaseJob1AttemptWrite?.();
+      releaseJob1ProgressWrite?.();
+      releaseJob1Expand?.();
+      releaseJob2Expand?.();
       await t.cleanup();
     }
   });

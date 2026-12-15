@@ -138,6 +138,15 @@ describe("Theme Hygiene & Single-Source Tokens", () => {
     expect(wideBlock).toContain('[data-slot="path-layout"]:has([data-viewport-lock="wide"])');
     expect(wideBlock).toContain('[data-slot="path-plan-main"]:has([data-viewport-lock="wide"])');
     expect(wideBlock).toContain("padding-bottom: 0");
+
+    const compactLockMatch = content.match(
+      /@media\s*\(max-width:\s*1119px\)\s*\{[\s\S]*?(?=@media\s*\(min-width:\s*1120px\))/,
+    );
+    expect(compactLockMatch).not.toBeNull();
+    const compactBlock = compactLockMatch?.[0] ?? "";
+    expect(compactBlock).toContain('[data-slot="app-shell"]:has([data-viewport-lock="compact"])');
+    expect(compactBlock).toContain('[data-slot="path-layout"]:has([data-viewport-lock="compact"])');
+    expect(compactBlock).toContain("calc(var(--tabbar) + env(safe-area-inset-bottom))");
   });
 
   it("forbids arbitrary hex utilities, rounded-xl, and default shadow-* across source files", () => {

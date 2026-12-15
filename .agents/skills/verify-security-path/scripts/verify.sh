@@ -533,12 +533,38 @@ PY
     "${API_URL}/api/v1/intakes/${intake_id}/generate")" || return 1
   [[ "$gen_code" == "202" ]] || { echo "FAIL: POST /api/v1/intakes/:id/generate returned ${gen_code} (expected 202)" >&2; return 1; }
 
-  python3 - "${run_dir}/intake-generate.json" <<'PY'
+  local doc_code=""
+  doc_code="$(curl -sS -o "${run_dir}/openapi-doc.json" -w '%{http_code}' "${API_URL}/doc")" || return 1
+  [[ "$doc_code" == "200" ]] || { echo "FAIL: GET /doc returned ${doc_code}" >&2; return 1; }
+
+  python3 - "${run_dir}/openapi-doc.json" "${run_dir}/intake-generate.json" <<'PY'
 import json, sys
 from pathlib import Path
-gen = json.loads(Path(sys.argv[1]).read_text())
+doc = json.loads(Path(sys.argv[1]).read_text())
+schemas = doc.get("components", {}).get("schemas", {})
+progress_schema = schemas.get("IntakeGenerationProgress", {})
+progress_props = progress_schema.get("properties", {})
+for key in (
+    "draftTitle",
+    "sourcesFound",
+    "totalUrls",
+    "verifiedUrls",
+    "keptUrls",
+    "droppedUrls",
+    "blueprintRetryReason",
+    "repairingChapterCount",
+    "repairReason",
+    "chapters",
+    "updatedAt",
+):
+    assert key in progress_props, f"Missing {key} in IntakeGenerationProgress: {progress_props}"
+intake_view_props = schemas.get("IntakeView", {}).get("properties", {})
+assert "generationProgress" in intake_view_props, intake_view_props
+
+gen = json.loads(Path(sys.argv[2]).read_text())
 assert gen["generationStatus"] == "generating", gen
 assert "generationStage" in gen and "generationChaptersCompleted" in gen and "generationChaptersTotal" in gen, gen
+assert "generationProgress" in gen, gen
 assert gen["generationAttempts"] == 1, gen
 assert gen["generationError"] is None, gen
 assert gen["generationStartedAt"] is not None, gen
@@ -551,11 +577,19 @@ PY
     [[ "$poll_code" == "200" ]] || { echo "FAIL: GET /api/v1/intakes/:id returned ${poll_code}" >&2; return 1; }
 
     local poll_state=""
-    poll_state="$(python3 - "${run_dir}/intake-poll.json" <<'PY'
+    poll_state="$(python3 - "${run_dir}/intake-poll.json" "${run_dir}/intake-poll-progress.json" <<'PY'
 import json, sys
 from pathlib import Path
 data = json.loads(Path(sys.argv[1]).read_text())
 status = data.get("generationStatus")
+prog = data.get("generationProgress")
+if status == "generating" and prog is not None:
+    for key in ("draftTitle", "sourcesFound", "totalUrls", "verifiedUrls", "keptUrls", "droppedUrls", "chapters", "updatedAt"):
+        assert key in prog, prog
+    for ch in prog.get("chapters", []):
+        for ckey in ("key", "title", "targetStepCount", "stepCount", "status"):
+            assert ckey in ch, ch
+    Path(sys.argv[2]).write_text(json.dumps(data, indent=2))
 if status == "failed":
     print("failed")
 elif status == "idle" and data.get("draftPath") is not None:
@@ -588,6 +622,7 @@ listed = json.loads(Path(sys.argv[3]).read_text())
 
 assert polled["generationStatus"] == "idle", polled
 assert polled["generationStage"] is None, polled
+assert polled["generationProgress"] is None, polled
 assert "generationChaptersCompleted" in polled and "generationChaptersTotal" in polled, polled
 assert polled["draftPath"] is not None, polled
 for ch in polled["draftPath"]["chapters"]:
@@ -645,6 +680,10 @@ PY
   local new_topic_code=""
   new_topic_code="$(curl -sS -b "$FRESH_COOKIE_JAR" -o /dev/null -w '%{http_code}' "${WEB_URL}/new?topic=Distributed%20Consensus")" || return 1
   [[ "$new_topic_code" == "200" ]] || { echo "FAIL: GET /new?topic=... returned ${new_topic_code}" >&2; return 1; }
+
+  local resume_intake_code=""
+  resume_intake_code="$(curl -sS -b "$FRESH_COOKIE_JAR" -o /dev/null -w '%{http_code}' "${WEB_URL}/new?intakeId=${intake_id}")" || return 1
+  [[ "$resume_intake_code" == "200" ]] || { echo "FAIL: GET /new?intakeId=... returned ${resume_intake_code}" >&2; return 1; }
 
   for sub in "" "/plan" "/badges" "/notes" "/intake"; do
     local ssr_code=""
@@ -791,6 +830,16 @@ drive_study_loop() {
   step_after_guide_code="$(curl -sS -b "$FRESH_COOKIE_JAR" -o "${run_dir}/step1-after-guide.json" -w '%{http_code}' "${API_URL}/api/v1/paths/${path_id}/steps/${step1_id}")" || return 1
   [[ "$step_after_guide_code" == "200" ]] || { echo "FAIL: GET step1 after guide returned ${step_after_guide_code}" >&2; return 1; }
 
+  # Regenerate cached Study Guide (modal header Regenerate flow) and verify persistence
+  local guide_regen_code=""
+  guide_regen_code="$(curl -sS -b "$FRESH_COOKIE_JAR" -X POST \
+    -H "Accept: text/event-stream" \
+    -o "${run_dir}/study-guide-regen.sse" \
+    -w '%{http_code}' \
+    "${API_URL}/api/v1/paths/${path_id}/steps/${step1_id}/study-guide")" || return 1
+  [[ "$guide_regen_code" == "200" ]] || { echo "FAIL: POST study-guide regenerate returned ${guide_regen_code}" >&2; return 1; }
+  grep -q 'event: done' "${run_dir}/study-guide-regen.sse" || { echo "FAIL: study-guide regenerate SSE missing done event" >&2; return 1; }
+
   # Stream Step 1 Tutor turn, verify persistence, and reset thread cleanly without affecting Study Guide or Notes
   local tutor_post_code=""
   tutor_post_code="$(curl -sS -b "$FRESH_COOKIE_JAR" -X POST \
@@ -907,6 +956,24 @@ drive_chapter_summary() {
   cached_code="$(curl -sS -b "$FRESH_COOKIE_JAR" -o "${run_dir}/summary-cached.json" -w '%{http_code}' "${API_URL}/api/v1/chapters/${chapter1_id}/summary")" || return 1
   [[ "$cached_code" == "200" ]] || { echo "FAIL: GET cached summary returned ${cached_code}" >&2; return 1; }
 
+  # Regenerate cached Chapter Summary (modal header Regenerate flow) and verify Path summaryGeneratedAt sync
+  local regen_sum_code=""
+  regen_sum_code="$(curl -sS -b "$FRESH_COOKIE_JAR" -X POST \
+    -H "Content-Type: application/json" \
+    -H "Accept: text/event-stream" \
+    -d '{"regenerate":true}' \
+    -o "${run_dir}/summary-regen.sse" \
+    -w '%{http_code}' \
+    "${API_URL}/api/v1/chapters/${chapter1_id}/summary")" || return 1
+  [[ "$regen_sum_code" == "200" ]] || { echo "FAIL: POST chapter summary regenerate returned ${regen_sum_code}" >&2; return 1; }
+  grep -q 'event: done' "${run_dir}/summary-regen.sse" || { echo "FAIL: chapter summary regenerate SSE missing done event" >&2; return 1; }
+
+  local path_id=""
+  read -r path_id < <(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["pathId"])' "$FLOW_STATE_FILE")
+  local path_after_sum_code=""
+  path_after_sum_code="$(curl -sS -b "$FRESH_COOKIE_JAR" -o "${run_dir}/path-after-summary.json" -w '%{http_code}' "${API_URL}/api/v1/paths/${path_id}")" || return 1
+  [[ "$path_after_sum_code" == "200" ]] || { echo "FAIL: GET path after summary returned ${path_after_sum_code}" >&2; return 1; }
+
   local quota_code=""
   quota_code="$(curl -sS -b "$FRESH_COOKIE_JAR" -o "${run_dir}/quotas.json" -w '%{http_code}' "${API_URL}/api/v1/ai/quotas")" || return 1
   [[ "$quota_code" == "200" ]] || { echo "FAIL: GET /api/v1/ai/quotas returned ${quota_code}" >&2; return 1; }
@@ -917,9 +984,11 @@ from pathlib import Path
 run = Path(sys.argv[1])
 cached = json.loads((run / "summary-cached.json").read_text())
 assert cached["summaryMarkdown"] and "majority quorum prevents split-brain" in cached["summaryMarkdown"], cached
+path_view = json.loads((run / "path-after-summary.json").read_text())
+assert path_view["chapters"][0]["summaryGeneratedAt"] is not None, path_view["chapters"][0]
 quotas = json.loads((run / "quotas.json").read_text())
 by_op = {q["operation"]: q["used"] for q in quotas["quotas"]}
-assert by_op.get("chapter_summary", 0) >= 1, quotas
+assert by_op.get("chapter_summary", 0) >= 2, quotas
 PY
 }
 

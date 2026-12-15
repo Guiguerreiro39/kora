@@ -270,6 +270,56 @@ describe("Step Note section", () => {
     window.dispatchEvent(beforeUnloadEvent);
     expect(beforeUnloadEvent.defaultPrevented).toBe(false);
   });
+
+  it("stretches Write textarea and Markdown preview to fill rail height without resize-y while keeping Write/Preview bar pinned", async () => {
+    const server = installFakeProgressServer([progressFixture]);
+    const view = await renderWithProviders(
+      <StepNoteSection
+        debounceMs={25}
+        hideHeading
+        pathId={PATH_ID}
+        stepId={STEP_ID}
+        variant="rail"
+      />,
+      { user: learner },
+    );
+
+    const editor = await screen.findByRole("textbox", { name: "Note" });
+    const section = editor.closest("section") as HTMLElement;
+    expect(section).toHaveClass("flex", "h-full", "min-h-0", "flex-col");
+
+    const switcherBar = screen.getByRole("button", { name: "Write" }).parentElement
+      ?.parentElement as HTMLElement;
+    expect(switcherBar).toHaveClass("shrink-0");
+
+    // Write textarea fills remaining height with internal scrolling and no manual resize handle
+    expect(editor).toHaveClass(
+      "min-h-0",
+      "flex-1",
+      "resize-none",
+      "overflow-y-auto",
+      "overscroll-contain",
+    );
+    expect(editor).not.toHaveClass("resize-y");
+
+    await view.user.type(editor, "## Rail Note\n\nFilled height cleanly.");
+    expect(await screen.findByText("Saved")).toBeInTheDocument();
+    expect(server.noteFor(STEP_ID)?.contentMarkdown).toBe("## Rail Note\n\nFilled height cleanly.");
+
+    // Preview container fills the exact same remaining height with internal scrolling
+    await view.user.click(screen.getByRole("button", { name: "Preview" }));
+    const previewHeading = screen.getByRole("heading", { level: 3, name: "Rail Note" });
+    const previewPane = previewHeading.closest("div.bg-paper-2") as HTMLElement;
+    expect(previewPane).not.toBeNull();
+    expect(previewPane).toHaveClass("min-h-0", "flex-1", "overflow-y-auto", "overscroll-contain");
+    expect(switcherBar).toHaveClass("shrink-0");
+
+    // Toggling back to Write preserves the draft and rail classes
+    await view.user.click(screen.getByRole("button", { name: "Write" }));
+    const restoredEditor = screen.getByRole("textbox", { name: "Note" });
+    expect(restoredEditor).toHaveValue("## Rail Note\n\nFilled height cleanly.");
+    expect(restoredEditor).toHaveClass("min-h-0", "flex-1", "resize-none");
+  });
 });
 
 describe("Step workspace Note section", () => {

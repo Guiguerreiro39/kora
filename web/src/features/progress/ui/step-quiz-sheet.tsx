@@ -523,8 +523,25 @@ export interface StepQuizSheetProps {
   nextStep: StepNavigationLink | null;
   chapterTransition?: StepChapterTransition | null;
   state: StepQuizState;
+  getFallbackFocusTarget?: () => HTMLElement | null;
   onContinueToNextStep: () => void;
   onBeforeNavigate?: () => void;
+}
+
+function isLiveFocusableElement(el: HTMLElement | null): el is HTMLElement {
+  if (!el?.isConnected) {
+    return false;
+  }
+  if (el === document.body || el === document.documentElement) {
+    return false;
+  }
+  if ("disabled" in el && (el as HTMLButtonElement).disabled) {
+    return false;
+  }
+  if (el.closest('[hidden], [aria-hidden="true"]')) {
+    return false;
+  }
+  return true;
 }
 
 function isQuizChoiceInput(target: EventTarget | null, container: Element | null): boolean {
@@ -544,12 +561,14 @@ export function StepQuizSheet({
   nextStep,
   chapterTransition = null,
   state,
+  getFallbackFocusTarget,
   onContinueToNextStep,
   onBeforeNavigate,
 }: StepQuizSheetProps) {
   const shouldReduceMotion = useReducedMotion();
   const navigate = useNavigate();
   const contentRef = React.useRef<HTMLDivElement>(null);
+  const navigatingAwayRef = React.useRef(false);
   const {
     quiz,
     answers,
@@ -652,6 +671,12 @@ export function StepQuizSheet({
     state,
   ]);
 
+  React.useEffect(() => {
+    if (isOpen) {
+      navigatingAwayRef.current = false;
+    }
+  }, [isOpen]);
+
   return (
     <Dialog
       onOpenChange={(nextOpen) => {
@@ -661,7 +686,28 @@ export function StepQuizSheet({
       }}
       open={isOpen}
     >
-      <DialogContent closeLabel="Close Quiz" ref={contentRef} variant="sheet">
+      <DialogContent
+        closeLabel="Close Quiz"
+        onCloseAutoFocus={(event) => {
+          if (navigatingAwayRef.current) {
+            navigatingAwayRef.current = false;
+            return;
+          }
+          const opener = state.getOpenerElement();
+          if (isLiveFocusableElement(opener)) {
+            event.preventDefault();
+            opener.focus();
+            return;
+          }
+          const fallback = getFallbackFocusTarget?.() ?? null;
+          if (isLiveFocusableElement(fallback)) {
+            event.preventDefault();
+            fallback.focus();
+          }
+        }}
+        ref={contentRef}
+        variant="sheet"
+      >
         <DialogHeader>
           <DialogTitle>{showPracticeTitle ? "Practice Quiz" : "Step Quiz"}</DialogTitle>
           <DialogDescription>{step.title}</DialogDescription>
@@ -731,7 +777,10 @@ export function StepQuizSheet({
                   {nextStep ? (
                     <Button
                       className="max-md:w-full"
-                      onClick={onContinueToNextStep}
+                      onClick={() => {
+                        navigatingAwayRef.current = true;
+                        onContinueToNextStep();
+                      }}
                       type="button"
                       variant="go"
                     >
@@ -741,6 +790,7 @@ export function StepQuizSheet({
                     <Button
                       className="max-md:w-full"
                       onClick={() => {
+                        navigatingAwayRef.current = true;
                         onBeforeNavigate?.();
                         state.close();
                         void navigate({

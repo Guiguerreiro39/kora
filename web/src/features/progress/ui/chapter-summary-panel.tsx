@@ -14,9 +14,16 @@ import {
 } from "@/shared/api/generated/endpoints";
 import type { ChapterView } from "@/shared/api/generated/models/chapterView";
 import { DEFAULT_TIME_ZONE, formatBadgeDate } from "@/shared/lib/format";
-import { cn } from "@/shared/lib/utils";
 import { Button } from "@/shared/ui/button";
-import { DisclosurePanel } from "@/shared/ui/disclosure";
+import {
+  Dialog,
+  DialogCloseButton,
+  DialogContent,
+  DialogDescription,
+  DialogReadingBody,
+  DialogReadingHeader,
+  DialogTitle,
+} from "@/shared/ui/dialog";
 import { Spinner, ThinkingDots } from "@/shared/ui/loader";
 import { MarkdownContent } from "@/shared/ui/markdown-content";
 import { SkeletonBar, SkeletonRegion } from "@/shared/ui/skeleton";
@@ -38,7 +45,7 @@ function extractStreamErrorMessage(err: unknown): string {
   return "Couldn’t generate Chapter Summary. Please try again.";
 }
 
-function StreamingIndicator() {
+function StreamingIndicator({ isRegenerating = false }: { isRegenerating?: boolean }) {
   return (
     <div
       aria-live="polite"
@@ -47,32 +54,43 @@ function StreamingIndicator() {
       role="status"
     >
       <Spinner size="sm" tone="accent" />
-      <span>Generating Chapter Summary…</span>
+      <span>
+        {isRegenerating ? "Regenerating Chapter Summary…" : "Generating Chapter Summary…"}
+      </span>
       <ThinkingDots aria-hidden="true" size="sm" tone="accent" />
     </div>
   );
 }
 
-export function ChapterSummaryPanel({
+export function ChapterSummaryPanel(props: ChapterSummaryPanelProps) {
+  return <ChapterSummaryPanelInner key={props.chapter.id} {...props} />;
+}
+
+function ChapterSummaryPanelInner({
   pathId,
   chapter,
   timeZone = DEFAULT_TIME_ZONE,
 }: ChapterSummaryPanelProps) {
   const queryClient = useQueryClient();
-  const panelId = React.useId();
+  const triggerRef = React.useRef<HTMLButtonElement | null>(null);
+  const abortRef = React.useRef<AbortController | null>(null);
+  const mountedRef = React.useRef(true);
+
   const [open, setOpen] = React.useState(false);
   const [queryEnabled, setQueryEnabled] = React.useState(false);
   const [isStreaming, setIsStreaming] = React.useState(false);
   const [streamedMarkdown, setStreamedMarkdown] = React.useState("");
   const [streamError, setStreamError] = React.useState<string | null>(null);
-  const abortRef = React.useRef<AbortController | null>(null);
 
   const reached = isChapterReached(chapter);
   const summaryQuery = useChapterSummary(chapter.id, { enabled: reached && queryEnabled });
 
   React.useEffect(() => {
+    mountedRef.current = true;
     return () => {
+      mountedRef.current = false;
       abortRef.current?.abort();
+      abortRef.current = null;
     };
   }, []);
 
@@ -82,6 +100,7 @@ export function ChapterSummaryPanel({
     cachedData?.summaryMarkdown ?? (!summaryQuery.data && chapter.summaryGeneratedAt),
   );
   const isChapterComplete = chapter.total > 0 && chapter.done === chapter.total;
+  const showOpenAction = hasCachedSummary || isStreaming;
 
   const startGeneration = React.useCallback(
     async (regenerate: boolean) => {
@@ -103,11 +122,11 @@ export function ChapterSummaryPanel({
           regenerate,
           signal: controller.signal,
           onChunk: (delta) => {
-            if (abortRef.current !== controller) return;
+            if (!mountedRef.current || abortRef.current !== controller) return;
             setStreamedMarkdown((prev) => prev + delta);
           },
           onDone: ({ summary }) => {
-            if (abortRef.current !== controller) return;
+            if (abortRef.current !== controller || controller.signal.aborted) return;
             queryClient.setQueryData(
               getGetApiV1ChaptersChapterIdSummaryQueryKey(chapter.id),
               summary,
@@ -120,20 +139,22 @@ export function ChapterSummaryPanel({
             });
           },
           onStreamError: (error) => {
-            if (abortRef.current !== controller) return;
+            if (!mountedRef.current || abortRef.current !== controller) return;
             setStreamedMarkdown("");
             setStreamError(error.message);
           },
         });
       } catch (err) {
-        if (abortRef.current === controller && !isAbortError(err)) {
+        if (mountedRef.current && abortRef.current === controller && !isAbortError(err)) {
           setStreamedMarkdown("");
           setStreamError(extractStreamErrorMessage(err));
         }
       } finally {
         if (abortRef.current === controller) {
           abortRef.current = null;
-          setIsStreaming(false);
+          if (mountedRef.current) {
+            setIsStreaming(false);
+          }
         }
       }
     },
@@ -150,20 +171,48 @@ export function ChapterSummaryPanel({
       (streamedMarkdown.trim().length > 0 ? streamedMarkdown : null));
 
   return (
-    <div className="border-rule border-b">
-      {isChapterComplete && !open ? (
-        <div className="bg-accent-wash border-rule my-3 flex flex-wrap items-center justify-between gap-3 rounded-md border px-3.5 py-3">
-          <p className="text-ink text-sm text-pretty">
-            {hasCachedSummary
-              ? "Chapter complete. Your Chapter Summary is ready to review."
-              : "Chapter complete. Distill its Steps and your Notes into a Chapter Summary."}
-          </p>
-          {hasCachedSummary ? (
+    <div
+      className={isChapterComplete ? "border-rule border-b py-3" : "border-rule border-b py-2.5"}
+    >
+      {isChapterComplete ? (
+        <div className="bg-accent-wash border-rule flex flex-wrap items-center justify-between gap-3 rounded-md border px-3.5 py-3">
+          <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2.5 gap-y-1">
+            <p className="text-ink text-sm text-pretty">
+              {hasCachedSummary
+                ? "Chapter complete. Your Chapter Summary is ready to review."
+                : "Chapter complete. Distill its Steps and your Notes into a Chapter Summary."}
+            </p>
+            {isStreaming ? (
+              <ThinkingDots
+                label={hasCachedSummary ? "Regenerating…" : "Generating…"}
+                size="sm"
+                tone="accent"
+              />
+            ) : effectiveGeneratedAt ? (
+              <span className="text-pencil font-mono text-xs font-medium tracking-normal tabular-nums">
+                {formatBadgeDate(effectiveGeneratedAt, timeZone)}
+              </span>
+            ) : null}
+          </div>
+
+          {isStreaming ? (
+            <Button
+              onClick={() => {
+                setOpen(true);
+              }}
+              ref={triggerRef}
+              type="button"
+              variant="line"
+            >
+              Open
+            </Button>
+          ) : hasCachedSummary ? (
             <Button
               onClick={() => {
                 setOpen(true);
                 setQueryEnabled(true);
               }}
+              ref={triggerRef}
               type="button"
               variant="line"
             >
@@ -172,12 +221,9 @@ export function ChapterSummaryPanel({
           ) : (
             <Button
               onClick={() => {
-                if (isStreaming) {
-                  setOpen(true);
-                  return;
-                }
                 void startGeneration(false);
               }}
+              ref={triggerRef}
               type="button"
               variant="go"
             >
@@ -185,104 +231,94 @@ export function ChapterSummaryPanel({
             </Button>
           )}
         </div>
+      ) : (
+        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+          <div className="flex min-w-0 flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
+            <span className="text-ink text-sm font-medium">Chapter Summary</span>
+            {isStreaming ? (
+              <ThinkingDots
+                label={hasCachedSummary ? "Regenerating…" : "Generating…"}
+                size="sm"
+                tone="graphite"
+              />
+            ) : effectiveGeneratedAt ? (
+              <span className="text-pencil font-mono text-xs font-medium tracking-normal tabular-nums">
+                {formatBadgeDate(effectiveGeneratedAt, timeZone)}
+              </span>
+            ) : null}
+          </div>
+
+          <Button
+            onClick={() => {
+              if (isStreaming) {
+                setOpen(true);
+                return;
+              }
+              if (hasCachedSummary) {
+                setOpen(true);
+                setQueryEnabled(true);
+                return;
+              }
+              void startGeneration(false);
+            }}
+            ref={triggerRef}
+            type="button"
+            variant="line"
+          >
+            {showOpenAction ? "Open" : "Generate"}
+          </Button>
+        </div>
+      )}
+
+      {!open && streamError ? (
+        <div
+          className="bg-alarm-wash text-alarm mt-2 flex flex-wrap items-center justify-between gap-2 rounded-md px-3 py-2 text-sm"
+          role="alert"
+        >
+          <span>{streamError}</span>
+          <Button
+            className="h-8 px-3 text-xs md:h-8 md:px-3 md:text-xs"
+            onClick={() => {
+              void startGeneration(hasCachedSummary);
+            }}
+            type="button"
+            variant="line"
+          >
+            Try again
+          </Button>
+        </div>
       ) : null}
 
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <button
-          aria-controls={panelId}
-          aria-expanded={open}
-          className="text-graphite hover:text-ink flex min-h-[var(--hit)] cursor-pointer items-center gap-2 border-0 bg-transparent p-0 text-left text-sm transition-colors duration-[var(--t-press)] ease-out motion-reduce:transition-none"
-          onClick={() => {
-            setOpen((prev) => {
-              const next = !prev;
-              if (next) {
-                setQueryEnabled(true);
-              }
-              return next;
-            });
+      <Dialog onOpenChange={setOpen} open={open}>
+        <DialogContent
+          onCloseAutoFocus={(event) => {
+            if (triggerRef.current) {
+              event.preventDefault();
+              triggerRef.current.focus();
+            }
           }}
-          type="button"
+          showCloseButton={false}
+          variant="reading"
         >
-          <svg
-            aria-hidden="true"
-            className={cn(
-              "size-[14px] shrink-0 transition-transform duration-[var(--t-press)] ease-out motion-reduce:transition-none",
-              open && "rotate-180",
-            )}
-            fill="none"
-            stroke="currentColor"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            strokeWidth={1.6}
-            viewBox="0 0 24 24"
-          >
-            <path d="m6 9 6 6 6-6" />
-          </svg>
-          <span>Chapter Summary</span>
-          {effectiveGeneratedAt ? (
-            <span className="text-pencil font-mono text-xs font-medium tracking-normal tabular-nums">
-              {formatBadgeDate(effectiveGeneratedAt, timeZone)}
-            </span>
-          ) : null}
-        </button>
-      </div>
-
-      <DisclosurePanel id={panelId} open={open}>
-        <div className="border-rule border-t py-4">
-          {streamError ? (
-            <div
-              className="bg-alarm-wash text-alarm mb-4 rounded-md px-3 py-2.5 text-sm"
-              role="alert"
-            >
-              {streamError}
-            </div>
-          ) : null}
-
-          {summaryQuery.isError && !isStreaming && !displayMarkdown ? (
-            <div className="flex flex-wrap items-center gap-3">
-              <p className="text-alarm text-sm" role="alert">
-                Couldn’t load Chapter Summary.
-              </p>
-              <Button
-                onClick={() => {
-                  void summaryQuery.refetch();
-                }}
-                type="button"
-                variant="line"
-              >
-                Reload
-              </Button>
-            </div>
-          ) : summaryQuery.isPending && queryEnabled && !isStreaming ? (
-            <SkeletonRegion className="space-y-2.5" label="Loading Chapter Summary">
-              <SkeletonBar className="h-3.5 w-[44%]" />
-              <SkeletonBar className="h-3 w-[90%]" />
-              <SkeletonBar className="h-3 w-[72%]" />
-            </SkeletonRegion>
-          ) : displayMarkdown !== null || isStreaming ? (
-            <div className="space-y-4">
-              {isStreaming ? <StreamingIndicator /> : null}
-
-              {displayMarkdown ? (
-                <MarkdownContent content={displayMarkdown} />
-              ) : isStreaming ? (
-                <div aria-hidden="true" className="space-y-2.5">
-                  <SkeletonBar className="h-3.5 w-[42%]" />
-                  <SkeletonBar className="h-3 w-[88%]" />
-                  <SkeletonBar className="h-3 w-[68%]" />
+          <DialogReadingHeader>
+            <div className="min-w-0 flex-1">
+              <DialogTitle>Chapter Summary</DialogTitle>
+              <DialogDescription className="mt-0.5 truncate">{chapter.title}</DialogDescription>
+              {isStreaming ? (
+                <div className="mt-1.5">
+                  <StreamingIndicator isRegenerating={hasCachedSummary} />
                 </div>
-              ) : null}
-
-              <div className="border-rule flex flex-wrap items-center justify-between gap-3 border-t pt-3">
-                <p className="text-pencil font-mono text-xs font-medium tracking-normal tabular-nums">
-                  {effectiveGeneratedAt
-                    ? `Generated ${formatBadgeDate(effectiveGeneratedAt, timeZone)}`
-                    : isStreaming
-                      ? "Streaming…"
-                      : null}
+              ) : effectiveGeneratedAt ? (
+                <p className="text-pencil mt-1 font-mono text-xs font-medium tracking-normal tabular-nums">
+                  Generated {formatBadgeDate(effectiveGeneratedAt, timeZone)}
                 </p>
+              ) : null}
+            </div>
+
+            <div className="flex shrink-0 items-center gap-2">
+              {displayMarkdown !== null || isStreaming || hasCachedSummary ? (
                 <Button
-                  aria-busy={isStreaming}
+                  busy={isStreaming}
                   disabled={isStreaming}
                   onClick={() => {
                     void startGeneration(true);
@@ -292,26 +328,74 @@ export function ChapterSummaryPanel({
                 >
                   Regenerate
                 </Button>
-              </div>
+              ) : null}
+              <DialogCloseButton closeLabel="Close Chapter Summary" />
             </div>
-          ) : (
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <p className="text-graphite text-sm text-pretty">
-                Synthesize this Chapter’s Steps, Study Briefs, and your Notes into a revision sheet.
-              </p>
-              <Button
-                onClick={() => {
-                  void startGeneration(false);
-                }}
-                type="button"
-                variant="line"
+          </DialogReadingHeader>
+
+          <DialogReadingBody>
+            {streamError ? (
+              <div
+                className="bg-alarm-wash text-alarm mb-4 rounded-md px-3 py-2.5 text-sm"
+                role="alert"
               >
-                Generate Chapter Summary
-              </Button>
-            </div>
-          )}
-        </div>
-      </DisclosurePanel>
+                {streamError}
+              </div>
+            ) : null}
+
+            {summaryQuery.isError && !isStreaming && !displayMarkdown ? (
+              <div className="flex flex-wrap items-center gap-3">
+                <p className="text-alarm text-sm" role="alert">
+                  Couldn’t load Chapter Summary.
+                </p>
+                <Button
+                  onClick={() => {
+                    void summaryQuery.refetch();
+                  }}
+                  type="button"
+                  variant="line"
+                >
+                  Reload
+                </Button>
+              </div>
+            ) : summaryQuery.isPending && queryEnabled && !isStreaming && !displayMarkdown ? (
+              <SkeletonRegion className="space-y-2.5" label="Loading Chapter Summary">
+                <SkeletonBar className="h-3.5 w-[44%]" />
+                <SkeletonBar className="h-3 w-[90%]" />
+                <SkeletonBar className="h-3 w-[72%]" />
+              </SkeletonRegion>
+            ) : displayMarkdown !== null || isStreaming ? (
+              <div className="space-y-4">
+                {displayMarkdown ? (
+                  <MarkdownContent content={displayMarkdown} />
+                ) : isStreaming ? (
+                  <div aria-hidden="true" className="space-y-2.5">
+                    <SkeletonBar className="h-3.5 w-[42%]" />
+                    <SkeletonBar className="h-3 w-[88%]" />
+                    <SkeletonBar className="h-3 w-[68%]" />
+                  </div>
+                ) : null}
+              </div>
+            ) : (
+              <div className="space-y-3">
+                <p className="text-graphite text-sm text-pretty">
+                  Synthesize this Chapter’s Steps, Study Briefs, and your Notes into a revision
+                  sheet.
+                </p>
+                <Button
+                  onClick={() => {
+                    void startGeneration(false);
+                  }}
+                  type="button"
+                  variant="go"
+                >
+                  {streamError ? "Try again" : "Generate Chapter Summary"}
+                </Button>
+              </div>
+            )}
+          </DialogReadingBody>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

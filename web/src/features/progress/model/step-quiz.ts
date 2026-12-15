@@ -68,6 +68,7 @@ export interface StepQuizState {
   hasCurrentAnswer: boolean;
   isLastQuestion: boolean;
   canSubmit: boolean;
+  getOpenerElement: () => HTMLElement | null;
   open: () => void;
   openReview: () => void;
   close: () => void;
@@ -102,6 +103,14 @@ export function useStepQuiz(pathId: string, step: StepView): StepQuizState {
   const stepIdRef = React.useRef(step.id);
   const loadTokenRef = React.useRef(0);
   const lastLoadFreshRef = React.useRef(false);
+  const openerElementRef = React.useRef<HTMLElement | null>(null);
+
+  const captureOpenerElement = React.useCallback(() => {
+    openerElementRef.current =
+      typeof document !== "undefined" && document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null;
+  }, []);
 
   React.useEffect(() => {
     if (stepIdRef.current !== step.id) {
@@ -227,7 +236,9 @@ export function useStepQuiz(pathId: string, step: StepView): StepQuizState {
     hasCurrentAnswer,
     isLastQuestion,
     canSubmit,
+    getOpenerElement: () => openerElementRef.current,
     open: () => {
+      captureOpenerElement();
       setIsOpen(true);
       setError(null);
       if (isLoading) {
@@ -248,6 +259,7 @@ export function useStepQuiz(pathId: string, step: StepView): StepQuizState {
       if (!quiz || !result) {
         return;
       }
+      captureOpenerElement();
       setError(null);
       setIsOpen(true);
     },

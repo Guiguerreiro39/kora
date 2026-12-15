@@ -44,6 +44,7 @@ export const intake = pgTable("intake", {
   generationStage: text({ enum: GENERATION_STAGES }),
   generationChaptersCompleted: integer(),
   generationChaptersTotal: integer(),
+  generationProgressJson: text(),
   generationAttempts: integer().notNull().default(0),
   generationError: text(),
   generationStartedAt: timestamp({ withTimezone: true, mode: "date" }),
