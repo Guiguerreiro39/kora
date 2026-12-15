@@ -2286,11 +2286,177 @@ describe("DraftPathGeneratingView and DraftPathRefiningBanner server-reported pr
     );
 
     // Graceful fallback when progress fields are null/absent
-    rerender(<DraftPathRefiningBanner />);
+    rerender(<DraftPathRefiningBanner generationProgress={null} />);
     expect(banner).toHaveTextContent("Updating Draft Path…");
     expect(
       banner.querySelector('[data-slot="draft-path-chapter-progress"]'),
     ).not.toBeInTheDocument();
+  });
+
+  it("renders rich generationProgress metrics, retry/repair explanations, null fallback, and Intake Brief recap with Horizon & Depth", () => {
+    const brief = {
+      experience: "Intermediate",
+      pace: "5–8h",
+      focus: "Hands-on labs",
+      goal: "Master Kubernetes RBAC and network policies",
+      currentBaseline: "Runs single-cluster workloads",
+      horizon: "6 weeks",
+      depth: "Operational mastery",
+      inScope: ["RBAC", "NetworkPolicy"],
+      outOfScope: ["Multi-cluster federation"],
+      constraints: ["Free docs only"],
+      preferredFormats: ["docs", "labs"],
+      structurePreference: "linear" as const,
+      readyToGenerate: true,
+    };
+
+    const { container, rerender } = render(
+      <DraftPathGeneratingView
+        attempts={2}
+        brief={brief}
+        chaptersCompleted={3}
+        chaptersTotal={6}
+        generationProgress={{
+          draftTitle: null,
+          sourcesFound: 14,
+          totalUrls: 12,
+          verifiedUrls: 7,
+          keptUrls: 6,
+          droppedUrls: 1,
+          blueprintRetryReason: "topology_invalid",
+          repairingChapterCount: null,
+          repairReason: null,
+          chapters: [],
+          updatedAt: "2026-12-15T12:00:10.000Z",
+        }}
+        generationStage="verifying_resources"
+        startedAt={new Date().toISOString()}
+      />,
+    );
+
+    expect(container.querySelector('[data-slot="draft-path-sources-found"]')).toHaveTextContent(
+      "14 sources found",
+    );
+    expect(container.querySelector('[data-slot="draft-path-url-progress"]')).toHaveTextContent(
+      "Verified 7 / 12 links",
+    );
+    expect(container.querySelector('[data-slot="draft-path-retry-reason"]')).toHaveTextContent(
+      /prerequisite links between Chapters/i,
+    );
+
+    const recap = container.querySelector('[data-slot="draft-path-brief-recap"]') as HTMLElement;
+    expect(recap).toBeInTheDocument();
+    expect(recap).toHaveClass("wide:w-[var(--ledger)]", "w-full");
+    expect(within(recap).getByText("Intake Brief")).toBeInTheDocument();
+    expect(within(recap).getByText("Horizon")).toBeInTheDocument();
+    expect(within(recap).getByText("6 weeks")).toBeInTheDocument();
+    expect(within(recap).getByText("Depth")).toBeInTheDocument();
+    expect(within(recap).getByText("Operational mastery")).toBeInTheDocument();
+    expect(
+      within(recap).getByText("Master Kubernetes RBAC and network policies"),
+    ).toBeInTheDocument();
+
+    // Pass 3b repairing_chapters + repairReason + repairingChapterCount
+    rerender(
+      <DraftPathGeneratingView
+        attempts={1}
+        brief={brief}
+        chaptersCompleted={4}
+        chaptersTotal={6}
+        generationProgress={{
+          draftTitle: null,
+          sourcesFound: 18,
+          totalUrls: 12,
+          verifiedUrls: 12,
+          keptUrls: 9,
+          droppedUrls: 3,
+          blueprintRetryReason: null,
+          repairingChapterCount: 2,
+          repairReason: "verification_quality",
+          chapters: [],
+          updatedAt: "2026-12-15T12:00:25.000Z",
+        }}
+        generationStage="repairing_chapters"
+        startedAt={new Date().toISOString()}
+      />,
+    );
+
+    expect(container.querySelector('[data-slot="draft-path-repair-summary"]')).toHaveTextContent(
+      "Repairing 2 Chapters",
+    );
+    expect(container.querySelector('[data-slot="draft-path-repair-reason"]')).toHaveTextContent(
+      /unreachable or homepage-only links/i,
+    );
+
+    // Graceful null fallback keeps checklist + recap clean with zero metric noise
+    rerender(
+      <DraftPathGeneratingView
+        attempts={1}
+        brief={brief}
+        chaptersCompleted={null}
+        chaptersTotal={null}
+        generationProgress={null}
+        generationStage="planning_blueprint"
+        startedAt={new Date().toISOString()}
+      />,
+    );
+    expect(container.querySelector('[data-slot="draft-path-sources-found"]')).toBeNull();
+    expect(container.querySelector('[data-slot="draft-path-url-progress"]')).toBeNull();
+    expect(container.querySelector('[data-slot="draft-path-repair-summary"]')).toBeNull();
+  });
+
+  it("renders DraftPathRefiningBanner with live A / B links and Repairing K Chapters", () => {
+    const { container, rerender } = render(
+      <DraftPathRefiningBanner
+        chaptersCompleted={4}
+        chaptersTotal={4}
+        generationProgress={{
+          draftTitle: null,
+          sourcesFound: 10,
+          totalUrls: 9,
+          verifiedUrls: 5,
+          keptUrls: 4,
+          droppedUrls: 1,
+          blueprintRetryReason: null,
+          repairingChapterCount: null,
+          repairReason: null,
+          chapters: [],
+          updatedAt: "2026-12-15T12:00:15.000Z",
+        }}
+        generationStage="verifying_resources"
+      />,
+    );
+
+    const banner = container.querySelector(
+      '[data-slot="draft-path-refining-banner"]',
+    ) as HTMLElement;
+    expect(banner.querySelector('[data-slot="draft-path-url-progress"]')).toHaveTextContent(
+      "5 / 9 links",
+    );
+
+    rerender(
+      <DraftPathRefiningBanner
+        chaptersCompleted={3}
+        chaptersTotal={4}
+        generationProgress={{
+          draftTitle: null,
+          sourcesFound: 12,
+          totalUrls: 9,
+          verifiedUrls: 9,
+          keptUrls: 7,
+          droppedUrls: 2,
+          blueprintRetryReason: null,
+          repairingChapterCount: 1,
+          repairReason: "expansion_failed",
+          chapters: [],
+          updatedAt: "2026-12-15T12:00:20.000Z",
+        }}
+        generationStage="repairing_chapters"
+      />,
+    );
+    expect(banner.querySelector('[data-slot="draft-path-repair-summary"]')).toHaveTextContent(
+      "Repairing 1 Chapter",
+    );
   });
 });
 
@@ -2299,7 +2465,7 @@ describe("Async Draft Path polling and failure recovery on /new", () => {
     vi.useRealTimers();
   });
 
-  it("polls GET /api/v1/intakes/:id every 3s while generating, shows Attempt X of 3, and stops polling immediately once settled", async () => {
+  it("polls GET /api/v1/intakes/:id every 1.5s while generating, shows Attempt X of 3, and stops polling immediately once settled", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const intakeId = "intake-poll-1";
     let getCount = 0;
@@ -2387,9 +2553,9 @@ describe("Async Draft Path polling and failure recovery on /new", () => {
     expect(await screen.findByText(/building your draft path/i)).toBeInTheDocument();
     expect(screen.queryByText(/attempt \d+ of 3/i)).not.toBeInTheDocument();
 
-    // Advance 3000ms -> poll #1 returns generating with attempt 2 + expanding_chapters (3 of 8)
+    // Advance 1500ms -> poll #1 returns generating with attempt 2 + expanding_chapters (3 of 8)
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(3000);
+      await vi.advanceTimersByTimeAsync(1500);
     });
     expect(await screen.findByText(/attempt 2 of 3/i)).toBeInTheDocument();
     expect(container.querySelector('[data-slot="draft-path-chapter-progress"]')).toHaveTextContent(
@@ -2397,9 +2563,9 @@ describe("Async Draft Path polling and failure recovery on /new", () => {
     );
     expect(getCount).toBe(2);
 
-    // Advance another 3000ms -> poll #2 returns idle with draftPath
+    // Advance another 1500ms -> poll #2 returns idle with draftPath
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(3000);
+      await vi.advanceTimersByTimeAsync(1500);
     });
     expect(await screen.findByText("Rust Async Internals")).toBeInTheDocument();
     expect(getCount).toBe(3);
@@ -2575,7 +2741,7 @@ describe("Async Draft Path polling and failure recovery on /new", () => {
     expect(pollACount).toBe(countBeforeSwitch);
   });
 
-  it("transitions from chat-triggered SSE done (generationStatus: 'generating') into 3s polling and Stage 3 Review Draft Path", async () => {
+  it("transitions from chat-triggered SSE done (generationStatus: 'generating') into 1.5s polling and Stage 3 Review Draft Path", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const intakeId = "intake-turn4-async";
     let getCount = 0;
@@ -2690,13 +2856,13 @@ describe("Async Draft Path polling and failure recovery on /new", () => {
     expect(getCount).toBe(1);
 
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(3000);
+      await vi.advanceTimersByTimeAsync(1500);
     });
     expect(await screen.findByText(/attempt 2 of 3/i)).toBeInTheDocument();
     expect(getCount).toBe(2);
 
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(3000);
+      await vi.advanceTimersByTimeAsync(1500);
     });
     expect(await screen.findByText("Rust Async Internals")).toBeInTheDocument();
     expect(getCount).toBe(3);
@@ -2820,20 +2986,20 @@ describe("Async Draft Path polling and failure recovery on /new", () => {
       expect(refineBtn).toBeDisabled();
     }
 
-    // Advance 3s -> poll #1 returns attempt 2 + expanding_chapters (2 of 4) (elapsed = 8s)
+    // Advance 1.5s -> poll #1 returns attempt 2 + expanding_chapters (2 of 4) (elapsed = 6s or 7s)
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(3000);
+      await vi.advanceTimersByTimeAsync(1500);
     });
     expect(await screen.findByText(/attempt 2 of 3/i)).toBeInTheDocument();
     expect(banner).toHaveTextContent(/expanding chapters & study briefs/i);
     expect(banner.querySelector('[data-slot="draft-path-chapter-progress"]')).toHaveTextContent(
       "2 of 4 Chapters",
     );
-    expect(banner.querySelector('[data-slot="draft-path-elapsed"]')).toHaveTextContent("8s");
+    expect(banner.querySelector('[data-slot="draft-path-elapsed"]')).toHaveTextContent("6s");
 
-    // Advance 3s -> poll #2 settles to regenerated Draft Path and re-enables actions
+    // Advance 1.5s -> poll #2 settles to regenerated Draft Path and re-enables actions
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(3000);
+      await vi.advanceTimersByTimeAsync(1500);
     });
     expect(await screen.findByText("Rust Async Internals (Regenerated)")).toBeInTheDocument();
     expect(
@@ -2985,13 +3151,13 @@ describe("Async Draft Path polling and failure recovery on /new", () => {
 
     // Poll #1 -> Attempt 2 of 3
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(3000);
+      await vi.advanceTimersByTimeAsync(1500);
     });
     expect(await screen.findByText(/attempt 2 of 3/i)).toBeInTheDocument();
 
     // Poll #2 -> Settled with refined Draft Path
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(3000);
+      await vi.advanceTimersByTimeAsync(1500);
     });
     expect(await screen.findByText("Rust Async Internals (Refined)")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /start path/i })).toBeEnabled();
@@ -5456,6 +5622,186 @@ describe("Async Draft Path polling and failure recovery on /new", () => {
     const actionBar = screen.getByRole("region", { name: /intake actions/i });
     expect(actionBar).toHaveTextContent("12 Chapters, 12 Steps");
     expect(container.querySelector('[data-slot="draft-path-generating"]')).toBeNull();
+  });
+
+  it("restores persisted generationProgress, continuous elapsed timer, and Intake Brief recap on mid-generation reload and surfaces live links/repair counts in Stage 3 DraftPathRefiningBanner", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const now = new Date("2026-12-15T14:00:22.000Z");
+    vi.setSystemTime(now);
+    const started22sAgo = new Date(now.getTime() - 22_000).toISOString();
+
+    const intakeId = "intake-reload-telemetry";
+    let pollCount = 0;
+
+    const baseIntake = {
+      id: intakeId,
+      topic: "Cloud Security",
+      status: "in_progress" as const,
+      brief: {
+        experience: "Intermediate",
+        pace: "5–8h",
+        focus: "Hands-on labs",
+        goal: "Harden AWS IAM and VPC boundaries",
+        currentBaseline: "Deploys ECS services",
+        horizon: "4 weeks",
+        depth: "Production-ready mastery",
+        inScope: ["IAM", "VPC"],
+        outOfScope: [],
+        constraints: [],
+        preferredFormats: ["docs"],
+        structurePreference: "linear" as const,
+        readyToGenerate: true,
+      },
+      draftPath: null,
+      generationStatus: "generating" as const,
+      generationStage: "verifying_resources" as const,
+      generationChaptersCompleted: 3,
+      generationChaptersTotal: 3,
+      generationProgress: {
+        draftTitle: null,
+        sourcesFound: 9,
+        totalUrls: 8,
+        verifiedUrls: 4,
+        keptUrls: 3,
+        droppedUrls: 1,
+        blueprintRetryReason: "readability_invalid" as const,
+        repairingChapterCount: null,
+        repairReason: null,
+        chapters: [],
+        updatedAt: now.toISOString(),
+      },
+      generationAttempts: 2,
+      generationError: null,
+      generationStartedAt: started22sAgo,
+      messages: [
+        {
+          id: "m-rel-0",
+          role: "assistant" as const,
+          content: "Building your Cloud Security path.",
+          orderIndex: 0,
+          createdAt: started22sAgo,
+        },
+      ],
+      createdAt: started22sAgo,
+      updatedAt: now.toISOString(),
+    };
+
+    let stage3Generating = false;
+
+    registerAllOrigins("get", "/api/v1/intakes", async () => HttpResponse.json({ intakes: [] }));
+    registerAllOrigins("get", `/api/v1/intakes/${intakeId}`, async () => {
+      pollCount += 1;
+      if (stage3Generating) {
+        return HttpResponse.json({
+          ...baseIntake,
+          draftPath: sampleDraftPath,
+          generationStage: "repairing_chapters",
+          generationChaptersCompleted: 1,
+          generationChaptersTotal: 2,
+          generationProgress: {
+            draftTitle: null,
+            sourcesFound: 11,
+            totalUrls: 6,
+            verifiedUrls: 6,
+            keptUrls: 4,
+            droppedUrls: 2,
+            blueprintRetryReason: null,
+            repairingChapterCount: 1,
+            repairReason: "verification_quality",
+            chapters: [],
+            updatedAt: new Date().toISOString(),
+          },
+          generationAttempts: 1,
+        });
+      }
+      if (pollCount === 1) {
+        return HttpResponse.json(baseIntake);
+      }
+      return HttpResponse.json({
+        ...baseIntake,
+        draftPath: sampleDraftPath,
+        generationStatus: "idle",
+        generationStage: null,
+        generationChaptersCompleted: null,
+        generationChaptersTotal: null,
+        generationProgress: null,
+        generationError: null,
+        generationStartedAt: null,
+      });
+    });
+
+    registerAllOrigins("post", `/api/v1/intakes/${intakeId}/generate`, async () => {
+      stage3Generating = true;
+      return HttpResponse.json(
+        {
+          ...baseIntake,
+          draftPath: sampleDraftPath,
+          generationStatus: "generating",
+          generationStage: "verifying_resources",
+          generationChaptersCompleted: 2,
+          generationChaptersTotal: 2,
+          generationProgress: {
+            draftTitle: null,
+            sourcesFound: 6,
+            totalUrls: 6,
+            verifiedUrls: 3,
+            keptUrls: 3,
+            droppedUrls: 0,
+            blueprintRetryReason: null,
+            repairingChapterCount: null,
+            repairReason: null,
+            chapters: [],
+            updatedAt: new Date().toISOString(),
+          },
+          generationAttempts: 1,
+          generationStartedAt: started22sAgo,
+        },
+        { status: 202 },
+      );
+    });
+
+    const { container, user } = await renderAppRoutes({
+      initialEntries: [`/new?intakeId=${intakeId}`],
+      user: learner,
+    });
+
+    // Immediately restores persisted telemetry, continuous elapsed timer (22s), retry explanation, and Brief recap
+    expect(await screen.findByText(/building your draft path/i)).toBeInTheDocument();
+    expect(container.querySelector('[data-slot="draft-path-elapsed"]')).toHaveTextContent("22s");
+    expect(container.querySelector('[data-slot="draft-path-sources-found"]')).toHaveTextContent(
+      "9 sources found",
+    );
+    expect(container.querySelector('[data-slot="draft-path-url-progress"]')).toHaveTextContent(
+      "Verified 4 / 8 links",
+    );
+    expect(container.querySelector('[data-slot="draft-path-retry-reason"]')).toHaveTextContent(
+      /branching width/i,
+    );
+    const recap = container.querySelector('[data-slot="draft-path-brief-recap"]') as HTMLElement;
+    expect(within(recap).getByText("4 weeks")).toBeInTheDocument();
+    expect(within(recap).getByText("Production-ready mastery")).toBeInTheDocument();
+
+    // 1.5s poll transitions to Stage 3
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1500);
+    });
+    expect(await screen.findByText("Rust Async Internals")).toBeInTheDocument();
+
+    // Trigger Stage 3 Regenerate -> banner displays A / B links, then Repairing 1 Chapter on 1.5s poll
+    await user.click(screen.getByRole("button", { name: /^regenerate$/i }));
+    const banner = container.querySelector(
+      '[data-slot="draft-path-refining-banner"]',
+    ) as HTMLElement;
+    expect(banner.querySelector('[data-slot="draft-path-url-progress"]')).toHaveTextContent(
+      "3 / 6 links",
+    );
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1500);
+    });
+    expect(banner.querySelector('[data-slot="draft-path-repair-summary"]')).toHaveTextContent(
+      "Repairing 1 Chapter",
+    );
   });
 
   it("omits Refine with chat from the editable Draft Path header, keeps plain-text Refine with chat in the sticky footer, and retains View conversation with message count when read-only", async () => {

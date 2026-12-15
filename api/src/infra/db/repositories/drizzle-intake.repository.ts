@@ -1,3 +1,4 @@
+import type { IntakeGenerationProgress } from "@/core/intake-generation-progress";
 import type { DraftPath, IntakeBrief, IntakeBriefPatch } from "@/core/ports/ai.port";
 import type { AppDatabase } from "@/infra/db/client";
 import type {
@@ -16,6 +17,7 @@ import type {
 import { and, asc, count, desc, eq, inArray, isNull, lte, or, sql } from "drizzle-orm";
 
 import { ConflictError, NotFoundError, ValidationError } from "@/core/errors";
+import { IntakeGenerationProgressSchema } from "@/core/intake-generation-progress";
 import { validateDraftPathTopology } from "@/core/path-graph";
 import {
   createSeededIntakeBrief,
@@ -89,6 +91,20 @@ function parseDraftPathJson(raw: string | null): DraftPath | null {
   }
 }
 
+function parseGenerationProgressJson(raw: string | null): IntakeGenerationProgress | null {
+  if (!raw) {
+    return null;
+  }
+  try {
+    const parsed = JSON.parse(raw);
+    const validated = IntakeGenerationProgressSchema.safeParse(parsed);
+    return validated.success ? validated.data : null;
+  }
+  catch {
+    return null;
+  }
+}
+
 async function hydrateIntakes(
   db: AppDatabase,
   rows: Array<typeof intakeTable.$inferSelect>,
@@ -129,6 +145,7 @@ async function hydrateIntakes(
     generationStage: row.generationStage ?? null,
     generationChaptersCompleted: row.generationChaptersCompleted ?? null,
     generationChaptersTotal: row.generationChaptersTotal ?? null,
+    generationProgress: parseGenerationProgressJson(row.generationProgressJson),
     generationAttempts: row.generationAttempts,
     generationError: row.generationError ?? null,
     generationStartedAt: row.generationStartedAt ?? null,
@@ -442,6 +459,7 @@ export function createDrizzleIntakeRepository(db: AppDatabase): IntakeRepository
               generation_stage = 'planning_blueprint',
               generation_chapters_completed = NULL,
               generation_chapters_total = NULL,
+              generation_progress_json = NULL,
               generation_attempts = 1,
               generation_error = NULL,
               generation_started_at = ${startedIso}::timestamptz,
@@ -475,11 +493,18 @@ export function createDrizzleIntakeRepository(db: AppDatabase): IntakeRepository
       return started;
     },
 
-    async updateGenerationAttempt(intakeId: string, attempts: number): Promise<void> {
+    async updateGenerationAttempt(
+      intakeId: string,
+      attempts: number,
+      progress?: IntakeGenerationProgress | null,
+    ): Promise<void> {
       await db
         .update(intakeTable)
         .set({
           generationAttempts: attempts,
+          ...(progress !== undefined
+            ? { generationProgressJson: progress ? JSON.stringify(progress) : null }
+            : {}),
           updatedAt: new Date(),
         })
         .where(and(
@@ -499,6 +524,9 @@ export function createDrizzleIntakeRepository(db: AppDatabase): IntakeRepository
           generationStage: progress.stage,
           generationChaptersCompleted: progress.chaptersCompleted,
           generationChaptersTotal: progress.chaptersTotal,
+          ...(progress.progress !== undefined
+            ? { generationProgressJson: progress.progress ? JSON.stringify(progress.progress) : null }
+            : {}),
           updatedAt: new Date(),
         })
         .where(and(
@@ -521,6 +549,7 @@ export function createDrizzleIntakeRepository(db: AppDatabase): IntakeRepository
           generationStage: null,
           generationChaptersCompleted: null,
           generationChaptersTotal: null,
+          generationProgressJson: null,
           generationError: null,
           generationStartedAt: null,
           updatedAt: new Date(),
@@ -552,6 +581,7 @@ export function createDrizzleIntakeRepository(db: AppDatabase): IntakeRepository
           generationStage: null,
           generationChaptersCompleted: null,
           generationChaptersTotal: null,
+          generationProgressJson: null,
           generationError: errorMessage,
           generationStartedAt: null,
           updatedAt: new Date(),
@@ -606,6 +636,7 @@ export function createDrizzleIntakeRepository(db: AppDatabase): IntakeRepository
           generationStage: null,
           generationChaptersCompleted: null,
           generationChaptersTotal: null,
+          generationProgressJson: null,
           generationError: input.errorMessage,
           generationStartedAt: null,
           updatedAt: input.now ?? new Date(),
@@ -625,6 +656,7 @@ export function createDrizzleIntakeRepository(db: AppDatabase): IntakeRepository
           generationStage: null,
           generationChaptersCompleted: null,
           generationChaptersTotal: null,
+          generationProgressJson: null,
           generationStartedAt: null,
           updatedAt: new Date(),
         })

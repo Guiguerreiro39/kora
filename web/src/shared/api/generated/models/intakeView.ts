@@ -6,6 +6,7 @@
  */
 import type { DraftPath } from './draftPath.ts';
 import type { IntakeBrief } from './intakeBrief.ts';
+import type { IntakeGenerationProgress } from './intakeGenerationProgress.ts';
 import type { IntakeGenerationStage } from './intakeGenerationStage.ts';
 import type { IntakeGenerationStatus } from './intakeGenerationStatus.ts';
 import type { IntakeMessageView } from './intakeMessageView.ts';
@@ -23,6 +24,7 @@ export interface IntakeView {
   generationChaptersCompleted: number | null;
   /** @nullable */
   generationChaptersTotal: number | null;
+  generationProgress: IntakeGenerationProgress | null;
   generationAttempts: number;
   /** @nullable */
   generationError: string | null;

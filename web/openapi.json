@@ -1278,6 +1278,9 @@
             "type": "integer",
             "nullable": true
           },
+          "generationProgress": {
+            "$ref": "#/components/schemas/IntakeGenerationProgress"
+          },
           "generationAttempts": {
             "type": "integer"
           },
@@ -1315,6 +1318,7 @@
           "generationStage",
           "generationChaptersCompleted",
           "generationChaptersTotal",
+          "generationProgress",
           "generationAttempts",
           "generationError",
           "generationStartedAt",
@@ -1572,6 +1576,137 @@
         "required": [
           "title",
           "url"
+        ]
+      },
+      "IntakeGenerationProgress": {
+        "type": "object",
+        "nullable": true,
+        "properties": {
+          "draftTitle": {
+            "type": "string",
+            "nullable": true
+          },
+          "sourcesFound": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "totalUrls": {
+            "type": "integer",
+            "nullable": true,
+            "minimum": 0
+          },
+          "verifiedUrls": {
+            "type": "integer",
+            "nullable": true,
+            "minimum": 0
+          },
+          "keptUrls": {
+            "type": "integer",
+            "nullable": true,
+            "minimum": 0
+          },
+          "droppedUrls": {
+            "type": "integer",
+            "nullable": true,
+            "minimum": 0
+          },
+          "blueprintRetryReason": {
+            "$ref": "#/components/schemas/BlueprintRetryReason"
+          },
+          "repairingChapterCount": {
+            "type": "integer",
+            "nullable": true,
+            "minimum": 0
+          },
+          "repairReason": {
+            "$ref": "#/components/schemas/ChapterRepairReason"
+          },
+          "chapters": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/IntakeGenerationChapterProgress"
+            }
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "draftTitle",
+          "sourcesFound",
+          "totalUrls",
+          "verifiedUrls",
+          "keptUrls",
+          "droppedUrls",
+          "blueprintRetryReason",
+          "repairingChapterCount",
+          "repairReason",
+          "chapters",
+          "updatedAt"
+        ]
+      },
+      "BlueprintRetryReason": {
+        "type": "string",
+        "nullable": true,
+        "enum": [
+          "schema_invalid",
+          "topology_invalid",
+          "readability_invalid",
+          "timeout",
+          "transient_error",
+          null
+        ]
+      },
+      "ChapterRepairReason": {
+        "type": "string",
+        "nullable": true,
+        "enum": [
+          "verification_quality",
+          "expansion_failed",
+          "mixed",
+          null
+        ]
+      },
+      "IntakeGenerationChapterProgress": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "targetStepCount": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "stepCount": {
+            "type": "integer",
+            "nullable": true,
+            "minimum": 0
+          },
+          "status": {
+            "$ref": "#/components/schemas/GenerationChapterStatus"
+          }
+        },
+        "required": [
+          "key",
+          "title",
+          "targetStepCount",
+          "stepCount",
+          "status"
+        ]
+      },
+      "GenerationChapterStatus": {
+        "type": "string",
+        "enum": [
+          "pending",
+          "reused",
+          "expanding",
+          "expanded",
+          "repairing",
+          "ready"
         ]
       },
       "IntakeMessageView": {

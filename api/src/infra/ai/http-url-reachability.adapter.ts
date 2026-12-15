@@ -340,10 +340,21 @@ export function createHttpUrlReachabilityAdapter(
       }
 
       let cursor = 0;
-      const workerCount = Math.min(concurrency, uniqueUrls.length);
+      let checked = 0;
+      let kept = 0;
+      let dropped = 0;
+      const total = uniqueUrls.length;
+      const workerCount = Math.min(concurrency, total);
+
+      if (!checkOptions?.signal?.aborted) {
+        checkOptions?.onProgress?.({ checked: 0, total, kept: 0, dropped: 0 });
+      }
 
       const workers = Array.from({ length: workerCount }, async () => {
-        while (cursor < uniqueUrls.length) {
+        while (cursor < total) {
+          if (checkOptions?.signal?.aborted) {
+            break;
+          }
           const currentIndex = cursor;
           cursor += 1;
           const url = uniqueUrls[currentIndex];
@@ -352,6 +363,16 @@ export function createHttpUrlReachabilityAdapter(
           }
           const result = await probeSingleUrl(url, fetchImpl, timeoutMs, checkOptions?.signal);
           results.set(url, result);
+          checked += 1;
+          if (result.reachable) {
+            kept += 1;
+          }
+          else {
+            dropped += 1;
+          }
+          if (!checkOptions?.signal?.aborted) {
+            checkOptions?.onProgress?.({ checked, total, kept, dropped });
+          }
         }
       });
 

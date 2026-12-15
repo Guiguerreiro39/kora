@@ -27,6 +27,11 @@ import { resetAuthSessionCache } from "@/shared/lib/auth-session-bridge";
 
 export type IntakeData = Schema.Schema.Type<typeof PostApiV1Intakes201Response>;
 export type IntakeBriefData = NonNullable<IntakeData["brief"]>;
+export type IntakeGenerationProgressData = NonNullable<IntakeData["generationProgress"]>;
+export type BlueprintRetryReasonData = NonNullable<
+  IntakeGenerationProgressData["blueprintRetryReason"]
+>;
+export type ChapterRepairReasonData = NonNullable<IntakeGenerationProgressData["repairReason"]>;
 export type IntakeSummaryData = Schema.Schema.Type<
   typeof GetApiV1Intakes200Response
 >["intakes"][number];

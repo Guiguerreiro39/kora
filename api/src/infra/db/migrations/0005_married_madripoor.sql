@@ -1,0 +1,1 @@
+ALTER TABLE "intake" ADD COLUMN "generation_progress_json" text;

@@ -283,7 +283,7 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
     refetchInterval: (query) => {
       const current = query.state.data;
       if (intakeId && current?.id === intakeId && current.generationStatus === "generating") {
-        return 3000;
+        return 1500;
       }
       return false;
     },
@@ -1297,34 +1297,38 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
   const isGeneratingInitialDraft = !draftPath && (isServerGenerating || isGeneratingCurrentIntake);
   const isUpdatingDraft = isServerGenerating || isGeneratingCurrentIntake;
 
-  // Stage 2 -> 3 transition: Dedicated animated Draft Path generating screen
+  // Stage 2 -> 3 transition: Dedicated animated Draft Path generating screen + Intake Brief recap
   if (isGeneratingInitialDraft) {
     return (
-      <main className="flex h-[calc(100dvh-52px-var(--tabbar)-3.75rem-env(safe-area-inset-bottom))] min-h-[420px] max-w-[var(--column)] min-w-0 flex-1 flex-col md:h-[calc(100dvh-5.5rem)]">
-        <IntakeStepper className="mb-3 shrink-0" stage={2} />
-        <header className="border-rule shrink-0 border-b pb-4">
-          <div className="mb-1 flex items-center gap-3">
-            <Button
-              className="h-auto px-0 text-xs md:h-auto md:text-xs"
-              disabled={isActionBusy}
-              onClick={() => {
-                void navigate({ to: "/new", search: {} });
-              }}
-              type="button"
-              variant="text"
-            >
-              All drafts
-            </Button>
-          </div>
-          <h1 className="text-ink text-xl font-semibold tracking-[-0.02em] text-balance md:text-2xl">
-            {intake.topic ? `Intake: ${intake.topic}` : "New Path Intake"}
-          </h1>
-        </header>
+      <main className="min-w-0 flex-1">
+        <div className="max-w-[var(--column)]">
+          <IntakeStepper className="mb-3" stage={2} />
+          <header className="border-rule border-b pb-4">
+            <div className="mb-1 flex items-center gap-3">
+              <Button
+                className="h-auto px-0 text-xs md:h-auto md:text-xs"
+                disabled={isActionBusy}
+                onClick={() => {
+                  void navigate({ to: "/new", search: {} });
+                }}
+                type="button"
+                variant="text"
+              >
+                All drafts
+              </Button>
+            </div>
+            <h1 className="text-ink text-xl font-semibold tracking-[-0.02em] text-balance md:text-2xl">
+              {intake.topic ? `Intake: ${intake.topic}` : "New Path Intake"}
+            </h1>
+          </header>
+        </div>
 
         <DraftPathGeneratingView
           attempts={intake.generationAttempts}
+          brief={intake.brief}
           chaptersCompleted={intake.generationChaptersCompleted}
           chaptersTotal={intake.generationChaptersTotal}
+          generationProgress={intake.generationProgress}
           generationStage={intake.generationStage}
           startedAt={intake.generationStartedAt}
         />
@@ -1643,6 +1647,7 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
           chaptersCompleted={intake.generationChaptersCompleted}
           chaptersTotal={intake.generationChaptersTotal}
           className="mt-4"
+          generationProgress={intake.generationProgress}
           generationStage={intake.generationStage}
           startedAt={intake.generationStartedAt}
         />
@@ -1820,6 +1825,7 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
                 chaptersTotal={intake.generationChaptersTotal}
                 className="mx-5 mt-3 shrink-0 md:mx-6"
                 compact
+                generationProgress={intake.generationProgress}
                 generationStage={intake.generationStage}
                 startedAt={intake.generationStartedAt}
               />

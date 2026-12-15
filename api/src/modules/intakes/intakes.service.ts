@@ -1,5 +1,8 @@
 import type { Logger } from "pino";
 import type {
+  BlueprintRetryReason,
+  ChapterRepairReason,
+  IntakeGenerationProgress,
   IntakeGenerationStage,
   IntakeGenerationStatus,
   IntakeMessageRecord,
@@ -89,6 +92,7 @@ export interface IntakeView {
   generationStage: IntakeGenerationStage | null;
   generationChaptersCompleted: number | null;
   generationChaptersTotal: number | null;
+  generationProgress: IntakeGenerationProgress | null;
   generationAttempts: number;
   generationError: string | null;
   generationStartedAt: string | null;
@@ -146,6 +150,7 @@ export function serializeIntake(record: IntakeRecord): IntakeView {
     generationStage: record.generationStage,
     generationChaptersCompleted: record.generationChaptersCompleted,
     generationChaptersTotal: record.generationChaptersTotal,
+    generationProgress: record.generationProgress,
     generationAttempts: record.generationAttempts,
     generationError: record.generationError,
     generationStartedAt: record.generationStartedAt ? record.generationStartedAt.toISOString() : null,
@@ -571,6 +576,31 @@ function formatGenerationFailureMessage(err: unknown): string {
   return "Draft Path generation failed due to a temporary AI error. Please retry.";
 }
 
+function classifyBlueprintRetryReason(err: unknown): BlueprintRetryReason {
+  if (err instanceof AppError) {
+    if (err.code === "DRAFT_PATH_INVALID" || err.code === "AI_INVALID_OUTPUT") {
+      return "schema_invalid";
+    }
+    if (err.code === "DRAFT_PATH_TOPOLOGY_INVALID") {
+      if (err.details && typeof err.details === "object" && "code" in err.details) {
+        const issueCode = (err.details as { code?: unknown }).code;
+        if (issueCode === "TOO_MANY_ROOTS" || issueCode === "PARALLEL_WIDTH_EXCEEDED") {
+          return "readability_invalid";
+        }
+      }
+      return "topology_invalid";
+    }
+    if (err.status === 408) {
+      return "timeout";
+    }
+    return "transient_error";
+  }
+  if (err instanceof Error && (err.name === "TimeoutError" || err.name === "AbortError")) {
+    return "timeout";
+  }
+  return "transient_error";
+}
+
 function raceWithAbort<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
   if (signal.aborted) {
     return Promise.reject(signal.reason ?? new DOMException("Aborted", "AbortError"));
@@ -716,11 +746,49 @@ export function createIntakeService(deps: IntakeServiceDeps) {
       const pipelineSignal = AbortSignal.any([controller.signal, overallController.signal]);
 
       let progressChain: Promise<void> = Promise.resolve();
+      const progressState: Omit<IntakeGenerationProgress, "updatedAt"> = {
+        draftTitle: null,
+        sourcesFound: 0,
+        totalUrls: null,
+        verifiedUrls: null,
+        keptUrls: null,
+        droppedUrls: null,
+        blueprintRetryReason: null,
+        repairingChapterCount: null,
+        repairReason: null,
+        chapters: [],
+      };
+      const snapshotProgress = (): IntakeGenerationProgress => ({
+        draftTitle: progressState.draftTitle,
+        sourcesFound: progressState.sourcesFound,
+        totalUrls: progressState.totalUrls,
+        verifiedUrls: progressState.verifiedUrls,
+        keptUrls: progressState.keptUrls,
+        droppedUrls: progressState.droppedUrls,
+        blueprintRetryReason: progressState.blueprintRetryReason,
+        repairingChapterCount: progressState.repairingChapterCount,
+        repairReason: progressState.repairReason,
+        chapters: [...progressState.chapters],
+        updatedAt: now().toISOString(),
+      });
+
+      const URL_PROGRESS_THROTTLE_MS = 200;
+      let pendingUrlFlushTimer: ReturnType<typeof setTimeout> | null = null;
+      let lastUrlFlushMs = 0;
+
+      const clearPendingUrlFlush = () => {
+        if (pendingUrlFlushTimer !== null) {
+          clearTimeout(pendingUrlFlushTimer);
+          pendingUrlFlushTimer = null;
+        }
+      };
+
       const updateProgress = (
         stage: IntakeGenerationStage,
         chaptersCompleted: number | null,
         chaptersTotal: number | null,
       ): Promise<void> => {
+        const progressSnapshot = snapshotProgress();
         const next = progressChain.then(async () => {
           if (controller.signal.aborted) {
             return;
@@ -729,10 +797,40 @@ export function createIntakeService(deps: IntakeServiceDeps) {
             stage,
             chaptersCompleted,
             chaptersTotal,
+            progress: progressSnapshot,
           });
         });
         progressChain = next.catch(() => {});
         return next;
+      };
+
+      const scheduleThrottledProgress = (
+        stage: IntakeGenerationStage,
+        chaptersCompleted: number | null,
+        chaptersTotal: number | null,
+        forceImmediate: boolean,
+      ) => {
+        if (controller.signal.aborted || pipelineSignal.aborted) {
+          return;
+        }
+        const elapsedMs = Date.now() - lastUrlFlushMs;
+        if (forceImmediate || elapsedMs >= URL_PROGRESS_THROTTLE_MS) {
+          clearPendingUrlFlush();
+          lastUrlFlushMs = Date.now();
+          void updateProgress(stage, chaptersCompleted, chaptersTotal);
+          return;
+        }
+        if (pendingUrlFlushTimer === null) {
+          pendingUrlFlushTimer = setTimeout(() => {
+            pendingUrlFlushTimer = null;
+            if (controller.signal.aborted || pipelineSignal.aborted) {
+              return;
+            }
+            lastUrlFlushMs = Date.now();
+            void updateProgress(stage, chaptersCompleted, chaptersTotal);
+          }, URL_PROGRESS_THROTTLE_MS);
+          pendingUrlFlushTimer.unref?.();
+        }
       };
 
       const withPerCallTimeout = async <T>(
@@ -765,7 +863,8 @@ export function createIntakeService(deps: IntakeServiceDeps) {
             throw pipelineSignal.reason ?? new DOMException("Aborted", "AbortError");
           }
           if (attempt > 1) {
-            await deps.intakeRepository.updateGenerationAttempt(intake.id, attempt);
+            const retrySnapshot = snapshotProgress();
+            await deps.intakeRepository.updateGenerationAttempt(intake.id, attempt, retrySnapshot);
           }
 
           try {
@@ -817,6 +916,7 @@ export function createIntakeService(deps: IntakeServiceDeps) {
             if (!isRetryableGenerationError(err, pipelineSignal)) {
               throw err;
             }
+            progressState.blueprintRetryReason = classifyBlueprintRetryReason(err);
             blueprintFeedback = buildBlueprintRetryFeedback(err);
           }
         }
@@ -893,6 +993,10 @@ export function createIntakeService(deps: IntakeServiceDeps) {
                 signal,
               }), batchSignal);
               state.dossier = dossier;
+              if (dossier.sources.length > 0) {
+                progressState.sourcesFound += dossier.sources.length;
+                await updateProgress("expanding_chapters", Math.min(chaptersCompleted, chaptersToExpandTotal), chaptersToExpandTotal);
+              }
 
               const rawChapter = await withPerCallTimeout(signal => deps.ai.generateDraftChapter({
                 topic,
@@ -940,16 +1044,63 @@ export function createIntakeService(deps: IntakeServiceDeps) {
           }
 
           // Pass 3: Parallel URL verification & targeted per-Chapter repair
-          await updateProgress("verifying_resources", chaptersToExpandTotal, chaptersToExpandTotal);
-
           const expandedRawChapters = chaptersToExpand
             .map(state => state.rawChapter)
             .filter((ch): ch is RawDraftChapter => ch !== null);
           const urlsToProbe = collectUrlsToProbeForChapters(expandedRawChapters);
-          const checkedMap = await raceWithAbort(
-            deps.urlReachability.checkUrls(urlsToProbe, { signal: pipelineSignal }),
-            pipelineSignal,
-          );
+          let pass3aTotals = { checked: 0, total: urlsToProbe.length, kept: 0, dropped: 0 };
+          let sawPass3aProgress = false;
+          progressState.totalUrls = urlsToProbe.length;
+          progressState.verifiedUrls = 0;
+          progressState.keptUrls = 0;
+          progressState.droppedUrls = 0;
+          await updateProgress("verifying_resources", chaptersToExpandTotal, chaptersToExpandTotal);
+
+          let checkedMap: Map<string, UrlReachabilityResult>;
+          try {
+            checkedMap = await raceWithAbort(
+              deps.urlReachability.checkUrls(urlsToProbe, {
+                signal: pipelineSignal,
+                onProgress(progress) {
+                  sawPass3aProgress = true;
+                  pass3aTotals = { ...progress };
+                  progressState.totalUrls = progress.total;
+                  progressState.verifiedUrls = progress.checked;
+                  progressState.keptUrls = progress.kept;
+                  progressState.droppedUrls = progress.dropped;
+                  scheduleThrottledProgress(
+                    "verifying_resources",
+                    chaptersToExpandTotal,
+                    chaptersToExpandTotal,
+                    progress.checked === 0 || progress.checked === progress.total,
+                  );
+                },
+              }),
+              pipelineSignal,
+            );
+          }
+          finally {
+            clearPendingUrlFlush();
+          }
+
+          if (!sawPass3aProgress) {
+            let kept = 0;
+            let dropped = 0;
+            for (const url of urlsToProbe) {
+              if (checkedMap.get(url)?.reachable) {
+                kept += 1;
+              }
+              else {
+                dropped += 1;
+              }
+            }
+            pass3aTotals = { checked: urlsToProbe.length, total: urlsToProbe.length, kept, dropped };
+            progressState.totalUrls = pass3aTotals.total;
+            progressState.verifiedUrls = pass3aTotals.checked;
+            progressState.keptUrls = pass3aTotals.kept;
+            progressState.droppedUrls = pass3aTotals.dropped;
+          }
+          await updateProgress("verifying_resources", chaptersToExpandTotal, chaptersToExpandTotal);
 
           for (const state of chaptersToExpand) {
             if (!state.rawChapter) {
@@ -969,7 +1120,34 @@ export function createIntakeService(deps: IntakeServiceDeps) {
 
           if (failingChapters.length > 0) {
             let repairCompleted = chaptersToExpandTotal - failingChapters.length;
+            const hasVerificationFailure = failingChapters.some(state => Boolean(state.verified?.hasQualityFailure));
+            const hasExpansionFailure = failingChapters.some(state => !state.verified);
+            const repairReason: ChapterRepairReason = hasVerificationFailure && hasExpansionFailure
+              ? "mixed"
+              : hasVerificationFailure
+                ? "verification_quality"
+                : "expansion_failed";
+            progressState.repairingChapterCount = failingChapters.length;
+            progressState.repairReason = repairReason;
             await updateProgress("repairing_chapters", repairCompleted, chaptersToExpandTotal);
+
+            const activeRepairProbes = new Map<string, { checked: number; total: number; kept: number; dropped: number }>();
+            const syncRepairUrlTotals = () => {
+              let total = pass3aTotals.total;
+              let checked = pass3aTotals.checked;
+              let kept = pass3aTotals.kept;
+              let dropped = pass3aTotals.dropped;
+              for (const entry of activeRepairProbes.values()) {
+                total += entry.total;
+                checked += entry.checked;
+                kept += entry.kept;
+                dropped += entry.dropped;
+              }
+              progressState.totalUrls = total;
+              progressState.verifiedUrls = checked;
+              progressState.keptUrls = kept;
+              progressState.droppedUrls = dropped;
+            };
 
             await runWithConcurrency(failingChapters, chapterExpansionConcurrency, async (state, _idx, batchSignal) => {
               let bestCandidate: VerifiedChapterCandidate | null = state.verified;
@@ -998,6 +1176,14 @@ export function createIntakeService(deps: IntakeServiceDeps) {
                       retryFeedback: chapterFeedback,
                       signal,
                     }), batchSignal);
+                    if (state.dossier.sources.length > 0) {
+                      progressState.sourcesFound += state.dossier.sources.length;
+                      await updateProgress(
+                        "repairing_chapters",
+                        Math.min(repairCompleted, chaptersToExpandTotal),
+                        chaptersToExpandTotal,
+                      );
+                    }
                   }
 
                   const rawRepaired = await withPerCallTimeout(signal => deps.ai.generateDraftChapter({
@@ -1022,10 +1208,52 @@ export function createIntakeService(deps: IntakeServiceDeps) {
                   }
 
                   const chapterUrls = collectUrlsToProbeForChapters([parsedRepaired.data]);
-                  const chapterCheckedMap = await raceWithAbort(
-                    deps.urlReachability.checkUrls(chapterUrls, { signal: batchSignal }),
-                    batchSignal,
-                  );
+                  const probeKey = `${state.bpChapter.key}:${repairAttempt}`;
+                  let sawRepairProgress = false;
+                  let chapterCheckedMap: Map<string, UrlReachabilityResult>;
+                  try {
+                    chapterCheckedMap = await raceWithAbort(
+                      deps.urlReachability.checkUrls(chapterUrls, {
+                        signal: batchSignal,
+                        onProgress(progress) {
+                          sawRepairProgress = true;
+                          activeRepairProbes.set(probeKey, { ...progress });
+                          syncRepairUrlTotals();
+                          scheduleThrottledProgress(
+                            "repairing_chapters",
+                            Math.min(repairCompleted, chaptersToExpandTotal),
+                            chaptersToExpandTotal,
+                            progress.checked === 0 || progress.checked === progress.total,
+                          );
+                        },
+                      }),
+                      batchSignal,
+                    );
+                  }
+                  finally {
+                    clearPendingUrlFlush();
+                  }
+
+                  if (!sawRepairProgress && chapterUrls.length > 0) {
+                    let kept = 0;
+                    let dropped = 0;
+                    for (const url of chapterUrls) {
+                      if (chapterCheckedMap.get(url)?.reachable) {
+                        kept += 1;
+                      }
+                      else {
+                        dropped += 1;
+                      }
+                    }
+                    activeRepairProbes.set(probeKey, {
+                      checked: chapterUrls.length,
+                      total: chapterUrls.length,
+                      kept,
+                      dropped,
+                    });
+                    syncRepairUrlTotals();
+                  }
+
                   const candidate = verifyAndEvaluateChapter(
                     state.bpChapter,
                     parsedRepaired.data,
@@ -1102,6 +1330,7 @@ export function createIntakeService(deps: IntakeServiceDeps) {
           });
         }
 
+        await progressChain.catch(() => {});
         await saveDraftAndSettleQuota(finalDraft);
         return;
       }
@@ -1112,7 +1341,9 @@ export function createIntakeService(deps: IntakeServiceDeps) {
         }
       }
       finally {
+        clearPendingUrlFlush();
         clearTimeout(overallTimer);
+        await progressChain.catch(() => {});
       }
 
       await releaseQuotaOnce();
