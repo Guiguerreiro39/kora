@@ -6,16 +6,24 @@ export interface NewPathSearch {
   topic?: string;
 }
 
+function normalizeTopicSearch(topic: unknown): string | undefined {
+  if (typeof topic === "string") {
+    const trimmed = topic.trim();
+    return trimmed.length > 0 ? trimmed : undefined;
+  }
+  if (typeof topic === "number" || typeof topic === "boolean") {
+    return String(topic);
+  }
+  return undefined;
+}
+
 export const Route = createFileRoute("/_app/new")({
   validateSearch: (search: Record<string, unknown>): NewPathSearch => ({
     intakeId:
       typeof search.intakeId === "string" && search.intakeId.trim().length > 0
         ? search.intakeId.trim()
         : undefined,
-    topic:
-      typeof search.topic === "string" && search.topic.trim().length > 0
-        ? search.topic.trim()
-        : undefined,
+    topic: normalizeTopicSearch(search.topic),
   }),
   component: NewPathRoute,
 });

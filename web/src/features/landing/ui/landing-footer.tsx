@@ -14,13 +14,13 @@ export function LandingFooter() {
 
         <nav aria-label="Footer" className="flex flex-wrap items-center gap-4">
           <Link
-            className="text-graphite hover:text-ink inline-flex min-h-[var(--hit)] items-center text-sm font-medium no-underline underline-offset-4 hover:underline md:min-h-0"
+            className="text-graphite hover:text-ink inline-flex min-h-[var(--hit)] min-w-[var(--hit)] items-center justify-center text-sm font-medium no-underline underline-offset-4 hover:underline md:min-h-0 md:min-w-0 md:justify-start"
             to="/login"
           >
             Sign in
           </Link>
           <Link
-            className="text-graphite hover:text-ink inline-flex min-h-[var(--hit)] items-center text-sm font-medium no-underline underline-offset-4 hover:underline md:min-h-0"
+            className="text-graphite hover:text-ink inline-flex min-h-[var(--hit)] min-w-[var(--hit)] items-center justify-center text-sm font-medium no-underline underline-offset-4 hover:underline md:min-h-0 md:min-w-0 md:justify-start"
             to="/signup"
           >
             Create account

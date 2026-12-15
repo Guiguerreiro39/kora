@@ -23,6 +23,14 @@ describe("Public Landing Page (/)", () => {
 
     const skipLink = screen.getByRole("link", { name: /skip to main content/i });
     expect(skipLink).toHaveAttribute("href", "#main-content");
+    expect(skipLink).toHaveClass(
+      "sr-only",
+      "focus:not-sr-only",
+      "focus:fixed",
+      "focus:px-4",
+      "focus:py-2",
+      "focus:min-h-[var(--hit)]",
+    );
 
     const banner = screen.getByRole("banner");
     const main = screen.getByRole("main");
@@ -134,11 +142,12 @@ describe("Public Landing Page (/)", () => {
 
     // Footer includes Wordmark and auth links, omits private GitHub link
     expect(within(footer).getByRole("link", { name: "Kora" })).toHaveAttribute("href", "/");
-    expect(within(footer).getByRole("link", { name: "Sign in" })).toHaveAttribute("href", "/login");
-    expect(within(footer).getByRole("link", { name: "Create account" })).toHaveAttribute(
-      "href",
-      "/signup",
-    );
+    const footerSignIn = within(footer).getByRole("link", { name: "Sign in" });
+    const footerCreateAccount = within(footer).getByRole("link", { name: "Create account" });
+    expect(footerSignIn).toHaveAttribute("href", "/login");
+    expect(footerSignIn).toHaveClass("min-h-[var(--hit)]", "min-w-[var(--hit)]");
+    expect(footerCreateAccount).toHaveAttribute("href", "/signup");
+    expect(footerCreateAccount).toHaveClass("min-h-[var(--hit)]", "min-w-[var(--hit)]");
     for (const link of screen.getAllByRole("link")) {
       expect(link.getAttribute("href") ?? "").not.toMatch(/github\.com/i);
     }

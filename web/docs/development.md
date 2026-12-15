@@ -140,7 +140,7 @@ Safely remove an unused feature slice and its route:
    ```
 3. **Update Navigation in `src/shared/ui/app-shell.tsx`**:
    Remove the corresponding navigation links from `DEFAULT_NAV_ITEMS`.
-4. **Update Default Authenticated Landing (`src/routes/_app/index.tsx`)**:
+4. **Update Default Authenticated Landing (`src/routes/index.tsx`)**:
    Remove any cards or links referencing the deleted route.
 5. **Regenerate Route Tree and Test**:
 
