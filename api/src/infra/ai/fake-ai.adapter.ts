@@ -1197,12 +1197,20 @@ function buildDefaultDraftPath(input: GenerateDraftPathInput): RawDraftPath {
   };
 }
 
+function extractChapterStepHighlight(step: StreamChapterSummaryInput["steps"][number]): string {
+  const guideLines = (step.studyGuideMarkdown ?? "")
+    .split("\n")
+    .map(line => line.trim())
+    .filter(line => line.length > 0 && !line.startsWith("#"));
+  const raw = guideLines[0] ?? (step.studyBriefMarkdown.trim().split("\n")[0] ?? "");
+  return raw.length > 160 ? `${raw.slice(0, 157).trim()}...` : raw;
+}
+
 function buildDefaultChapterSummary(input: StreamChapterSummaryInput): string {
   const stepLines = input.steps.map((step, index) => {
-    const firstLine = step.studyBriefMarkdown.trim().split("\n")[0] ?? "";
-    const briefSnippet = firstLine.length > 160 ? `${firstLine.slice(0, 157).trim()}...` : firstLine;
-    return briefSnippet
-      ? `- **Step ${index + 1}: ${step.title}** — ${briefSnippet}`
+    const snippet = extractChapterStepHighlight(step);
+    return snippet
+      ? `- **Step ${index + 1}: ${step.title}** — ${snippet}`
       : `- **Step ${index + 1}: ${step.title}**`;
   });
 
@@ -1214,14 +1222,36 @@ function buildDefaultChapterSummary(input: StreamChapterSummaryInput): string {
       ].join("\n")
     : "";
 
+  const calibrationBits: string[] = [];
+  if (input.intakeBrief?.depth) {
+    calibrationBits.push(`depth: ${input.intakeBrief.depth}`);
+  }
+  if (input.intakeBrief?.goal) {
+    calibrationBits.push(`goal: ${input.intakeBrief.goal}`);
+  }
+  const calibrationSuffix = calibrationBits.length > 0
+    ? ` Calibrated for ${calibrationBits.join(", ")}.`
+    : "";
+
+  const patternRows = input.steps.map((step, index) => {
+    const sourceLabel = step.studyGuideMarkdown?.trim() ? "Study Guide" : "Study Brief";
+    return `| Step ${index + 1}: ${step.title} | ${sourceLabel} | Apply core invariant before advancing |`;
+  });
+
   const stepWord = input.steps.length === 1 ? "Step" : "Steps";
   const sections = [
     `## ${input.chapterTitle}`,
-    `Synthesized from ${input.steps.length} ${stepWord} in **${input.pathTitle}**.`,
+    `Synthesized from ${input.steps.length} ${stepWord} in **${input.pathTitle}**.${calibrationSuffix}`,
     ["### Key Takeaways", ...stepLines].join("\n"),
     [
-      "### Mental Models",
+      "### Mental Models & Decision Rules",
       `- Treat **${input.chapterTitle}** as a connected progression: verify each Step's core mechanics before layering complexity.`,
+    ].join("\n"),
+    [
+      "### Quick-Reference Patterns",
+      "| Step | Grounding | Decision Rule |",
+      "| --- | --- | --- |",
+      ...patternRows,
     ].join("\n"),
     ...(notesBlock ? [notesBlock] : []),
     [

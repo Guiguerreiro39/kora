@@ -1,3 +1,5 @@
+import type { IntakeBrief } from "@/core/ports/ai.port";
+
 export interface ChapterSummaryRecord {
   chapterId: string;
   summaryMarkdown: string | null;
@@ -9,6 +11,7 @@ export interface ChapterSummaryStepSource {
   orderIndex: number;
   title: string;
   studyBriefMarkdown: string;
+  studyGuideMarkdown: string | null;
   noteMarkdown: string | null;
 }
 
@@ -16,6 +19,7 @@ export interface ChapterSummarySource {
   chapterId: string;
   pathId: string;
   pathTitle: string;
+  intakeBrief: IntakeBrief | null;
   chapterTitle: string;
   chapterDescription: string;
   summaryMarkdown: string | null;

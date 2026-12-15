@@ -1,3 +1,4 @@
+import type { IntakeBrief } from "@/core/ports/ai.port";
 import type { AppDatabase } from "@/infra/db/client";
 import type {
   ChapterSummaryRecord,
@@ -6,12 +7,28 @@ import type {
 } from "@/modules/summaries/summaries.repository";
 import { and, asc, eq, inArray } from "drizzle-orm";
 
+import { IntakeBriefSchema } from "@/core/ports/ai.port";
 import {
   chapter as chapterTable,
+  intake as intakeTable,
   path as pathTable,
   stepNote as stepNoteTable,
   step as stepTable,
 } from "@/infra/db/schema";
+
+function parseBriefJson(raw: string | null): IntakeBrief | null {
+  if (!raw) {
+    return null;
+  }
+  try {
+    const parsed = JSON.parse(raw);
+    const validated = IntakeBriefSchema.safeParse(parsed);
+    return validated.success ? validated.data : null;
+  }
+  catch {
+    return null;
+  }
+}
 
 export function createDrizzleChapterSummaryRepository(db: AppDatabase): ChapterSummaryRepository {
   return {
@@ -42,6 +59,7 @@ export function createDrizzleChapterSummaryRepository(db: AppDatabase): ChapterS
           chapterId: chapterTable.id,
           pathId: pathTable.id,
           pathTitle: pathTable.title,
+          intakeBriefJson: intakeTable.briefJson,
           chapterTitle: chapterTable.title,
           chapterDescription: chapterTable.description,
           summaryMarkdown: chapterTable.summaryMarkdown,
@@ -49,6 +67,7 @@ export function createDrizzleChapterSummaryRepository(db: AppDatabase): ChapterS
         })
         .from(chapterTable)
         .innerJoin(pathTable, eq(chapterTable.pathId, pathTable.id))
+        .leftJoin(intakeTable, eq(pathTable.intakeId, intakeTable.id))
         .where(and(eq(chapterTable.id, chapterId), eq(pathTable.learnerId, learnerId)))
         .limit(1);
 
@@ -63,6 +82,7 @@ export function createDrizzleChapterSummaryRepository(db: AppDatabase): ChapterS
           orderIndex: stepTable.orderIndex,
           title: stepTable.title,
           studyBriefMarkdown: stepTable.studyBriefMarkdown,
+          studyGuideMarkdown: stepTable.studyGuideMarkdown,
         })
         .from(stepTable)
         .where(eq(stepTable.chapterId, target.chapterId))
@@ -93,12 +113,20 @@ export function createDrizzleChapterSummaryRepository(db: AppDatabase): ChapterS
       }
 
       return {
-        ...target,
+        chapterId: target.chapterId,
+        pathId: target.pathId,
+        pathTitle: target.pathTitle,
+        intakeBrief: parseBriefJson(target.intakeBriefJson),
+        chapterTitle: target.chapterTitle,
+        chapterDescription: target.chapterDescription,
+        summaryMarkdown: target.summaryMarkdown,
+        summaryGeneratedAt: target.summaryGeneratedAt,
         steps: stepRows.map(step => ({
           id: step.id,
           orderIndex: step.orderIndex,
           title: step.title,
           studyBriefMarkdown: step.studyBriefMarkdown,
+          studyGuideMarkdown: step.studyGuideMarkdown,
           noteMarkdown: noteByStepId.get(step.id) ?? null,
         })),
       };
