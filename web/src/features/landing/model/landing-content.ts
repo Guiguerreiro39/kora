@@ -14,15 +14,6 @@ export const LANDING_NAV_LINKS: ReadonlyArray<LandingNavLink> = [
   { href: "#why-kora", label: "Why Kora" },
 ];
 
-export const HERO_PLACEHOLDER_EXAMPLES: ReadonlyArray<string> = [
-  "Try: Music theory",
-  "Try: Macroeconomics",
-  "Try: Organic chemistry",
-  "Try: Film photography",
-  "Try: Japanese grammar",
-  "Try: Machine learning",
-];
-
 export interface HeroFlowStep {
   label: string;
   detail: string;

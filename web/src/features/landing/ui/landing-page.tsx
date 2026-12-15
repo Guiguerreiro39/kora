@@ -12,7 +12,11 @@ export function LandingPage() {
   const inviteCodeRequired = authConfig.data?.inviteCodeRequired === true;
 
   return (
-    <div className="bg-paper text-ink relative flex min-h-dvh flex-col" data-slot="landing-page">
+    <div
+      className="bg-paper text-ink relative flex min-h-dvh flex-col"
+      data-slot="landing-page"
+      data-theme="dark"
+    >
       <div
         aria-hidden="true"
         className="kora-landing-hero-bg pointer-events-none absolute inset-x-0 top-0 z-0 h-[920px] overflow-hidden"

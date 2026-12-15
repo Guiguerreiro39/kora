@@ -90,14 +90,16 @@ test("the Learner completes guided 3-stage Intake, async Draft Path background g
     });
   });
 
-  // 1. Unauthenticated root serves public Landing page -> live topic personalizer + Tutor/Quiz Completion demo, editorial artwork theme swap, generic closing topic form handoff -> Create account
+  // 1. Unauthenticated root serves dark-only public Landing page -> zero Appearance radios, interactive Tutor/Quiz Completion demo, dark animated editorial illustrations -> Create account
   await page.goto("/");
+  await expect(page.locator('[data-slot="landing-page"]')).toHaveAttribute("data-theme", "dark");
   await expect(
     page.getByRole("heading", {
       level: 1,
       name: "Turn any topic into a Path you actually finish.",
     }),
   ).toBeVisible();
+  await expect(page.getByRole("banner").getByRole("radio")).toHaveCount(0);
 
   const landingOverflow = await page.evaluate(() => ({
     scrollWidth: document.documentElement.scrollWidth,
@@ -111,19 +113,8 @@ test("the Learner completes guided 3-stage Intake, async Draft Path background g
   await expect(
     previewSection.getByRole("heading", { level: 3, name: "Your Path" }),
   ).toBeVisible();
+  await expect(previewSection.getByRole("textbox")).toHaveCount(0);
   await expect(previewSection).toContainText("3/4");
-
-  const topicPersonalizer = previewSection.getByRole("textbox", {
-    name: "Personalize preview topic",
-  });
-  await topicPersonalizer.fill("Music theory");
-  await expect(
-    previewSection.getByRole("heading", { level: 3, name: "Music theory" }),
-  ).toBeVisible();
-  await previewSection.getByRole("button", { name: "Clear" }).click();
-  await expect(
-    previewSection.getByRole("heading", { level: 3, name: "Your Path" }),
-  ).toBeVisible();
 
   const toolTablist = previewSection.getByRole("tablist", { name: "Step workspace tools" });
   await toolTablist.getByRole("tab", { name: "Tutor" }).click();
@@ -142,36 +133,24 @@ test("the Learner completes guided 3-stage Intake, async Draft Path background g
   await expect(previewSection).toContainText("+50");
   await expect(previewSection).toContainText("Unlocked");
 
-  const banner = page.getByRole("banner");
-  const contrastSection = page.locator('[data-slot="landing-editorial-contrast"]');
+  const contrastSection = page.locator("#why-kora");
   await contrastSection.scrollIntoViewIfNeeded();
   await expect(contrastSection).toBeVisible();
-  await banner.getByText("Dark", { exact: true }).click();
-  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
-  await expect(contrastSection.locator("img.kora-art-dark").first()).toBeVisible();
-  await expect(contrastSection.locator("img.kora-art-light").first()).toBeHidden();
-
-  await banner.getByText("Light", { exact: true }).click();
-  await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
-  await expect(contrastSection.locator("img.kora-art-light").first()).toBeVisible();
-  await expect(contrastSection.locator("img.kora-art-dark").first()).toBeHidden();
-
-  await banner.getByText("System", { exact: true }).click();
+  const contrastIllustrations = contrastSection.locator("img.kora-art-blend-dark");
+  const contrastOverlays = contrastSection.locator('svg[aria-hidden="true"]');
+  await expect(contrastIllustrations).toHaveCount(2);
+  await expect(contrastOverlays).toHaveCount(2);
+  await contrastIllustrations.nth(0).scrollIntoViewIfNeeded();
+  await expect(contrastIllustrations.nth(0)).toBeVisible();
+  await expect(contrastOverlays.nth(0)).toBeVisible();
+  await contrastIllustrations.nth(1).scrollIntoViewIfNeeded();
+  await expect(contrastIllustrations.nth(1)).toBeVisible();
+  await expect(contrastOverlays.nth(1)).toBeVisible();
 
   const closingSection = page.locator('[data-slot="landing-starter-topics"]');
   await closingSection.scrollIntoViewIfNeeded();
-  await closingSection.getByRole("textbox", { name: "Topic to start with" }).fill("Music theory");
-  await closingSection.getByRole("button", { name: "Create account" }).click();
-  await expect(page).toHaveURL(/\/signup\?redirect=.*Music/);
-  await expect(
-    page.getByRole("heading", { level: 1, name: "Create account" }),
-  ).toBeVisible();
-
-  await page.goto("/");
-  await page
-    .locator('[data-slot="landing-hero"]')
-    .getByRole("button", { name: "Start a Path" })
-    .click();
+  await closingSection.getByRole("link", { name: "Create account" }).click();
+  await expect(page).toHaveURL(/\/signup$/);
   await expect(
     page.getByRole("heading", { level: 1, name: "Create account" }),
   ).toBeVisible();

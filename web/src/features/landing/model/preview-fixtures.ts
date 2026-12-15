@@ -38,7 +38,7 @@ export interface PreviewQuizDemo {
 }
 
 export interface PreviewDemoFixture {
-  defaultTopicTitle: string;
+  defaultPathTitle: string;
   activeChapterSubtitle: string;
   initialStepsDone: number;
   totalSteps: number;
@@ -87,7 +87,7 @@ function buildWeeks(countedFlags: ReadonlyArray<boolean>) {
 }
 
 export const WORKSPACE_PREVIEW_DEMO: PreviewDemoFixture = {
-  defaultTopicTitle: "Your Path",
+  defaultPathTitle: "Your Path",
   activeChapterSubtitle: "Chapter 2: Guided Practice",
   initialStepsDone: 3,
   totalSteps: 4,

@@ -4,28 +4,15 @@ import { WorkspacePreview } from "@/features/landing/ui/workspace-preview";
 import { renderWithProviders } from "@/test/render";
 
 describe("WorkspacePreview", () => {
-  it("personalizes the Path title live with any topic and resets to Your Path on Clear", async () => {
-    const { user } = await renderWithProviders(<WorkspacePreview />);
+  it("renders Your Path cleanly without a Personalize preview topic input", async () => {
+    await renderWithProviders(<WorkspacePreview />);
 
     expect(
       screen.getByRole("heading", { level: 2, name: "See how a Step feels" }),
     ).toBeInTheDocument();
     expect(screen.getByRole("heading", { level: 3, name: "Your Path" })).toBeInTheDocument();
-
-    const personalizer = screen.getByRole("textbox", { name: "Personalize preview topic" });
-    expect(personalizer).toHaveValue("");
-    expect(screen.queryByRole("button", { name: "Clear" })).toBeNull();
-
-    await user.type(personalizer, "Music theory");
-    expect(personalizer).toHaveValue("Music theory");
-    expect(screen.getByRole("heading", { level: 3, name: "Music theory" })).toBeInTheDocument();
-    expect(screen.queryByRole("heading", { level: 3, name: "Your Path" })).toBeNull();
-
-    const clearButton = screen.getByRole("button", { name: "Clear" });
-    await user.click(clearButton);
-
-    expect(personalizer).toHaveValue("");
-    expect(screen.getByRole("heading", { level: 3, name: "Your Path" })).toBeInTheDocument();
+    expect(screen.queryByRole("textbox", { name: "Personalize preview topic" })).toBeNull();
+    expect(screen.queryByRole("textbox")).toBeNull();
     expect(screen.queryByRole("button", { name: "Clear" })).toBeNull();
   });
 

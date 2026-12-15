@@ -311,6 +311,7 @@ drive_landing_page() {
   [[ "$root_code" == "200" ]] || { echo "FAIL: unauthenticated GET / returned HTTP ${root_code} (expected 200)" >&2; return 1; }
 
   grep -q 'data-slot="landing-page"' "${run_dir}/landing.html" || { echo "FAIL: landing.html missing data-slot=\"landing-page\"" >&2; return 1; }
+  grep -q 'data-theme="dark"' "${run_dir}/landing.html" || { echo "FAIL: landing.html missing data-theme=\"dark\"" >&2; return 1; }
   grep -q 'Turn any topic into a Path you' "${run_dir}/landing.html" || { echo "FAIL: landing.html missing hero headline" >&2; return 1; }
   grep -q 'actually finish.' "${run_dir}/landing.html" || { echo "FAIL: landing.html missing hero headline closing phrase" >&2; return 1; }
   grep -q '<title>Kora — Structured AI learning Paths</title>' "${run_dir}/landing.html" || { echo "FAIL: landing.html missing expected <title>" >&2; return 1; }
@@ -378,22 +379,31 @@ const { chromium } = require("@playwright/test");
   });
 
   await page.goto(`${webUrl}/`, { waitUntil: "networkidle" });
+  const landingTheme = await page.locator('[data-slot="landing-page"]').getAttribute("data-theme");
+  if (landingTheme !== "dark") {
+    throw new Error(`Expected [data-slot="landing-page"] to have data-theme="dark", got: ${landingTheme}`);
+  }
   await page.getByRole("heading", { level: 1, name: "Turn any topic into a Path you actually finish." }).waitFor({ state: "visible" });
 
-  // Live topic personalizer + Tutor follow-up + Quiz Completion (4/4, +50, Unlocked)
+  // Zero Appearance radio picker on /
+  const banner = page.getByRole("banner");
+  const bannerRadios = await banner.getByRole("radio").count();
+  if (bannerRadios !== 0) {
+    throw new Error(`Expected zero Appearance radios in landing banner, found ${bannerRadios}`);
+  }
+
+  // Streamlined interactive Tutor follow-up + Quiz Completion (4/4, +50, Unlocked)
   const previewSection = page.locator("#try-it");
   await previewSection.scrollIntoViewIfNeeded();
   await previewSection.getByRole("heading", { level: 3, name: "Your Path" }).waitFor({ state: "visible" });
+  const previewTextboxes = await previewSection.getByRole("textbox").count();
+  if (previewTextboxes !== 0) {
+    throw new Error(`Expected zero textboxes in #try-it preview, found ${previewTextboxes}`);
+  }
   const initialPreviewText = await previewSection.innerText();
   if (!initialPreviewText.includes("3/4")) {
     throw new Error(`Expected preview section to contain "3/4", got: ${initialPreviewText.slice(0, 120)}`);
   }
-
-  const personalizer = previewSection.getByRole("textbox", { name: "Personalize preview topic" });
-  await personalizer.fill("Music theory");
-  await previewSection.getByRole("heading", { level: 3, name: "Music theory" }).waitFor({ state: "visible" });
-  await previewSection.getByRole("button", { name: "Clear" }).click();
-  await previewSection.getByRole("heading", { level: 3, name: "Your Path" }).waitFor({ state: "visible" });
 
   const toolTablist = previewSection.getByRole("tablist", { name: "Step workspace tools" });
   await toolTablist.getByRole("tab", { name: "Tutor" }).click();
@@ -421,42 +431,30 @@ const { chromium } = require("@playwright/test");
   }
   await toolTablist.getByRole("tab", { name: "Study Guide" }).click();
 
-  // Appearance toggle + illustration swap
-  const banner = page.getByRole("banner");
-  const contrastSection = page.locator('[data-slot="landing-editorial-contrast"]');
+  // Dark animated illustrations visible in #why-kora + landing-dark.png capture
+  const contrastSection = page.locator("#why-kora");
   await contrastSection.scrollIntoViewIfNeeded();
-  await banner.getByText("Dark", { exact: true }).click();
-  await page.waitForFunction(() => document.documentElement.getAttribute("data-theme") === "dark");
-  if (!(await contrastSection.locator("img.kora-art-dark").first().isVisible())) {
-    throw new Error("Expected dark editorial illustration to be visible in Dark mode");
+  const darkIllustrations = contrastSection.locator("img.kora-art-blend-dark");
+  const svgOverlays = contrastSection.locator('svg[aria-hidden="true"]');
+  if ((await darkIllustrations.count()) !== 2 || (await svgOverlays.count()) !== 2) {
+    throw new Error(`Expected 2 dark editorial illustrations and 2 SVG overlays in #why-kora`);
   }
-  if (await contrastSection.locator("img.kora-art-light").first().isVisible()) {
-    throw new Error("Expected light editorial illustration to be hidden in Dark mode");
+  for (let i = 0; i < 2; i += 1) {
+    await darkIllustrations.nth(i).scrollIntoViewIfNeeded();
+    if (!(await darkIllustrations.nth(i).isVisible()) || !(await svgOverlays.nth(i).isVisible())) {
+      throw new Error(`Expected dark editorial illustration #${i + 1} and its SVG overlay to be visible`);
+    }
   }
   await page.screenshot({ path: path.join(runDir, "landing-dark.png") });
 
-  await banner.getByText("Light", { exact: true }).click();
-  await page.waitForFunction(() => document.documentElement.getAttribute("data-theme") === "light");
-  if (!(await contrastSection.locator("img.kora-art-light").first().isVisible())) {
-    throw new Error("Expected light editorial illustration to be visible in Light mode");
-  }
-  if (await contrastSection.locator("img.kora-art-dark").first().isVisible()) {
-    throw new Error("Expected dark editorial illustration to be hidden in Light mode");
-  }
-  await page.screenshot({ path: path.join(runDir, "landing-light.png") });
-
-  await banner.getByText("System", { exact: true }).click();
-
-  // Closing topic form handoff into /signup?redirect=/new?topic=...
+  // Direct Create account CTA -> /signup
   const closingSection = page.locator('[data-slot="landing-starter-topics"]');
   await closingSection.scrollIntoViewIfNeeded();
-  await closingSection.getByRole("textbox", { name: "Topic to start with" }).fill("Music theory");
-  await closingSection.getByRole("button", { name: "Create account" }).click();
+  await closingSection.getByRole("link", { name: "Create account" }).click();
   await page.getByRole("heading", { level: 1, name: "Create account" }).waitFor({ state: "visible" });
   const currentUrl = new URL(page.url());
-  const redirectParam = decodeURIComponent(currentUrl.searchParams.get("redirect") || "");
-  if (currentUrl.pathname !== "/signup" || redirectParam !== "/new?topic=Music theory") {
-    throw new Error(`Unexpected closing-topic handoff URL: ${page.url()} (redirect=${redirectParam})`);
+  if (currentUrl.pathname !== "/signup") {
+    throw new Error(`Unexpected Create account navigation URL: ${page.url()}`);
   }
 
   if (failedResponses.length > 0) {
@@ -471,7 +469,7 @@ const { chromium } = require("@playwright/test");
 
   fs.writeFileSync(
     path.join(runDir, "browser-check.json"),
-    JSON.stringify({ ok: true, personalizedTopicVerified: true, quizCompleted: true, handoffUrl: page.url() }, null, 2),
+    JSON.stringify({ ok: true, darkOnlyEnforced: true, quizCompleted: true, signupUrl: page.url() }, null, 2),
   );
   await browser.close();
 })().catch((err) => {

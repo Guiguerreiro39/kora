@@ -1,39 +1,8 @@
 import * as React from "react";
-
-interface EditorialArtworkProps {
-  lightSrc: string;
-  darkSrc: string;
-  alt: string;
-}
-
-function EditorialArtwork({ lightSrc, darkSrc, alt }: EditorialArtworkProps) {
-  return (
-    <div className="border-rule relative overflow-hidden border-y py-4 md:py-6">
-      <div
-        aria-hidden="true"
-        className="kora-drafting-grid-soft pointer-events-none absolute inset-0"
-      />
-      <img
-        alt={alt}
-        className="kora-art-light kora-art-blend relative aspect-[4/3] h-auto w-full object-contain"
-        decoding="async"
-        height={864}
-        loading="lazy"
-        src={lightSrc}
-        width={1152}
-      />
-      <img
-        alt={alt}
-        className="kora-art-dark kora-art-blend relative aspect-[4/3] h-auto w-full object-contain"
-        decoding="async"
-        height={864}
-        loading="lazy"
-        src={darkSrc}
-        width={1152}
-      />
-    </div>
-  );
-}
+import {
+  CompassCadenceIllustration,
+  StudyRecallIllustration,
+} from "@/features/landing/ui/animated-illustrations";
 
 export function EditorialContrast() {
   const headingId = React.useId();
@@ -87,22 +56,26 @@ export function EditorialContrast() {
             </div>
 
             <div className="md:col-span-6">
-              <EditorialArtwork
-                alt="Architectural ink and burnt-orange diagram showing a Step reading spine beside an isolated Tutor column and recall checkpoints."
-                darkSrc="/illustrations/ledger-study-dark.webp"
-                lightSrc="/illustrations/ledger-study-light.webp"
-              />
+              <div className="border-rule relative overflow-hidden border-y py-4 md:py-6">
+                <div
+                  aria-hidden="true"
+                  className="kora-drafting-grid-soft pointer-events-none absolute inset-0"
+                />
+                <StudyRecallIllustration />
+              </div>
             </div>
           </div>
 
           {/* Band 2: Chapter Summaries from your Notes + Calm weekly cadence across devices */}
           <div className="grid grid-cols-1 items-center gap-8 py-10 md:grid-cols-12 md:gap-12 md:py-14">
             <div className="order-2 md:order-1 md:col-span-6">
-              <EditorialArtwork
-                alt="Architectural drafting compass and geometric ring beside calibrated ruler ticks representing steady weekly Streak cadence."
-                darkSrc="/illustrations/ledger-compass-dark.webp"
-                lightSrc="/illustrations/ledger-compass-light.webp"
-              />
+              <div className="border-rule relative overflow-hidden border-y py-4 md:py-6">
+                <div
+                  aria-hidden="true"
+                  className="kora-drafting-grid-soft pointer-events-none absolute inset-0"
+                />
+                <CompassCadenceIllustration />
+              </div>
             </div>
 
             <div className="divide-rule order-1 divide-y md:order-2 md:col-span-6">

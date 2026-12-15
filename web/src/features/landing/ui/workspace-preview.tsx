@@ -87,11 +87,9 @@ function ExternalArrowIcon({ className }: { className?: string }) {
 export function WorkspacePreview() {
   const baseId = React.useId();
   const headingId = `${baseId}-heading`;
-  const topicInputId = `${baseId}-topic-input`;
   const quizStemId = `${baseId}-quiz-stem`;
   const shouldReduceMotion = Boolean(useReducedMotion());
 
-  const [customTopic, setCustomTopic] = React.useState("");
   const [selectedToolIndex, setSelectedToolIndex] = React.useState(0);
   const [askedAnalogy, setAskedAnalogy] = React.useState(false);
   const [selectedQuizOptionId, setSelectedQuizOptionId] = React.useState<string | undefined>(
@@ -107,7 +105,6 @@ export function WorkspacePreview() {
   const activeToolTabId = `${baseId}-tool-tab-${activeTool.id}`;
   const toolPanelId = `${baseId}-tool-panel`;
 
-  const displayTopic = customTopic.trim() || WORKSPACE_PREVIEW_DEMO.defaultTopicTitle;
   const selectedQuizOption = WORKSPACE_PREVIEW_DEMO.quiz.options.find(
     (option) => option.id === selectedQuizOptionId,
   );
@@ -162,48 +159,13 @@ export function WorkspacePreview() {
             See how a Step feels
           </h2>
           <p className="text-graphite mt-3 max-w-[58ch] text-[16px] leading-[26px] text-pretty">
-            Type any subject you want to learn, switch between the three core study tools, and
-            answer the quick check to see your progress update.
+            Switch between the three core study tools and answer the quick check to watch your
+            progress update.
           </p>
         </div>
 
-        {/* Optional Live Subject Personalizer */}
-        <div className="mt-8 max-w-[420px]">
-          <label className="text-graphite mb-2 block text-sm font-medium" htmlFor={topicInputId}>
-            Try with any subject (optional)
-          </label>
-          <div className="relative flex items-center">
-            <input
-              aria-label="Personalize preview topic"
-              className={cn(
-                "border-rule-strong bg-paper text-ink placeholder:text-pencil min-h-[var(--hit)] w-full rounded-md border py-2 pl-3.5 text-[16px] leading-[24px] transition-colors duration-[var(--t-press)] ease-out motion-reduce:transition-none",
-                customTopic.length > 0 ? "pr-16" : "pr-3.5",
-              )}
-              id={topicInputId}
-              maxLength={48}
-              onChange={(event) => {
-                setCustomTopic(event.target.value);
-              }}
-              placeholder="Personalize with any topic…"
-              type="text"
-              value={customTopic}
-            />
-            {customTopic.length > 0 ? (
-              <button
-                className="text-graphite hover:text-ink absolute right-2 inline-flex min-h-8 cursor-pointer items-center px-2 text-sm font-medium underline-offset-4 hover:underline"
-                onClick={() => {
-                  setCustomTopic("");
-                }}
-                type="button"
-              >
-                Clear
-              </button>
-            ) : null}
-          </div>
-        </div>
-
         {/* Uncluttered 2-Column Hairline Frame */}
-        <div className="border-rule bg-paper mt-5 rounded-md border">
+        <div className="border-rule bg-paper mt-10 rounded-md border md:mt-12">
           <div className="divide-rule grid grid-cols-1 divide-y wide:grid-cols-[minmax(0,1fr)_280px] wide:divide-x wide:divide-y-0">
             {/* Left Column: ONE Clear Step */}
             <div className="min-w-0 p-6 md:p-8">
@@ -211,7 +173,7 @@ export function WorkspacePreview() {
               <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
                 <div className="min-w-0">
                   <h3 className="text-ink truncate text-[16px] leading-[24px] font-semibold tracking-[-0.01em]">
-                    {displayTopic}
+                    {WORKSPACE_PREVIEW_DEMO.defaultPathTitle}
                   </h3>
                   <p className="text-graphite mt-0.5 text-sm">
                     {WORKSPACE_PREVIEW_DEMO.activeChapterSubtitle}
