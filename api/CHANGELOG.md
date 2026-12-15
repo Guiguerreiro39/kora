@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.9.0](https://github.com/Guiguerreiro39/kora/compare/api-v1.8.0...api-v1.9.0) (2026-12-15)
+
+
+### Features
+
+* complete Kora rebrand, brand kit, and public Landing page ([44f4f80](https://github.com/Guiguerreiro39/kora/commit/44f4f80ba420d0c7fb807e28259e904bb5d8d7b9))
+* rebrand packages, containers, workflows, and docs to kora ([1450448](https://github.com/Guiguerreiro39/kora/commit/1450448b3e87d74b6d8ca9502c2471d0c25e5d2d))
+
+
+### Bug Fixes
+
+* **web,docs:** resolve spec [#158](https://github.com/Guiguerreiro39/kora/issues/158) interrogate findings ([5210008](https://github.com/Guiguerreiro39/kora/commit/521000803c6711e5d3c8279bc393a69dfafc839c))
+
 ## [1.8.0](https://github.com/Guiguerreiro39/security-path/compare/api-v1.7.0...api-v1.8.0) (2026-12-15)
 
 
