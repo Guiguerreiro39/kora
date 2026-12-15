@@ -55,13 +55,11 @@ test("the Learner completes guided 3-stage Intake, async Draft Path background g
   page.on("console", (msg) => {
     if (msg.type() === "error") {
       const locationUrl = msg.location().url ?? "";
-      if (!locationUrl.endsWith("/favicon.ico")) {
-        consoleErrors.push(`${msg.text()} (${locationUrl})`);
-      }
+      consoleErrors.push(`${msg.text()} (${locationUrl})`);
     }
   });
   page.on("response", (res) => {
-    if (res.status() >= 400 && !res.url().endsWith("/favicon.ico")) {
+    if (res.status() >= 400) {
       failedApiResponses.push(`${res.status()} ${res.url()}`);
     }
   });
@@ -1870,13 +1868,11 @@ test("Quick Switcher, Settings Timezone combobox, Appearance zero-FOUC dark relo
   page.on("console", (msg) => {
     if (msg.type() === "error") {
       const locationUrl = msg.location().url ?? "";
-      if (!locationUrl.endsWith("/favicon.ico")) {
-        consoleErrors.push(`${msg.text()} (${locationUrl})`);
-      }
+      consoleErrors.push(`${msg.text()} (${locationUrl})`);
     }
   });
   page.on("response", (res) => {
-    if (res.status() >= 400 && !res.url().endsWith("/favicon.ico")) {
+    if (res.status() >= 400) {
       failedApiResponses.push(`${res.status()} ${res.url()}`);
     }
   });
@@ -2175,13 +2171,11 @@ test("the Learner creates, refines, navigates, and completes a Branching Path (S
   page.on("console", (msg) => {
     if (msg.type() === "error") {
       const locationUrl = msg.location().url ?? "";
-      if (!locationUrl.endsWith("/favicon.ico")) {
-        consoleErrors.push(`${msg.text()} (${locationUrl})`);
-      }
+      consoleErrors.push(`${msg.text()} (${locationUrl})`);
     }
   });
   page.on("response", (res) => {
-    if (res.status() >= 400 && !res.url().endsWith("/favicon.ico")) {
+    if (res.status() >= 400) {
       failedApiResponses.push(`${res.status()} ${res.url()}`);
     }
   });

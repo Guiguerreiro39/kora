@@ -1,11 +1,12 @@
 # Kora Verification Features
 
-Index of runtime feature flows driven by `.agents/skills/verify-security-path/scripts/verify.sh`.
+Index of runtime feature flows driven by `.agents/skills/verify-kora/scripts/verify.sh`.
 
 | Feature | Command | What it proves |
 | :-- | :-- | :-- |
+| `landing-page` | `verify.sh drive landing-page` | Unauthenticated SSR `GET /` (`200` with `<title>Kora — Structured AI learning Paths</title>` + OG/favicon metadata), all 11 static brand & illustration assets (`200`), and interactive 4-topic preview, `Study Guide`/`Tutor`/`Quiz` tabs, `Appearance` toggle, and starter-topic `/signup?redirect=/new?topic=...` handoff |
 | `login-page` | `verify.sh drive login-page` | Public SSR `/login` (with `kora:appearance` no-FOUC init script) and `/signup` render forms; optional headless Chrome screenshot and DOM check (`name="email"`, `name="password"`, `Show password` toggle) |
-| `session-redirect` | `verify.sh drive session-redirect` | Unauthenticated `GET /` redirects to `/login` (or renders `Sign in` inline) |
+| `session-redirect` | `verify.sh drive session-redirect` | Unauthenticated `GET /` serves Landing (`200`), unauthenticated `/new`, `/settings`, and `/paths/<id>` redirect to `/login?redirect=...`, and authenticated `GET /` routes directly into the app |
 | `auth-and-settings` | `verify.sh drive auth-and-settings` | `GET /api/auth/config`, multi-user sign-up with `timezone`, wrong-password `401`, seeded Learner sign-in with private `Application Security` Path, `PATCH /api/v1/me` timezone update, SSR `/settings` |
 | `intake-and-start` | `verify.sh drive intake-and-start` | Validate non-empty `topic` (`422`), create Intake with `messages: []` + seeded `brief` (`horizon`/`depth` keys), stream idempotent Turn 1 `/opener`, stream 4 Stage 2 `/messages` updating `brief` without turn-4 auto-generate, verify `intake_chat` quota (`120`), verify OpenAPI `IntakeGenerationProgress` contract (`draftTitle`, `chapters`, `sourcesFound`, `totalUrls`, `verifiedUrls`, `keptUrls`, `droppedUrls`), enqueue async `202` Draft Path generation + poll until ready (`generationStatus` / `generationStage` / `generationProgress` / `ogImageUrl` / Chapter `key` & `prerequisiteKeys`), verify Stage 3 Q&A stays `idle`, confirm **Start Path**, verify `+ Add Resource` YouTube auto-tagging (`kind: "video"`) + `ogImageUrl: null` fallback, SSR `/new?topic=...`, `/new?intakeId=...`, `/paths/$pathId/*`, `/plan?open=...`, `/steps/$stepId?tab=notes` |
 | `study-loop` | `verify.sh drive study-loop` | Step 1 Study Brief + Note upsert + Path Notes roll-up, locked Step 2 `409`, on-demand Study Guide stream + regenerate + Step Tutor turn/reset, lazy 6–8 question Quiz generation + passing submission (`100%`, +50 XP, *First Step* Badge, active Streak), sticky Quiz `409` on delete, Step 2 unlocked, `chapterTransition` derivation |
