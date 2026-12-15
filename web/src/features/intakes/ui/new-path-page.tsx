@@ -1323,6 +1323,9 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
 
         <DraftPathGeneratingView
           attempts={intake.generationAttempts}
+          chaptersCompleted={intake.generationChaptersCompleted}
+          chaptersTotal={intake.generationChaptersTotal}
+          generationStage={intake.generationStage}
           startedAt={intake.generationStartedAt}
         />
       </main>
@@ -1632,7 +1635,10 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
       {isUpdatingDraft && !isReadOnly && !isRefineChatOpen ? (
         <DraftPathRefiningBanner
           attempts={intake.generationAttempts}
+          chaptersCompleted={intake.generationChaptersCompleted}
+          chaptersTotal={intake.generationChaptersTotal}
           className="mt-4"
+          generationStage={intake.generationStage}
           startedAt={intake.generationStartedAt}
         />
       ) : null}
@@ -1805,8 +1811,11 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
             {isUpdatingDraft ? (
               <DraftPathRefiningBanner
                 attempts={intake.generationAttempts}
+                chaptersCompleted={intake.generationChaptersCompleted}
+                chaptersTotal={intake.generationChaptersTotal}
                 className="mx-5 mt-3 shrink-0 md:mx-6"
                 compact
+                generationStage={intake.generationStage}
                 startedAt={intake.generationStartedAt}
               />
             ) : null}

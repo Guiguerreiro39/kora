@@ -4689,4 +4689,327 @@ describe("intakes and AI Quotas API", () => {
       await t.cleanup();
     }
   });
+
+  it("preserves unchanged Chapters and ogImageUrl verbatim on Stage 3 targeted revisions, skips Search/synthesis/verification for them, expands unknown unchanged keys, and reports 0..chaptersToExpand.length progress", async () => {
+    const searchCalls: Array<{ key: string; hasExistingChapter: boolean }> = [];
+    const synthesisCalls: Array<{ key: string; hasExistingChapter: boolean }> = [];
+    const probedUrlBatches: string[][] = [];
+    let releaseRevisedChapter!: () => void;
+    let revisedGateEntered!: () => void;
+    const revisedGate = new Promise<void>((resolve) => {
+      releaseRevisedChapter = resolve;
+    });
+    const revisedEntered = new Promise<void>((resolve) => {
+      revisedGateEntered = resolve;
+    });
+
+    const baseFake = createFakeAiAdapter();
+    const targetedAi = {
+      ...baseFake,
+      async planDraftPathBlueprint(input: Parameters<typeof baseFake.planDraftPathBlueprint>[0]) {
+        if (!input.existingDraft) {
+          return {
+            title: "Targeted AppSec",
+            description: "Initial 3-chapter Draft Path",
+            chapters: [
+              { key: "ch-1", title: "HTTP Foundations", description: "HTTP basics", prerequisiteKeys: [], targetStepCount: 1, subtopics: ["HTTP"] },
+              { key: "ch-2", title: "Input Validation", description: "Validation basics", prerequisiteKeys: ["ch-1"], targetStepCount: 1, subtopics: ["Validation"] },
+              { key: "ch-3", title: "Session Hardening", description: "Cookies and tokens", prerequisiteKeys: ["ch-2"], targetStepCount: 1, subtopics: ["Sessions"] },
+            ],
+          };
+        }
+
+        // Stage 3 targeted revision:
+        // - ch-1: unchanged
+        // - ch-2: revised
+        // - ch-4: added
+        // - ghost-unchanged: marked unchanged even though key does not exist in existingDraft
+        // - ch-3: unchanged, rewired to depend on ch-2 and ch-4
+        return {
+          title: input.existingDraft.title,
+          description: input.existingDraft.description,
+          chapters: [
+            {
+              key: "ch-1",
+              title: "Blueprint Ignored Title",
+              description: "Blueprint Ignored Description",
+              prerequisiteKeys: [],
+              targetStepCount: 1,
+              subtopics: ["HTTP"],
+              action: "unchanged" as const,
+            },
+            {
+              key: "ch-2",
+              title: "Input Validation",
+              description: "Validation basics + SQLi",
+              prerequisiteKeys: ["ch-1"],
+              targetStepCount: 2,
+              subtopics: ["Validation", "SQLi"],
+              action: "revised" as const,
+            },
+            {
+              key: "ch-4",
+              title: "CSRF Defenses",
+              description: "SameSite and tokens",
+              prerequisiteKeys: ["ch-1"],
+              targetStepCount: 1,
+              subtopics: ["CSRF"],
+              action: "added" as const,
+            },
+            {
+              key: "ghost-unchanged",
+              title: "Threat Modeling",
+              description: "STRIDE basics",
+              prerequisiteKeys: ["ch-1"],
+              targetStepCount: 1,
+              subtopics: ["STRIDE"],
+              action: "unchanged" as const,
+            },
+            {
+              key: "ch-3",
+              title: "Session Hardening",
+              description: "Cookies and tokens",
+              prerequisiteKeys: ["ch-2", "ch-4"],
+              targetStepCount: 1,
+              subtopics: ["Sessions"],
+              action: "unchanged" as const,
+            },
+          ],
+        };
+      },
+      async retrieveChapterResources(input: Parameters<typeof baseFake.retrieveChapterResources>[0]) {
+        searchCalls.push({
+          key: input.chapter.key,
+          hasExistingChapter: input.existingChapter != null,
+        });
+        const urls: Record<string, { title: string; url: string }> = {
+          "ch-1": { title: "MDN HTTP", url: "https://developer.mozilla.org/en-US/docs/Web/HTTP/Overview" },
+          "ch-2": { title: "OWASP Input", url: "https://cheatsheetseries.owasp.org/cheatsheets/Input_Validation_Cheat_Sheet.html" },
+          "ch-3": { title: "OWASP Session", url: "https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html" },
+          "ch-4": { title: "OWASP CSRF", url: "https://cheatsheetseries.owasp.org/cheatsheets/Cross-Site_Request_Forgery_Prevention_Cheat_Sheet.html" },
+          "ghost-unchanged": { title: "OWASP Threat Modeling", url: "https://cheatsheetseries.owasp.org/cheatsheets/Threat_Modeling_Cheat_Sheet.html" },
+        };
+        const source = urls[input.chapter.key] ?? { title: "OWASP", url: "https://owasp.org/www-project-top-ten/" };
+        return {
+          summaryText: `- ${source.title}: ${source.url}`,
+          sources: [source],
+        };
+      },
+      async generateDraftChapter(input: Parameters<typeof baseFake.generateDraftChapter>[0]) {
+        synthesisCalls.push({
+          key: input.chapter.key,
+          hasExistingChapter: input.existingChapter != null,
+        });
+        if (input.chapter.key === "ch-2" && input.existingChapter) {
+          revisedGateEntered();
+          await revisedGate;
+          return {
+            key: "ch-2",
+            title: "Input Validation",
+            description: "Validation basics + SQLi",
+            prerequisiteKeys: ["ch-1"],
+            steps: [
+              ...input.existingChapter.steps.map(s => ({
+                title: s.title,
+                studyBriefMarkdown: s.studyBriefMarkdown,
+                xp: s.xp,
+                completionMode: s.completionMode,
+                resources: s.resources.map(r => ({ title: r.title, url: r.url, kind: r.kind })),
+              })),
+              {
+                title: "Parameterized Queries",
+                studyBriefMarkdown: "Eliminate SQL injection with bound parameters.",
+                xp: 75,
+                completionMode: "manual" as const,
+                resources: [],
+              },
+            ],
+          };
+        }
+        const source = input.resourceDossier?.sources[0] ?? {
+          title: "OWASP",
+          url: "https://owasp.org/www-project-top-ten/",
+        };
+        return {
+          key: input.chapter.key,
+          title: input.chapter.title,
+          description: input.chapter.description,
+          prerequisiteKeys: [...input.chapter.prerequisiteKeys],
+          steps: [
+            {
+              title: `${input.chapter.title} Step`,
+              studyBriefMarkdown: `Master ${input.chapter.title} fundamentals and edge cases.`,
+              xp: 50,
+              completionMode: "quiz" as const,
+              resources: [{ title: source.title, url: source.url, kind: "docs" }],
+            },
+          ],
+        };
+      },
+    };
+
+    const baseReachability = createFakeUrlReachabilityAdapter({
+      outcomes: {
+        "https://developer.mozilla.org/en-US/docs/Web/HTTP/Overview": {
+          status: 200,
+          ogImageUrl: "https://cdn.example.com/ch1-og.png",
+        },
+        "https://cheatsheetseries.owasp.org/cheatsheets/Input_Validation_Cheat_Sheet.html": {
+          status: 200,
+          ogImageUrl: "https://cdn.example.com/ch2-og.png",
+        },
+        "https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html": {
+          status: 200,
+          ogImageUrl: "https://cdn.example.com/ch3-og.png",
+        },
+        "https://cheatsheetseries.owasp.org/cheatsheets/Cross-Site_Request_Forgery_Prevention_Cheat_Sheet.html": {
+          status: 200,
+          ogImageUrl: "https://cdn.example.com/ch4-og.png",
+        },
+        "https://cheatsheetseries.owasp.org/cheatsheets/Threat_Modeling_Cheat_Sheet.html": {
+          status: 200,
+        },
+      },
+    });
+    const spyingReachability = {
+      ...baseReachability,
+      async checkUrls(urls: readonly string[], options?: { signal?: AbortSignal }) {
+        probedUrlBatches.push([...urls]);
+        return baseReachability.checkUrls(urls, options);
+      },
+    };
+
+    const t = await createTestApp(undefined, {
+      ai: targetedAi,
+      urlReachability: spyingReachability,
+      intakeGenerationOptions: { chapterExpansionConcurrency: 1 },
+    });
+
+    try {
+      const alice = await t.seedUser({ email: "alice-targeted-rev@example.com" });
+      const created = await (await t.app.request("/api/v1/intakes", {
+        method: "POST",
+        headers: { ...alice.cookieHeaders, "content-type": "application/json" },
+        body: JSON.stringify({ topic: "Targeted AppSec" }),
+      })).json() as { id: string };
+
+      expect((await t.app.request(`/api/v1/intakes/${created.id}/generate`, {
+        method: "POST",
+        headers: alice.cookieHeaders,
+      })).status).toBe(202);
+
+      const initial = await waitForGeneration(t.app, alice.cookieHeaders, created.id);
+      expect(initial.draftPath.chapters[0].steps[0].resources[0].ogImageUrl).toBe(
+        "https://cdn.example.com/ch1-og.png",
+      );
+      expect(initial.draftPath.chapters[2].steps[0].resources[0].ogImageUrl).toBe(
+        "https://cdn.example.com/ch3-og.png",
+      );
+
+      // Reset call trackers before Stage 3 revision
+      searchCalls.length = 0;
+      synthesisCalls.length = 0;
+      probedUrlBatches.length = 0;
+
+      expect((await t.app.request(`/api/v1/intakes/${created.id}/generate`, {
+        method: "POST",
+        headers: { ...alice.cookieHeaders, "content-type": "application/json" },
+        body: JSON.stringify({ instruction: "Add CSRF & threat modeling and expand validation" }),
+      })).status).toBe(202);
+
+      await revisedEntered;
+      const inFlight = await (await t.app.request(`/api/v1/intakes/${created.id}`, {
+        headers: alice.cookieHeaders,
+      })).json();
+      expect(inFlight).toMatchObject({
+        generationStatus: "generating",
+        generationStage: "expanding_chapters",
+        generationChaptersCompleted: 0,
+        generationChaptersTotal: 3,
+      });
+
+      releaseRevisedChapter();
+      const revised = await waitForGeneration(t.app, alice.cookieHeaders, created.id);
+
+      // Unchanged Chapters (ch-1, ch-3) NEVER executed Search, synthesis, or URL verification
+      expect(searchCalls.map(c => c.key).sort()).toEqual(["ch-2", "ch-4", "ghost-unchanged"]);
+      expect(synthesisCalls.map(c => c.key).sort()).toEqual(["ch-2", "ch-4", "ghost-unchanged"]);
+      expect(searchCalls.find(c => c.key === "ch-2")?.hasExistingChapter).toBe(true);
+      expect(synthesisCalls.find(c => c.key === "ch-2")?.hasExistingChapter).toBe(true);
+      expect(searchCalls.find(c => c.key === "ch-4")?.hasExistingChapter).toBe(false);
+      expect(synthesisCalls.find(c => c.key === "ch-4")?.hasExistingChapter).toBe(false);
+      const allProbedUrls = probedUrlBatches.flat();
+      expect(allProbedUrls).not.toContain("https://developer.mozilla.org/en-US/docs/Web/HTTP/Overview");
+      expect(allProbedUrls).not.toContain(
+        "https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html",
+      );
+
+      // Unchanged Chapters preserve key, title, description, steps, and resources (including ogImageUrl) verbatim,
+      // while ch-3 reflects blueprint prerequisiteKeys rewiring
+      expect(revised.draftPath.chapters[0]).toEqual(initial.draftPath.chapters[0]);
+      const revisedCh3 = revised.draftPath.chapters.find((c: { key: string }) => c.key === "ch-3");
+      expect(revisedCh3).toEqual({
+        ...initial.draftPath.chapters[2],
+        prerequisiteKeys: ["ch-2", "ch-4"],
+      });
+      expect(revised.draftPath.chapters.some((c: { key: string }) => c.key === "ghost-unchanged")).toBe(true);
+    }
+    finally {
+      releaseRevisedChapter?.();
+      await t.cleanup();
+    }
+  });
+
+  it("handles 'Go deeper (more Chapters & Steps)' and 'Make it more compact' Stage 3 revisions cleanly in FakeAiAdapter", async () => {
+    const t = await createTestApp();
+    try {
+      const alice = await t.seedUser({ email: "alice-depth-chips@example.com" });
+      const created = await (await t.app.request("/api/v1/intakes", {
+        method: "POST",
+        headers: { ...alice.cookieHeaders, "content-type": "application/json" },
+        body: JSON.stringify({ topic: "PostgreSQL Query Tuning" }),
+      })).json() as { id: string };
+
+      expect((await t.app.request(`/api/v1/intakes/${created.id}/generate`, {
+        method: "POST",
+        headers: alice.cookieHeaders,
+      })).status).toBe(202);
+      const initial = await waitForGeneration(t.app, alice.cookieHeaders, created.id);
+      const initialChapters = initial.draftPath.chapters.length;
+      const initialSteps = initial.draftPath.chapters.reduce(
+        (sum: number, ch: { steps: unknown[] }) => sum + ch.steps.length,
+        0,
+      );
+
+      // Go deeper adds depth (more Chapters / Steps)
+      expect((await t.app.request(`/api/v1/intakes/${created.id}/generate`, {
+        method: "POST",
+        headers: { ...alice.cookieHeaders, "content-type": "application/json" },
+        body: JSON.stringify({ instruction: "Go deeper (more Chapters & Steps)" }),
+      })).status).toBe(202);
+      const deeper = await waitForGeneration(t.app, alice.cookieHeaders, created.id);
+      const deeperSteps = deeper.draftPath.chapters.reduce(
+        (sum: number, ch: { steps: unknown[] }) => sum + ch.steps.length,
+        0,
+      );
+      expect(deeper.draftPath.chapters.length).toBeGreaterThan(initialChapters);
+      expect(deeperSteps).toBeGreaterThan(initialSteps);
+
+      // Make it more compact trims Chapters/Steps cleanly while keeping valid topology
+      expect((await t.app.request(`/api/v1/intakes/${created.id}/generate`, {
+        method: "POST",
+        headers: { ...alice.cookieHeaders, "content-type": "application/json" },
+        body: JSON.stringify({ instruction: "Make it more compact" }),
+      })).status).toBe(202);
+      const compact = await waitForGeneration(t.app, alice.cookieHeaders, created.id);
+      const compactSteps = compact.draftPath.chapters.reduce(
+        (sum: number, ch: { steps: unknown[] }) => sum + ch.steps.length,
+        0,
+      );
+      expect(compactSteps).toBeLessThan(deeperSteps);
+    }
+    finally {
+      await t.cleanup();
+    }
+  });
 });

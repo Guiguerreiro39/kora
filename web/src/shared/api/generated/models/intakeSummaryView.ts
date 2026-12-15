@@ -4,6 +4,7 @@
  * Kora
  * OpenAPI spec version: 1.0.0
  */
+import type { IntakeGenerationStage } from './intakeGenerationStage.ts';
 import type { IntakeGenerationStatus } from './intakeGenerationStatus.ts';
 import type { IntakeStatus } from './intakeStatus.ts';
 
@@ -16,6 +17,11 @@ export interface IntakeSummaryView {
   /** @nullable */
   draftPathTitle: string | null;
   generationStatus: IntakeGenerationStatus;
+  generationStage: IntakeGenerationStage | null;
+  /** @nullable */
+  generationChaptersCompleted: number | null;
+  /** @nullable */
+  generationChaptersTotal: number | null;
   generationAttempts: number;
   /** @nullable */
   generationError: string | null;

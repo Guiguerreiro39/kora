@@ -836,7 +836,7 @@ export function createIntakeService(deps: IntakeServiceDeps) {
           return {
             index,
             bpChapter,
-            existingChapter,
+            existingChapter: bpChapter.action === "added" ? null : existingChapter,
             copiedUnchanged: null,
             dossier: null,
             rawChapter: null,
@@ -846,195 +846,197 @@ export function createIntakeService(deps: IntakeServiceDeps) {
         });
 
         const chaptersToExpand = chapterStates.filter(state => state.copiedUnchanged === null);
-        const totalChapters = blueprint.chapters.length;
-        let chaptersCompleted = totalChapters - chaptersToExpand.length;
+        const chaptersToExpandTotal = chaptersToExpand.length;
+        let chaptersCompleted = 0;
 
-        await updateProgress("expanding_chapters", chaptersCompleted, totalChapters);
+        if (chaptersToExpandTotal > 0) {
+          await updateProgress("expanding_chapters", 0, chaptersToExpandTotal);
 
-        await runWithConcurrency(chaptersToExpand, chapterExpansionConcurrency, async (state) => {
+          await runWithConcurrency(chaptersToExpand, chapterExpansionConcurrency, async (state) => {
+            if (pipelineSignal.aborted) {
+              throw pipelineSignal.reason ?? new DOMException("Aborted", "AbortError");
+            }
+
+            try {
+              const dossier = await withPerCallTimeout(signal => deps.ai.retrieveChapterResources({
+                topic,
+                brief,
+                blueprint,
+                chapter: state.bpChapter,
+                existingChapter: state.existingChapter,
+                instruction: options.instruction,
+                signal,
+              }));
+              state.dossier = dossier;
+
+              const rawChapter = await withPerCallTimeout(signal => deps.ai.generateDraftChapter({
+                topic,
+                brief,
+                messages,
+                blueprint,
+                chapter: state.bpChapter,
+                existingChapter: state.existingChapter,
+                instruction: options.instruction,
+                resourceDossier: dossier,
+                signal,
+              }));
+
+              const parsedChapter = RawDraftChapterSchema.safeParse(rawChapter);
+              if (!parsedChapter.success) {
+                throw new ServiceUnavailableError("Generated Draft Chapter failed validation. Please try again.", {
+                  code: "DRAFT_PATH_INVALID",
+                  details: parsedChapter.error.issues,
+                });
+              }
+              state.rawChapter = parsedChapter.data;
+            }
+            catch (err) {
+              if (
+                pipelineSignal.aborted
+                || (err instanceof AppError && err.code === "AI_NOT_CONFIGURED")
+              ) {
+                throw err;
+              }
+              if (state.dossier && state.dossier.sources.length === 0) {
+                state.dossier = null;
+              }
+              state.expansionError = err;
+            }
+
+            chaptersCompleted += 1;
+            await updateProgress("expanding_chapters", Math.min(chaptersCompleted, chaptersToExpandTotal), chaptersToExpandTotal);
+          });
+
           if (pipelineSignal.aborted) {
             throw pipelineSignal.reason ?? new DOMException("Aborted", "AbortError");
           }
 
-          try {
-            const dossier = await withPerCallTimeout(signal => deps.ai.retrieveChapterResources({
-              topic,
-              brief,
-              blueprint,
-              chapter: state.bpChapter,
-              existingChapter: state.existingChapter,
-              instruction: options.instruction,
-              signal,
-            }));
-            state.dossier = dossier;
+          // Pass 3: Parallel URL verification & targeted per-Chapter repair
+          await updateProgress("verifying_resources", chaptersToExpandTotal, chaptersToExpandTotal);
 
-            const rawChapter = await withPerCallTimeout(signal => deps.ai.generateDraftChapter({
-              topic,
-              brief,
-              messages,
-              blueprint,
-              chapter: state.bpChapter,
-              existingChapter: state.existingChapter,
-              instruction: options.instruction,
-              resourceDossier: dossier,
-              signal,
-            }));
+          const expandedRawChapters = chaptersToExpand
+            .map(state => state.rawChapter)
+            .filter((ch): ch is RawDraftChapter => ch !== null);
+          const urlsToProbe = collectUrlsToProbeForChapters(expandedRawChapters);
+          const checkedMap = await raceWithAbort(
+            deps.urlReachability.checkUrls(urlsToProbe, { signal: pipelineSignal }),
+            pipelineSignal,
+          );
 
-            const parsedChapter = RawDraftChapterSchema.safeParse(rawChapter);
-            if (!parsedChapter.success) {
-              throw new ServiceUnavailableError("Generated Draft Chapter failed validation. Please try again.", {
-                code: "DRAFT_PATH_INVALID",
-                details: parsedChapter.error.issues,
-              });
+          for (const state of chaptersToExpand) {
+            if (!state.rawChapter) {
+              continue;
             }
-            state.rawChapter = parsedChapter.data;
-          }
-          catch (err) {
-            if (
-              pipelineSignal.aborted
-              || (err instanceof AppError && err.code === "AI_NOT_CONFIGURED")
-            ) {
-              throw err;
+            try {
+              state.verified = verifyAndEvaluateChapter(state.bpChapter, state.rawChapter, checkedMap);
             }
-            if (state.dossier && state.dossier.sources.length === 0) {
-              state.dossier = null;
+            catch (err) {
+              state.expansionError = err;
             }
-            state.expansionError = err;
           }
 
-          chaptersCompleted += 1;
-          await updateProgress("expanding_chapters", Math.min(chaptersCompleted, totalChapters), totalChapters);
-        });
+          const failingChapters = chaptersToExpand.filter(
+            state => !state.verified || state.verified.hasQualityFailure,
+          );
 
-        if (pipelineSignal.aborted) {
-          throw pipelineSignal.reason ?? new DOMException("Aborted", "AbortError");
-        }
+          if (failingChapters.length > 0) {
+            let repairCompleted = chaptersToExpandTotal - failingChapters.length;
+            await updateProgress("repairing_chapters", repairCompleted, chaptersToExpandTotal);
 
-        // Pass 3: Parallel URL verification & targeted per-Chapter repair
-        await updateProgress("verifying_resources", totalChapters, totalChapters);
+            await runWithConcurrency(failingChapters, chapterExpansionConcurrency, async (state) => {
+              let bestCandidate: VerifiedChapterCandidate | null = state.verified;
+              let lastChapterErr: unknown = state.expansionError;
+              let chapterFeedback = bestCandidate
+                ? buildChapterVerificationRetryFeedback(bestCandidate)
+                : buildChapterSchemaRetryFeedback(lastChapterErr);
+              let needsFreshSearch = Boolean(
+                bestCandidate?.hasQualityFailure || !state.dossier || state.dossier.sources.length === 0,
+              );
 
-        const expandedRawChapters = chaptersToExpand
-          .map(state => state.rawChapter)
-          .filter((ch): ch is RawDraftChapter => ch !== null);
-        const urlsToProbe = collectUrlsToProbeForChapters(expandedRawChapters);
-        const checkedMap = await raceWithAbort(
-          deps.urlReachability.checkUrls(urlsToProbe, { signal: pipelineSignal }),
-          pipelineSignal,
-        );
+              for (let repairAttempt = 1; repairAttempt <= MAX_CHAPTER_REPAIR_ATTEMPTS; repairAttempt += 1) {
+                if (pipelineSignal.aborted) {
+                  throw pipelineSignal.reason ?? new DOMException("Aborted", "AbortError");
+                }
 
-        for (const state of chaptersToExpand) {
-          if (!state.rawChapter) {
-            continue;
-          }
-          try {
-            state.verified = verifyAndEvaluateChapter(state.bpChapter, state.rawChapter, checkedMap);
-          }
-          catch (err) {
-            state.expansionError = err;
-          }
-        }
+                try {
+                  if (needsFreshSearch || !state.dossier) {
+                    state.dossier = await withPerCallTimeout(signal => deps.ai.retrieveChapterResources({
+                      topic,
+                      brief,
+                      blueprint,
+                      chapter: state.bpChapter,
+                      existingChapter: state.existingChapter,
+                      instruction: options.instruction,
+                      retryFeedback: chapterFeedback,
+                      signal,
+                    }));
+                  }
 
-        const failingChapters = chaptersToExpand.filter(
-          state => !state.verified || state.verified.hasQualityFailure,
-        );
-
-        if (failingChapters.length > 0) {
-          let repairCompleted = totalChapters - failingChapters.length;
-          await updateProgress("repairing_chapters", repairCompleted, totalChapters);
-
-          await runWithConcurrency(failingChapters, chapterExpansionConcurrency, async (state) => {
-            let bestCandidate: VerifiedChapterCandidate | null = state.verified;
-            let lastChapterErr: unknown = state.expansionError;
-            let chapterFeedback = bestCandidate
-              ? buildChapterVerificationRetryFeedback(bestCandidate)
-              : buildChapterSchemaRetryFeedback(lastChapterErr);
-            let needsFreshSearch = Boolean(
-              bestCandidate?.hasQualityFailure || !state.dossier || state.dossier.sources.length === 0,
-            );
-
-            for (let repairAttempt = 1; repairAttempt <= MAX_CHAPTER_REPAIR_ATTEMPTS; repairAttempt += 1) {
-              if (pipelineSignal.aborted) {
-                throw pipelineSignal.reason ?? new DOMException("Aborted", "AbortError");
-              }
-
-              try {
-                if (needsFreshSearch || !state.dossier) {
-                  state.dossier = await withPerCallTimeout(signal => deps.ai.retrieveChapterResources({
+                  const rawRepaired = await withPerCallTimeout(signal => deps.ai.generateDraftChapter({
                     topic,
                     brief,
+                    messages,
                     blueprint,
                     chapter: state.bpChapter,
                     existingChapter: state.existingChapter,
                     instruction: options.instruction,
+                    resourceDossier: state.dossier ?? undefined,
                     retryFeedback: chapterFeedback,
                     signal,
                   }));
+
+                  const parsedRepaired = RawDraftChapterSchema.safeParse(rawRepaired);
+                  if (!parsedRepaired.success) {
+                    throw new ServiceUnavailableError("Generated Draft Chapter failed validation. Please try again.", {
+                      code: "DRAFT_PATH_INVALID",
+                      details: parsedRepaired.error.issues,
+                    });
+                  }
+
+                  const chapterUrls = collectUrlsToProbeForChapters([parsedRepaired.data]);
+                  const chapterCheckedMap = await raceWithAbort(
+                    deps.urlReachability.checkUrls(chapterUrls, { signal: pipelineSignal }),
+                    pipelineSignal,
+                  );
+                  const candidate = verifyAndEvaluateChapter(
+                    state.bpChapter,
+                    parsedRepaired.data,
+                    chapterCheckedMap,
+                  );
+
+                  if (isBetterChapterCandidate(candidate, bestCandidate)) {
+                    bestCandidate = candidate;
+                  }
+
+                  if (!candidate.hasQualityFailure) {
+                    break;
+                  }
+
+                  needsFreshSearch = true;
+                  chapterFeedback = buildChapterVerificationRetryFeedback(candidate);
                 }
-
-                const rawRepaired = await withPerCallTimeout(signal => deps.ai.generateDraftChapter({
-                  topic,
-                  brief,
-                  messages,
-                  blueprint,
-                  chapter: state.bpChapter,
-                  existingChapter: state.existingChapter,
-                  instruction: options.instruction,
-                  resourceDossier: state.dossier ?? undefined,
-                  retryFeedback: chapterFeedback,
-                  signal,
-                }));
-
-                const parsedRepaired = RawDraftChapterSchema.safeParse(rawRepaired);
-                if (!parsedRepaired.success) {
-                  throw new ServiceUnavailableError("Generated Draft Chapter failed validation. Please try again.", {
-                    code: "DRAFT_PATH_INVALID",
-                    details: parsedRepaired.error.issues,
-                  });
+                catch (err) {
+                  lastChapterErr = err;
+                  if (
+                    pipelineSignal.aborted
+                    || (err instanceof AppError && err.code === "AI_NOT_CONFIGURED")
+                  ) {
+                    throw err;
+                  }
+                  if (state.dossier && state.dossier.sources.length === 0) {
+                    state.dossier = null;
+                  }
+                  needsFreshSearch = !state.dossier;
+                  chapterFeedback = buildChapterSchemaRetryFeedback(err);
                 }
-
-                const chapterUrls = collectUrlsToProbeForChapters([parsedRepaired.data]);
-                const chapterCheckedMap = await raceWithAbort(
-                  deps.urlReachability.checkUrls(chapterUrls, { signal: pipelineSignal }),
-                  pipelineSignal,
-                );
-                const candidate = verifyAndEvaluateChapter(
-                  state.bpChapter,
-                  parsedRepaired.data,
-                  chapterCheckedMap,
-                );
-
-                if (isBetterChapterCandidate(candidate, bestCandidate)) {
-                  bestCandidate = candidate;
-                }
-
-                if (!candidate.hasQualityFailure) {
-                  break;
-                }
-
-                needsFreshSearch = true;
-                chapterFeedback = buildChapterVerificationRetryFeedback(candidate);
               }
-              catch (err) {
-                lastChapterErr = err;
-                if (
-                  pipelineSignal.aborted
-                  || (err instanceof AppError && err.code === "AI_NOT_CONFIGURED")
-                ) {
-                  throw err;
-                }
-                if (state.dossier && state.dossier.sources.length === 0) {
-                  state.dossier = null;
-                }
-                needsFreshSearch = !state.dossier;
-                chapterFeedback = buildChapterSchemaRetryFeedback(err);
-              }
-            }
 
-            state.verified = bestCandidate;
-            state.expansionError = lastChapterErr;
-            repairCompleted += 1;
-            await updateProgress("repairing_chapters", Math.min(repairCompleted, totalChapters), totalChapters);
-          });
+              state.verified = bestCandidate;
+              state.expansionError = lastChapterErr;
+              repairCompleted += 1;
+              await updateProgress("repairing_chapters", Math.min(repairCompleted, chaptersToExpandTotal), chaptersToExpandTotal);
+            });
+          }
         }
 
         if (pipelineSignal.aborted) {

@@ -1232,6 +1232,9 @@ export const GetApiV1Intakes200Response = S.Struct({
   "hasDraftPath": S.Boolean,
   "draftPathTitle": S.NullOr(S.String),
   "generationStatus": S.Literal('idle', 'generating', 'failed'),
+  "generationStage": S.NullOr(S.Union(S.Literal('planning_blueprint'), S.Literal('expanding_chapters'), S.Literal('verifying_resources'), S.Literal('repairing_chapters'), S.Literal(null))),
+  "generationChaptersCompleted": S.NullOr(S.Number),
+  "generationChaptersTotal": S.NullOr(S.Number),
   "generationAttempts": S.Number,
   "generationError": S.NullOr(S.String),
   "generationStartedAt": S.NullOr(S.String.pipe(S.pattern(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:?\d{2})?$/))),
@@ -1323,7 +1326,7 @@ export const postApiV1Intakes201ResponseDraftPathTitleMax = 160;
 
 export const postApiV1Intakes201ResponseDraftPathDescriptionMax = 1000;
 
-export const postApiV1Intakes201ResponseDraftPathChaptersMax = 12;
+export const postApiV1Intakes201ResponseDraftPathChaptersMax = 20;
 
 export const postApiV1Intakes201ResponseDraftPathChaptersItemKeyRegExp = new RegExp('^[a-z0-9]+(?:-[a-z0-9]+)*$');
 export const postApiV1Intakes201ResponseDraftPathChaptersItemTitleMax = 160;
@@ -1332,10 +1335,10 @@ export const postApiV1Intakes201ResponseDraftPathChaptersItemDescriptionDefault 
 export const postApiV1Intakes201ResponseDraftPathChaptersItemDescriptionMax = 600;
 
 export const postApiV1Intakes201ResponseDraftPathChaptersItemPrerequisiteKeysDefault = [];
-export const postApiV1Intakes201ResponseDraftPathChaptersItemPrerequisiteKeysMax = 12;
+export const postApiV1Intakes201ResponseDraftPathChaptersItemPrerequisiteKeysMax = 20;
 
 export const postApiV1Intakes201ResponseDraftPathChaptersItemPrerequisiteKeysItemRegExp = new RegExp('^[a-z0-9]+(?:-[a-z0-9]+)*$');
-export const postApiV1Intakes201ResponseDraftPathChaptersItemStepsMax = 20;
+export const postApiV1Intakes201ResponseDraftPathChaptersItemStepsMax = 30;
 
 export const postApiV1Intakes201ResponseDraftPathChaptersItemStepsItemTitleMax = 160;
 
@@ -1397,6 +1400,9 @@ export const PostApiV1Intakes201Response = S.Struct({
 })).pipe(S.minItems(1), S.maxItems(postApiV1Intakes201ResponseDraftPathChaptersMax))
 })),
   "generationStatus": S.Literal('idle', 'generating', 'failed'),
+  "generationStage": S.NullOr(S.Union(S.Literal('planning_blueprint'), S.Literal('expanding_chapters'), S.Literal('verifying_resources'), S.Literal('repairing_chapters'), S.Literal(null))),
+  "generationChaptersCompleted": S.NullOr(S.Number),
+  "generationChaptersTotal": S.NullOr(S.Number),
   "generationAttempts": S.Number,
   "generationError": S.NullOr(S.String),
   "generationStartedAt": S.NullOr(S.String.pipe(S.pattern(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:?\d{2})?$/))),
@@ -1484,7 +1490,7 @@ export const getApiV1IntakesIntakeId200ResponseDraftPathTitleMax = 160;
 
 export const getApiV1IntakesIntakeId200ResponseDraftPathDescriptionMax = 1000;
 
-export const getApiV1IntakesIntakeId200ResponseDraftPathChaptersMax = 12;
+export const getApiV1IntakesIntakeId200ResponseDraftPathChaptersMax = 20;
 
 export const getApiV1IntakesIntakeId200ResponseDraftPathChaptersItemKeyRegExp = new RegExp('^[a-z0-9]+(?:-[a-z0-9]+)*$');
 export const getApiV1IntakesIntakeId200ResponseDraftPathChaptersItemTitleMax = 160;
@@ -1493,10 +1499,10 @@ export const getApiV1IntakesIntakeId200ResponseDraftPathChaptersItemDescriptionD
 export const getApiV1IntakesIntakeId200ResponseDraftPathChaptersItemDescriptionMax = 600;
 
 export const getApiV1IntakesIntakeId200ResponseDraftPathChaptersItemPrerequisiteKeysDefault = [];
-export const getApiV1IntakesIntakeId200ResponseDraftPathChaptersItemPrerequisiteKeysMax = 12;
+export const getApiV1IntakesIntakeId200ResponseDraftPathChaptersItemPrerequisiteKeysMax = 20;
 
 export const getApiV1IntakesIntakeId200ResponseDraftPathChaptersItemPrerequisiteKeysItemRegExp = new RegExp('^[a-z0-9]+(?:-[a-z0-9]+)*$');
-export const getApiV1IntakesIntakeId200ResponseDraftPathChaptersItemStepsMax = 20;
+export const getApiV1IntakesIntakeId200ResponseDraftPathChaptersItemStepsMax = 30;
 
 export const getApiV1IntakesIntakeId200ResponseDraftPathChaptersItemStepsItemTitleMax = 160;
 
@@ -1558,6 +1564,9 @@ export const GetApiV1IntakesIntakeId200Response = S.Struct({
 })).pipe(S.minItems(1), S.maxItems(getApiV1IntakesIntakeId200ResponseDraftPathChaptersMax))
 })),
   "generationStatus": S.Literal('idle', 'generating', 'failed'),
+  "generationStage": S.NullOr(S.Union(S.Literal('planning_blueprint'), S.Literal('expanding_chapters'), S.Literal('verifying_resources'), S.Literal('repairing_chapters'), S.Literal(null))),
+  "generationChaptersCompleted": S.NullOr(S.Number),
+  "generationChaptersTotal": S.NullOr(S.Number),
   "generationAttempts": S.Number,
   "generationError": S.NullOr(S.String),
   "generationStartedAt": S.NullOr(S.String.pipe(S.pattern(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:?\d{2})?$/))),
@@ -1777,7 +1786,7 @@ export const postApiV1IntakesIntakeIdGenerate202ResponseDraftPathTitleMax = 160;
 
 export const postApiV1IntakesIntakeIdGenerate202ResponseDraftPathDescriptionMax = 1000;
 
-export const postApiV1IntakesIntakeIdGenerate202ResponseDraftPathChaptersMax = 12;
+export const postApiV1IntakesIntakeIdGenerate202ResponseDraftPathChaptersMax = 20;
 
 export const postApiV1IntakesIntakeIdGenerate202ResponseDraftPathChaptersItemKeyRegExp = new RegExp('^[a-z0-9]+(?:-[a-z0-9]+)*$');
 export const postApiV1IntakesIntakeIdGenerate202ResponseDraftPathChaptersItemTitleMax = 160;
@@ -1786,10 +1795,10 @@ export const postApiV1IntakesIntakeIdGenerate202ResponseDraftPathChaptersItemDes
 export const postApiV1IntakesIntakeIdGenerate202ResponseDraftPathChaptersItemDescriptionMax = 600;
 
 export const postApiV1IntakesIntakeIdGenerate202ResponseDraftPathChaptersItemPrerequisiteKeysDefault = [];
-export const postApiV1IntakesIntakeIdGenerate202ResponseDraftPathChaptersItemPrerequisiteKeysMax = 12;
+export const postApiV1IntakesIntakeIdGenerate202ResponseDraftPathChaptersItemPrerequisiteKeysMax = 20;
 
 export const postApiV1IntakesIntakeIdGenerate202ResponseDraftPathChaptersItemPrerequisiteKeysItemRegExp = new RegExp('^[a-z0-9]+(?:-[a-z0-9]+)*$');
-export const postApiV1IntakesIntakeIdGenerate202ResponseDraftPathChaptersItemStepsMax = 20;
+export const postApiV1IntakesIntakeIdGenerate202ResponseDraftPathChaptersItemStepsMax = 30;
 
 export const postApiV1IntakesIntakeIdGenerate202ResponseDraftPathChaptersItemStepsItemTitleMax = 160;
 
@@ -1851,6 +1860,9 @@ export const PostApiV1IntakesIntakeIdGenerate202Response = S.Struct({
 })).pipe(S.minItems(1), S.maxItems(postApiV1IntakesIntakeIdGenerate202ResponseDraftPathChaptersMax))
 })),
   "generationStatus": S.Literal('idle', 'generating', 'failed'),
+  "generationStage": S.NullOr(S.Union(S.Literal('planning_blueprint'), S.Literal('expanding_chapters'), S.Literal('verifying_resources'), S.Literal('repairing_chapters'), S.Literal(null))),
+  "generationChaptersCompleted": S.NullOr(S.Number),
+  "generationChaptersTotal": S.NullOr(S.Number),
   "generationAttempts": S.Number,
   "generationError": S.NullOr(S.String),
   "generationStartedAt": S.NullOr(S.String.pipe(S.pattern(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:?\d{2})?$/))),
@@ -1974,7 +1986,7 @@ export const postApiV1IntakesIntakeIdDiscard200ResponseDraftPathTitleMax = 160;
 
 export const postApiV1IntakesIntakeIdDiscard200ResponseDraftPathDescriptionMax = 1000;
 
-export const postApiV1IntakesIntakeIdDiscard200ResponseDraftPathChaptersMax = 12;
+export const postApiV1IntakesIntakeIdDiscard200ResponseDraftPathChaptersMax = 20;
 
 export const postApiV1IntakesIntakeIdDiscard200ResponseDraftPathChaptersItemKeyRegExp = new RegExp('^[a-z0-9]+(?:-[a-z0-9]+)*$');
 export const postApiV1IntakesIntakeIdDiscard200ResponseDraftPathChaptersItemTitleMax = 160;
@@ -1983,10 +1995,10 @@ export const postApiV1IntakesIntakeIdDiscard200ResponseDraftPathChaptersItemDesc
 export const postApiV1IntakesIntakeIdDiscard200ResponseDraftPathChaptersItemDescriptionMax = 600;
 
 export const postApiV1IntakesIntakeIdDiscard200ResponseDraftPathChaptersItemPrerequisiteKeysDefault = [];
-export const postApiV1IntakesIntakeIdDiscard200ResponseDraftPathChaptersItemPrerequisiteKeysMax = 12;
+export const postApiV1IntakesIntakeIdDiscard200ResponseDraftPathChaptersItemPrerequisiteKeysMax = 20;
 
 export const postApiV1IntakesIntakeIdDiscard200ResponseDraftPathChaptersItemPrerequisiteKeysItemRegExp = new RegExp('^[a-z0-9]+(?:-[a-z0-9]+)*$');
-export const postApiV1IntakesIntakeIdDiscard200ResponseDraftPathChaptersItemStepsMax = 20;
+export const postApiV1IntakesIntakeIdDiscard200ResponseDraftPathChaptersItemStepsMax = 30;
 
 export const postApiV1IntakesIntakeIdDiscard200ResponseDraftPathChaptersItemStepsItemTitleMax = 160;
 
@@ -2048,6 +2060,9 @@ export const PostApiV1IntakesIntakeIdDiscard200Response = S.Struct({
 })).pipe(S.minItems(1), S.maxItems(postApiV1IntakesIntakeIdDiscard200ResponseDraftPathChaptersMax))
 })),
   "generationStatus": S.Literal('idle', 'generating', 'failed'),
+  "generationStage": S.NullOr(S.Union(S.Literal('planning_blueprint'), S.Literal('expanding_chapters'), S.Literal('verifying_resources'), S.Literal('repairing_chapters'), S.Literal(null))),
+  "generationChaptersCompleted": S.NullOr(S.Number),
+  "generationChaptersTotal": S.NullOr(S.Number),
   "generationAttempts": S.Number,
   "generationError": S.NullOr(S.String),
   "generationStartedAt": S.NullOr(S.String.pipe(S.pattern(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:?\d{2})?$/))),

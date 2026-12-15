@@ -1169,6 +1169,17 @@
           "generationStatus": {
             "$ref": "#/components/schemas/IntakeGenerationStatus"
           },
+          "generationStage": {
+            "$ref": "#/components/schemas/IntakeGenerationStage"
+          },
+          "generationChaptersCompleted": {
+            "type": "integer",
+            "nullable": true
+          },
+          "generationChaptersTotal": {
+            "type": "integer",
+            "nullable": true
+          },
           "generationAttempts": {
             "type": "integer"
           },
@@ -1198,6 +1209,9 @@
           "hasDraftPath",
           "draftPathTitle",
           "generationStatus",
+          "generationStage",
+          "generationChaptersCompleted",
+          "generationChaptersTotal",
           "generationAttempts",
           "generationError",
           "generationStartedAt",
@@ -1221,6 +1235,17 @@
           "failed"
         ]
       },
+      "IntakeGenerationStage": {
+        "type": "string",
+        "nullable": true,
+        "enum": [
+          "planning_blueprint",
+          "expanding_chapters",
+          "verifying_resources",
+          "repairing_chapters",
+          null
+        ]
+      },
       "IntakeView": {
         "type": "object",
         "properties": {
@@ -1241,6 +1266,17 @@
           },
           "generationStatus": {
             "$ref": "#/components/schemas/IntakeGenerationStatus"
+          },
+          "generationStage": {
+            "$ref": "#/components/schemas/IntakeGenerationStage"
+          },
+          "generationChaptersCompleted": {
+            "type": "integer",
+            "nullable": true
+          },
+          "generationChaptersTotal": {
+            "type": "integer",
+            "nullable": true
           },
           "generationAttempts": {
             "type": "integer"
@@ -1276,6 +1312,9 @@
           "brief",
           "draftPath",
           "generationStatus",
+          "generationStage",
+          "generationChaptersCompleted",
+          "generationChaptersTotal",
           "generationAttempts",
           "generationError",
           "generationStartedAt",
@@ -1416,7 +1455,7 @@
               "$ref": "#/components/schemas/DraftChapter"
             },
             "minItems": 1,
-            "maxItems": 12
+            "maxItems": 20
           }
         },
         "required": [
@@ -1448,7 +1487,7 @@
               "type": "string",
               "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
             },
-            "maxItems": 12,
+            "maxItems": 20,
             "default": []
           },
           "steps": {
@@ -1457,7 +1496,7 @@
               "$ref": "#/components/schemas/DraftStep"
             },
             "minItems": 1,
-            "maxItems": 20
+            "maxItems": 30
           }
         },
         "required": [

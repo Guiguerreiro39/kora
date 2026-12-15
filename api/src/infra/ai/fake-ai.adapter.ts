@@ -413,7 +413,7 @@ function isStage3RevisionRequest(latestMessage: string): boolean {
   if (/^(?:why|what|which|is\s+step|are\s+(?:there|any)|does\s+(?:this|chapter|step)|how\s+(?:does|do|is|are|many|long|much))\b/i.test(lower)) {
     return false;
   }
-  return /\b(?:drop|remove|skip|delete|add|include|shorten|change|replace|focus\s+more|make\s+(?:it|this|the)|update|revise|swap|reorder|expand|trim|split|merge|branch|linear)\b/i.test(
+  return /\b(?:drop|remove|skip|delete|add|include|shorten|compact|condense|deeper|change|replace|focus\s+more|make\s+(?:it|this|the)|update|revise|swap|reorder|expand|trim|split|merge|branch|linear)\b/i.test(
     lower,
   );
 }
@@ -880,12 +880,84 @@ function reviseExistingDraftPath(input: GenerateDraftPathInput): RawDraftPath {
     mutated = true;
   }
 
-  // Pattern 4: shorten to 3 Chapters or shorten depth while keeping valid DAG
-  if (!mutated && /\bshorten\b/.test(lower) && chapters.length > 3) {
-    while (chapters.length > 3) {
-      removeChapterAt(chapters.length - 1);
+  // Pattern 4: go deeper (more Chapters & Steps)
+  if (!mutated && /\b(?:go\s+deeper|more\s+chapters|deeper)\b/.test(lower)) {
+    if (chapters.length > 1 && chapters.length < 20) {
+      const deepTitle = `Deep Dive: ${existing.title}`.slice(0, 80);
+      const newKey = allocateUniqueChapterKey(deepTitle, usedKeys, chapters.length + 1);
+      const lastKey = chapters[chapters.length - 1]?.key;
+      chapters.push({
+        key: newKey,
+        title: deepTitle,
+        description: `Extended deep dive into ${existing.title} edge cases, internals, and applied synthesis.`,
+        prerequisiteKeys: lastKey ? [lastKey] : [],
+        steps: [
+          {
+            title: `Internals and edge cases in ${existing.title}`,
+            studyBriefMarkdown: `Examine advanced failure modes and architectural edge cases in ${existing.title}.`,
+            xp: 100,
+            completionMode: "quiz",
+            resources: [
+              {
+                title: `${existing.title} deep-dive reference`,
+                url: `https://developer.mozilla.org/en-US/docs/${slug}/refined`,
+                kind: "docs",
+              },
+            ],
+          },
+          {
+            title: `Applied deep-dive project: ${existing.title}`,
+            studyBriefMarkdown: `Build and verify a realistic ${existing.title} scenario end to end.`,
+            xp: 125,
+            completionMode: "manual",
+            resources: [
+              {
+                title: `${existing.title} hands-on lab guide`,
+                url: `https://github.com/topics/${slug}-project`,
+                kind: "lab",
+              },
+            ],
+          },
+        ],
+      });
+    }
+    else {
+      targetedChapter.steps.push({
+        title: `Deep dive: ${targetedChapter.title}`,
+        studyBriefMarkdown: `Explore advanced edge cases and trade-offs in ${targetedChapter.title}.`,
+        xp: 100,
+        completionMode: "quiz",
+        resources: [
+          {
+            title: `${existing.title} deep-dive reference`,
+            url: `https://developer.mozilla.org/en-US/docs/${slug}/refined`,
+            kind: "docs",
+          },
+        ],
+      });
     }
     mutated = true;
+  }
+
+  // Pattern 5: shorten / make more compact while keeping valid DAG
+  if (!mutated && /\b(?:shorten|compact|condense)\b/.test(lower)) {
+    if (chapters.length > 3) {
+      while (chapters.length > 3) {
+        removeChapterAt(chapters.length - 1);
+      }
+      mutated = true;
+    }
+    else if (chapters.length > 2) {
+      removeChapterAt(chapters.length - 1);
+      mutated = true;
+    }
+    else {
+      const trimTarget = [...chapters].reverse().find(ch => ch.steps.length > 1);
+      if (trimTarget) {
+        trimTarget.steps.pop();
+        mutated = true;
+      }
+    }
   }
 
   // Fallback general refinement preserving existing Chapter keys
