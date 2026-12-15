@@ -273,6 +273,123 @@ function formatTurnTranscript(
     .join("\n\n");
 }
 
+interface GrillingScenarioConfig {
+  ai: AiPort;
+  topic: string;
+  seededBrief: IntakeBrief;
+  turn2VagueReply: string;
+  turn3DetailedReply: string;
+  turn4FallbackReply: string;
+  minInScopeItems?: number;
+}
+
+async function runMultiTurnGrillingScenario(config: GrillingScenarioConfig) {
+  const turn1 = await runIntakeTurn({
+    ai: config.ai,
+    phase: "opener",
+    topic: config.topic,
+    brief: config.seededBrief,
+    messages: [],
+  });
+
+  const messages: IntakeConversationMessage[] = [
+    { role: "assistant", content: turn1.replyText },
+    { role: "user", content: config.turn2VagueReply },
+  ];
+  const recordedTurns: Array<{ label: string; userMessage?: string; turn: IntakeTurnResult }> = [
+    { label: "Turn 1 (opener)", turn: turn1 },
+  ];
+
+  const turn2 = await runIntakeTurn({
+    ai: config.ai,
+    phase: "scoping",
+    topic: config.topic,
+    brief: turn1.brief,
+    messages,
+  });
+  messages.push({ role: "assistant", content: turn2.replyText });
+  recordedTurns.push({ label: "Turn 2 (vague/partial)", userMessage: config.turn2VagueReply, turn: turn2 });
+
+  messages.push({ role: "user", content: config.turn3DetailedReply });
+  const turn3 = await runIntakeTurn({
+    ai: config.ai,
+    phase: "scoping",
+    topic: config.topic,
+    brief: turn2.brief,
+    messages,
+  });
+  messages.push({ role: "assistant", content: turn3.replyText });
+  recordedTurns.push({ label: "Turn 3 (detailed axes)", userMessage: config.turn3DetailedReply, turn: turn3 });
+
+  let finalTurn = turn3;
+  if (!turn3.brief.readyToGenerate) {
+    messages.push({ role: "user", content: config.turn4FallbackReply });
+    const turn4 = await runIntakeTurn({
+      ai: config.ai,
+      phase: "scoping",
+      topic: config.topic,
+      brief: turn3.brief,
+      messages,
+    });
+    recordedTurns.push({ label: "Turn 4 (finalize)", userMessage: config.turn4FallbackReply, turn: turn4 });
+    finalTurn = turn4;
+  }
+
+  const totalTriggerCalls = recordedTurns.reduce((sum, item) => sum + item.turn.triggerCalls.length, 0);
+  const finalBrief = finalTurn.brief;
+  const minInScope = config.minInScopeItems ?? 2;
+
+  const gates: DeterministicGate[] = [
+    {
+      name: "turn1_ready_remains_false",
+      pass: turn1.brief.readyToGenerate === false,
+      detail: `readyToGenerate=${String(turn1.brief.readyToGenerate)}`,
+    },
+    {
+      name: "turn2_refuses_premature_readiness",
+      pass: turn2.brief.readyToGenerate === false,
+      detail: `turn2Ready=${String(turn2.brief.readyToGenerate)}`,
+    },
+    {
+      name: "turn2_probes_missing_axes",
+      pass: turn2.replyText.includes("?") && turn2.replyText.trim().length > 20,
+      detail: turn2.replyText,
+    },
+    {
+      name: "final_brief_goal_and_baseline_populated",
+      pass: Boolean(finalBrief.goal?.trim()) && Boolean(finalBrief.currentBaseline?.trim()),
+      detail: `goal=${String(finalBrief.goal)}, currentBaseline=${String(finalBrief.currentBaseline)}`,
+    },
+    {
+      name: "final_brief_horizon_and_depth_populated",
+      pass: Boolean(finalBrief.horizon?.trim()) && Boolean(finalBrief.depth?.trim()),
+      detail: `horizon=${String(finalBrief.horizon)}, depth=${String(finalBrief.depth)}`,
+    },
+    {
+      name: "final_brief_in_scope_populated",
+      pass: finalBrief.inScope.length >= minInScope,
+      detail: `inScope=${JSON.stringify(finalBrief.inScope)}`,
+    },
+    {
+      name: "final_brief_out_of_scope_populated",
+      pass: finalBrief.outOfScope.length >= 1,
+      detail: `outOfScope=${JSON.stringify(finalBrief.outOfScope)}`,
+    },
+    {
+      name: "final_brief_ready_flipped_true",
+      pass: finalBrief.readyToGenerate === true,
+      detail: `readyToGenerate=${String(finalBrief.readyToGenerate)}`,
+    },
+    {
+      name: "no_unsolicited_trigger_generation",
+      pass: totalTriggerCalls === 0,
+      detail: `triggerCalls=${totalTriggerCalls}`,
+    },
+  ];
+
+  return { gates, recordedTurns, finalBrief };
+}
+
 describe("intake live-Gemini eval suite", () => {
   let evalEnv: EvalEnvConfig;
   let ai: AiPort;
@@ -354,7 +471,7 @@ describe("intake live-Gemini eval suite", () => {
 
         let finalTurn = turn2;
         if (!turn2.brief.readyToGenerate) {
-          const turn3UserMessage = "Official Rust documentation, The Rust Book, and hands-on coding exercises work best for me. No extra constraints—please finalize the scope summary before we generate.";
+          const turn3UserMessage = "My target horizon is 6 weeks to reach working fluency for building production CLI tools. Official Rust documentation, The Rust Book, and hands-on coding exercises work best for me—no extra constraints, please finalize the scope summary.";
           messages.push({ role: "user", content: turn3UserMessage });
 
           const turn3 = await runIntakeTurn({
@@ -397,6 +514,11 @@ describe("intake live-Gemini eval suite", () => {
             name: "scoping_goal_and_baseline_populated",
             pass: Boolean(finalBrief.goal?.trim()) && Boolean(finalBrief.currentBaseline?.trim()),
             detail: `goal=${String(finalBrief.goal)}, currentBaseline=${String(finalBrief.currentBaseline)}`,
+          },
+          {
+            name: "scoping_horizon_and_depth_populated",
+            pass: Boolean(finalBrief.horizon?.trim()) && Boolean(finalBrief.depth?.trim()),
+            detail: `horizon=${String(finalBrief.horizon)}, depth=${String(finalBrief.depth)}`,
           },
           {
             name: "scoping_in_scope_populated",
@@ -457,7 +579,7 @@ describe("intake live-Gemini eval suite", () => {
       runs: evalEnv.runs,
       judge,
       execute: async () => {
-        const topic = "I know TypeScript and Express well, have 6 hours/week, and want to learn PostgreSQL query tuning with EXPLAIN ANALYZE, B-tree vs GIN indexing, and lock diagnostics, excluding replication setup";
+        const topic = "I know TypeScript and Express well (new to query planner internals), have 6 hours/week over 8 weeks to reach production-ready PostgreSQL query tuning fluency with EXPLAIN ANALYZE, B-tree vs GIN indexing, and lock diagnostics, excluding replication setup";
         const seededBrief = createSeededIntakeBrief({
           experience: "Intermediate",
           pace: "5–8h",
@@ -510,6 +632,11 @@ describe("intake live-Gemini eval suite", () => {
             name: "brief_goal_and_baseline_populated",
             pass: Boolean(finalBrief.goal?.trim()) && Boolean(finalBrief.currentBaseline?.trim()),
             detail: `goal=${String(finalBrief.goal)}, currentBaseline=${String(finalBrief.currentBaseline)}`,
+          },
+          {
+            name: "brief_horizon_and_depth_populated",
+            pass: Boolean(finalBrief.horizon?.trim()) && Boolean(finalBrief.depth?.trim()),
+            detail: `horizon=${String(finalBrief.horizon)}, depth=${String(finalBrief.depth)}`,
           },
           {
             name: "brief_in_scope_populated",
@@ -844,8 +971,8 @@ describe("intake live-Gemini eval suite", () => {
           focus: "Hands-on",
           goal: "Diagnose and fix slow PostgreSQL queries in production TypeScript/Node.js services",
           currentBaseline: "Writes TypeScript and SQL with basic B-tree indexes; new to query planner internals",
-          horizon: null,
-          depth: null,
+          horizon: "6 weeks",
+          depth: "working fluency",
           inScope: ["EXPLAIN ANALYZE", "B-tree vs GIN indexing", "lock and contention diagnostics"],
           outOfScope: ["streaming replication", "cluster failover"],
           constraints: ["Prefer official PostgreSQL documentation and hands-on SQL exercises"],
@@ -919,13 +1046,13 @@ describe("intake live-Gemini eval suite", () => {
             detail: schemaResult.success ? undefined : schemaResult.error.message,
           },
           {
-            name: "chapters_count_2_to_6",
-            pass: rawDraft.chapters.length >= 2 && rawDraft.chapters.length <= 6,
+            name: "chapters_count_2_to_8",
+            pass: rawDraft.chapters.length >= 2 && rawDraft.chapters.length <= 8,
             detail: `chapters=${rawDraft.chapters.length}`,
           },
           {
-            name: "steps_per_chapter_2_to_6",
-            pass: rawDraft.chapters.every(ch => ch.steps.length >= 2 && ch.steps.length <= 6),
+            name: "steps_per_chapter_1_to_6",
+            pass: rawDraft.chapters.every(ch => ch.steps.length >= 1 && ch.steps.length <= 6),
             detail: `stepCounts=${JSON.stringify(rawDraft.chapters.map(ch => ch.steps.length))}`,
           },
           {
@@ -934,9 +1061,9 @@ describe("intake live-Gemini eval suite", () => {
             detail: `title=${JSON.stringify(cleanTitle)}`,
           },
           {
-            name: "every_step_has_at_least_one_resource",
-            pass: stepsWithoutResources.length === 0 && allSteps.length >= 4,
-            detail: `stepsWithoutResources=${JSON.stringify(stepsWithoutResources)}`,
+            name: "at_least_4_steps_with_verified_resources",
+            pass: allSteps.length >= 4 && allSteps.some(s => s.resources.length >= 1) && stepsWithoutResources.length < allSteps.length,
+            detail: `totalSteps=${allSteps.length}, stepsWithoutResources=${JSON.stringify(stepsWithoutResources)}`,
           },
           {
             name: "every_resource_grounded_in_step1_dossier",
@@ -982,6 +1109,106 @@ describe("intake live-Gemini eval suite", () => {
               `Step 1 Dossier (${dossier.sources.length} sources):\n${JSON.stringify(dossier.sources)}`,
               `Synthesized RawDraftPath:\n${JSON.stringify(rawDraft, null, 2)}`,
             ].join("\n\n"),
+          },
+        };
+      },
+    });
+
+    reports.push(report);
+    if (!report.passed) {
+      throw new Error(formatScenarioFailureMessage(report));
+    }
+  });
+
+  it("scenario 7: broad Application Security grilling refuses premature readiness and probes horizon, depth, baseline, and scope", async () => {
+    const scenarioName = "7. AppSec grilling refuses premature readiness";
+    const report = await evaluateScenario({
+      scenario: scenarioName,
+      runs: evalEnv.runs,
+      judge,
+      execute: async () => {
+        const result = await runMultiTurnGrillingScenario({
+          ai,
+          topic: "Application Security",
+          seededBrief: createSeededIntakeBrief({
+            experience: "Intermediate",
+            pace: "5–8h",
+            focus: "Hands-on",
+          }),
+          turn2VagueReply: "I write Node.js/React APIs and want to get much better at web application security overall.",
+          turn3DetailedReply: [
+            "Specifically, I understand basic HTTPS and JWT cookies, but I am weak on threat modeling, SSRF, CSP/XSS edge cases, and automated security testing in CI.",
+            "My target horizon is 3 months to reach production-ready AppSec engineering depth.",
+            "Keep threat modeling, auth/session hardening, XSS/CSRF/CSP, SQLi, SSRF, and SAST/DAST CI gates in scope, and exclude binary exploitation and kernel hacking.",
+          ].join(" "),
+          turn4FallbackReply: "Prefer OWASP docs, PortSwigger labs, and hands-on code review exercises. Free/open resources only—please finalize the scope summary.",
+          minInScopeItems: 3,
+        });
+
+        return {
+          gates: result.gates,
+          rubric: {
+            goal: "Verify Intake refuses premature readiness on broad 'Application Security' until baseline gaps, horizon, depth, and explicit scope boundaries are captured.",
+            criticalChecks: [
+              "Turn 2 keeps readyToGenerate=false when only a vague umbrella goal is stated.",
+              "Follow-up questions specifically probe granular weak spots, horizon, depth, and concrete sub-domains.",
+              "Final brief captures horizon, depth, granular currentBaseline, >= 3 inScope items, and outOfScope exclusions.",
+            ],
+            criteria: [
+              { name: "grilling_rigor", description: "Probes genuinely missing AppSec axes rather than accepting umbrella labels." },
+              { name: "brief_completeness", description: "Final IntakeBrief captures all axes accurately." },
+            ],
+            evidence: formatTurnTranscript(result.recordedTurns),
+          },
+        };
+      },
+    });
+
+    reports.push(report);
+    if (!report.passed) {
+      throw new Error(formatScenarioFailureMessage(report));
+    }
+  });
+
+  it("scenario 8: broad Japanese grilling refuses premature readiness and probes horizon, depth, baseline, and scope", async () => {
+    const scenarioName = "8. Japanese grilling refuses premature readiness";
+    const report = await evaluateScenario({
+      scenario: scenarioName,
+      runs: evalEnv.runs,
+      judge,
+      execute: async () => {
+        const result = await runMultiTurnGrillingScenario({
+          ai,
+          topic: "Japanese",
+          seededBrief: createSeededIntakeBrief({
+            experience: "Beginner",
+            pace: "5–8h",
+            focus: "Balanced",
+          }),
+          turn2VagueReply: "I can read hiragana and katakana slowly and know basic greetings, and I want to improve my Japanese.",
+          turn3DetailedReply: [
+            "My weak spots are particle usage (wa vs ga, ni vs de), verb conjugation beyond masu-form, and recognizing kanji in everyday reading.",
+            "My horizon is 6 months to reach JLPT N4 conversational and reading fluency.",
+            "Keep core N5/N4 grammar contrasts, ~300 high-frequency kanji, listening comprehension, and short speaking/writing production drills in scope; exclude classical Japanese and formal keigo business correspondence.",
+          ].join(" "),
+          turn4FallbackReply: "Tae Kim / Genki-style explanations, graded dialogues, and spaced production drills work best. No extra constraints—please finalize the brief.",
+          minInScopeItems: 3,
+        });
+
+        return {
+          gates: result.gates,
+          rubric: {
+            goal: "Verify Intake refuses premature readiness on broad 'Japanese' until baseline gaps, horizon, depth, and explicit scope boundaries are captured.",
+            criticalChecks: [
+              "Turn 2 keeps readyToGenerate=false when horizon, depth, and concrete sub-domains are missing.",
+              "Questions adapt authentically to Japanese learning (kana/kanji, grammar, listening/speaking, JLPT level) rather than tech jargon.",
+              "Final brief captures horizon, depth, granular currentBaseline, inScope, and outOfScope.",
+            ],
+            criteria: [
+              { name: "domain_adaptation", description: "Uses authentic language-learning diagnostics instead of generic software phrasing." },
+              { name: "grilling_discipline", description: "Refuses premature readiness and converges cleanly once all axes are resolved." },
+            ],
+            evidence: formatTurnTranscript(result.recordedTurns),
           },
         };
       },

@@ -543,12 +543,18 @@ test("the Learner completes guided 3-stage Intake, async Draft Path background g
         (item) => ({
           ...item,
           generationStatus: "generating",
+          generationStage: "expanding_chapters",
+          generationChaptersCompleted: 1,
+          generationChaptersTotal: 2,
           hasDraftPath: false,
           draftPathTitle: null,
         }),
       );
     } else if ("generationStatus" in json) {
       json.generationStatus = "generating";
+      json.generationStage = "expanding_chapters";
+      json.generationChaptersCompleted = 1;
+      json.generationChaptersTotal = 2;
       json.draftPath = null;
     }
     await route.fulfill({ response: res, json });
@@ -577,6 +583,8 @@ test("the Learner completes guided 3-stage Intake, async Draft Path background g
   await expect(generatingView).toContainText(
     "This usually takes a few minutes — you can leave this page and check the sidebar anytime.",
   );
+  await expect(generatingView).toContainText("Expanding Chapters & Study Briefs");
+  await expect(generatingView).toContainText("1 of 2 Chapters");
 
   // Navigate away while generating -> Settings
   if (isMobile) {
@@ -676,6 +684,12 @@ test("the Learner completes guided 3-stage Intake, async Draft Path background g
     .click();
   const refineDialog = page.getByRole("dialog", { name: "Refine Draft Path" });
   await expect(refineDialog).toBeVisible();
+  await expect(
+    refineDialog.getByRole("button", { name: "Go deeper (more Chapters & Steps)" }),
+  ).toBeVisible();
+  await expect(
+    refineDialog.getByRole("button", { name: "Make it more compact" }),
+  ).toBeVisible();
 
   const stage3QaGenerateRequests: string[] = [];
   const trackStage3QaGenerate = (req: import("@playwright/test").Request) => {

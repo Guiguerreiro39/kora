@@ -510,6 +510,7 @@ assert intake["generationStatus"] == "idle", intake
 assert intake["draftPath"] is None, intake
 brief = intake["brief"]
 assert brief["readyToGenerate"] is True, brief
+assert "horizon" in brief and "depth" in brief, brief
 assert brief["currentBaseline"], brief
 assert "Raft leader election" in brief["inScope"], brief
 assert "Paxos proofs" in brief["outOfScope"], brief
@@ -518,7 +519,7 @@ assert "free resources only" in brief["constraints"], brief
 
 quotas = json.loads(Path(sys.argv[2]).read_text())
 by_op = {q["operation"]: q for q in quotas["quotas"]}
-expected_limit = int(os.environ.get("AI_QUOTA_INTAKE_CHAT_LIMIT", "60"))
+expected_limit = int(os.environ.get("AI_QUOTA_INTAKE_CHAT_LIMIT", "120"))
 assert by_op["intake_chat"]["limit"] == expected_limit, by_op["intake_chat"]
 assert by_op["intake_chat"]["used"] >= 5, by_op["intake_chat"]
 PY
@@ -537,6 +538,7 @@ import json, sys
 from pathlib import Path
 gen = json.loads(Path(sys.argv[1]).read_text())
 assert gen["generationStatus"] == "generating", gen
+assert "generationStage" in gen and "generationChaptersCompleted" in gen and "generationChaptersTotal" in gen, gen
 assert gen["generationAttempts"] == 1, gen
 assert gen["generationError"] is None, gen
 assert gen["generationStartedAt"] is not None, gen
@@ -585,6 +587,8 @@ polled = json.loads(Path(sys.argv[2]).read_text())
 listed = json.loads(Path(sys.argv[3]).read_text())
 
 assert polled["generationStatus"] == "idle", polled
+assert polled["generationStage"] is None, polled
+assert "generationChaptersCompleted" in polled and "generationChaptersTotal" in polled, polled
 assert polled["draftPath"] is not None, polled
 for ch in polled["draftPath"]["chapters"]:
     for step in ch["steps"]:
@@ -594,6 +598,7 @@ for ch in polled["draftPath"]["chapters"]:
 matching = [item for item in listed.get("intakes", []) if item["id"] == intake_id]
 assert len(matching) == 1, listed
 assert matching[0]["generationStatus"] == "idle" and matching[0]["hasDraftPath"] is True, matching[0]
+assert "generationStage" in matching[0], matching[0]
 PY
 
   # Stage 3 Q&A via /messages must reply grounded in Draft Path while keeping generationStatus == "idle"
@@ -823,12 +828,12 @@ drive_study_loop() {
   [[ "$quiz_code" == "200" ]] || { echo "FAIL: POST quiz returned ${quiz_code}" >&2; return 1; }
 
   local quiz_id=""
-  quiz_id="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["id"])' "${run_dir}/quiz.json")"
+  quiz_id="$(python3 -c 'import json,sys; q=json.load(open(sys.argv[1])); assert 6 <= len(q["questions"]) <= 8, q; print(q["id"])' "${run_dir}/quiz.json")"
 
   local attempt_code=""
   attempt_code="$(curl -sS -b "$FRESH_COOKIE_JAR" -X POST \
     -H "Content-Type: application/json" \
-    -d "{\"quizId\":\"${quiz_id}\",\"answers\":[[0],[0,2],[1],[1,3],[0]]}" \
+    -d "{\"quizId\":\"${quiz_id}\",\"answers\":[[0],[0,2],[1],[1,3],[0],[1,2]]}" \
     -o "${run_dir}/quiz-attempt.json" \
     -w '%{http_code}' \
     "${API_URL}/api/v1/paths/${path_id}/steps/${step1_id}/quiz/attempts")" || return 1
