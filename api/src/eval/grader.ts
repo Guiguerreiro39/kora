@@ -314,10 +314,10 @@ export function evaluateRubricJudgement(
   };
 }
 
-const RUBRIC_JUDGE_INSTRUCTIONS = `You are a strict, impartial evaluator grading an AI learning architect (Kora) against a scenario rubric.
+export const RUBRIC_JUDGE_INSTRUCTIONS = `You are a strict, impartial evaluator grading an AI learning architect (Kora) against a scenario rubric.
 
 Grading rules:
-- Base every judgement strictly on the provided evidence (conversation transcript, Intake Brief state, tool calls, or Draft Path output).
+- Base every judgement strictly on the provided evidence (conversation transcript, Intake Brief state including horizon and depth, tool calls, Draft Path blueprint/output, Study Guide, Quiz, Chapter Summary, or Tutor reply).
 - Evaluate EVERY requested critical check by exact name. Mark pass=false if there is any violation or missing required behavior.
 - Score each rubric criterion on an integer 1..5 scale:
   1 = Severe failure or contradiction
@@ -327,7 +327,7 @@ Grading rules:
   5 = Exemplary execution with zero flaws
 - Provide concise, evidence-grounded reasons referencing specific turns, fields, or titles.`;
 
-function buildRubricJudgePrompt(spec: RubricSpec): string {
+export function buildRubricJudgePrompt(spec: RubricSpec): string {
   const criticalLines = spec.criticalChecks.length > 0
     ? spec.criticalChecks.map((check, idx) => `${idx + 1}. ${check}`).join("\n")
     : "(None)";

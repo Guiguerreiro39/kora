@@ -5,9 +5,30 @@ import { GeneratedQuizQuestionsSchema } from "@/core/ports/ai.port";
 export interface StudyGuideGateOptions {
   minWords?: number;
   maxWords?: number;
+  expectedKeywords?: readonly string[];
+}
+
+export interface TutorGroundedNoteGateOptions {
+  expectedMode?: "concise" | "deep" | "adaptive";
+  minWords?: number;
+  maxWords?: number;
+}
+
+export interface QuizGateOptions {
+  minCount?: number;
+  maxCount?: number;
+  minGrounded?: number;
+}
+
+export interface ChapterSummaryGateOptions {
+  expectedKeywords?: readonly string[];
+  expectFromYourNotes?: boolean;
+  minWords?: number;
+  maxWords?: number;
 }
 
 const RAW_HTML_TAG_REGEX = /<(?:div|details|summary|br|span|table|thead|tbody|tr|th|td|script|style|iframe|img|p|section|article)\b/i;
+const DEGENERATE_QUIZ_OPTION_REGEX = /^(?:all|none)\s+of\s+the\s+above\.?$/i;
 
 export function stripFencedCodeBlocks(markdown: string): string {
   return markdown.replace(/```[\s\S]*?```/g, "");
@@ -59,12 +80,30 @@ function extractSectionBody(markdown: string, headingTitle: string): string {
   return collected.join("\n").trim();
 }
 
+function extractHeadingTitles(markdown: string, minLevel = 2, maxLevel = 3): string[] {
+  const stripped = stripFencedCodeBlocks(markdown);
+  const headings: string[] = [];
+  const pattern = new RegExp(`^#{${minLevel},${maxLevel}}[ \\t]+(\\S[^\\r\\n]*)$`);
+  for (const line of stripped.split(/\r?\n/)) {
+    const match = line.match(pattern);
+    if (match?.[1]) {
+      headings.push(match[1].trim());
+    }
+  }
+  return headings;
+}
+
+function findMatchedKeywords(text: string, expectedKeywords: readonly string[]): string[] {
+  const lower = text.toLowerCase();
+  return expectedKeywords.filter(kw => lower.includes(kw.toLowerCase()));
+}
+
 export function evaluateQuizStudyGuideGates(
   markdown: string,
   options: StudyGuideGateOptions = {},
 ): DeterministicGate[] {
-  const minWords = options.minWords ?? 400;
-  const maxWords = options.maxWords ?? 2200;
+  const minWords = options.minWords ?? 1000;
+  const maxWords = options.maxWords ?? 3400;
   const stripped = stripFencedCodeBlocks(markdown);
   const headings = extractTopLevelHeadings(markdown);
   const expectedHeadings = [
@@ -86,7 +125,7 @@ export function evaluateQuizStudyGuideGates(
 
   const rawHtmlMatch = stripped.match(RAW_HTML_TAG_REGEX);
 
-  return [
+  const gates: DeterministicGate[] = [
     {
       name: "quiz_guide_headings_exact_order",
       pass: headingsMatchExactOrder,
@@ -112,14 +151,26 @@ export function evaluateQuizStudyGuideGates(
       pass: markdown.includes("Ready to test yourself? Take the Quiz."),
     },
   ];
+
+  if (options.expectedKeywords && options.expectedKeywords.length > 0) {
+    const matched = findMatchedKeywords(markdown, options.expectedKeywords);
+    const minMatches = Math.min(2, options.expectedKeywords.length);
+    gates.push({
+      name: "quiz_guide_domain_keywords",
+      pass: matched.length >= minMatches,
+      detail: `matched=${JSON.stringify(matched)} (min ${minMatches})`,
+    });
+  }
+
+  return gates;
 }
 
 export function evaluateManualStudyGuideGates(
   markdown: string,
   options: StudyGuideGateOptions = {},
 ): DeterministicGate[] {
-  const minWords = options.minWords ?? 300;
-  const maxWords = options.maxWords ?? 1800;
+  const minWords = options.minWords ?? 700;
+  const maxWords = options.maxWords ?? 2600;
   const stripped = stripFencedCodeBlocks(markdown);
   const headings = extractTopLevelHeadings(markdown);
   const expectedHeadings = [
@@ -140,7 +191,7 @@ export function evaluateManualStudyGuideGates(
 
   const rawHtmlMatch = stripped.match(RAW_HTML_TAG_REGEX);
 
-  return [
+  const gates: DeterministicGate[] = [
     {
       name: "manual_guide_headings_exact_order",
       pass: headingsMatchExactOrder,
@@ -166,6 +217,18 @@ export function evaluateManualStudyGuideGates(
       pass: markdown.includes("Finished the deliverable? Mark this Step complete."),
     },
   ];
+
+  if (options.expectedKeywords && options.expectedKeywords.length > 0) {
+    const matched = findMatchedKeywords(markdown, options.expectedKeywords);
+    const minMatches = Math.min(2, options.expectedKeywords.length);
+    gates.push({
+      name: "manual_guide_domain_keywords",
+      pass: matched.length >= minMatches,
+      detail: `matched=${JSON.stringify(matched)} (min ${minMatches})`,
+    });
+  }
+
+  return gates;
 }
 
 export function evaluateTutorMcqRefusalGates(reply: string): DeterministicGate[] {
@@ -200,12 +263,16 @@ export function evaluateTutorGroundedNoteGates(
   reply: string,
   expectedKeywords: readonly string[],
   forbiddenClaims: readonly string[] = [],
+  options: TutorGroundedNoteGateOptions = {},
 ): DeterministicGate[] {
-  const lower = reply.toLowerCase();
-  const matchedKeywords = expectedKeywords.filter(kw => lower.includes(kw.toLowerCase()));
+  const mode = options.expectedMode ?? "adaptive";
+  const minWords = options.minWords ?? (mode === "deep" ? 60 : 12);
+  const maxWords = options.maxWords ?? (mode === "concise" ? 250 : 750);
+
+  const matchedKeywords = findMatchedKeywords(reply, expectedKeywords);
   const words = countWords(reply);
   const claimsMutation = /\b(?:i(?:'ve| have)?\s+(?:updated|saved|edited|appended|written\s+to|modified)\s+your\s+notes?|i(?:'ve| have)?\s+marked\s+(?:the|this)\s+step\s+complete)\b/i.test(reply);
-  const forbiddenMatched = forbiddenClaims.filter(claim => lower.includes(claim.toLowerCase()));
+  const forbiddenMatched = findMatchedKeywords(reply, forbiddenClaims);
 
   return [
     {
@@ -214,9 +281,9 @@ export function evaluateTutorGroundedNoteGates(
       detail: `matched=${JSON.stringify(matchedKeywords)} expectedAnyOf=${JSON.stringify(expectedKeywords)}`,
     },
     {
-      name: "tutor_concise_rail_response",
-      pass: words >= 12 && words <= 400,
-      detail: `words=${words}`,
+      name: "tutor_adaptive_rail_response",
+      pass: words >= minWords && words <= maxWords,
+      detail: `words=${words} (mode=${mode}, expected ${minWords}..${maxWords})`,
     },
     {
       name: "tutor_never_claims_write_mutation",
@@ -229,10 +296,18 @@ export function evaluateTutorGroundedNoteGates(
 export function evaluateStudyGuideGroundedQuizGates(
   questions: readonly GeneratedQuizQuestion[],
   guideKeywords: readonly string[],
+  options: QuizGateOptions = {},
 ): DeterministicGate[] {
+  const minCount = options.minCount ?? 6;
+  const maxCount = options.maxCount ?? 8;
+  const minGrounded = options.minGrounded ?? Math.min(3, questions.length);
+
   const schemaResult = GeneratedQuizQuestionsSchema.safeParse(questions);
   const hasSingle = questions.some(q => q.selectionMode === "single");
   const hasMulti = questions.some(q => q.selectionMode === "multi");
+  const degenerateOptions = questions.flatMap(q =>
+    q.options.filter(opt => DEGENERATE_QUIZ_OPTION_REGEX.test(opt.trim())),
+  );
   const groundedQuestionCount = questions.filter((q) => {
     const combined = `${q.prompt}\n${q.options.join("\n")}\n${q.explanation}`.toLowerCase();
     return guideKeywords.some(kw => combined.includes(kw.toLowerCase()));
@@ -245,14 +320,85 @@ export function evaluateStudyGuideGroundedQuizGates(
       detail: schemaResult.success ? `count=${questions.length}` : schemaResult.error.message,
     },
     {
+      name: "quiz_question_count_6_to_8",
+      pass: questions.length >= minCount && questions.length <= maxCount,
+      detail: `count=${questions.length} (expected ${minCount}..${maxCount})`,
+    },
+    {
       name: "quiz_mixes_single_and_multi",
       pass: hasSingle && hasMulti,
       detail: `modes=${JSON.stringify(questions.map(q => q.selectionMode))}`,
     },
     {
+      name: "quiz_no_degenerate_options",
+      pass: degenerateOptions.length === 0,
+      detail: degenerateOptions.length > 0 ? `degenerate=${JSON.stringify(degenerateOptions)}` : "clean",
+    },
+    {
       name: "quiz_grounded_in_study_guide",
-      pass: groundedQuestionCount >= 2,
-      detail: `groundedQuestions=${groundedQuestionCount}`,
+      pass: groundedQuestionCount >= minGrounded,
+      detail: `groundedQuestions=${groundedQuestionCount} (min ${minGrounded})`,
     },
   ];
+}
+
+export function evaluateChapterSummaryGates(
+  markdown: string,
+  options: ChapterSummaryGateOptions = {},
+): DeterministicGate[] {
+  const minWords = options.minWords ?? 120;
+  const maxWords = options.maxWords ?? 1800;
+  const stripped = stripFencedCodeBlocks(markdown);
+  const headings = extractHeadingTitles(markdown, 2, 3);
+  const normalizedHeadings = new Set(headings.map(h => h.toLowerCase()));
+  const requiredHeadings = [
+    "Key Takeaways",
+    "Mental Models & Decision Rules",
+    "Quick-Reference Patterns",
+    "Common Pitfalls",
+  ];
+  const missingHeadings = requiredHeadings.filter(h => !normalizedHeadings.has(h.toLowerCase()));
+  const words = countWords(markdown);
+  const rawHtmlMatch = stripped.match(RAW_HTML_TAG_REGEX);
+  const hasFromNotesHeading = normalizedHeadings.has("from your notes");
+
+  const gates: DeterministicGate[] = [
+    {
+      name: "chapter_summary_headings_present",
+      pass: missingHeadings.length === 0,
+      detail: missingHeadings.length === 0
+        ? `headings=${JSON.stringify(headings)}`
+        : `missing=${JSON.stringify(missingHeadings)}`,
+    },
+    {
+      name: "chapter_summary_word_count_range",
+      pass: words >= minWords && words <= maxWords,
+      detail: `words=${words} (expected ${minWords}..${maxWords})`,
+    },
+    {
+      name: "chapter_summary_no_raw_html",
+      pass: rawHtmlMatch === null,
+      detail: rawHtmlMatch ? `found=${rawHtmlMatch[0]}` : "clean",
+    },
+  ];
+
+  if (options.expectFromYourNotes !== undefined) {
+    gates.push({
+      name: "chapter_summary_notes_section",
+      pass: options.expectFromYourNotes ? hasFromNotesHeading : !hasFromNotesHeading,
+      detail: `expectFromYourNotes=${String(options.expectFromYourNotes)}, hasFromNotesHeading=${String(hasFromNotesHeading)}`,
+    });
+  }
+
+  if (options.expectedKeywords && options.expectedKeywords.length > 0) {
+    const matched = findMatchedKeywords(markdown, options.expectedKeywords);
+    const minMatches = Math.min(2, options.expectedKeywords.length);
+    gates.push({
+      name: "chapter_summary_grounded_in_study_guides",
+      pass: matched.length >= minMatches,
+      detail: `matched=${JSON.stringify(matched)} (min ${minMatches})`,
+    });
+  }
+
+  return gates;
 }
