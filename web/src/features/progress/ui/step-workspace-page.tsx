@@ -243,6 +243,7 @@ function StepWorkspaceContent({
   const hasStudyGuide = Boolean(studyGuideMarkdown && studyGuideMarkdown.trim().length > 0);
   const breadcrumbStatus = isCompleted ? "Done" : isLocked ? "Locked" : null;
   const mobileTabs = getMobileTabs(step.completionMode);
+  const isCompanionTabActive = activeTab === "tutor" || activeTab === "notes";
 
   const hasMidAttempt = quiz !== null && result === null && answeredCount > 0;
   const quickActionLabel =
@@ -291,8 +292,14 @@ function StepWorkspaceContent({
   }, []);
 
   return (
-    <main className="min-w-0 flex-1">
-      <div className="border-rule bg-paper sticky top-[52px] z-10 -mx-4 -mt-5 mb-5 flex items-center justify-between gap-3 border-b px-4 py-2 md:top-0 md:-mx-8 md:-mt-10 md:mb-6 md:px-8">
+    <main
+      className={cn(
+        "min-w-0 flex-1",
+        isCompanionTabActive && "max-wide:flex max-wide:min-h-0 max-wide:flex-col",
+      )}
+      data-viewport-lock={isCompanionTabActive ? "compact" : undefined}
+    >
+      <div className="border-rule bg-paper sticky top-[52px] z-10 -mx-4 -mt-5 mb-5 flex shrink-0 items-center justify-between gap-3 border-b px-4 py-2 md:top-0 md:-mx-8 md:-mt-10 md:mb-6 md:px-8">
         <nav aria-label="Breadcrumb" className="min-w-0 flex-1">
           <ol className="m-0 flex min-w-0 list-none items-center gap-1.5 p-0 text-sm">
             <li className="min-w-0 shrink">
@@ -460,7 +467,7 @@ function StepWorkspaceContent({
         </div>
       </div>
 
-      <header className="max-w-[var(--column)]">
+      <header className="max-w-[var(--column)] shrink-0">
         <h1 className="text-ink text-xl font-semibold tracking-[-0.02em] text-balance md:text-2xl">
           {step.title}
         </h1>
@@ -506,7 +513,7 @@ function StepWorkspaceContent({
 
       <div
         aria-label="Step sections"
-        className="border-rule wide:hidden mt-5 flex items-center gap-6 overflow-x-auto border-b"
+        className="border-rule wide:hidden mt-5 flex shrink-0 items-center gap-6 overflow-x-auto border-b"
         role="tablist"
       >
         {mobileTabs.map((tab, index) => {
@@ -566,8 +573,14 @@ function StepWorkspaceContent({
         })}
       </div>
 
-      <div className="wide:grid-cols-[minmax(0,var(--column))_minmax(300px,320px)] wide:items-start mt-6 grid grid-cols-1 gap-8 xl:gap-12">
-        <div className="min-w-0">
+      <div
+        className={cn(
+          "wide:grid-cols-[minmax(0,var(--column))_minmax(300px,320px)] wide:items-start mt-6 grid grid-cols-1 gap-8 xl:gap-12",
+          isCompanionTabActive &&
+            "max-wide:flex max-wide:min-h-0 max-wide:flex-1 max-wide:flex-col",
+        )}
+      >
+        <div className={cn("min-w-0", isCompanionTabActive && "max-wide:hidden")}>
           <div
             className={cn(activeTab !== "study" && "max-wide:hidden")}
             data-state={activeTab === "study" ? "active" : "inactive"}
@@ -647,12 +660,14 @@ function StepWorkspaceContent({
         <aside
           aria-label="Step companion"
           className={cn(
-            "wide:border-rule wide:sticky wide:top-16 wide:flex wide:max-h-[calc(100vh-5rem)] wide:flex-col wide:border-l wide:pl-6 min-w-0",
-            activeTab !== "tutor" && activeTab !== "notes" && "max-wide:hidden",
+            "wide:border-rule wide:sticky wide:top-16 wide:flex wide:h-[calc(100dvh-5rem)] wide:flex-col wide:border-l wide:pl-6 min-w-0",
+            isCompanionTabActive
+              ? "max-wide:flex max-wide:min-h-0 max-wide:flex-1 max-wide:flex-col"
+              : "max-wide:hidden",
           )}
-          data-state={activeTab === "tutor" || activeTab === "notes" ? "active" : "inactive"}
+          data-state={isCompanionTabActive ? "active" : "inactive"}
         >
-          <div className="border-rule wide:flex mb-3 hidden items-center justify-between gap-2 border-b pb-2">
+          <div className="border-rule wide:flex mb-3 hidden shrink-0 items-center justify-between gap-2 border-b pb-2">
             <div aria-label="Companion rail" className="flex items-center gap-4" role="tablist">
               <button
                 aria-selected={railTab === "tutor"}
@@ -749,7 +764,7 @@ function StepWorkspaceContent({
 
           <div
             className={cn(
-              "min-h-0 flex-1",
+              "flex min-h-0 flex-1 flex-col",
               railTab !== "notes" && "wide:hidden",
               activeTab !== "notes" && "max-wide:hidden",
             )}

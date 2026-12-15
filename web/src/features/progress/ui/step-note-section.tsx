@@ -55,11 +55,15 @@ export function StepNoteSection({
   return (
     <section
       aria-labelledby={headingId}
-      className={cn(variant === "inline" && "border-rule mt-8 border-t pt-5")}
+      className={cn(
+        variant === "inline" && "border-rule mt-8 border-t pt-5",
+        variant === "rail" && "flex h-full min-h-0 flex-1 flex-col",
+      )}
     >
       <h2
         className={cn(
           "text-ink text-base font-semibold tracking-[-0.01em]",
+          variant === "rail" && "shrink-0",
           hideHeading && "wide:sr-only",
         )}
         id={headingId}
@@ -83,12 +87,20 @@ export function StepNoteSection({
         </div>
       ) : isPending ? (
         showSkeleton ? (
-          <SkeletonRegion className="mt-3 space-y-3" label="Loading Note…">
-            <div className="flex items-center gap-4">
+          <SkeletonRegion
+            className={cn(
+              "mt-3",
+              variant === "rail" ? "wide:mt-0 flex min-h-0 flex-1 flex-col gap-3" : "space-y-3",
+            )}
+            label="Loading Note…"
+          >
+            <div className="flex shrink-0 items-center gap-4">
               <SkeletonBar className="h-4 w-12" />
               <SkeletonBar className="h-4 w-14" />
             </div>
-            <SkeletonBar className={cn("w-full", variant === "rail" ? "h-48" : "h-32")} />
+            <SkeletonBar
+              className={cn("w-full", variant === "rail" ? "min-h-40 flex-1" : "h-32")}
+            />
           </SkeletonRegion>
         ) : null
       ) : (
@@ -96,6 +108,7 @@ export function StepNoteSection({
           appendRef={appendRef}
           debounceMs={debounceMs}
           flushRef={flushRef}
+          hideHeading={hideHeading}
           initialContent={data.note?.contentMarkdown ?? ""}
           key={stepId}
           onHasContentChange={onHasContentChange}
@@ -114,6 +127,7 @@ interface StepNoteEditorProps {
   initialContent: string;
   debounceMs: number;
   variant: "inline" | "rail";
+  hideHeading: boolean;
   flushRef?: React.MutableRefObject<(() => void) | null>;
   appendRef?: React.MutableRefObject<((markdown: string) => void) | null>;
   onHasContentChange?: (hasContent: boolean) => void;
@@ -125,6 +139,7 @@ function StepNoteEditor({
   initialContent,
   debounceMs,
   variant,
+  hideHeading,
   flushRef,
   appendRef,
   onHasContentChange,
@@ -179,8 +194,13 @@ function StepNoteEditor({
   }, [appendRef, setDraft]);
 
   return (
-    <div className="mt-3 space-y-3">
-      <div className="border-rule flex flex-wrap items-center justify-between gap-3 border-b">
+    <div
+      className={cn(
+        hideHeading ? "mt-3 wide:mt-0" : "mt-3",
+        variant === "rail" ? "flex min-h-0 flex-1 flex-col gap-3" : "space-y-3",
+      )}
+    >
+      <div className="border-rule flex shrink-0 flex-wrap items-center justify-between gap-3 border-b">
         <div className="-mb-px flex items-center gap-4">
           <ModeButton
             active={mode === "write"}
@@ -210,8 +230,10 @@ function StepNoteEditor({
         <textarea
           aria-label="Note"
           className={cn(
-            "border-rule-strong bg-paper text-ink placeholder:text-pencil w-full resize-y rounded-md border px-3 py-2 text-[16px] leading-6 transition-colors md:text-base",
-            variant === "rail" ? "wide:min-h-64 min-h-40" : "min-h-32",
+            "border-rule-strong bg-paper text-ink placeholder:text-pencil w-full rounded-md border px-3 py-2 text-[16px] leading-6 transition-colors md:text-base",
+            variant === "rail"
+              ? "min-h-0 flex-1 resize-none overflow-y-auto overscroll-contain"
+              : "min-h-32 resize-y",
           )}
           onChange={(event) => {
             setDraft(event.target.value);
@@ -223,7 +245,7 @@ function StepNoteEditor({
         <div
           className={cn(
             "border-rule bg-paper-2 [&_code]:bg-paper [&_pre]:bg-paper rounded-md border px-4 py-3",
-            variant === "rail" ? "wide:min-h-64 min-h-40" : "min-h-32",
+            variant === "rail" ? "min-h-0 flex-1 overflow-y-auto overscroll-contain" : "min-h-32",
           )}
         >
           {draft.trim().length > 0 ? (

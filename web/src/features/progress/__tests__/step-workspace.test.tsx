@@ -1520,4 +1520,88 @@ describe("Step workspace", () => {
       `/paths/${rustPathFixture.path.id}`,
     );
   });
+
+  it("locks the desktop Step companion rail to a fixed remaining-viewport height across Tutor and Notes tabs", async () => {
+    installFakeProgressServer([progressFixture]);
+    const view = await renderAppRoutes({
+      initialEntries: [`/paths/${PATH_ID}/steps/apprentice-ssrf`],
+      user: learner,
+    });
+
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Apprentice labs: SSRF" }),
+    ).toBeInTheDocument();
+
+    const companionRail = screen.getByRole("complementary", { name: "Step companion" });
+    expect(companionRail).toHaveClass("wide:sticky", "wide:top-16", "wide:h-[calc(100dvh-5rem)]");
+    expect(companionRail).not.toHaveClass("wide:max-h-[calc(100vh-5rem)]");
+
+    const railTablistHeader = within(companionRail).getByRole("tablist", { name: "Companion rail" })
+      .parentElement as HTMLElement;
+    expect(railTablistHeader).toHaveClass("shrink-0");
+
+    const tutorPanel = companionRail.querySelector('[data-tab-panel="tutor"]') as HTMLElement;
+    expect(tutorPanel).toHaveClass("flex", "min-h-0", "flex-1", "flex-col");
+    const tutorThread = tutorPanel.querySelector(".overflow-y-auto") as HTMLElement;
+    expect(tutorThread).toHaveClass("min-h-0", "flex-1", "overflow-y-auto", "overscroll-contain");
+    const tutorComposerForm = within(tutorPanel)
+      .getByRole("textbox", { name: "Ask Tutor" })
+      .closest("form") as HTMLElement;
+    expect(tutorComposerForm).toHaveClass("shrink-0");
+
+    // Switching to Notes preserves the exact same fixed-height companion rail container
+    const railTablist = within(companionRail).getByRole("tablist", { name: "Companion rail" });
+    await view.user.click(within(railTablist).getByRole("tab", { name: "Notes" }));
+
+    const notesPanel = companionRail.querySelector('[data-tab-panel="notes"]') as HTMLElement;
+    expect(notesPanel).toHaveClass("flex", "min-h-0", "flex-1", "flex-col");
+    expect(companionRail).toHaveClass("wide:h-[calc(100dvh-5rem)]");
+  });
+
+  it("applies compact viewport-lock on Tutor and Notes tabs below 1120px while preserving document scroll on Study and Quiz tabs", async () => {
+    installFakeProgressServer([progressFixture]);
+    const view = await renderAppRoutes({
+      initialEntries: [`/paths/${PATH_ID}/steps/apprentice-ssrf`],
+      user: learner,
+    });
+
+    const heading = await screen.findByRole("heading", { level: 1, name: "Apprentice labs: SSRF" });
+    const main = heading.closest("main") as HTMLElement;
+    const tablist = screen.getByRole("tablist", { name: "Step sections" });
+    const companionRail = screen.getByRole("complementary", { name: "Step companion" });
+
+    // Study tab (default) retains normal document scroll
+    expect(main).not.toHaveAttribute("data-viewport-lock");
+    expect(companionRail).not.toHaveClass("max-wide:flex-1");
+
+    // Switching to Tutor activates compact viewport lock and pins composer inside flex rail
+    await view.user.click(within(tablist).getByRole("tab", { name: "Tutor" }));
+    await waitFor(() => {
+      expect(main).toHaveAttribute("data-viewport-lock", "compact");
+    });
+    expect(main).toHaveClass("max-wide:flex", "max-wide:min-h-0", "max-wide:flex-col");
+    expect(companionRail).toHaveClass(
+      "max-wide:flex",
+      "max-wide:min-h-0",
+      "max-wide:flex-1",
+      "max-wide:flex-col",
+    );
+    const studyTabPanel = document.querySelector('[data-tab-panel="study"]') as HTMLElement;
+    expect(studyTabPanel.parentElement).toHaveClass("max-wide:hidden");
+
+    // Switching to Notes keeps compact viewport lock active and stretches Notes section
+    await view.user.click(within(tablist).getByRole("tab", { name: "Notes" }));
+    expect(main).toHaveAttribute("data-viewport-lock", "compact");
+    const notesSection = within(companionRail)
+      .getByRole("textbox", { name: "Note" })
+      .closest("section") as HTMLElement;
+    expect(notesSection).toHaveClass("flex", "h-full", "min-h-0", "flex-col");
+
+    // Switching to Quiz releases compact viewport lock for normal document scroll
+    await view.user.click(within(tablist).getByRole("tab", { name: "Quiz" }));
+    await waitFor(() => {
+      expect(main).not.toHaveAttribute("data-viewport-lock");
+    });
+    expect(companionRail).not.toHaveClass("max-wide:flex-1");
+  });
 });
