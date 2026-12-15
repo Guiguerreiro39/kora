@@ -504,4 +504,69 @@ describe("step learning API (Study Guides & Step Tutor)", () => {
     const lingering = await ctx.container.stepLearningRepository.listTutorMessages(alice.user.id, step2.id);
     expect(lingering).toHaveLength(0);
   });
+
+  it("releases the study_guide quota slot and lock when loading the IntakeBrief rejects", async () => {
+    const ctx = await createTestApp();
+    cleanups.push(ctx.cleanup);
+    const alice = await ctx.seedUser({ email: "guide-quota-leak@example.com" });
+    const intake = await ctx.container.intakeRepository.create({
+      learnerId: alice.user.id,
+      topic: "AppSec",
+      brief: createSeededIntakeBrief(),
+    });
+    const path = await ctx.container.pathRepository.create({
+      learnerId: alice.user.id,
+      intakeId: intake.id,
+      title: "AppSec",
+      description: "Test",
+      status: "active",
+      chapters: [
+        {
+          orderIndex: 0,
+          title: "Ch 1",
+          description: "Desc",
+          steps: [
+            {
+              orderIndex: 0,
+              title: "Step 1",
+              studyBriefMarkdown: "Learn parameterized SQL queries cleanly.",
+              xp: 50,
+              completionMode: "quiz",
+              resources: [],
+            },
+          ],
+        },
+      ],
+    });
+    const step = path.chapters[0]!.steps[0]!;
+
+    const origFind = ctx.container.intakeRepository.findByIdForLearner;
+    ctx.container.intakeRepository.findByIdForLearner = async () => {
+      throw new Error("Simulated transient DB failure");
+    };
+
+    try {
+      const res = await ctx.app.request(`/api/v1/paths/${path.id}/steps/${step.id}/study-guide`, {
+        method: "POST",
+        headers: alice.cookieHeaders,
+      });
+      expect(res.status).toBe(500);
+    }
+    finally {
+      ctx.container.intakeRepository.findByIdForLearner = origFind;
+    }
+
+    const quotas = await (await ctx.app.request("/api/v1/ai/quotas", {
+      headers: alice.cookieHeaders,
+    })).json() as { quotas: Array<{ operation: string; used: number }> };
+    expect(quotas.quotas.find(q => q.operation === "study_guide")?.used).toBe(0);
+
+    // Confirm lock was also released so a subsequent Study Guide generation succeeds
+    const retryRes = await ctx.app.request(`/api/v1/paths/${path.id}/steps/${step.id}/study-guide`, {
+      method: "POST",
+      headers: alice.cookieHeaders,
+    });
+    expect(retryRes.status).toBe(200);
+    await retryRes.text();
+  });
 });
