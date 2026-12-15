@@ -231,6 +231,13 @@ describe("Original Intake on a started Path", () => {
       "wide:overflow-y-auto",
       "wide:overscroll-contain",
     );
+    expect(summary).not.toHaveClass(
+      "wide:flex",
+      "wide:flex-col",
+      "justify-end",
+      "wide:justify-end",
+    );
+    expect(summary.firstElementChild).not.toHaveClass("mt-auto", "justify-end");
     expect(within(summary).getByText("Original prompt")).toBeInTheDocument();
     expect(within(summary).getByText("I want to improve my japanese")).toBeInTheDocument();
     expect(within(summary).getByText("Status")).toBeInTheDocument();

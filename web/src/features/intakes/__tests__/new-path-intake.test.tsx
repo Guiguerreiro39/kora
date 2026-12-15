@@ -1897,17 +1897,31 @@ describe("New Path Intake flow", () => {
     expect(main.querySelector('[data-slot="intake-message-flow"]')).toBeNull();
     expect(within(main).getByLabelText(/your reply/i)).toBeInTheDocument();
 
-    // Right rail: wide-only scrollable ledger with message count, Intake Brief, Generate Draft Path, All drafts, Discard draft
+    // Right rail: wide-only bottom-anchored scrollable ledger with message count, Intake Brief, Generate Draft Path, All drafts, Discard draft
     const rail = screen.getByRole("complementary", { name: /intake summary/i });
     expect(rail).toHaveClass(
       "hidden",
-      "wide:block",
+      "wide:flex",
+      "wide:flex-col",
       "wide:min-h-0",
       "wide:w-[var(--ledger)]",
       "wide:flex-none",
       "wide:overflow-y-auto",
       "wide:overscroll-contain",
     );
+    expect(rail).not.toHaveClass("wide:block", "wide:justify-end", "justify-end");
+
+    const railAnchor = rail.firstElementChild as HTMLElement | null;
+    expect(railAnchor).not.toBeNull();
+    expect(railAnchor).toHaveClass("mt-auto");
+    expect(railAnchor).not.toHaveClass("justify-end");
+    expect(within(railAnchor as HTMLElement).getByText("Messages")).toBeInTheDocument();
+    expect(
+      within(railAnchor as HTMLElement).getByRole("region", { name: "Intake Brief" }),
+    ).toBeInTheDocument();
+    expect(
+      within(railAnchor as HTMLElement).getByRole("region", { name: /intake actions/i }),
+    ).toBeInTheDocument();
     expect(within(rail).getByText("Messages")).toBeInTheDocument();
     expect(within(rail).getByText("1")).toBeInTheDocument();
 
@@ -4978,6 +4992,10 @@ describe("Async Draft Path polling and failure recovery on /new", () => {
     await first.user.click(briefActionsBtn);
 
     const sheet = await screen.findByRole("dialog", { name: "Brief & actions" });
+    const sheetBody = sheet.querySelector(".overflow-y-auto") as HTMLElement | null;
+    expect(sheetBody).not.toBeNull();
+    expect(sheetBody).not.toHaveClass("justify-end", "mt-auto");
+    expect(sheetBody?.firstElementChild).not.toHaveClass("mt-auto", "justify-end");
     expect(
       within(sheet).getByRole("button", { name: "Close brief and actions" }),
     ).toBeInTheDocument();
@@ -5438,5 +5456,140 @@ describe("Async Draft Path polling and failure recovery on /new", () => {
     const actionBar = screen.getByRole("region", { name: /intake actions/i });
     expect(actionBar).toHaveTextContent("12 Chapters, 12 Steps");
     expect(container.querySelector('[data-slot="draft-path-generating"]')).toBeNull();
+  });
+
+  it("omits Refine with chat from the editable Draft Path header, keeps plain-text Refine with chat in the sticky footer, and retains View conversation with message count when read-only", async () => {
+    const editableId = "intake-header-editable";
+    const readonlyId = "intake-header-readonly";
+
+    const twoMessages = [
+      {
+        id: "msg-h-0",
+        role: "assistant" as const,
+        content: "What async runtime concepts do you want to master?",
+        orderIndex: 0,
+        createdAt: "2026-12-05T10:00:00.000Z",
+      },
+      {
+        id: "msg-h-1",
+        role: "user" as const,
+        content: "Focus on futures polling and Tokio tasks.",
+        orderIndex: 1,
+        createdAt: "2026-12-05T10:01:00.000Z",
+      },
+    ];
+
+    const editableIntake = {
+      id: editableId,
+      topic: "Rust Async Internals",
+      status: "in_progress" as const,
+      brief: null,
+      draftPath: sampleDraftPath,
+      generationStatus: "idle" as const,
+      generationStage: null,
+      generationChaptersCompleted: null,
+      generationChaptersTotal: null,
+      generationAttempts: 1,
+      generationError: null,
+      generationStartedAt: null,
+      messages: twoMessages,
+      createdAt: "2026-12-05T10:00:00.000Z",
+      updatedAt: "2026-12-05T10:05:00.000Z",
+    };
+
+    const readonlyIntake = {
+      ...editableIntake,
+      id: readonlyId,
+      status: "completed" as const,
+    };
+
+    registerAllOrigins("get", "/api/v1/intakes", async () => HttpResponse.json({ intakes: [] }));
+    registerAllOrigins("get", `/api/v1/intakes/${editableId}`, async () =>
+      HttpResponse.json(editableIntake),
+    );
+    registerAllOrigins("get", `/api/v1/intakes/${readonlyId}`, async () =>
+      HttpResponse.json(readonlyIntake),
+    );
+
+    const editable = await renderAppRoutes({
+      initialEntries: [`/new?intakeId=${editableId}`],
+      user: learner,
+    });
+
+    expect(await screen.findByText("Rust Async Internals")).toBeInTheDocument();
+
+    const header = editable.container.querySelector("main > header") as HTMLElement | null;
+    expect(header).not.toBeNull();
+    expect(
+      within(header as HTMLElement).getByRole("button", { name: "Discard draft" }),
+    ).toBeEnabled();
+    expect(
+      within(header as HTMLElement).queryByRole("button", { name: /refine with chat/i }),
+    ).not.toBeInTheDocument();
+    expect(
+      within(header as HTMLElement).queryByRole("button", { name: /view conversation/i }),
+    ).not.toBeInTheDocument();
+
+    // Sticky footer holds the sole plain-text "Refine with chat" button alongside Regenerate and Start Path
+    const refineButtons = screen.getAllByRole("button", { name: /refine with chat/i });
+    expect(refineButtons).toHaveLength(1);
+    const footer = screen.getByRole("region", { name: "Intake actions" });
+    const footerRefine = within(footer).getByRole("button", { name: "Refine with chat" });
+    expect(footerRefine).toHaveTextContent(/^Refine with chat$/);
+    expect(within(footer).getByRole("button", { name: "Regenerate" })).toBeEnabled();
+    expect(within(footer).getByRole("button", { name: "Start Path" })).toBeEnabled();
+
+    await editable.user.click(footerRefine);
+    const refineSheet = await screen.findByRole("dialog", { name: "Refine Draft Path" });
+    expect(
+      within(refineSheet).getByText("Focus on futures polling and Tokio tasks."),
+    ).toBeInTheDocument();
+    await editable.user.click(
+      within(refineSheet).getByRole("button", { name: "Close refinement chat" }),
+    );
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
+
+    // Per-Chapter "Refine this Chapter" shortcut continues working
+    await editable.user.click(screen.getByRole("button", { name: "Refine this Chapter" }));
+    const chapterSheet = await screen.findByRole("dialog", { name: "Refine Draft Path" });
+    expect(within(chapterSheet).getByLabelText(/your reply/i)).toHaveValue(
+      'Regarding "Futures & Polling": ',
+    );
+
+    editable.unmount();
+
+    // Read-only Stage 3 Intake: no sticky footer, header keeps "View conversation" + message count
+    const readonly = await renderAppRoutes({
+      initialEntries: [`/new?intakeId=${readonlyId}`],
+      user: learner,
+    });
+
+    expect(await screen.findByText("Rust Async Internals")).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Intake actions" })).not.toBeInTheDocument();
+
+    const readonlyHeader = readonly.container.querySelector("main > header") as HTMLElement | null;
+    expect(readonlyHeader).not.toBeNull();
+    expect(
+      within(readonlyHeader as HTMLElement).queryByRole("button", { name: /discard draft/i }),
+    ).not.toBeInTheDocument();
+    expect(
+      within(readonlyHeader as HTMLElement).queryByRole("button", { name: /refine with chat/i }),
+    ).not.toBeInTheDocument();
+    expect(
+      within(readonlyHeader as HTMLElement).getByRole("button", { name: "Start a new Intake" }),
+    ).toBeEnabled();
+
+    const viewConvBtn = within(readonlyHeader as HTMLElement).getByRole("button", {
+      name: /view conversation\s*2/i,
+    });
+    await readonly.user.click(viewConvBtn);
+
+    const readonlyDialog = await screen.findByRole("dialog", { name: "Intake conversation" });
+    expect(
+      within(readonlyDialog).getByText("Focus on futures polling and Tokio tasks."),
+    ).toBeInTheDocument();
+    expect(within(readonlyDialog).queryByLabelText(/your reply/i)).not.toBeInTheDocument();
   });
 });

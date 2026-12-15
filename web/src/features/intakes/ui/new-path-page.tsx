@@ -1482,31 +1482,33 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
           </section>
         </main>
 
-        {/* Scrollable 240px right rail at wide:; below 1120px opens via "Brief & actions" Radix Sheet */}
+        {/* Bottom-anchored scrollable 240px right rail at wide:; below 1120px opens via "Brief & actions" Radix Sheet */}
         <aside
           aria-label="Intake summary"
-          className="wide:block wide:min-h-0 wide:w-[var(--ledger)] wide:flex-none wide:overflow-y-auto wide:overscroll-contain hidden"
+          className="wide:flex wide:flex-col wide:min-h-0 wide:w-[var(--ledger)] wide:flex-none wide:overflow-y-auto wide:overscroll-contain hidden"
           data-slot="clarify-rail"
         >
-          <ClarifyRailContent
-            brief={intake.brief}
-            canPromoteGenerate={canPromoteGenerate}
-            isActionBusy={isActionBusy}
-            isBusy={isBusy}
-            isDiscardingCurrentIntake={discardingId === intake.id}
-            isGeneratingCurrentIntake={isGeneratingCurrentIntake}
-            isReadOnly={isReadOnly}
-            isReadyToGenerate={isReadyToGenerate}
-            messageCount={messages.length}
-            onDiscardDraft={() => {
-              void handleDiscardDraft(intake.id, true);
-            }}
-            onGenerateNow={() => {
-              void handleGenerateNow();
-            }}
-            onNavigateAllDrafts={navigateToAllDrafts}
-            onStartNewIntake={startNewIntakeFromReadonly}
-          />
+          <div className="mt-auto">
+            <ClarifyRailContent
+              brief={intake.brief}
+              canPromoteGenerate={canPromoteGenerate}
+              isActionBusy={isActionBusy}
+              isBusy={isBusy}
+              isDiscardingCurrentIntake={discardingId === intake.id}
+              isGeneratingCurrentIntake={isGeneratingCurrentIntake}
+              isReadOnly={isReadOnly}
+              isReadyToGenerate={isReadyToGenerate}
+              messageCount={messages.length}
+              onDiscardDraft={() => {
+                void handleDiscardDraft(intake.id, true);
+              }}
+              onGenerateNow={() => {
+                void handleGenerateNow();
+              }}
+              onNavigateAllDrafts={navigateToAllDrafts}
+              onStartNewIntake={startNewIntakeFromReadonly}
+            />
+          </div>
         </aside>
 
         <Dialog onOpenChange={setIsClarifySheetOpen} open={isClarifySheetOpen}>
@@ -1583,28 +1585,31 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
         </div>
 
         <div className="flex shrink-0 flex-wrap items-center gap-2">
-          <Button
-            disabled={!isReadOnly && isBusy}
-            onClick={() => {
-              setIsRefineChatOpen(true);
-            }}
-            type="button"
-            variant="line"
-          >
-            <ChatBubbleIcon className="size-3.5 shrink-0" />
-            <span>{isReadOnly ? "View conversation" : "Refine with chat"}</span>
-            <span className="text-pencil font-mono text-xs tabular-nums">{messages.length}</span>
-          </Button>
           {isReadOnly ? (
-            <Button
-              onClick={() => {
-                void navigate({ to: "/new", search: {}, replace: true });
-              }}
-              type="button"
-              variant="line"
-            >
-              Start a new Intake
-            </Button>
+            <>
+              <Button
+                onClick={() => {
+                  setIsRefineChatOpen(true);
+                }}
+                type="button"
+                variant="line"
+              >
+                <ChatBubbleIcon className="size-3.5 shrink-0" />
+                <span>View conversation</span>
+                <span className="text-pencil font-mono text-xs tabular-nums">
+                  {messages.length}
+                </span>
+              </Button>
+              <Button
+                onClick={() => {
+                  void navigate({ to: "/new", search: {}, replace: true });
+                }}
+                type="button"
+                variant="line"
+              >
+                Start a new Intake
+              </Button>
+            </>
           ) : (
             <Button
               busy={discardingId === intake.id}
