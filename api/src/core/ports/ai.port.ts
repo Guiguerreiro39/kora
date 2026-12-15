@@ -435,6 +435,7 @@ export interface StreamStudyGuideInput {
   chapterTitle: string;
   chapterDescription: string;
   stepTitle: string;
+  stepXp?: number;
   studyBriefMarkdown: string;
   completionMode: "quiz" | "manual";
   resources: readonly StepResourceContext[];

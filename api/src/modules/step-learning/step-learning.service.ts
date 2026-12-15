@@ -166,6 +166,7 @@ export function createStepLearningService(deps: StepLearningServiceDeps) {
             chapterTitle: chapter.title,
             chapterDescription: chapter.description,
             stepTitle: step.title,
+            stepXp: step.xp,
             studyBriefMarkdown: step.studyBriefMarkdown,
             completionMode: step.completionMode,
             resources,
