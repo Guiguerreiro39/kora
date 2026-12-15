@@ -287,19 +287,27 @@ test("the Learner completes guided 3-stage Intake, async Draft Path background g
     ),
   ).toBeVisible();
 
-  // Desktop Stage 2 Clarify uses viewport-locked two-column layout (main chat column + independent scrollable right rail)
+  // Desktop Stage 2 Clarify uses viewport-locked two-column layout (main chat column + bottom-anchored scrollable right rail)
   if (!isMobile) {
     const clarifyLayout = page.locator('[data-slot="clarify-layout"]');
     const chatContainer = page.locator('[data-slot="clarify-chat-container"]');
     const clarifyRail = page.locator('[data-slot="clarify-rail"]');
+    const clarifyRailInner = clarifyRail.locator("> div").first();
     await expect(clarifyLayout).toBeVisible();
     await expect(chatContainer).toBeVisible();
     await expect(clarifyRail).toBeVisible();
     const chatBox = await chatContainer.boundingBox();
     const railBox = await clarifyRail.boundingBox();
+    const railInnerBox = await clarifyRailInner.boundingBox();
     expect(chatBox).not.toBeNull();
     expect(railBox).not.toBeNull();
+    expect(railInnerBox).not.toBeNull();
     expect(railBox!.x).toBeGreaterThanOrEqual(chatBox!.x + chatBox!.width);
+    // Bottom-anchored: when shorter than viewport, inner block sits flush at bottom of rail
+    expect(railInnerBox!.y).toBeGreaterThan(railBox!.y);
+    expect(
+      Math.abs(railInnerBox!.y + railInnerBox!.height - (railBox!.y + railBox!.height)),
+    ).toBeLessThanOrEqual(4);
   }
 
   // Stage 2 clarifying turns: verify live Intake Brief updates via SSE and NO turn-4 silent auto-trigger
@@ -424,8 +432,9 @@ test("the Learner completes guided 3-stage Intake, async Draft Path background g
   }
   page.off("request", trackStage2Generate);
 
-  // Stage 2 Clarify geometry & Markdown check with overflowing message pane:
-  // zero outer document scroll, pinned composer (above mobile tab bar on <768px), inline ready CTA,
+  // Stage 2 Clarify geometry & Markdown check with overflowing message pane & overflowing right rail:
+  // zero outer document scroll, bottom-anchored right rail scrolls without top clipping on overflow,
+  // pinned composer (above mobile tab bar on <768px), inline ready CTA,
   // formatted assistant Markdown HTML (<strong>, <ul>/<li>, <code>) vs plain-text Learner replies.
   const clarifyChatSection = page.locator('[data-slot="clarify-chat-container"]');
   const clarifyOverflowRoute = new RegExp(`/api/v1/intakes/${createdIntake.id}$`);
@@ -443,6 +452,11 @@ test("the Learner completes guided 3-stage Intake, async Draft Path background g
         orderIndex: number;
         createdAt: string;
       }>;
+      brief?: {
+        inScope?: string[];
+        outOfScope?: string[];
+        constraints?: string[];
+      } | null;
     };
     const baseMessages = json.messages ?? [];
     const extraMessages = Array.from({ length: 12 }, (_, idx) => ({
@@ -456,11 +470,58 @@ test("the Learner completes guided 3-stage Intake, async Draft Path background g
       createdAt: "2026-12-01T10:10:00.000Z",
     }));
     json.messages = [...baseMessages, ...extraMessages];
+    if (json.brief) {
+      json.brief = {
+        ...json.brief,
+        inScope: [
+          ...(json.brief.inScope ?? []),
+          ...Array.from({ length: 12 }, (_, i) => `Consensus subtopic ${i + 1}`),
+        ],
+        outOfScope: [
+          ...(json.brief.outOfScope ?? []),
+          ...Array.from({ length: 6 }, (_, i) => `Excluded area ${i + 1}`),
+        ],
+        constraints: [
+          ...(json.brief.constraints ?? []),
+          ...Array.from({ length: 6 }, (_, i) => `Study constraint ${i + 1}`),
+        ],
+      };
+    }
     await route.fulfill({ response: res, json });
   });
 
   await page.reload();
   await expect(readyCta).toBeVisible();
+  if (!isMobile) {
+    const clarifyRail = page.locator('[data-slot="clarify-rail"]');
+    await expect
+      .poll(() =>
+        clarifyRail.evaluate((el) => el.scrollHeight > el.clientHeight),
+      )
+      .toBe(true);
+    // Overflowing bottom-anchored rail must not clip its top items (Messages row stays reachable at scrollTop=0)
+    const railOverflowGeometry = await clarifyRail.evaluate((el) => {
+      el.scrollTop = 0;
+      const railRect = el.getBoundingClientRect();
+      const firstRow = el.querySelector("dl > div");
+      const firstRect = firstRow?.getBoundingClientRect() ?? null;
+      el.scrollTop = el.scrollHeight;
+      const discardBtn = Array.from(el.querySelectorAll("button")).find(
+        (btn) => btn.textContent?.trim() === "Discard draft",
+      );
+      const discardRect = discardBtn?.getBoundingClientRect() ?? null;
+      return {
+        firstTopWithinRail: firstRect ? firstRect.top >= railRect.top - 1 : false,
+        discardBottomWithinRail: discardRect
+          ? discardRect.bottom <= railRect.bottom + 1
+          : false,
+      };
+    });
+    expect(railOverflowGeometry).toEqual({
+      firstTopWithinRail: true,
+      discardBottomWithinRail: true,
+    });
+  }
   const clarifyMessageScroll = clarifyChatSection.locator(
     '[data-slot="intake-message-scroll"]',
   );
@@ -526,9 +587,12 @@ test("the Learner completes guided 3-stage Intake, async Draft Path background g
   await page.reload();
   await expect(readyCta).toBeVisible();
 
-  // Hold GET /api/v1/intakes* in "generating" briefly so offline AI_MODE=fake deterministically exercises
-  // the generating view, sidebar Draft Paths transition, and off-screen HUD "Review" notification.
+  // Step through live 1.5s polled multi-pass Draft Path generation progress transitions
+  // (planning_blueprint -> expanding_chapters -> verifying_resources -> repairing_chapters)
+  // so offline AI_MODE=fake deterministically exercises blueprint outline, URL counts, repair explanation,
+  // Intake Brief recap, sidebar Drafts transition, and off-screen HUD "Review" notification.
   let holdGenerating = true;
+  let detailPollCount = 0;
   const intakePollPattern = /\/api\/v1\/intakes(?:\/[^/]+)?(?:\?.*)?$/;
   await page.route(intakePollPattern, async (route) => {
     const req = route.request();
@@ -551,11 +615,106 @@ test("the Learner completes guided 3-stage Intake, async Draft Path background g
         }),
       );
     } else if ("generationStatus" in json) {
+      detailPollCount += 1;
       json.generationStatus = "generating";
-      json.generationStage = "expanding_chapters";
-      json.generationChaptersCompleted = 1;
-      json.generationChaptersTotal = 2;
       json.draftPath = null;
+      if (detailPollCount === 1) {
+        json.generationStage = "expanding_chapters";
+        json.generationChaptersCompleted = 1;
+        json.generationChaptersTotal = 2;
+        json.generationProgress = {
+          draftTitle: topic,
+          sourcesFound: 6,
+          totalUrls: null,
+          verifiedUrls: null,
+          keptUrls: null,
+          droppedUrls: null,
+          blueprintRetryReason: null,
+          repairingChapterCount: null,
+          repairReason: null,
+          chapters: [
+            {
+              key: "core-mental-models",
+              title: "Core Mental Models",
+              targetStepCount: 2,
+              stepCount: 2,
+              status: "expanded",
+            },
+            {
+              key: "applied-practice",
+              title: "Applied Practice",
+              targetStepCount: 3,
+              stepCount: null,
+              status: "expanding",
+            },
+          ],
+          updatedAt: "2026-12-01T10:15:01.000Z",
+        };
+      } else if (detailPollCount === 2) {
+        json.generationStage = "verifying_resources";
+        json.generationChaptersCompleted = 2;
+        json.generationChaptersTotal = 2;
+        json.generationProgress = {
+          draftTitle: topic,
+          sourcesFound: 9,
+          totalUrls: 6,
+          verifiedUrls: 4,
+          keptUrls: 3,
+          droppedUrls: 1,
+          blueprintRetryReason: null,
+          repairingChapterCount: null,
+          repairReason: null,
+          chapters: [
+            {
+              key: "core-mental-models",
+              title: "Core Mental Models",
+              targetStepCount: 2,
+              stepCount: 2,
+              status: "ready",
+            },
+            {
+              key: "applied-practice",
+              title: "Applied Practice",
+              targetStepCount: 3,
+              stepCount: 3,
+              status: "expanded",
+            },
+          ],
+          updatedAt: "2026-12-01T10:15:03.000Z",
+        };
+      } else {
+        json.generationStage = "repairing_chapters";
+        json.generationChaptersCompleted = 1;
+        json.generationChaptersTotal = 2;
+        json.generationProgress = {
+          draftTitle: topic,
+          sourcesFound: 11,
+          totalUrls: 8,
+          verifiedUrls: 7,
+          keptUrls: 6,
+          droppedUrls: 1,
+          blueprintRetryReason: null,
+          repairingChapterCount: 1,
+          repairReason: "verification_quality",
+          chapters: [
+            {
+              key: "core-mental-models",
+              title: "Core Mental Models",
+              targetStepCount: 2,
+              stepCount: 2,
+              status: "ready",
+            },
+            {
+              key: "applied-practice",
+              title: "Applied Practice",
+              targetStepCount: 3,
+              stepCount: 3,
+              status: "repairing",
+            },
+          ],
+          updatedAt: "2026-12-01T10:15:05.000Z",
+        };
+      }
     }
     await route.fulfill({ response: res, json });
   });
@@ -583,8 +742,48 @@ test("the Learner completes guided 3-stage Intake, async Draft Path background g
   await expect(generatingView).toContainText(
     "This usually takes a few minutes — you can leave this page and check the sidebar anytime.",
   );
+
+  // Observe Intake Brief recap beside generating ledger on desktop or stacked below on mobile
+  const briefRecap = page.locator('[data-slot="draft-path-brief-recap"]');
+  await expect(briefRecap).toBeVisible();
+  await expect(briefRecap).toContainText("Intermediate");
+  await expect(briefRecap).toContainText("5–8h");
+  await expect(briefRecap).toContainText("Balanced");
+  const genBox = await generatingView.boundingBox();
+  const recapBox = await briefRecap.boundingBox();
+  expect(genBox).not.toBeNull();
+  expect(recapBox).not.toBeNull();
+  if (isMobile) {
+    expect(recapBox!.y).toBeGreaterThanOrEqual(genBox!.y + genBox!.height - 1);
+  } else {
+    expect(recapBox!.x).toBeGreaterThanOrEqual(genBox!.x + genBox!.width - 1);
+  }
+
+  // Verify live 1.5s polling transitions through blueprint outline, sources, URL verification, and Chapter repair
   await expect(generatingView).toContainText("Expanding Chapters & Study Briefs");
   await expect(generatingView).toContainText("1 of 2 Chapters");
+  await expect(generatingView).toContainText("6 sources found");
+  const blueprintOutline = generatingView.locator('[data-slot="draft-path-blueprint-outline"]');
+  await expect(blueprintOutline).toBeVisible();
+  await expect(
+    blueprintOutline.locator('[data-slot="draft-path-blueprint-title"]'),
+  ).toHaveText(topic);
+  await expect(
+    blueprintOutline.locator('[data-chapter-key="core-mental-models"]'),
+  ).toHaveAttribute("data-chapter-status", "expanded");
+  await expect(
+    blueprintOutline.locator('[data-chapter-key="applied-practice"]'),
+  ).toHaveAttribute("data-chapter-status", "expanding");
+
+  await expect(generatingView).toContainText("Verifying Resource links");
+  await expect(generatingView).toContainText("Verified 4 / 6 links");
+  await expect(generatingView).toContainText("3 kept, 1 dropped");
+
+  await expect(generatingView).toContainText("Repairing Chapter links");
+  await expect(generatingView).toContainText("Repairing 1 Chapter");
+  await expect(generatingView).toContainText(
+    /unreachable or homepage-only links/i,
+  );
 
   // Navigate away while generating -> Settings
   if (isMobile) {
@@ -650,6 +849,16 @@ test("the Learner completes guided 3-stage Intake, async Draft Path background g
   await expect(
     draftPreview.getByRole("heading", { level: 2, name: topic }),
   ).toBeVisible();
+
+  // Editable Draft Path header shows only "Discard draft" (omitting duplicate "Refine with chat"),
+  // while sticky footer retains plain "Refine with chat".
+  const draftHeader = page.locator("main > header").first();
+  await expect(
+    draftHeader.getByRole("button", { name: "Discard draft" }),
+  ).toBeVisible();
+  await expect(
+    draftHeader.getByRole("button", { name: "Refine with chat" }),
+  ).toHaveCount(0);
 
   // Collapsible Draft Path chapters (Ch 1 open, Ch 2 collapsed) + expandable Step row
   const ch1Toggle = draftPreview.getByRole("button", {
@@ -967,32 +1176,175 @@ test("the Learner completes guided 3-stage Intake, async Draft Path background g
   await expect(ogImg).toHaveAttribute("referrerpolicy", "no-referrer");
   await expect(ogImg).toHaveAttribute("loading", "lazy");
 
-  // Interactive Step Learning: stream on-demand Study Guide, inspect GFM table + Quick Self-Check,
-  // verify Resources (4) collapses automatically on quiz Steps once Study Guide is ready
+  // Step Companion geometry:
+  // - Desktop (>=1120px): full-height Tutor | Notes rail with bottom-pinned composer and zero vertical height jump when switching tabs
+  // - Mobile (<1120px): Tutor & Notes tabs lock viewport height above bottom tab bar (Study & Quiz keep document scroll)
+  const companionAside = page.getByRole("complementary", { name: "Step companion" });
+  if (!isMobile) {
+    await page.evaluate(() => window.scrollTo(0, 0));
+    const viewportHeight = page.viewportSize()!.height;
+    const tutorAsideBox = await companionAside.boundingBox();
+    expect(tutorAsideBox).not.toBeNull();
+    expect(Math.abs(tutorAsideBox!.height - (viewportHeight - 80))).toBeLessThanOrEqual(2);
+    expect(tutorAsideBox!.y + tutorAsideBox!.height).toBeGreaterThanOrEqual(
+      viewportHeight - 32,
+    );
+
+    const emptyTutorForm = companionAside
+      .getByRole("textbox", { name: "Ask Tutor" })
+      .locator("xpath=ancestor::form[1]");
+    const emptyTutorFormBox = await emptyTutorForm.boundingBox();
+    expect(emptyTutorFormBox).not.toBeNull();
+    expect(emptyTutorFormBox!.y + emptyTutorFormBox!.height).toBeGreaterThanOrEqual(
+      tutorAsideBox!.y + tutorAsideBox!.height - 24,
+    );
+
+    const railTabs = page.getByRole("tablist", { name: "Companion rail" });
+    await railTabs.getByRole("tab", { name: "Notes" }).click();
+    const notesAsideBox = await companionAside.boundingBox();
+    expect(notesAsideBox).not.toBeNull();
+    expect(Math.abs(notesAsideBox!.height - tutorAsideBox!.height)).toBeLessThanOrEqual(1);
+    expect(Math.abs(notesAsideBox!.y - tutorAsideBox!.y)).toBeLessThanOrEqual(1);
+
+    const railNoteBox = await page
+      .getByRole("textbox", { name: "Note" })
+      .boundingBox();
+    expect(railNoteBox).not.toBeNull();
+    expect(railNoteBox!.y + railNoteBox!.height).toBeGreaterThanOrEqual(
+      notesAsideBox!.y + notesAsideBox!.height - 24,
+    );
+    await railTabs.getByRole("tab", { name: "Tutor" }).click();
+  } else {
+    await expect(page.locator('[data-viewport-lock="compact"]')).toHaveCount(0);
+    const stepTabs = page.getByRole("tablist", { name: "Step sections" });
+    const mobileTabBarBox = await page
+      .getByRole("navigation", { name: "Primary" })
+      .boundingBox();
+    expect(mobileTabBarBox).not.toBeNull();
+
+    await stepTabs.getByRole("tab", { name: "Tutor" }).click();
+    await expect(page.locator('[data-viewport-lock="compact"]')).toHaveCount(1);
+    const tutorScrollCheck = await page.evaluate(() => ({
+      scrollHeight: document.documentElement.scrollHeight,
+      innerHeight: window.innerHeight,
+    }));
+    expect(tutorScrollCheck.scrollHeight).toBeLessThanOrEqual(tutorScrollCheck.innerHeight);
+    const mobileTutorFormBox = await page
+      .getByRole("textbox", { name: "Ask Tutor" })
+      .locator("xpath=ancestor::form[1]")
+      .boundingBox();
+    expect(mobileTutorFormBox).not.toBeNull();
+    expect(mobileTutorFormBox!.y + mobileTutorFormBox!.height).toBeLessThanOrEqual(
+      mobileTabBarBox!.y + 1,
+    );
+    expect(mobileTutorFormBox!.y + mobileTutorFormBox!.height).toBeGreaterThanOrEqual(
+      mobileTabBarBox!.y - 48,
+    );
+
+    await stepTabs.getByRole("tab", { name: "Notes" }).click();
+    await expect(page.locator('[data-viewport-lock="compact"]')).toHaveCount(1);
+    const mobileNoteBox = await page
+      .getByRole("textbox", { name: "Note" })
+      .boundingBox();
+    expect(mobileNoteBox).not.toBeNull();
+    expect(mobileNoteBox!.y + mobileNoteBox!.height).toBeLessThanOrEqual(
+      mobileTabBarBox!.y + 1,
+    );
+    expect(mobileNoteBox!.y + mobileNoteBox!.height).toBeGreaterThanOrEqual(
+      mobileTabBarBox!.y - 48,
+    );
+
+    await stepTabs.getByRole("tab", { name: "Study" }).click();
+    await expect(page.locator('[data-viewport-lock="compact"]')).toHaveCount(0);
+  }
+
+  // Interactive Step Learning: compact inline Study Guide trigger row -> centered reading modal (max-w-3xl),
+  // mid-stream modal close & reopen continuity, Regenerate in modal header, Resources (4) stays expanded by default,
+  // Ask Tutor & Take the Quiz handoffs auto-closing the reading modal without stacked overlays.
+  let releaseStudyGuideStream!: () => void;
+  const studyGuideStreamHold = new Promise<void>((resolve) => {
+    releaseStudyGuideStream = resolve;
+  });
+  let holdFirstStudyGuide = true;
+  const studyGuideRoutePattern = /\/api\/v1\/paths\/[^/]+\/steps\/[^/]+\/study-guide$/;
+  await page.route(studyGuideRoutePattern, async (route) => {
+    if (!holdFirstStudyGuide || route.request().method() !== "POST") {
+      await route.continue();
+      return;
+    }
+    holdFirstStudyGuide = false;
+    const res = await route.fetch();
+    await studyGuideStreamHold;
+    await route.fulfill({ response: res });
+  });
+
   await page.getByRole("button", { name: "Generate Study Guide" }).click();
+  const studyGuideDialog = page.getByRole("dialog", { name: "Study Guide" });
+  await expect(studyGuideDialog).toBeVisible();
+  await expect(studyGuideDialog).toHaveAttribute("data-variant", "reading");
+  await expect(studyGuideDialog).toContainText("Writing Study Guide…");
+
+  // Close mid-stream: SSE generation stays alive with inline "Writing…" and "Open Study Guide"
+  await page.keyboard.press("Escape");
+  await expect(studyGuideDialog).toBeHidden();
+  await expect(page.getByText("Writing…")).toBeVisible();
+  const openStudyGuideBtn = page.getByRole("button", { name: "Open Study Guide" });
+  await expect(openStudyGuideBtn).toBeVisible();
+
+  // Reopen mid-stream and allow real SSE response to finish
+  await openStudyGuideBtn.click();
+  await expect(studyGuideDialog).toBeVisible();
+  releaseStudyGuideStream();
+  await page.unroute(studyGuideRoutePattern);
+
   await expect(
-    page.getByRole("heading", { level: 3, name: "How to approach this Step" }),
+    studyGuideDialog.getByRole("heading", { level: 3, name: "How to approach this Step" }),
   ).toBeVisible();
   await expect(
-    page.getByRole("heading", { level: 3, name: "Quick Self-Check" }),
+    studyGuideDialog.getByRole("heading", { level: 3, name: "Quick Self-Check" }),
   ).toBeVisible();
-  await expect(page.locator("table").first()).toBeVisible();
+  await expect(studyGuideDialog.locator("table").first()).toBeVisible();
   await expect(
-    page.getByText(/^Generated\s+\d{1,2}\s+[A-Z][a-z]{2}$/),
+    studyGuideDialog.getByText(/^Generated\s+\d{1,2}\s+[A-Z][a-z]{2}$/),
   ).toBeVisible();
   await expect(
-    page.locator('[data-slot="study-guide-handoff"]').getByRole("button", { name: "Take the Quiz" }),
+    studyGuideDialog
+      .locator('[data-slot="study-guide-handoff"]')
+      .getByRole("button", { name: "Take the Quiz" }),
   ).toBeVisible();
 
+  // Regenerate inside modal header keeps reading modal open and updates content cleanly
+  const regenerateGuideBtn = studyGuideDialog.getByRole("button", {
+    name: "Regenerate",
+  });
+  await expect(regenerateGuideBtn).toBeEnabled();
+  await regenerateGuideBtn.click();
+  await expect(
+    studyGuideDialog.getByRole("heading", { level: 3, name: "How to approach this Step" }),
+  ).toBeVisible();
+  await expect(regenerateGuideBtn).toBeEnabled();
+
+  // Take the Quiz handoff in modal footer auto-closes Study Guide modal before opening Step Quiz sheet (no stacked dialogs)
+  await studyGuideDialog
+    .locator('[data-slot="study-guide-handoff"]')
+    .getByRole("button", { name: "Take the Quiz" })
+    .click();
+  await expect(studyGuideDialog).toBeHidden();
+  const quizSheetFromGuide = page.getByRole("dialog", { name: "Step Quiz" });
+  await expect(quizSheetFromGuide).toBeVisible();
+  await expect(page.locator('[role="dialog"]')).toHaveCount(1);
+  await page.keyboard.press("Escape");
+  await expect(quizSheetFromGuide).toBeHidden();
+
+  // Resources (4) remains expanded by default even after Study Guide exists
   const resourcesToggle = page.getByRole("button", { name: /^Resources \(4\)/ });
-  await expect(resourcesToggle).toHaveAttribute("aria-expanded", "false");
-  await resourcesToggle.click();
   await expect(resourcesToggle).toHaveAttribute("aria-expanded", "true");
-  await resourcesToggle.click();
-  await expect(resourcesToggle).toHaveAttribute("aria-expanded", "false");
 
-  // Step Tutor: Ask Tutor on Quick Self-Check -> streams reply -> Append to Notes + [ / ] suppression
-  await page.getByRole("button", { name: /^Ask Tutor:/i }).first().click();
+  // Reopen Study Guide modal and click Ask Tutor on Quick Self-Check -> auto-closes modal -> switches & streams Tutor
+  await page.getByRole("button", { name: "Open Study Guide" }).click();
+  await expect(studyGuideDialog).toBeVisible();
+  await studyGuideDialog.getByRole("button", { name: /^Ask Tutor:/i }).first().click();
+  await expect(studyGuideDialog).toBeHidden();
   if (isMobile) {
     await expect(page).toHaveURL(/[?&]tab=tutor/);
     await expect(
@@ -1175,11 +1527,11 @@ test("the Learner completes guided 3-stage Intake, async Draft Path background g
   await page.reload();
   await expect(page.getByText("Completed via Quiz")).toBeVisible();
   await expect(
-    page.getByRole("heading", { level: 3, name: "How to approach this Step" }),
+    page.getByRole("button", { name: "Open Study Guide" }),
   ).toBeVisible();
   await expect(
     page.getByRole("button", { name: /^Resources \(4\)/ }),
-  ).toHaveAttribute("aria-expanded", "false");
+  ).toHaveAttribute("aria-expanded", "true");
 
   // Verify Tutor message survived reload, then Reset without altering Study Guide or Note
   if (isMobile) {
@@ -1268,36 +1620,45 @@ test("the Learner completes guided 3-stage Intake, async Draft Path background g
   await expect(page.getByText(`1 of 4 earned in ${topic}.`)).toBeVisible();
   await expect(page.getByText("First Step", { exact: true })).toBeVisible();
 
-  // 7. Return to Path view and generate Chapter 1 Summary grounded in the saved Note
+  // 7. Return to Path view and generate Chapter 1 Summary inside centered reading modal grounded in saved Note
   await pathTabs.getByRole("link", { name: /^Path/ }).click();
   await expect(
     page.getByRole("heading", { level: 1, name: topic }),
   ).toBeVisible();
 
-  // Only reached Chapter 1 exposes Chapter Summary (unreached Chapter 2 stays gated)
-  const summaryToggles = page.getByRole("button", {
-    name: /^Chapter Summary/,
-  });
-  await expect(summaryToggles).toHaveCount(1);
-  await summaryToggles.first().click();
-  await page.getByRole("button", { name: "Generate Chapter Summary" }).click();
-
-  await expect(page.getByText("From Your Notes")).toBeVisible();
-  await expect(page.getByText(noteMarker)).toBeVisible();
+  // Only reached Chapter 1 exposes compact Chapter Summary trigger (unreached Chapter 2 stays gated),
+  // and Chapter 1 Steps stay visible beside/below the trigger without accordion crowding.
+  await expect(page.getByText("Chapter Summary")).toHaveCount(1);
   await expect(
-    page.getByRole("button", { name: "Regenerate" }),
-  ).toBeEnabled();
-
-  // Reload to prove Chapter Summary cached persistence
-  await page.reload();
-  await page
-    .getByRole("button", { name: /^Chapter Summary/ })
-    .first()
-    .click();
-  await expect(page.getByText(noteMarker)).toBeVisible();
-  await expect(
-    page.getByRole("button", { name: "Regenerate" }),
+    page.getByRole("link", { name: step2Title, exact: true }),
   ).toBeVisible();
+  await page.getByRole("button", { name: "Generate", exact: true }).click();
+
+  const summaryDialog = page.getByRole("dialog", { name: "Chapter Summary" });
+  await expect(summaryDialog).toBeVisible();
+  await expect(summaryDialog).toHaveAttribute("data-variant", "reading");
+  await expect(summaryDialog.getByText("From Your Notes")).toBeVisible();
+  await expect(summaryDialog.getByText(noteMarker)).toBeVisible();
+  await expect(
+    summaryDialog.getByRole("button", { name: "Regenerate" }),
+  ).toBeEnabled();
+  await summaryDialog
+    .getByRole("button", { name: "Close Chapter Summary" })
+    .click();
+  await expect(summaryDialog).toBeHidden();
+
+  // Reload to prove Chapter Summary cached persistence & lazy modal loading
+  await page.reload();
+  await page.getByRole("button", { name: "Open", exact: true }).click();
+  await expect(summaryDialog).toBeVisible();
+  await expect(summaryDialog.getByText(noteMarker)).toBeVisible();
+  await expect(
+    summaryDialog.getByRole("button", { name: "Regenerate" }),
+  ).toBeVisible();
+  await summaryDialog
+    .getByRole("button", { name: "Close Chapter Summary" })
+    .click();
+  await expect(summaryDialog).toBeHidden();
 
   // 8. Navigate to Original Intake (/paths/$pathId/intake) and verify persisted Intake Brief, mobile sheet,
   // viewport lock, and Markdown vs plain-text rendering
@@ -1907,15 +2268,94 @@ test("the Learner creates, refines, navigates, and completes a Branching Path (S
     await expect(capstoneBtn).toContainText(
       "Locked, needs Defensive Engineering & Hands-On Verification",
     );
+
+    // Completed 100% Chapter (Core Foundations) renders single merged completion/summary prompt row + opens reading modal
+    const coreFoundationsBtn = page
+      .locator("button[aria-expanded]")
+      .filter({ hasText: /^Core Foundations/ });
+    await coreFoundationsBtn.click();
+    await expect(
+      page
+        .getByText(
+          "Chapter complete. Distill its Steps and your Notes into a Chapter Summary.",
+        )
+        .and(page.locator(":visible")),
+    ).toBeVisible();
+    const mobileGenSummaryBtn = page
+      .getByRole("button", { name: "Generate Chapter Summary" })
+      .and(page.locator(":visible"));
+    await expect(mobileGenSummaryBtn).toHaveCount(1);
+    await mobileGenSummaryBtn.click();
+    const mobileBranchSummaryDialog = page.getByRole("dialog", {
+      name: "Chapter Summary",
+    });
+    await expect(mobileBranchSummaryDialog).toBeVisible();
+    await expect(mobileBranchSummaryDialog).toHaveAttribute("data-variant", "reading");
+    await expect(
+      mobileBranchSummaryDialog.getByRole("button", { name: "Regenerate" }),
+    ).toBeEnabled();
+    await mobileBranchSummaryDialog
+      .getByRole("button", { name: "Close Chapter Summary" })
+      .click();
+    await expect(mobileBranchSummaryDialog).toBeHidden();
+    await expect(
+      page
+        .getByRole("button", { name: "Review Chapter Summary" })
+        .and(page.locator(":visible")),
+    ).toBeVisible();
   } else {
     const tree = page.getByRole("region", { name: "Path skill tree" });
     const inspector = page.getByRole("complementary", { name: "Chapter inspector" });
     await expect(tree).toBeVisible();
     await tree.getByRole("button", { name: /Capstone Synthesis/i }).click();
     await expect(inspector).toContainText("Locked (0/2 Prerequisites complete)");
-    await inspector.getByRole("button", { name: /Defensive Engineering/i }).click();
+
+    // Completed 100% Chapter (Core Foundations) renders single merged completion prompt row inside Chapter inspector
+    await tree.getByRole("button", { name: /Core Foundations/i }).click();
+    await expect(inspector).toContainText(
+      "Chapter complete. Distill its Steps and your Notes into a Chapter Summary.",
+    );
+    await expect(
+      inspector.getByRole("button", { name: "Generate Chapter Summary" }),
+    ).toHaveCount(1);
+    await expect(
+      inspector.getByRole("link", {
+        name: `Foundations of ${branchTopic}`,
+        exact: true,
+      }),
+    ).toBeVisible();
+    await inspector
+      .getByRole("button", { name: "Generate Chapter Summary" })
+      .click();
+    const branchSummaryDialog = page.getByRole("dialog", {
+      name: "Chapter Summary",
+    });
+    await expect(branchSummaryDialog).toBeVisible();
+    await expect(branchSummaryDialog).toHaveAttribute("data-variant", "reading");
+    await expect(
+      branchSummaryDialog.getByRole("button", { name: "Regenerate" }),
+    ).toBeEnabled();
+    await branchSummaryDialog
+      .getByRole("button", { name: "Close Chapter Summary" })
+      .click();
+    await expect(branchSummaryDialog).toBeHidden();
+    await expect(
+      inspector.getByRole("button", { name: "Review Chapter Summary" }),
+    ).toBeVisible();
+
+    await tree.getByRole("button", { name: /Defensive Engineering/i }).click();
     await expect(
       inspector.getByRole("heading", { level: 2, name: "Defensive Engineering" }),
+    ).toBeVisible();
+    await expect(inspector.getByText("Chapter Summary")).toBeVisible();
+    await expect(
+      inspector.getByRole("button", { name: "Generate", exact: true }),
+    ).toBeVisible();
+    await expect(
+      inspector.getByRole("link", {
+        name: `Architecture hardening for ${branchTopic}`,
+        exact: true,
+      }),
     ).toBeVisible();
 
     // Branching Path Plan >= 1120px: highlighted current Step inside inspector has zero horizontal overflow
