@@ -669,7 +669,7 @@ test("the Learner completes guided 3-stage Intake, async Draft Path background g
   await expect(draftStep1Toggle).toHaveAttribute("aria-expanded", "true");
   await expect(
     draftPreview.getByText(
-      `Read the "${topic} official overview" doc section and "${topic} architecture notes" article to map core terminology, architecture boundaries, and primary failure modes, then summarize three invariants in your Notes.`,
+      'Read the "Core Mental Models official docs" doc section and "Core Mental Models architecture guide" article to map core terminology, architecture boundaries, and primary failure modes, then summarize three invariants in your Notes.',
     ),
   ).toBeVisible();
 
@@ -823,7 +823,7 @@ test("the Learner completes guided 3-stage Intake, async Draft Path background g
   ).toBeVisible();
   await expect(
     page.getByText(
-      `Read the "${topic} official overview" doc section and "${topic} architecture notes" article to map core terminology, architecture boundaries, and primary failure modes, then summarize three invariants in your Notes.`,
+      'Read the "Core Mental Models official docs" doc section and "Core Mental Models architecture guide" article to map core terminology, architecture boundaries, and primary failure modes, then summarize three invariants in your Notes.',
     ),
   ).toBeVisible();
 
@@ -837,7 +837,7 @@ test("the Learner completes guided 3-stage Intake, async Draft Path background g
   ).toHaveAttribute("aria-expanded", "true");
 
   // Optimistic Resource removal + 5-second Undo HUD
-  const firstResourceTitle = `${topic} official overview`;
+  const firstResourceTitle = "Core Mental Models official docs";
   const firstResourceLink = page.getByRole("link", {
     name: new RegExp(firstResourceTitle),
   });
