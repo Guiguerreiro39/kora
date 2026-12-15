@@ -768,7 +768,7 @@ export function createIntakeService(deps: IntakeServiceDeps) {
         blueprintRetryReason: progressState.blueprintRetryReason,
         repairingChapterCount: progressState.repairingChapterCount,
         repairReason: progressState.repairReason,
-        chapters: [...progressState.chapters],
+        chapters: progressState.chapters.map(ch => ({ ...ch })),
         updatedAt: now().toISOString(),
       });
 
@@ -863,6 +863,8 @@ export function createIntakeService(deps: IntakeServiceDeps) {
             throw pipelineSignal.reason ?? new DOMException("Aborted", "AbortError");
           }
           if (attempt > 1) {
+            progressState.draftTitle = null;
+            progressState.chapters = [];
             const retrySnapshot = snapshotProgress();
             await deps.intakeRepository.updateGenerationAttempt(intake.id, attempt, retrySnapshot);
           }
@@ -916,6 +918,8 @@ export function createIntakeService(deps: IntakeServiceDeps) {
             if (!isRetryableGenerationError(err, pipelineSignal)) {
               throw err;
             }
+            progressState.draftTitle = null;
+            progressState.chapters = [];
             progressState.blueprintRetryReason = classifyBlueprintRetryReason(err);
             blueprintFeedback = buildBlueprintRetryFeedback(err);
           }
@@ -974,6 +978,16 @@ export function createIntakeService(deps: IntakeServiceDeps) {
         const chaptersToExpandTotal = chaptersToExpand.length;
         let chaptersCompleted = 0;
 
+        progressState.draftTitle = blueprint.title;
+        progressState.chapters = chapterStates.map(state => ({
+          key: state.bpChapter.key,
+          title: state.copiedUnchanged ? state.copiedUnchanged.title : state.bpChapter.title,
+          targetStepCount: state.bpChapter.targetStepCount,
+          stepCount: state.copiedUnchanged ? state.copiedUnchanged.steps.length : null,
+          status: state.copiedUnchanged ? "reused" : "pending",
+        }));
+        await updateProgress("planning_blueprint", 0, chaptersToExpandTotal);
+
         if (chaptersToExpandTotal > 0) {
           await updateProgress("expanding_chapters", 0, chaptersToExpandTotal);
 
@@ -981,6 +995,9 @@ export function createIntakeService(deps: IntakeServiceDeps) {
             if (batchSignal.aborted) {
               throw batchSignal.reason ?? new DOMException("Aborted", "AbortError");
             }
+
+            progressState.chapters[state.index]!.status = "expanding";
+            void updateProgress("expanding_chapters", Math.min(chaptersCompleted, chaptersToExpandTotal), chaptersToExpandTotal);
 
             try {
               const dossier = await withPerCallTimeout(signal => deps.ai.retrieveChapterResources({
@@ -1018,6 +1035,8 @@ export function createIntakeService(deps: IntakeServiceDeps) {
                 });
               }
               state.rawChapter = parsedChapter.data;
+              progressState.chapters[state.index]!.stepCount = parsedChapter.data.steps.length;
+              progressState.chapters[state.index]!.status = "expanded";
             }
             catch (err) {
               if (
@@ -1030,6 +1049,8 @@ export function createIntakeService(deps: IntakeServiceDeps) {
                 state.dossier = null;
               }
               state.expansionError = err;
+              progressState.chapters[state.index]!.stepCount = null;
+              progressState.chapters[state.index]!.status = "pending";
             }
 
             if (batchSignal.aborted) {
@@ -1100,7 +1121,6 @@ export function createIntakeService(deps: IntakeServiceDeps) {
             progressState.keptUrls = pass3aTotals.kept;
             progressState.droppedUrls = pass3aTotals.dropped;
           }
-          await updateProgress("verifying_resources", chaptersToExpandTotal, chaptersToExpandTotal);
 
           for (const state of chaptersToExpand) {
             if (!state.rawChapter) {
@@ -1108,11 +1128,16 @@ export function createIntakeService(deps: IntakeServiceDeps) {
             }
             try {
               state.verified = verifyAndEvaluateChapter(state.bpChapter, state.rawChapter, checkedMap);
+              if (!state.verified.hasQualityFailure) {
+                progressState.chapters[state.index]!.stepCount = state.verified.chapter.steps.length;
+                progressState.chapters[state.index]!.status = "ready";
+              }
             }
             catch (err) {
               state.expansionError = err;
             }
           }
+          await updateProgress("verifying_resources", chaptersToExpandTotal, chaptersToExpandTotal);
 
           const failingChapters = chaptersToExpand.filter(
             state => !state.verified || state.verified.hasQualityFailure,
@@ -1127,6 +1152,9 @@ export function createIntakeService(deps: IntakeServiceDeps) {
               : hasVerificationFailure
                 ? "verification_quality"
                 : "expansion_failed";
+            for (const state of failingChapters) {
+              progressState.chapters[state.index]!.status = "repairing";
+            }
             progressState.repairingChapterCount = failingChapters.length;
             progressState.repairReason = repairReason;
             await updateProgress("repairing_chapters", repairCompleted, chaptersToExpandTotal);
@@ -1292,6 +1320,10 @@ export function createIntakeService(deps: IntakeServiceDeps) {
               }
               state.verified = bestCandidate;
               state.expansionError = lastChapterErr;
+              if (bestCandidate) {
+                progressState.chapters[state.index]!.stepCount = bestCandidate.chapter.steps.length;
+                progressState.chapters[state.index]!.status = "ready";
+              }
               repairCompleted += 1;
               await updateProgress("repairing_chapters", Math.min(repairCompleted, chaptersToExpandTotal), chaptersToExpandTotal);
             }, pipelineSignal);

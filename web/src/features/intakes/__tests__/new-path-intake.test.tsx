@@ -2403,6 +2403,207 @@ describe("DraftPathGeneratingView and DraftPathRefiningBanner server-reported pr
     expect(container.querySelector('[data-slot="draft-path-sources-found"]')).toBeNull();
     expect(container.querySelector('[data-slot="draft-path-url-progress"]')).toBeNull();
     expect(container.querySelector('[data-slot="draft-path-repair-summary"]')).toBeNull();
+    expect(container.querySelector('[data-slot="draft-path-blueprint-outline"]')).toBeNull();
+  });
+
+  it("renders live emerging Path blueprint outline with all Chapter statuses, tabular-mono Step counts, Stage 3 reused Chapters, Pass 1 retry reset, and reduced-motion classes", () => {
+    const { container, rerender } = render(
+      <DraftPathGeneratingView
+        attempts={1}
+        chaptersCompleted={1}
+        chaptersTotal={4}
+        generationProgress={{
+          draftTitle: "Application Security Mastery",
+          sourcesFound: 6,
+          totalUrls: null,
+          verifiedUrls: null,
+          keptUrls: null,
+          droppedUrls: null,
+          blueprintRetryReason: null,
+          repairingChapterCount: null,
+          repairReason: null,
+          chapters: [
+            {
+              key: "ch-1",
+              title: "HTTP & Browser Foundations",
+              targetStepCount: 3,
+              stepCount: 3,
+              status: "reused",
+            },
+            {
+              key: "ch-2",
+              title: "Authentication Hardening",
+              targetStepCount: 4,
+              stepCount: 5,
+              status: "expanded",
+            },
+            {
+              key: "ch-3",
+              title: "Authorization & Access Control",
+              targetStepCount: 3,
+              stepCount: null,
+              status: "expanding",
+            },
+            {
+              key: "ch-4",
+              title: "Supply Chain Integrity",
+              targetStepCount: 2,
+              stepCount: null,
+              status: "pending",
+            },
+          ],
+          updatedAt: "2026-12-15T12:00:12.000Z",
+        }}
+        generationStage="expanding_chapters"
+        startedAt={new Date().toISOString()}
+      />,
+    );
+
+    const outline = container.querySelector(
+      '[data-slot="draft-path-blueprint-outline"]',
+    ) as HTMLElement;
+    expect(outline).toBeInTheDocument();
+    expect(container.querySelector('[data-slot="draft-path-blueprint-title"]')).toHaveTextContent(
+      "Application Security Mastery",
+    );
+
+    const rows = Array.from(
+      outline.querySelectorAll('[data-slot="draft-path-blueprint-chapter"]'),
+    ) as HTMLElement[];
+    expect(rows).toHaveLength(4);
+
+    // Reused Stage 3 chapter shows Reused and preserved Step count in tabular mono
+    expect(rows[0]).toHaveAttribute("data-chapter-key", "ch-1");
+    expect(rows[0]).toHaveAttribute("data-chapter-status", "reused");
+    expect(rows[0]).toHaveTextContent("HTTP & Browser Foundations");
+    expect(rows[0]?.querySelector('[data-slot="draft-path-chapter-status"]')).toHaveTextContent(
+      "Reused",
+    );
+    const reusedSteps = rows[0]?.querySelector('[data-slot="draft-path-chapter-steps"]');
+    expect(reusedSteps).toHaveTextContent("3 Steps");
+    expect(reusedSteps?.querySelector(".font-mono.tabular-nums")).toHaveTextContent("3");
+
+    // Expanded chapter shows actual synthesized stepCount (5 Steps vs target 4)
+    expect(rows[1]).toHaveAttribute("data-chapter-status", "expanded");
+    expect(rows[1]?.querySelector('[data-slot="draft-path-chapter-status"]')).toHaveTextContent(
+      "Expanded",
+    );
+    expect(rows[1]?.querySelector('[data-slot="draft-path-chapter-steps"]')).toHaveTextContent(
+      "5 Steps",
+    );
+
+    // Expanding chapter shows active spinner (with kora-spinner reduced-motion class) and target Step count
+    expect(rows[2]).toHaveAttribute("data-chapter-status", "expanding");
+    expect(rows[2]?.querySelector('[data-slot="draft-path-chapter-status"]')).toHaveTextContent(
+      "Expanding",
+    );
+    expect(rows[2]?.querySelector('[data-slot="draft-path-chapter-steps"]')).toHaveTextContent(
+      "~3 Steps",
+    );
+    expect(rows[2]?.querySelector(".kora-spinner")).not.toBeNull();
+
+    // Pending chapter shows Queued and reduced-motion-safe transition class
+    expect(rows[3]).toHaveAttribute("data-chapter-status", "pending");
+    expect(rows[3]?.querySelector('[data-slot="draft-path-chapter-status"]')).toHaveTextContent(
+      "Queued",
+    );
+    expect(rows[3]).toHaveClass("motion-reduce:transition-none");
+
+    // Pass 3b repairing + ready states
+    rerender(
+      <DraftPathGeneratingView
+        attempts={1}
+        chaptersCompleted={3}
+        chaptersTotal={4}
+        generationProgress={{
+          draftTitle: "Application Security Mastery",
+          sourcesFound: 11,
+          totalUrls: 8,
+          verifiedUrls: 8,
+          keptUrls: 6,
+          droppedUrls: 2,
+          blueprintRetryReason: null,
+          repairingChapterCount: 1,
+          repairReason: "verification_quality",
+          chapters: [
+            {
+              key: "ch-1",
+              title: "HTTP & Browser Foundations",
+              targetStepCount: 3,
+              stepCount: 3,
+              status: "reused",
+            },
+            {
+              key: "ch-2",
+              title: "Authentication Hardening",
+              targetStepCount: 4,
+              stepCount: 5,
+              status: "ready",
+            },
+            {
+              key: "ch-3",
+              title: "Authorization & Access Control",
+              targetStepCount: 3,
+              stepCount: 3,
+              status: "repairing",
+            },
+            {
+              key: "ch-4",
+              title: "Supply Chain Integrity",
+              targetStepCount: 2,
+              stepCount: 2,
+              status: "ready",
+            },
+          ],
+          updatedAt: "2026-12-15T12:00:25.000Z",
+        }}
+        generationStage="repairing_chapters"
+        startedAt={new Date().toISOString()}
+      />,
+    );
+
+    const updatedRows = Array.from(
+      container.querySelectorAll('[data-slot="draft-path-blueprint-chapter"]'),
+    ) as HTMLElement[];
+    expect(
+      updatedRows[1]?.querySelector('[data-slot="draft-path-chapter-status"]'),
+    ).toHaveTextContent("Ready");
+    expect(
+      updatedRows[2]?.querySelector('[data-slot="draft-path-chapter-status"]'),
+    ).toHaveTextContent("Repairing");
+    expect(updatedRows[2]?.querySelector(".kora-spinner")).not.toBeNull();
+    expect(
+      updatedRows[3]?.querySelector('[data-slot="draft-path-chapter-status"]'),
+    ).toHaveTextContent("Ready");
+
+    // Pass 1 retry resets draftTitle: null and chapters: [] cleanly
+    rerender(
+      <DraftPathGeneratingView
+        attempts={2}
+        chaptersCompleted={null}
+        chaptersTotal={null}
+        generationProgress={{
+          draftTitle: null,
+          sourcesFound: 0,
+          totalUrls: null,
+          verifiedUrls: null,
+          keptUrls: null,
+          droppedUrls: null,
+          blueprintRetryReason: "topology_invalid",
+          repairingChapterCount: null,
+          repairReason: null,
+          chapters: [],
+          updatedAt: "2026-12-15T12:00:30.000Z",
+        }}
+        generationStage="planning_blueprint"
+        startedAt={new Date().toISOString()}
+      />,
+    );
+    expect(container.querySelector('[data-slot="draft-path-blueprint-outline"]')).toBeNull();
+    expect(container.querySelector('[data-slot="draft-path-blueprint-title"]')).toBeNull();
+    expect(container.querySelector('[data-slot="draft-path-retry-reason"]')).toHaveTextContent(
+      /prerequisite links/i,
+    );
   });
 
   it("renders DraftPathRefiningBanner with live A / B links and Repairing K Chapters", () => {
@@ -5937,5 +6138,176 @@ describe("Async Draft Path polling and failure recovery on /new", () => {
       within(readonlyDialog).getByText("Focus on futures polling and Tokio tasks."),
     ).toBeInTheDocument();
     expect(within(readonlyDialog).queryByLabelText(/your reply/i)).not.toBeInTheDocument();
+  });
+
+  it("restores full live Path blueprint outline and per-Chapter statuses immediately on mid-generation reload and updates across 1.5s polls", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const now = new Date("2026-12-15T15:00:15.000Z");
+    vi.setSystemTime(now);
+    const started15sAgo = new Date(now.getTime() - 15_000).toISOString();
+    const intakeId = "intake-blueprint-reload";
+    let pollCount = 0;
+
+    const pass2Payload = {
+      id: intakeId,
+      topic: "Distributed Consensus",
+      status: "in_progress" as const,
+      brief: {
+        experience: "Intermediate",
+        pace: "5–8h",
+        focus: "Balanced",
+        goal: "Master Raft and Paxos invariants",
+        currentBaseline: "Built single-node services",
+        horizon: "4 weeks",
+        depth: "Working fluency",
+        inScope: ["Raft", "Log replication"],
+        outOfScope: [],
+        constraints: [],
+        preferredFormats: ["docs"],
+        structurePreference: "linear" as const,
+        readyToGenerate: true,
+      },
+      draftPath: null,
+      generationStatus: "generating" as const,
+      generationStage: "expanding_chapters" as const,
+      generationChaptersCompleted: 1,
+      generationChaptersTotal: 2,
+      generationProgress: {
+        draftTitle: "Distributed Consensus Mastery",
+        sourcesFound: 4,
+        totalUrls: null,
+        verifiedUrls: null,
+        keptUrls: null,
+        droppedUrls: null,
+        blueprintRetryReason: null,
+        repairingChapterCount: null,
+        repairReason: null,
+        chapters: [
+          {
+            key: "raft-foundations",
+            title: "Raft Leader Election",
+            targetStepCount: 2,
+            stepCount: 2,
+            status: "expanded" as const,
+          },
+          {
+            key: "log-replication",
+            title: "Log Replication & Safety",
+            targetStepCount: 3,
+            stepCount: null,
+            status: "expanding" as const,
+          },
+        ],
+        updatedAt: now.toISOString(),
+      },
+      generationAttempts: 1,
+      generationError: null,
+      generationStartedAt: started15sAgo,
+      messages: [
+        {
+          id: "msg-bp-0",
+          role: "assistant" as const,
+          content: "Building your Distributed Consensus Path.",
+          orderIndex: 0,
+          createdAt: started15sAgo,
+        },
+      ],
+      createdAt: started15sAgo,
+      updatedAt: now.toISOString(),
+    };
+
+    registerAllOrigins("get", "/api/v1/intakes", async () => HttpResponse.json({ intakes: [] }));
+    registerAllOrigins("get", `/api/v1/intakes/${intakeId}`, async () => {
+      pollCount += 1;
+      if (pollCount === 1) {
+        return HttpResponse.json(pass2Payload);
+      }
+      if (pollCount === 2) {
+        return HttpResponse.json({
+          ...pass2Payload,
+          generationStage: "repairing_chapters",
+          generationChaptersCompleted: 1,
+          generationChaptersTotal: 2,
+          generationProgress: {
+            ...pass2Payload.generationProgress,
+            sourcesFound: 6,
+            totalUrls: 4,
+            verifiedUrls: 4,
+            keptUrls: 3,
+            droppedUrls: 1,
+            repairingChapterCount: 1,
+            repairReason: "verification_quality",
+            chapters: [
+              {
+                key: "raft-foundations",
+                title: "Raft Leader Election",
+                targetStepCount: 2,
+                stepCount: 2,
+                status: "ready",
+              },
+              {
+                key: "log-replication",
+                title: "Log Replication & Safety",
+                targetStepCount: 3,
+                stepCount: 3,
+                status: "repairing",
+              },
+            ],
+            updatedAt: new Date().toISOString(),
+          },
+        });
+      }
+      return HttpResponse.json({
+        ...pass2Payload,
+        draftPath: sampleDraftPath,
+        generationStatus: "idle",
+        generationStage: null,
+        generationChaptersCompleted: null,
+        generationChaptersTotal: null,
+        generationProgress: null,
+        generationStartedAt: null,
+      });
+    });
+
+    const { container } = await renderAppRoutes({
+      initialEntries: [`/new?intakeId=${intakeId}`],
+      user: learner,
+    });
+
+    // Immediately restores blueprint title and Chapter rows on reload
+    expect(await screen.findByText("Distributed Consensus Mastery")).toBeInTheDocument();
+    const outline = container.querySelector(
+      '[data-slot="draft-path-blueprint-outline"]',
+    ) as HTMLElement;
+    expect(within(outline).getByText("Raft Leader Election")).toBeInTheDocument();
+    expect(within(outline).getByText("Log Replication & Safety")).toBeInTheDocument();
+    expect(outline.querySelector('[data-chapter-key="raft-foundations"]')).toHaveAttribute(
+      "data-chapter-status",
+      "expanded",
+    );
+    expect(outline.querySelector('[data-chapter-key="log-replication"]')).toHaveAttribute(
+      "data-chapter-status",
+      "expanding",
+    );
+
+    // 1.5s poll transitions Chapter statuses to ready / repairing
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1500);
+    });
+    expect(outline.querySelector('[data-chapter-key="raft-foundations"]')).toHaveAttribute(
+      "data-chapter-status",
+      "ready",
+    );
+    expect(outline.querySelector('[data-chapter-key="log-replication"]')).toHaveAttribute(
+      "data-chapter-status",
+      "repairing",
+    );
+
+    // Next 1.5s poll settles into Stage 3 Draft Path Review
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1500);
+    });
+    expect(await screen.findByText("Rust Async Internals")).toBeInTheDocument();
+    expect(container.querySelector('[data-slot="draft-path-blueprint-outline"]')).toBeNull();
   });
 });
