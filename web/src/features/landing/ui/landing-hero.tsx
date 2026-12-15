@@ -1,8 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import { m, useReducedMotion } from "motion/react";
 import * as React from "react";
-import { HERO_FLOW_STEPS } from "@/features/landing/model/landing-content";
-import { HeroArchitecturePlate } from "@/features/landing/ui/animated-illustrations";
+import { HeroBranchingPath } from "@/features/landing/ui/hero-branching-path";
 import { cn } from "@/shared/lib/utils";
 import { Button } from "@/shared/ui/button";
 
@@ -31,7 +30,6 @@ function RegistrationMark({ className }: { className?: string }) {
 export function LandingHero({ inviteCodeRequired }: LandingHeroProps) {
   const heroHeadingId = React.useId();
   const shouldReduceMotion = Boolean(useReducedMotion());
-  const [hoveredZone, setHoveredZone] = React.useState<number | null>(null);
 
   return (
     <section
@@ -89,45 +87,13 @@ export function LandingHero({ inviteCodeRequired }: LandingHeroProps) {
         ) : null}
       </div>
 
-      <figure className="border-rule relative mt-9 border-y pt-3 pb-5 md:mt-11 md:pt-4 md:pb-6">
+      <figure className="border-rule relative mt-9 border-y py-6 md:mt-11 md:py-7">
         <RegistrationMark className="absolute -top-[6px] left-0" />
         <RegistrationMark className="absolute -top-[6px] right-0" />
         <RegistrationMark className="absolute -bottom-[6px] left-0" />
         <RegistrationMark className="absolute right-0 -bottom-[6px]" />
 
-        <HeroArchitecturePlate activeZone={hoveredZone} />
-
-        <figcaption
-          className="border-rule divide-rule mt-3 grid grid-cols-1 divide-y border-t pt-4 md:mt-4 md:grid-cols-4 md:divide-x md:divide-y-0 md:pt-5"
-          onPointerLeave={() => {
-            setHoveredZone(null);
-          }}
-        >
-          {HERO_FLOW_STEPS.map((item, index) => (
-            <div
-              key={item.label}
-              className="py-3 first:pt-0 last:pb-0 md:px-5 md:py-0 md:first:pl-0 md:last:pr-0"
-              onPointerEnter={(event) => {
-                if (event.pointerType === "mouse") {
-                  setHoveredZone(index);
-                }
-              }}
-              onPointerLeave={() => {
-                setHoveredZone((current) => (current === index ? null : current));
-              }}
-            >
-              <span
-                className={cn(
-                  "block text-sm font-semibold transition-colors duration-[var(--t-press)] ease-out motion-reduce:transition-none",
-                  hoveredZone === index ? "text-accent" : "text-ink",
-                )}
-              >
-                {item.label}
-              </span>
-              <span className="text-graphite mt-1 block text-sm text-pretty">{item.detail}</span>
-            </div>
-          ))}
-        </figcaption>
+        <HeroBranchingPath />
       </figure>
     </section>
   );

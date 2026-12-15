@@ -90,7 +90,7 @@ test("the Learner completes guided 3-stage Intake, async Draft Path background g
     });
   });
 
-  // 1. Unauthenticated root serves dark-only public Landing page -> zero Appearance radios, interactive Tutor/Quiz Completion demo, dark animated editorial illustrations -> Create account
+  // 1. Unauthenticated root serves dark-only public Landing page -> zero Appearance radios, interactive HeroBranchingPath simulation, interactive Tutor/Quiz Completion demo, dark animated editorial illustrations -> Create account
   await page.goto("/");
   await expect(page.locator('[data-slot="landing-page"]')).toHaveAttribute("data-theme", "dark");
   await expect(
@@ -100,6 +100,14 @@ test("the Learner completes guided 3-stage Intake, async Draft Path background g
     }),
   ).toBeVisible();
   await expect(page.getByRole("banner").getByRole("radio")).toHaveCount(0);
+
+  const heroBranchingPath = page.locator('[data-slot="hero-branching-path"]');
+  await expect(heroBranchingPath).toBeVisible();
+  await heroBranchingPath.getByRole("button", { name: "Merge", exact: true }).click();
+  await expect(heroBranchingPath).toHaveAttribute("data-stage", "merge");
+  await expect(heroBranchingPath).toContainText(
+    "Both Branches finished (2/2). Capstone Chapter unlocks.",
+  );
 
   const landingOverflow = await page.evaluate(() => ({
     scrollWidth: document.documentElement.scrollWidth,

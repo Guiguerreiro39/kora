@@ -14,30 +14,6 @@ export const LANDING_NAV_LINKS: ReadonlyArray<LandingNavLink> = [
   { href: "#why-kora", label: "Why Kora" },
 ];
 
-export interface HeroFlowStep {
-  label: string;
-  detail: string;
-}
-
-export const HERO_FLOW_STEPS: ReadonlyArray<HeroFlowStep> = [
-  {
-    label: "Short Intake",
-    detail: "Share your goal, background, and weekly pace.",
-  },
-  {
-    label: "Verified Path",
-    detail: "Chapters ordered cleanly with every link checked.",
-  },
-  {
-    label: "Focused Steps",
-    detail: "Study Guides, a private Tutor, and Notes.",
-  },
-  {
-    label: "Weekly Streak",
-    detail: "Pass Quizzes to unlock Chapters and progress.",
-  },
-];
-
 export type LandingStageId = "shape-path" | "study-step" | "verify-recall";
 
 export interface LandingStage {

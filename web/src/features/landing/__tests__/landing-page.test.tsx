@@ -18,7 +18,7 @@ describe("Public Landing Page (/)", () => {
     resetAppearanceMemoryState();
   });
 
-  it("enforces dark-only landing surface without Appearance picker and renders all redesigned sections, animated dark illustrations, direct CTAs, and zero niche topics", async () => {
+  it("enforces dark-only landing surface without Appearance picker and renders all redesigned sections, interactive HeroBranchingPath simulation, animated dark editorial illustrations, direct CTAs, and zero niche topics", async () => {
     window.localStorage.setItem(APPEARANCE_STORAGE_KEY, "light");
     document.documentElement.dataset.theme = "light";
     mockAuthSession(null);
@@ -82,7 +82,7 @@ describe("Public Landing Page (/)", () => {
     expect(screen.queryByRole("radio", { name: "Light" })).toBeNull();
     expect(screen.queryByRole("radio", { name: "Dark" })).toBeNull();
 
-    // Hero headline, single Create account CTA (no topic input), no invite-only microcopy, and animated dark HeroArchitecturePlate
+    // Hero headline, single Create account CTA (no topic input), no invite-only microcopy, and interactive HeroBranchingPath simulation
     const heroSection = main.querySelector('[data-slot="landing-hero"]') as HTMLElement | null;
     expect(heroSection).not.toBeNull();
     expect(
@@ -98,22 +98,25 @@ describe("Public Landing Page (/)", () => {
     });
     expect(heroCta).toHaveAttribute("href", "/signup");
     expect(within(heroSection as HTMLElement).queryByText(/invite code/i)).toBeNull();
+    expect((heroSection as HTMLElement).querySelectorAll("img")).toHaveLength(0);
 
-    const heroArt = (heroSection as HTMLElement).querySelectorAll("img.kora-art-blend-dark");
-    expect(heroArt).toHaveLength(1);
-    expect(heroArt[0]).toHaveAttribute("src", "/illustrations/ledger-architecture-dark.webp");
-    expect(heroArt[0]).toHaveClass("kora-art-blend-dark");
-    expect(heroArt[0]?.getAttribute("alt")).toBeTruthy();
-    expect((heroSection as HTMLElement).querySelectorAll("img.kora-art-light")).toHaveLength(0);
+    const heroBranching = (heroSection as HTMLElement).querySelector(
+      '[data-slot="hero-branching-path"]',
+    ) as HTMLElement | null;
+    expect(heroBranching).not.toBeNull();
+    expect(heroBranching).toHaveAttribute("data-stage", "start");
 
-    const heroPlateSvg = heroArt[0]?.parentElement?.querySelector('svg[aria-hidden="true"]');
-    expect(heroPlateSvg).not.toBeNull();
-    expect(heroPlateSvg?.querySelector(".kora-ill-signal")).not.toBeNull();
-
-    expect(within(heroSection as HTMLElement).getByText("Short Intake")).toBeInTheDocument();
-    expect(within(heroSection as HTMLElement).getByText("Verified Path")).toBeInTheDocument();
-    expect(within(heroSection as HTMLElement).getByText("Focused Steps")).toBeInTheDocument();
-    expect(within(heroSection as HTMLElement).getByText("Weekly Streak")).toBeInTheDocument();
+    const desktopCanvas = (heroBranching as HTMLElement).querySelector(
+      '[data-slot="hero-branching-desktop"]',
+    ) as HTMLElement | null;
+    expect(desktopCanvas).not.toBeNull();
+    expect(
+      (desktopCanvas as HTMLElement).querySelectorAll('[data-slot="hero-branch-node"]'),
+    ).toHaveLength(4);
+    expect(within(desktopCanvas as HTMLElement).getByText("Foundations")).toBeInTheDocument();
+    expect(within(desktopCanvas as HTMLElement).getByText("Core Theory")).toBeInTheDocument();
+    expect(within(desktopCanvas as HTMLElement).getByText("Applied Practice")).toBeInTheDocument();
+    expect(within(desktopCanvas as HTMLElement).getByText("Capstone Project")).toBeInTheDocument();
 
     // 3-step visual explainer (LandingStages)
     const stagesSection = main.querySelector('[data-slot="landing-stages"]') as HTMLElement | null;
@@ -305,6 +308,158 @@ describe("Public Landing Page (/)", () => {
 
     expect(
       await screen.findByText("Invite code required to create an account."),
+    ).toBeInTheDocument();
+  });
+
+  it("updates node states, strict-AND Prerequisite counts, active edges, caption, and pauses autoplay across HeroBranchingPath stages", async () => {
+    mockAuthSession(null);
+    mockAuthConfig(false);
+
+    const { user } = await renderAppRoutes({
+      initialEntries: ["/"],
+      user: null,
+    });
+
+    const simulation = document.querySelector(
+      '[data-slot="hero-branching-path"]',
+    ) as HTMLElement | null;
+    expect(simulation).not.toBeNull();
+    const sim = simulation as HTMLElement;
+
+    const desktopCanvas = sim.querySelector(
+      '[data-slot="hero-branching-desktop"]',
+    ) as HTMLElement | null;
+    expect(desktopCanvas).not.toBeNull();
+    const desktop = desktopCanvas as HTMLElement;
+
+    const getNode = (id: "ch-1" | "ch-2a" | "ch-2b" | "ch-3") => {
+      const node = desktop.querySelector(`[data-chapter-id="${id}"]`) as HTMLElement | null;
+      expect(node).not.toBeNull();
+      return node as HTMLElement;
+    };
+    const getActiveEdgeStates = () =>
+      Array.from(desktop.querySelectorAll("path[data-edge-active]")).map((el) =>
+        el.getAttribute("data-edge-active"),
+      );
+
+    // Initial "Start" stage: autoplaying, Ch. 1 in-progress, Branches & Capstone locked (0/2), 0 active edges
+    expect(sim).toHaveAttribute("data-stage", "start");
+    expect(
+      within(sim).getByText("Complete Chapter 1 to unlock the branching Path."),
+    ).toBeInTheDocument();
+    expect(
+      within(sim).getByRole("button", { name: "Pause branching simulation" }),
+    ).toBeInTheDocument();
+    expect(getNode("ch-1")).toHaveAttribute("data-chapter-status", "in-progress");
+    expect(getNode("ch-2a")).toHaveAttribute("data-chapter-status", "locked");
+    expect(getNode("ch-2b")).toHaveAttribute("data-chapter-status", "locked");
+    expect(getNode("ch-3")).toHaveAttribute("data-chapter-status", "locked");
+    expect(within(getNode("ch-3")).getByText("0/2")).toBeInTheDocument();
+    expect(getActiveEdgeStates()).toEqual(["false", "false", "false", "false"]);
+
+    // Stage "Fork": Ch. 1 completes, both parallel Branches unlock, Capstone stays locked at 0/2, autoplay pauses
+    await user.click(within(sim).getByRole("button", { name: "Fork" }));
+    expect(sim).toHaveAttribute("data-stage", "fork");
+    expect(within(sim).getByRole("button", { name: "Fork" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(
+      within(sim).getByText("Chapter 1 complete. Two parallel Branches unlock at once."),
+    ).toBeInTheDocument();
+    expect(
+      within(sim).getByRole("button", { name: "Play branching simulation" }),
+    ).toBeInTheDocument();
+    expect(getNode("ch-1")).toHaveAttribute("data-chapter-status", "completed");
+    expect(getNode("ch-2a")).toHaveAttribute("data-chapter-status", "available");
+    expect(getNode("ch-2b")).toHaveAttribute("data-chapter-status", "available");
+    expect(getNode("ch-3")).toHaveAttribute("data-chapter-status", "locked");
+    expect(within(getNode("ch-3")).getByText("0/2")).toBeInTheDocument();
+    expect(getActiveEdgeStates()).toEqual(["true", "true", "false", "false"]);
+
+    // Stage "Branch A": Core Theory finishes, Capstone remains locked at 1/2 Prerequisites (strict-AND), 3 edges active
+    await user.click(within(sim).getByRole("button", { name: "Branch A" }));
+    expect(sim).toHaveAttribute("data-stage", "branch-a");
+    expect(
+      within(sim).getByText("Branch A done. Capstone waits until both Prerequisites finish (1/2)."),
+    ).toBeInTheDocument();
+    expect(getNode("ch-1")).toHaveAttribute("data-chapter-status", "completed");
+    expect(getNode("ch-2a")).toHaveAttribute("data-chapter-status", "completed");
+    expect(getNode("ch-2b")).toHaveAttribute("data-chapter-status", "in-progress");
+    expect(getNode("ch-3")).toHaveAttribute("data-chapter-status", "locked");
+    expect(within(getNode("ch-3")).getByText("1/2")).toBeInTheDocument();
+    expect(getActiveEdgeStates()).toEqual(["true", "true", "true", "false"]);
+
+    // Stage "Merge": Both Branches complete, Capstone unlocks (in-progress, no locked Prerequisites footer), all 4 edges active
+    await user.click(within(sim).getByRole("button", { name: "Merge" }));
+    expect(sim).toHaveAttribute("data-stage", "merge");
+    expect(
+      within(sim).getByText("Both Branches finished (2/2). Capstone Chapter unlocks."),
+    ).toBeInTheDocument();
+    expect(getNode("ch-1")).toHaveAttribute("data-chapter-status", "completed");
+    expect(getNode("ch-2a")).toHaveAttribute("data-chapter-status", "completed");
+    expect(getNode("ch-2b")).toHaveAttribute("data-chapter-status", "completed");
+    expect(getNode("ch-3")).toHaveAttribute("data-chapter-status", "in-progress");
+    expect(within(getNode("ch-3")).queryByText("Prerequisites")).toBeNull();
+    expect(getActiveEdgeStates()).toEqual(["true", "true", "true", "true"]);
+
+    // Stage "Complete": All 4 Chapters completed, all 4 edges active
+    await user.click(within(sim).getByRole("button", { name: "Complete" }));
+    expect(sim).toHaveAttribute("data-stage", "complete");
+    expect(
+      within(sim).getByText("Path complete. Every Chapter and Prerequisite verified."),
+    ).toBeInTheDocument();
+    expect(getNode("ch-1")).toHaveAttribute("data-chapter-status", "completed");
+    expect(getNode("ch-2a")).toHaveAttribute("data-chapter-status", "completed");
+    expect(getNode("ch-2b")).toHaveAttribute("data-chapter-status", "completed");
+    expect(getNode("ch-3")).toHaveAttribute("data-chapter-status", "completed");
+    expect(getActiveEdgeStates()).toEqual(["true", "true", "true", "true"]);
+  });
+
+  it("jumps to a Chapter's target stage on direct node click and toggles Pause/Play cleanly", async () => {
+    mockAuthSession(null);
+    mockAuthConfig(false);
+
+    const { user } = await renderAppRoutes({
+      initialEntries: ["/"],
+      user: null,
+    });
+
+    const simulation = document.querySelector(
+      '[data-slot="hero-branching-path"]',
+    ) as HTMLElement | null;
+    expect(simulation).not.toBeNull();
+    const sim = simulation as HTMLElement;
+
+    const desktop = sim.querySelector('[data-slot="hero-branching-desktop"]') as HTMLElement;
+
+    // Toggle Pause -> Play -> Pause
+    await user.click(within(sim).getByRole("button", { name: "Pause branching simulation" }));
+    const playButton = within(sim).getByRole("button", { name: "Play branching simulation" });
+    expect(playButton).toHaveTextContent("Play");
+
+    await user.click(playButton);
+    const pauseButton = within(sim).getByRole("button", { name: "Pause branching simulation" });
+    expect(pauseButton).toHaveTextContent("Pause");
+
+    // Clicking Capstone Project node directly jumps to Complete stage and pauses autoplay
+    const capstoneNode = desktop.querySelector('[data-chapter-id="ch-3"]') as HTMLElement;
+    await user.click(capstoneNode);
+    expect(sim).toHaveAttribute("data-stage", "complete");
+    expect(
+      within(sim).getByText("Path complete. Every Chapter and Prerequisite verified."),
+    ).toBeInTheDocument();
+    expect(
+      within(sim).getByRole("button", { name: "Play branching simulation" }),
+    ).toBeInTheDocument();
+    expect(capstoneNode).toHaveAttribute("data-chapter-status", "completed");
+
+    // Clicking Core Theory node jumps to Branch A stage
+    const coreTheoryNode = desktop.querySelector('[data-chapter-id="ch-2a"]') as HTMLElement;
+    await user.click(coreTheoryNode);
+    expect(sim).toHaveAttribute("data-stage", "branch-a");
+    expect(
+      within(sim).getByText("Branch A done. Capstone waits until both Prerequisites finish (1/2)."),
     ).toBeInTheDocument();
   });
 });

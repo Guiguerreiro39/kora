@@ -312,6 +312,7 @@ drive_landing_page() {
 
   grep -q 'data-slot="landing-page"' "${run_dir}/landing.html" || { echo "FAIL: landing.html missing data-slot=\"landing-page\"" >&2; return 1; }
   grep -q 'data-theme="dark"' "${run_dir}/landing.html" || { echo "FAIL: landing.html missing data-theme=\"dark\"" >&2; return 1; }
+  grep -q 'data-slot="hero-branching-path"' "${run_dir}/landing.html" || { echo "FAIL: landing.html missing data-slot=\"hero-branching-path\"" >&2; return 1; }
   grep -q 'Turn any topic into a Path you' "${run_dir}/landing.html" || { echo "FAIL: landing.html missing hero headline" >&2; return 1; }
   grep -q 'actually finish.' "${run_dir}/landing.html" || { echo "FAIL: landing.html missing hero headline closing phrase" >&2; return 1; }
   grep -q '<title>Kora — Structured AI learning Paths</title>' "${run_dir}/landing.html" || { echo "FAIL: landing.html missing expected <title>" >&2; return 1; }
@@ -392,6 +393,18 @@ const { chromium } = require("@playwright/test");
     throw new Error(`Expected zero Appearance radios in landing banner, found ${bannerRadios}`);
   }
 
+  // Interactive HeroBranchingPath simulation (Merge stage click)
+  const heroBranching = page.locator('[data-slot="hero-branching-path"]');
+  await heroBranching.waitFor({ state: "visible" });
+  await heroBranching.getByRole("button", { name: "Merge", exact: true }).click();
+  await heroBranching
+    .getByText("Both Branches finished (2/2). Capstone Chapter unlocks.")
+    .waitFor({ state: "visible" });
+  const heroStage = await heroBranching.getAttribute("data-stage");
+  if (heroStage !== "merge") {
+    throw new Error(`Expected [data-slot="hero-branching-path"] data-stage="merge", got: ${heroStage}`);
+  }
+
   // Streamlined interactive Tutor follow-up + Quiz Completion (4/4, +50, Unlocked)
   const previewSection = page.locator("#try-it");
   await previewSection.scrollIntoViewIfNeeded();
@@ -469,7 +482,17 @@ const { chromium } = require("@playwright/test");
 
   fs.writeFileSync(
     path.join(runDir, "browser-check.json"),
-    JSON.stringify({ ok: true, darkOnlyEnforced: true, quizCompleted: true, signupUrl: page.url() }, null, 2),
+    JSON.stringify(
+      {
+        ok: true,
+        darkOnlyEnforced: true,
+        heroBranchingInteractive: true,
+        quizCompleted: true,
+        signupUrl: page.url(),
+      },
+      null,
+      2,
+    ),
   );
   await browser.close();
 })().catch((err) => {
