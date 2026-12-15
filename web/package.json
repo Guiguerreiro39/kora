@@ -1,6 +1,6 @@
 {
   "name": "kora-web",
-  "version": "0.1.10",
+  "version": "0.1.11",
   "type": "module",
   "private": true,
   "packageManager": "pnpm@10.19.0",

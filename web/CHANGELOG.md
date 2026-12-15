@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.1.11](https://github.com/Guiguerreiro39/kora/compare/web-v0.1.10...web-v0.1.11) (2026-12-15)
+
+
+### Features
+
+* **web:** add architectural drafting highlight frame to hero headline ([95b55be](https://github.com/Guiguerreiro39/kora/commit/95b55bebef17df4f95b83c14890e86758df09812))
+* **web:** lock landing page to dark mode with animated illustrations ([ba6e0ac](https://github.com/Guiguerreiro39/kora/commit/ba6e0acdc4e69f124cf8437db9927ac660fa7914))
+* **web:** make landing page generic with atmospheric drafting hero and simplified demo ([a5bd4ec](https://github.com/Guiguerreiro39/kora/commit/a5bd4ecbafb7d55e566fa899302987642b5bf92c))
+* **web:** redesign Kora landing page with interactive walkthrough and sandbox ([ebfe71a](https://github.com/Guiguerreiro39/kora/commit/ebfe71ac66db022b56e38abc42b5b411f5043f3e))
+* **web:** redesign landing page with dark drafting canvas and branching Path hero ([d97caae](https://github.com/Guiguerreiro39/kora/commit/d97caae377e9231be61f00791acfc8dd10f08f55))
+* **web:** replace hero illustration with animated branching Path simulation ([0ba1ea8](https://github.com/Guiguerreiro39/kora/commit/0ba1ea8b9ec375fb413873666ac8027ad403f2c7))
+* **web:** replace hero underline with accent type and add scroll reveals and parallax ([a126c35](https://github.com/Guiguerreiro39/kora/commit/a126c35f319b0f642aa1b35124cf49804331c41d))
+* **web:** style login and signup pages with dark drafting AuthShell ([2db2f19](https://github.com/Guiguerreiro39/kora/commit/2db2f1938443297358004861fb2ca96441caa46e))
+
 ## [0.1.10](https://github.com/Guiguerreiro39/kora/compare/web-v0.1.9...web-v0.1.10) (2026-12-15)
 
 
