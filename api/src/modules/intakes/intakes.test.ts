@@ -5299,9 +5299,12 @@ describe("intakes and AI Quotas API", () => {
       expect(expandingView).toMatchObject({
         generationStage: "expanding_chapters",
         generationProgress: {
-          draftTitle: null,
+          draftTitle: "Telemetry Path",
           sourcesFound: 2,
-          chapters: [],
+          chapters: [
+            { key: "ch-1", title: "Chapter 1", targetStepCount: 1, stepCount: null, status: "expanding" },
+            { key: "ch-2", title: "Chapter 2", targetStepCount: 1, stepCount: null, status: "pending" },
+          ],
         },
       });
 
@@ -5654,6 +5657,628 @@ describe("intakes and AI Quotas API", () => {
         releaseRepair?.();
         await t.cleanup();
       }
+    }
+  });
+
+  it("populates draftTitle and ordered chapters immediately after Pass 1, resets on Pass 1 retry, and tracks Pass 2 expanding/expanded/failure transitions", async () => {
+    let blueprintAttempt = 0;
+    let releaseAttempt2Bp!: () => void;
+    const attempt2BpGate = new Promise<void>((resolve) => {
+      releaseAttempt2Bp = resolve;
+    });
+    let releaseCh1Search!: () => void;
+    const ch1SearchGate = new Promise<void>((resolve) => {
+      releaseCh1Search = resolve;
+    });
+    let releaseCh1Synth!: () => void;
+    const ch1SynthGate = new Promise<void>((resolve) => {
+      releaseCh1Synth = resolve;
+    });
+    let releaseCh2Synth!: () => void;
+    let ch2SynthGate = new Promise<void>((resolve) => {
+      releaseCh2Synth = resolve;
+    });
+    let releaseVerify!: () => void;
+    const verifyGate = new Promise<void>((resolve) => {
+      releaseVerify = resolve;
+    });
+    let ch1SearchEntered = false;
+    let ch2SearchEntered = false;
+
+    const baseFake = createFakeAiAdapter();
+    const ai = {
+      ...baseFake,
+      async planDraftPathBlueprint(input: Parameters<typeof baseFake.planDraftPathBlueprint>[0]) {
+        if (input.existingDraft) {
+          return {
+            title: input.existingDraft.title,
+            description: input.existingDraft.description,
+            chapters: [
+              {
+                key: "ch-1",
+                title: "Blueprint Ignored Title",
+                description: "Ignored",
+                prerequisiteKeys: [],
+                targetStepCount: 2,
+                subtopics: ["A", "B"],
+                action: "unchanged" as const,
+              },
+              {
+                key: "ch-2",
+                title: "Chapter 2 Revised",
+                description: "Revised",
+                prerequisiteKeys: ["ch-1"],
+                targetStepCount: 3,
+                subtopics: ["C", "D", "E"],
+                action: "revised" as const,
+              },
+            ],
+          };
+        }
+        blueprintAttempt += 1;
+        if (blueprintAttempt === 1) {
+          throw new ServiceUnavailableError("Temporary Pass 1 error");
+        }
+        await attempt2BpGate;
+        return {
+          title: "Live Blueprint Path",
+          description: "Blueprint progress tracking",
+          chapters: [
+            { key: "ch-1", title: "Chapter 1", description: "", prerequisiteKeys: [], targetStepCount: 2, subtopics: ["A", "B"] },
+            { key: "ch-2", title: "Chapter 2", description: "", prerequisiteKeys: ["ch-1"], targetStepCount: 1, subtopics: ["C"] },
+          ],
+        };
+      },
+      async retrieveChapterResources(input: Parameters<typeof baseFake.retrieveChapterResources>[0]) {
+        if (input.chapter.key === "ch-1") {
+          ch1SearchEntered = true;
+          await ch1SearchGate;
+        }
+        if (input.chapter.key === "ch-2" && !input.existingChapter && !input.retryFeedback) {
+          ch2SearchEntered = true;
+        }
+        return {
+          summaryText: "Source",
+          sources: [{ title: "Doc", url: "https://docs.example.com/ok", snippet: "ok" }],
+        };
+      },
+      async generateDraftChapter(input: Parameters<typeof baseFake.generateDraftChapter>[0]) {
+        if (input.chapter.key === "ch-1") {
+          await ch1SynthGate;
+          return {
+            key: "ch-1",
+            title: "Chapter 1",
+            description: "",
+            prerequisiteKeys: [],
+            steps: [
+              {
+                title: "Step 1A",
+                studyBriefMarkdown: "Read docs 1A.",
+                xp: 50,
+                completionMode: "quiz" as const,
+                resources: [{ title: "Doc", url: "https://docs.example.com/ok", kind: "docs" }],
+              },
+              {
+                title: "Step 1B",
+                studyBriefMarkdown: "Read docs 1B.",
+                xp: 50,
+                completionMode: "manual" as const,
+                resources: [],
+              },
+            ],
+          };
+        }
+        if (input.existingChapter) {
+          await ch2SynthGate;
+          return {
+            key: "ch-2",
+            title: "Chapter 2 Revised",
+            description: "Revised",
+            prerequisiteKeys: ["ch-1"],
+            steps: [1, 2, 3].map(n => ({
+              title: `Revised Step ${n}`,
+              studyBriefMarkdown: `Study brief ${n}.`,
+              xp: 50,
+              completionMode: "quiz" as const,
+              resources: [{ title: "Doc", url: "https://docs.example.com/ok", kind: "docs" }],
+            })),
+          };
+        }
+        if (!input.retryFeedback) {
+          await ch2SynthGate;
+          // ch-2 fails initial Pass 2 expansion, then succeeds in Pass 3b repair
+          throw new ServiceUnavailableError("Pass 2 transient chapter failure");
+        }
+        return {
+          key: "ch-2",
+          title: "Chapter 2",
+          description: "",
+          prerequisiteKeys: ["ch-1"],
+          steps: [
+            {
+              title: "Step 2 Repaired",
+              studyBriefMarkdown: "Read docs 2 repaired.",
+              xp: 50,
+              completionMode: "quiz" as const,
+              resources: [{ title: "Doc", url: "https://docs.example.com/ok", kind: "docs" }],
+            },
+          ],
+        };
+      },
+    };
+
+    const baseReachability = createFakeUrlReachabilityAdapter({
+      outcomes: { "https://docs.example.com/ok": { status: 200 } },
+    });
+    let gateVerify = true;
+    const reachability = {
+      ...baseReachability,
+      async checkUrls(urls: readonly string[], options?: Parameters<typeof baseReachability.checkUrls>[1]) {
+        if (gateVerify) {
+          await verifyGate;
+        }
+        return baseReachability.checkUrls(urls, options);
+      },
+    };
+
+    const t = await createTestApp(undefined, {
+      ai,
+      urlReachability: reachability,
+      intakeGenerationOptions: { chapterExpansionConcurrency: 1 },
+    });
+
+    try {
+      const alice = await t.seedUser({ email: "alice-blueprint-pass2@example.com" });
+      const created = await (await t.app.request("/api/v1/intakes", {
+        method: "POST",
+        headers: { ...alice.cookieHeaders, "content-type": "application/json" },
+        body: JSON.stringify({ topic: "Blueprint Progress" }),
+      })).json() as { id: string };
+
+      expect((await t.app.request(`/api/v1/intakes/${created.id}/generate`, {
+        method: "POST",
+        headers: alice.cookieHeaders,
+      })).status).toBe(202);
+
+      // On Pass 1 retry (attempt 2), draftTitle is null and chapters is []
+      let retryView: Record<string, unknown> | null = null;
+      for (let i = 0; i < 40; i += 1) {
+        const view = await (await t.app.request(`/api/v1/intakes/${created.id}`, {
+          headers: alice.cookieHeaders,
+        })).json() as Record<string, unknown>;
+        if (view.generationAttempts === 2) {
+          retryView = view;
+          break;
+        }
+        await new Promise(resolve => setTimeout(resolve, 10));
+      }
+      expect(retryView).toMatchObject({
+        generationStage: "planning_blueprint",
+        generationAttempts: 2,
+        generationProgress: {
+          draftTitle: null,
+          blueprintRetryReason: "transient_error",
+          chapters: [],
+        },
+      });
+
+      // Release attempt 2 blueprint -> Pass 2 starts ch-1 (expanding), ch-2 still pending
+      releaseAttempt2Bp();
+      let ch1ExpandingView: Record<string, unknown> | null = null;
+      for (let i = 0; i < 50; i += 1) {
+        const view = await (await t.app.request(`/api/v1/intakes/${created.id}`, {
+          headers: alice.cookieHeaders,
+        })).json() as Record<string, unknown>;
+        const gp = view.generationProgress as { chapters?: Array<{ status: string }> } | null;
+        if (ch1SearchEntered && gp?.chapters?.[0]?.status === "expanding") {
+          ch1ExpandingView = view;
+          break;
+        }
+        await new Promise(resolve => setTimeout(resolve, 10));
+      }
+      expect(ch1ExpandingView).toMatchObject({
+        generationStage: "expanding_chapters",
+        generationProgress: {
+          draftTitle: "Live Blueprint Path",
+          chapters: [
+            { key: "ch-1", title: "Chapter 1", targetStepCount: 2, stepCount: null, status: "expanding" },
+            { key: "ch-2", title: "Chapter 2", targetStepCount: 1, stepCount: null, status: "pending" },
+          ],
+        },
+      });
+
+      // Release ch-1 search & synth -> ch-1 becomes expanded (stepCount: 2), ch-2 becomes expanding
+      releaseCh1Search();
+      releaseCh1Synth();
+      let ch2ExpandingView: Record<string, unknown> | null = null;
+      for (let i = 0; i < 50; i += 1) {
+        const view = await (await t.app.request(`/api/v1/intakes/${created.id}`, {
+          headers: alice.cookieHeaders,
+        })).json() as Record<string, unknown>;
+        const gp = view.generationProgress as { chapters?: Array<{ status: string }> } | null;
+        if (ch2SearchEntered && gp?.chapters?.[1]?.status === "expanding") {
+          ch2ExpandingView = view;
+          break;
+        }
+        await new Promise(resolve => setTimeout(resolve, 10));
+      }
+      expect(ch2ExpandingView).toMatchObject({
+        generationStage: "expanding_chapters",
+        generationChaptersCompleted: 1,
+        generationChaptersTotal: 2,
+        generationProgress: {
+          draftTitle: "Live Blueprint Path",
+          chapters: [
+            { key: "ch-1", title: "Chapter 1", targetStepCount: 2, stepCount: 2, status: "expanded" },
+            { key: "ch-2", title: "Chapter 2", targetStepCount: 1, stepCount: null, status: "expanding" },
+          ],
+        },
+      });
+
+      // Release ch-2 synth (which throws in Pass 2) -> enters verifying_resources without crashing; ch-2 resets from expanding
+      releaseCh2Synth();
+      let verifyingAfterFailure: Record<string, unknown> | null = null;
+      for (let i = 0; i < 50; i += 1) {
+        const view = await (await t.app.request(`/api/v1/intakes/${created.id}`, {
+          headers: alice.cookieHeaders,
+        })).json() as Record<string, unknown>;
+        if (view.generationStage === "verifying_resources") {
+          verifyingAfterFailure = view;
+          break;
+        }
+        await new Promise(resolve => setTimeout(resolve, 10));
+      }
+      expect(verifyingAfterFailure).toMatchObject({
+        generationStage: "verifying_resources",
+        generationProgress: {
+          chapters: [
+            { key: "ch-1", title: "Chapter 1", targetStepCount: 2, stepCount: 2, status: "expanded" },
+            { key: "ch-2", title: "Chapter 2", targetStepCount: 1, stepCount: null, status: "pending" },
+          ],
+        },
+      });
+
+      // Settle initial generation
+      gateVerify = false;
+      releaseVerify();
+      const initial = await waitForGeneration(t.app, alice.cookieHeaders, created.id);
+      expect(initial.generationStatus).toBe("idle");
+
+      // Stage 3 revision: ch-1 is marked unchanged -> immediately "reused" with stepCount 2; ch-2 is "expanding"
+      ch2SynthGate = new Promise<void>((resolve) => {
+        releaseCh2Synth = resolve;
+      });
+      expect((await t.app.request(`/api/v1/intakes/${created.id}/generate`, {
+        method: "POST",
+        headers: alice.cookieHeaders,
+        body: JSON.stringify({ instruction: "Revise Chapter 2" }),
+      })).status).toBe(202);
+
+      let stage3View: Record<string, unknown> | null = null;
+      for (let i = 0; i < 50; i += 1) {
+        const view = await (await t.app.request(`/api/v1/intakes/${created.id}`, {
+          headers: alice.cookieHeaders,
+        })).json() as Record<string, unknown>;
+        const gp = view.generationProgress as { chapters?: Array<{ status: string }> } | null;
+        if (gp?.chapters?.length === 2 && gp.chapters[1]?.status === "expanding") {
+          stage3View = view;
+          break;
+        }
+        await new Promise(resolve => setTimeout(resolve, 10));
+      }
+      expect(stage3View).toMatchObject({
+        generationStage: "expanding_chapters",
+        generationProgress: {
+          draftTitle: "Live Blueprint Path",
+          chapters: [
+            { key: "ch-1", title: "Chapter 1", targetStepCount: 2, stepCount: 2, status: "reused" },
+            { key: "ch-2", title: "Chapter 2 Revised", targetStepCount: 3, stepCount: null, status: "expanding" },
+          ],
+        },
+      });
+
+      releaseCh2Synth();
+      const revised = await waitForGeneration(t.app, alice.cookieHeaders, created.id);
+      expect(revised.generationStatus).toBe("idle");
+    }
+    finally {
+      releaseAttempt2Bp?.();
+      releaseCh1Search?.();
+      releaseCh1Synth?.();
+      releaseCh2Synth?.();
+      releaseVerify?.();
+      await t.cleanup();
+    }
+  });
+
+  it("transitions verified Chapters to ready in Pass 3a, failing Chapters to repairing and then ready with updated stepCount in Pass 3b, and runs FakeAiAdapter multi-chapter transitions deterministically", async () => {
+    let releaseCh2Repair!: () => void;
+    const ch2RepairGate = new Promise<void>((resolve) => {
+      releaseCh2Repair = resolve;
+    });
+    let releaseCh3Repair!: () => void;
+    const ch3RepairGate = new Promise<void>((resolve) => {
+      releaseCh3Repair = resolve;
+    });
+    let ch2RepairEntered = false;
+    let ch3RepairEntered = false;
+
+    const baseFake = createFakeAiAdapter();
+    const ai = {
+      ...baseFake,
+      async planDraftPathBlueprint() {
+        return {
+          title: "Pass 3 Transitions Path",
+          description: "Verify Pass 3a and 3b chapter transitions",
+          chapters: [
+            { key: "ch-1", title: "Verified Chapter", description: "", prerequisiteKeys: [], targetStepCount: 1, subtopics: ["A"] },
+            { key: "ch-2", title: "Broken Link Chapter", description: "", prerequisiteKeys: ["ch-1"], targetStepCount: 1, subtopics: ["B"] },
+            { key: "ch-3", title: "Failed Expansion Chapter", description: "", prerequisiteKeys: ["ch-2"], targetStepCount: 1, subtopics: ["C"] },
+          ],
+        };
+      },
+      async retrieveChapterResources() {
+        return {
+          summaryText: "Valid doc",
+          sources: [{ title: "Valid Doc", url: "https://docs.example.com/ok", snippet: "ok" }],
+        };
+      },
+      async generateDraftChapter(input: Parameters<typeof baseFake.generateDraftChapter>[0]) {
+        if (input.chapter.key === "ch-1") {
+          return {
+            key: "ch-1",
+            title: "Verified Chapter",
+            description: "",
+            prerequisiteKeys: [],
+            steps: [
+              {
+                title: "Healthy Step",
+                studyBriefMarkdown: "Read healthy docs.",
+                xp: 50,
+                completionMode: "quiz" as const,
+                resources: [{ title: "OK", url: "https://docs.example.com/ok", kind: "docs" }],
+              },
+            ],
+          };
+        }
+        if (input.chapter.key === "ch-2") {
+          if (!input.retryFeedback) {
+            return {
+              key: "ch-2",
+              title: "Broken Link Chapter",
+              description: "",
+              prerequisiteKeys: ["ch-1"],
+              steps: [
+                {
+                  title: "Dead Link Step",
+                  studyBriefMarkdown: "Read broken docs.",
+                  xp: 50,
+                  completionMode: "quiz" as const,
+                  resources: [{ title: "Dead", url: "https://docs.example.com/dead", kind: "docs" }],
+                },
+              ],
+            };
+          }
+          ch2RepairEntered = true;
+          await ch2RepairGate;
+          return {
+            key: "ch-2",
+            title: "Broken Link Chapter",
+            description: "",
+            prerequisiteKeys: ["ch-1"],
+            steps: [
+              {
+                title: "Repaired Step 1",
+                studyBriefMarkdown: "Read repaired docs 1.",
+                xp: 50,
+                completionMode: "quiz" as const,
+                resources: [{ title: "OK", url: "https://docs.example.com/ok", kind: "docs" }],
+              },
+              {
+                title: "Repaired Step 2",
+                studyBriefMarkdown: "Apply repaired concept.",
+                xp: 75,
+                completionMode: "manual" as const,
+                resources: [],
+              },
+            ],
+          };
+        }
+        if (!input.retryFeedback) {
+          throw new ServiceUnavailableError("Expansion failed");
+        }
+        ch3RepairEntered = true;
+        await ch3RepairGate;
+        return {
+          key: "ch-3",
+          title: "Failed Expansion Chapter",
+          description: "",
+          prerequisiteKeys: ["ch-2"],
+          steps: [
+            {
+              title: "Recovered Step",
+              studyBriefMarkdown: "Read recovered docs.",
+              xp: 50,
+              completionMode: "quiz" as const,
+              resources: [{ title: "OK", url: "https://docs.example.com/ok", kind: "docs" }],
+            },
+          ],
+        };
+      },
+    };
+
+    const reachability = createFakeUrlReachabilityAdapter({
+      outcomes: {
+        "https://docs.example.com/ok": { status: 200 },
+        "https://docs.example.com/dead": { status: 404 },
+      },
+    });
+
+    const t = await createTestApp(undefined, {
+      ai,
+      urlReachability: reachability,
+      intakeGenerationOptions: { chapterExpansionConcurrency: 1 },
+    });
+
+    try {
+      const alice = await t.seedUser({ email: "alice-pass3-chapters@example.com" });
+      const created = await (await t.app.request("/api/v1/intakes", {
+        method: "POST",
+        headers: { ...alice.cookieHeaders, "content-type": "application/json" },
+        body: JSON.stringify({ topic: "Pass 3 Transitions" }),
+      })).json() as { id: string };
+
+      expect((await t.app.request(`/api/v1/intakes/${created.id}/generate`, {
+        method: "POST",
+        headers: alice.cookieHeaders,
+      })).status).toBe(202);
+
+      // Wait until Pass 3b starts repairing ch-2: ch-1 is already "ready", ch-2 and ch-3 are "repairing"
+      let repairStartView: Record<string, unknown> | null = null;
+      for (let i = 0; i < 60; i += 1) {
+        const view = await (await t.app.request(`/api/v1/intakes/${created.id}`, {
+          headers: alice.cookieHeaders,
+        })).json() as Record<string, unknown>;
+        if (view.generationStage === "repairing_chapters" && ch2RepairEntered) {
+          repairStartView = view;
+          break;
+        }
+        await new Promise(resolve => setTimeout(resolve, 10));
+      }
+      expect(repairStartView).toMatchObject({
+        generationStage: "repairing_chapters",
+        generationChaptersCompleted: 1,
+        generationChaptersTotal: 3,
+        generationProgress: {
+          draftTitle: "Pass 3 Transitions Path",
+          repairingChapterCount: 2,
+          repairReason: "mixed",
+          chapters: [
+            { key: "ch-1", title: "Verified Chapter", targetStepCount: 1, stepCount: 1, status: "ready" },
+            { key: "ch-2", title: "Broken Link Chapter", targetStepCount: 1, stepCount: 1, status: "repairing" },
+            { key: "ch-3", title: "Failed Expansion Chapter", targetStepCount: 1, stepCount: null, status: "repairing" },
+          ],
+        },
+      });
+
+      // Release ch-2 repair -> ch-2 transitions to "ready" with updated stepCount 2 while ch-3 is still "repairing"
+      releaseCh2Repair();
+      let midRepairView: Record<string, unknown> | null = null;
+      for (let i = 0; i < 60; i += 1) {
+        const view = await (await t.app.request(`/api/v1/intakes/${created.id}`, {
+          headers: alice.cookieHeaders,
+        })).json() as Record<string, unknown>;
+        const gp = view.generationProgress as { chapters?: Array<{ status: string }> } | null;
+        if (ch3RepairEntered && gp?.chapters?.[1]?.status === "ready") {
+          midRepairView = view;
+          break;
+        }
+        await new Promise(resolve => setTimeout(resolve, 10));
+      }
+      expect(midRepairView).toMatchObject({
+        generationStage: "repairing_chapters",
+        generationChaptersCompleted: 2,
+        generationChaptersTotal: 3,
+        generationProgress: {
+          chapters: [
+            { key: "ch-1", stepCount: 1, status: "ready" },
+            { key: "ch-2", stepCount: 2, status: "ready" },
+            { key: "ch-3", stepCount: null, status: "repairing" },
+          ],
+        },
+      });
+
+      releaseCh3Repair();
+      const settled = await waitForGeneration(t.app, alice.cookieHeaders, created.id);
+      expect(settled.generationStatus).toBe("idle");
+      expect(settled.draftPath.chapters[1].steps).toHaveLength(2);
+      expect(settled.draftPath.chapters[2].steps).toHaveLength(1);
+    }
+    finally {
+      releaseCh2Repair?.();
+      releaseCh3Repair?.();
+      await t.cleanup();
+    }
+
+    // Deterministic FakeAiAdapter multi-chapter run (6 chapters from milestone brief + Stage 3 targeted revision)
+    let releaseFirstChapter!: () => void;
+    const firstChapterGate = new Promise<void>((resolve) => {
+      releaseFirstChapter = resolve;
+    });
+    let firstChapterBlocked = false;
+    const fakeAi = createFakeAiAdapter();
+    const observableFakeAi = {
+      ...fakeAi,
+      async generateDraftChapter(input: Parameters<typeof fakeAi.generateDraftChapter>[0]) {
+        if (!firstChapterBlocked) {
+          firstChapterBlocked = true;
+          await firstChapterGate;
+        }
+        return fakeAi.generateDraftChapter(input);
+      },
+    };
+    const fakeTest = await createTestApp(undefined, {
+      ai: observableFakeAi,
+      intakeGenerationOptions: { chapterExpansionConcurrency: 1 },
+    });
+
+    try {
+      const bob = await fakeTest.seedUser({ email: "bob-fake-multichapter@example.com" });
+      const created = await (await fakeTest.app.request("/api/v1/intakes", {
+        method: "POST",
+        headers: { ...bob.cookieHeaders, "content-type": "application/json" },
+        body: JSON.stringify({ topic: "AppSec Engineering" }),
+      })).json() as { id: string };
+
+      // Scope brief to milestone tier -> FakeAiAdapter deterministically plans 6 branching Chapters
+      const msgRes = await fakeTest.app.request(`/api/v1/intakes/${created.id}/messages`, {
+        method: "POST",
+        headers: { ...bob.cookieHeaders, "content-type": "application/json" },
+        body: JSON.stringify({ content: "Target 8 weeks horizon and working fluency depth." }),
+      });
+      expect(msgRes.status).toBe(200);
+      await msgRes.text();
+
+      expect((await fakeTest.app.request(`/api/v1/intakes/${created.id}/generate`, {
+        method: "POST",
+        headers: bob.cookieHeaders,
+      })).status).toBe(202);
+
+      let fakeInFlight: Record<string, unknown> | null = null;
+      for (let i = 0; i < 60; i += 1) {
+        const view = await (await fakeTest.app.request(`/api/v1/intakes/${created.id}`, {
+          headers: bob.cookieHeaders,
+        })).json() as Record<string, unknown>;
+        const gp = view.generationProgress as { chapters?: Array<{ status: string }> } | null;
+        if (firstChapterBlocked && gp?.chapters?.length === 6) {
+          fakeInFlight = view;
+          break;
+        }
+        await new Promise(resolve => setTimeout(resolve, 10));
+      }
+
+      expect(fakeInFlight).toMatchObject({
+        generationStage: "expanding_chapters",
+        generationProgress: {
+          draftTitle: "AppSec Engineering",
+        },
+      });
+      const fakeChapters = (fakeInFlight!.generationProgress as {
+        chapters: Array<{ key: string; targetStepCount: number; stepCount: number | null; status: string }>;
+      }).chapters;
+      expect(fakeChapters).toHaveLength(6);
+      expect(fakeChapters[0]!.status).toBe("expanding");
+      expect(fakeChapters.slice(1).every(c => c.status === "pending" && c.stepCount === null)).toBe(true);
+
+      releaseFirstChapter();
+      const settled = await waitForGeneration(fakeTest.app, bob.cookieHeaders, created.id);
+      expect(settled.generationStatus).toBe("idle");
+      expect(settled.draftPath.chapters).toHaveLength(6);
+      expect(settled.generationProgress).toBeNull();
+    }
+    finally {
+      releaseFirstChapter?.();
+      await fakeTest.cleanup();
     }
   });
 });
