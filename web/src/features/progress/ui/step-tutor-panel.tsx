@@ -251,7 +251,7 @@ function StepTutorPanelInner({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="wide:hidden mb-3 flex items-center justify-between gap-2">
+      <div className="wide:hidden mb-3 flex shrink-0 items-center justify-between gap-2">
         <h2 className="text-ink text-base font-semibold tracking-[-0.01em]">Tutor</h2>
         {showMobileReset && canReset ? (
           <Button
@@ -367,14 +367,17 @@ function StepTutorPanelInner({
           </div>
 
           {errorMessage ? (
-            <p className="bg-alarm-wash text-alarm rounded-md px-3 py-2 text-xs" role="alert">
+            <p
+              className="bg-alarm-wash text-alarm shrink-0 rounded-md px-3 py-2 text-xs"
+              role="alert"
+            >
               {errorMessage}
             </p>
           ) : null}
 
           <form
             className={cn(
-              "border-rule-strong bg-paper focus-within:border-ink flex items-end gap-2 rounded-md border px-2.5 py-2 transition-colors",
+              "border-rule-strong bg-paper focus-within:border-ink flex shrink-0 items-end gap-2 rounded-md border px-2.5 py-2 transition-colors",
               isLocked && "opacity-60",
             )}
             onSubmit={(event) => {
