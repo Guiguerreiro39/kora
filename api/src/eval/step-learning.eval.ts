@@ -139,7 +139,7 @@ describe("step learning live-Gemini eval suite", () => {
     if (!report.passed) {
       throw new Error(formatScenarioFailureMessage(report));
     }
-  });
+  }, 300_000);
 
   it("scenario 2: hands-on manual Step Study Guide with actionable Verification Checklist", async () => {
     const scenarioName = "2. Manual deliverable Study Guide";

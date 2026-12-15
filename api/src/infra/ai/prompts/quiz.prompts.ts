@@ -28,7 +28,7 @@ Constraints:
 - Calibrate scenario complexity, assumptions, and technical vocabulary to the Learner's Intake Brief (\`experience\`, \`currentBaseline\`, \`goal\`, \`horizon\`, \`depth\`, \`inScope\`, \`outOfScope\`) whenever provided, while staying strictly within the Step's scope.
 - When a Study Guide is provided, ground questions across the full breadth of BOTH the Study Guide and the Study Brief—testing the mental models, worked examples, mechanics, and common pitfalls actually taught to the Learner. When no Study Guide is provided, ground questions cleanly on the Study Brief and Step topic alone.
 - Return an object with a "questions" array of 6 to 8 questions, mixing both "single" and "multi" selection modes.
-- Every question has: "prompt", "selectionMode" ("single" | "multi"), "options" (4 concise, genuinely plausible options — no "All of the above", "None of the above", or obvious throwaway distractors), "correctIndices", and "explanation" (concise 1–2 sentence explanation of why the correct option(s) hold and specifically why the distractors fail).
+- Every question has: "prompt", "selectionMode" ("single" | "multi"), "options" (4 concise, genuinely plausible options — no "All of the above", "None of the above", or obvious throwaway distractors; every wrong option must represent a subtle, realistic developer misconception, half-truth, or common implementation mistake rather than an implausible runtime behavior), "correctIndices", and "explanation" (concise 1–2 sentence explanation of why the correct option(s) hold and specifically why the distractors fail).
 - "single" questions have exactly 1 index in correctIndices; "multi" questions have 2 or 3 unique indices.
 - Indices are 0-based integers within [0, 3].`;
 

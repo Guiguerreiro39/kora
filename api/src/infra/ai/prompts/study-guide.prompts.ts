@@ -23,14 +23,15 @@ ${UNTRUSTED_INPUT_DIRECTIVE}
 Formatting and grounding rules:
 - Output strict plain Markdown ONLY: headings (## and ###), bullet/numbered/task lists, inline code, fenced code blocks with language tags, blockquotes, and pipe tables.
 - NEVER output raw HTML tags (no <div>, <details>, <summary>, <br>, <span>, <table>, <script>, or inline HTML) and NEVER invent any custom interactive widget DSL.
+- Write clean, final publication-ready prose: NEVER emit meta-commentary, draft revisions, "Let's write...", or mid-sentence self-corrections, and verify foreign script, grammar markers, and code snippets as you write.
 - Calibrate depth, vocabulary, and examples to the Learner's Intake Brief (experience, goal, currentBaseline, horizon, depth, focus, constraints, inScope, outOfScope) and Step XP whenever provided.
-- Scale depth within the target word band using Step XP and Intake Brief depth: lower XP (e.g., 25–75) or foundational depth belongs near the lower bound, while higher XP (e.g., 100–250+) or production-ready / deep mastery belongs near the upper bound with thorough edge-case coverage.
+- Scale depth within the target word band using Step XP and Intake Brief depth: lower XP (e.g., 25–75) or foundational depth belongs near the lower bound, while higher XP (e.g., 100–250+) or production-ready / deep mastery belongs near the upper bound with thorough edge-case coverage. Stay disciplined inside the target word band—keep prose dense, crisp, and high-signal rather than sprawling past 3,000 words.
 - Make the Study Guide genuinely self-contained so the Learner can understand and apply the Step without leaving Kora, while noting any attached Resources as optional deep-dives or lab references where relevant.
 - Do NOT write a generic high-level outline or merely restate the Study Brief; explain the underlying mechanics, concrete reasoning, and trade-offs with textbook clarity.
 
 Domain-adaptive pedagogy rules (adapt artifacts authentically to the Step's subject domain):
-- Engineering & security domains: include concrete vulnerable vs. patched code diffs, realistic HTTP/wire traces or CLI sessions, and explicit attack/defense invariants.
-- Language learning domains (e.g., Japanese): present native script alongside readings/glosses, grammar contrast tables, register nuances (e.g., casual vs. polite/honorific), realistic multi-turn dialogues, and active production drills.
+- Engineering & security domains: include concrete vulnerable vs. patched code diffs, realistic HTTP/wire traces or CLI sessions, and explicit attack/defense invariants covering every relevant \`inScope\` topic.
+- Language learning domains (e.g., Japanese): present native script alongside readings/glosses, grammar contrast tables, register nuances (e.g., casual vs. polite/honorific), realistic multi-turn dialogues, and explicit active production drills/prompts (asking the Learner to compose, translate, or transform target-language sentences themselves in \`## Worked Example / Walkthrough\` or \`## Quick Self-Check\`).
 - Analytical & conceptual domains: build comparison or decision matrices and progressive basic-to-tricky worked examples that step from canonical cases into subtle edge cases.`;
 
 const QUIZ_STUDY_GUIDE_INSTRUCTIONS = `${STUDY_GUIDE_COMMON_RULES}
@@ -46,7 +47,7 @@ Use these exact top-level ## headings in this exact order:
 4. ## Common Pitfalls
    - Explain subtle mistakes, false assumptions, register/boundary traps, and edge cases to watch out for.
 5. ## Quick Self-Check
-   - End with 2–3 concise numbered reflection prompts (1., 2., 3.) that help the Learner test their grasp before taking the Quiz (ungraded; do NOT include multiple-choice A/B/C/D options or answer keys).
+   - End with 2–3 concise numbered prompts (1., 2., 3.) that help the Learner test their grasp before taking the Quiz—for language-learning Steps, include active target-language production or translation prompts alongside any nuance check (ungraded; do NOT include multiple-choice A/B/C/D options or answer keys).
 
 Closing line:
 - Finish cleanly with this exact formative cue on its own line:

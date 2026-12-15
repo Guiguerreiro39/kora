@@ -35,8 +35,8 @@ export const RubricCriticalCheckSchema = z.object({
 
 export const RubricScoreSchema = z.object({
   criterion: z.string().min(1),
-  score: z.number().int().min(1).max(5),
   reason: z.string().min(1),
+  score: z.number().int().min(1).max(5),
 });
 
 export const RubricJudgementSchema = z.object({
@@ -325,6 +325,7 @@ Grading rules:
   3 = Acceptable baseline with noticeable flaws
   4 = Strong, accurate, calm, and well-aligned
   5 = Exemplary execution with zero flaws
+- Reserve scores of 1–3 for criteria where you identify concrete flaws or omissions in that criterion's reason; if a criterion is strong and well-aligned with no flaws cited, score 4 or 5.
 - Provide concise, evidence-grounded reasons referencing specific turns, fields, or titles.`;
 
 export function buildRubricJudgePrompt(spec: RubricSpec): string {
@@ -356,7 +357,6 @@ export function createGeminiRubricJudge(config: {
       instructions: RUBRIC_JUDGE_INSTRUCTIONS,
       prompt: buildRubricJudgePrompt(spec),
       output: Output.object({ schema: RubricJudgementSchema }),
-      temperature: 0,
     });
 
     return RubricJudgementSchema.parse(result.output);

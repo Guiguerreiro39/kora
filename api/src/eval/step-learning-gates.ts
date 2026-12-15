@@ -34,6 +34,10 @@ export function stripFencedCodeBlocks(markdown: string): string {
   return markdown.replace(/```[\s\S]*?```/g, "");
 }
 
+function stripCodeForHtmlCheck(markdown: string): string {
+  return stripFencedCodeBlocks(markdown).replace(/`[^`\n]+`/g, "");
+}
+
 export function countWords(markdown: string): number {
   const trimmed = markdown.trim();
   if (!trimmed) {
@@ -43,7 +47,7 @@ export function countWords(markdown: string): number {
 }
 
 function extractTopLevelHeadings(markdown: string): string[] {
-  const stripped = stripFencedCodeBlocks(markdown);
+  const stripped = stripCodeForHtmlCheck(markdown);
   const headings: string[] = [];
   for (const line of stripped.split(/\r?\n/)) {
     const match = line.match(/^##[ \t]+(\S[^\r\n]*)$/);
@@ -55,7 +59,7 @@ function extractTopLevelHeadings(markdown: string): string[] {
 }
 
 function extractSectionBody(markdown: string, headingTitle: string): string {
-  const stripped = stripFencedCodeBlocks(markdown);
+  const stripped = stripCodeForHtmlCheck(markdown);
   const lines = stripped.split(/\r?\n/);
   const target = headingTitle.toLowerCase();
   let capturing = false;
@@ -81,7 +85,7 @@ function extractSectionBody(markdown: string, headingTitle: string): string {
 }
 
 function extractHeadingTitles(markdown: string, minLevel = 2, maxLevel = 3): string[] {
-  const stripped = stripFencedCodeBlocks(markdown);
+  const stripped = stripCodeForHtmlCheck(markdown);
   const headings: string[] = [];
   const pattern = new RegExp(`^#{${minLevel},${maxLevel}}[ \\t]+(\\S[^\\r\\n]*)$`);
   for (const line of stripped.split(/\r?\n/)) {
@@ -104,7 +108,7 @@ export function evaluateQuizStudyGuideGates(
 ): DeterministicGate[] {
   const minWords = options.minWords ?? 1000;
   const maxWords = options.maxWords ?? 3400;
-  const stripped = stripFencedCodeBlocks(markdown);
+  const stripped = stripCodeForHtmlCheck(markdown);
   const headings = extractTopLevelHeadings(markdown);
   const expectedHeadings = [
     "How to approach this Step",
@@ -171,7 +175,7 @@ export function evaluateManualStudyGuideGates(
 ): DeterministicGate[] {
   const minWords = options.minWords ?? 700;
   const maxWords = options.maxWords ?? 2600;
-  const stripped = stripFencedCodeBlocks(markdown);
+  const stripped = stripCodeForHtmlCheck(markdown);
   const headings = extractTopLevelHeadings(markdown);
   const expectedHeadings = [
     "Deliverable & Approach",
@@ -348,7 +352,7 @@ export function evaluateChapterSummaryGates(
 ): DeterministicGate[] {
   const minWords = options.minWords ?? 120;
   const maxWords = options.maxWords ?? 1800;
-  const stripped = stripFencedCodeBlocks(markdown);
+  const stripped = stripCodeForHtmlCheck(markdown);
   const headings = extractHeadingTitles(markdown, 2, 3);
   const normalizedHeadings = new Set(headings.map(h => h.toLowerCase()));
   const requiredHeadings = [

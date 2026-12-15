@@ -23,6 +23,7 @@ describe("step-learning deterministic eval gates", () => {
       "## Core Concepts & Mental Models",
       `TLS 1.3 eliminates RSA key transport and requires ephemeral ECDHE shares. ${deepFiller}`,
       "```html\n<div>Code example HTML must be ignored by raw-HTML check</div>\n```",
+      "Inline code examples like `<img src=\"http://169.254.169.254/\">` must also be ignored.",
       "## Worked Example / Walkthrough",
       `Walk through a 1-RTT ClientHello -> ServerHello -> Finished exchange. ${deepFiller}`,
       "## Common Pitfalls",
