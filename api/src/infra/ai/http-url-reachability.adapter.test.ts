@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { createFakeUrlReachabilityAdapter } from "@/infra/ai/fake-url-reachability.adapter";
 import { createHttpUrlReachabilityAdapter } from "@/infra/ai/http-url-reachability.adapter";
 
 describe("httpUrlReachabilityAdapter", () => {
@@ -383,5 +384,86 @@ describe("httpUrlReachabilityAdapter", () => {
     });
     expect(aborted.reachable).toBe(false);
     expect(aborted.ogImageUrl).toBeNull();
+  });
+
+  it("reports incremental onProgress counts across concurrent probes and empty batches", async () => {
+    const fakeFetch: typeof fetch = async (input) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      await new Promise(resolve => setTimeout(resolve, 5));
+      if (url.endsWith("/ok-1") || url.endsWith("/ok-2")) {
+        return new Response(null, { status: 200 });
+      }
+      return new Response(null, { status: 404 });
+    };
+
+    const adapter = createHttpUrlReachabilityAdapter({
+      fetchImpl: fakeFetch,
+      concurrency: 2,
+      timeoutMs: 1000,
+    });
+
+    const events: Array<{ checked: number; total: number; kept: number; dropped: number }> = [];
+    await adapter.checkUrls(
+      [
+        "https://example.com/ok-1",
+        "https://example.com/ok-1", // duplicate ignored
+        "https://example.com/missing-1",
+        "https://example.com/ok-2",
+        "http://insecure.example.com/nope",
+      ],
+      {
+        onProgress(progress) {
+          events.push({ ...progress });
+        },
+      },
+    );
+
+    expect(events[0]).toEqual({ checked: 0, total: 4, kept: 0, dropped: 0 });
+    expect(events).toHaveLength(5);
+    expect(events.map(e => e.checked)).toEqual([0, 1, 2, 3, 4]);
+    expect(events.at(-1)).toEqual({ checked: 4, total: 4, kept: 2, dropped: 2 });
+    for (const ev of events) {
+      expect(ev.kept + ev.dropped).toBe(ev.checked);
+    }
+
+    const emptyEvents: Array<{ checked: number; total: number; kept: number; dropped: number }> = [];
+    await adapter.checkUrls([], {
+      onProgress(progress) {
+        emptyEvents.push({ ...progress });
+      },
+    });
+    expect(emptyEvents).toEqual([]);
+  });
+
+  it("reports onProgress counts in fakeUrlReachabilityAdapter", async () => {
+    const fake = createFakeUrlReachabilityAdapter({
+      outcomes: {
+        "https://docs.example.com/ok": { status: 200 },
+        "https://docs.example.com/dead": { status: 404 },
+      },
+    });
+
+    const events: Array<{ checked: number; total: number; kept: number; dropped: number }> = [];
+    const results = await fake.checkUrls(
+      [
+        "https://docs.example.com/ok",
+        "https://docs.example.com/ok",
+        "https://docs.example.com/dead",
+        "http://bad.example.com/page",
+      ],
+      {
+        onProgress(progress) {
+          events.push({ ...progress });
+        },
+      },
+    );
+
+    expect(results.size).toBe(3);
+    expect(events).toEqual([
+      { checked: 0, total: 3, kept: 0, dropped: 0 },
+      { checked: 1, total: 3, kept: 1, dropped: 0 },
+      { checked: 2, total: 3, kept: 1, dropped: 1 },
+      { checked: 3, total: 3, kept: 1, dropped: 2 },
+    ]);
   });
 });

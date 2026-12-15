@@ -1,4 +1,5 @@
 import type {
+  UrlReachabilityCheckOptions,
   UrlReachabilityPort,
   UrlReachabilityResult,
 } from "@/core/ports/url-reachability.port";
@@ -61,11 +62,42 @@ export function createFakeUrlReachabilityAdapter(
   options: FakeUrlReachabilityOptions = {},
 ): UrlReachabilityPort {
   return {
-    async checkUrls(urls: readonly string[]): Promise<Map<string, UrlReachabilityResult>> {
+    async checkUrls(
+      urls: readonly string[],
+      checkOptions?: UrlReachabilityCheckOptions,
+    ): Promise<Map<string, UrlReachabilityResult>> {
+      const uniqueUrls = [...new Set(urls)];
       const results = new Map<string, UrlReachabilityResult>();
 
-      for (const url of new Set(urls)) {
-        results.set(url, resolveFakeOutcome(url, options));
+      if (uniqueUrls.length === 0) {
+        return results;
+      }
+
+      const total = uniqueUrls.length;
+      let checked = 0;
+      let kept = 0;
+      let dropped = 0;
+
+      if (!checkOptions?.signal?.aborted) {
+        checkOptions?.onProgress?.({ checked: 0, total, kept: 0, dropped: 0 });
+      }
+
+      for (const url of uniqueUrls) {
+        if (checkOptions?.signal?.aborted) {
+          break;
+        }
+        const outcome = resolveFakeOutcome(url, options);
+        results.set(url, outcome);
+        checked += 1;
+        if (outcome.reachable) {
+          kept += 1;
+        }
+        else {
+          dropped += 1;
+        }
+        if (!checkOptions?.signal?.aborted) {
+          checkOptions?.onProgress?.({ checked, total, kept, dropped });
+        }
       }
 
       return results;

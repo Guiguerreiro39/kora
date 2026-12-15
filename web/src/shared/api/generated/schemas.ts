@@ -1357,6 +1357,23 @@ export const postApiV1Intakes201ResponseDraftPathChaptersItemStepsItemResourcesI
 export const postApiV1Intakes201ResponseDraftPathChaptersItemStepsItemResourcesItemKindMax = 40;
 
 export const postApiV1Intakes201ResponseDraftPathChaptersItemStepsItemResourcesItemOgImageUrlDefault = null;
+export const postApiV1Intakes201ResponseGenerationProgressSourcesFoundMin = 0;
+
+export const postApiV1Intakes201ResponseGenerationProgressTotalUrlsMin = 0;
+
+export const postApiV1Intakes201ResponseGenerationProgressVerifiedUrlsMin = 0;
+
+export const postApiV1Intakes201ResponseGenerationProgressKeptUrlsMin = 0;
+
+export const postApiV1Intakes201ResponseGenerationProgressDroppedUrlsMin = 0;
+
+export const postApiV1Intakes201ResponseGenerationProgressRepairingChapterCountMin = 0;
+
+export const postApiV1Intakes201ResponseGenerationProgressChaptersItemTargetStepCountMin = 0;
+
+export const postApiV1Intakes201ResponseGenerationProgressChaptersItemStepCountMin = 0;
+
+
 
 export const PostApiV1Intakes201Response = S.Struct({
   "id": S.String,
@@ -1403,6 +1420,25 @@ export const PostApiV1Intakes201Response = S.Struct({
   "generationStage": S.NullOr(S.Union(S.Literal('planning_blueprint'), S.Literal('expanding_chapters'), S.Literal('verifying_resources'), S.Literal('repairing_chapters'), S.Literal(null))),
   "generationChaptersCompleted": S.NullOr(S.Number),
   "generationChaptersTotal": S.NullOr(S.Number),
+  "generationProgress": S.NullOr(S.Struct({
+  "draftTitle": S.NullOr(S.String),
+  "sourcesFound": S.Number.pipe(S.greaterThanOrEqualTo(postApiV1Intakes201ResponseGenerationProgressSourcesFoundMin)),
+  "totalUrls": S.NullOr(S.Number.pipe(S.greaterThanOrEqualTo(postApiV1Intakes201ResponseGenerationProgressTotalUrlsMin))),
+  "verifiedUrls": S.NullOr(S.Number.pipe(S.greaterThanOrEqualTo(postApiV1Intakes201ResponseGenerationProgressVerifiedUrlsMin))),
+  "keptUrls": S.NullOr(S.Number.pipe(S.greaterThanOrEqualTo(postApiV1Intakes201ResponseGenerationProgressKeptUrlsMin))),
+  "droppedUrls": S.NullOr(S.Number.pipe(S.greaterThanOrEqualTo(postApiV1Intakes201ResponseGenerationProgressDroppedUrlsMin))),
+  "blueprintRetryReason": S.NullOr(S.Union(S.Literal('schema_invalid'), S.Literal('topology_invalid'), S.Literal('readability_invalid'), S.Literal('timeout'), S.Literal('transient_error'), S.Literal(null))),
+  "repairingChapterCount": S.NullOr(S.Number.pipe(S.greaterThanOrEqualTo(postApiV1Intakes201ResponseGenerationProgressRepairingChapterCountMin))),
+  "repairReason": S.NullOr(S.Union(S.Literal('verification_quality'), S.Literal('expansion_failed'), S.Literal('mixed'), S.Literal(null))),
+  "chapters": S.Array(S.Struct({
+  "key": S.String,
+  "title": S.String,
+  "targetStepCount": S.Number.pipe(S.greaterThanOrEqualTo(postApiV1Intakes201ResponseGenerationProgressChaptersItemTargetStepCountMin)),
+  "stepCount": S.NullOr(S.Number.pipe(S.greaterThanOrEqualTo(postApiV1Intakes201ResponseGenerationProgressChaptersItemStepCountMin))),
+  "status": S.Literal('pending', 'reused', 'expanding', 'expanded', 'repairing', 'ready')
+})),
+  "updatedAt": S.String.pipe(S.pattern(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:?\d{2})?$/))
+})),
   "generationAttempts": S.Number,
   "generationError": S.NullOr(S.String),
   "generationStartedAt": S.NullOr(S.String.pipe(S.pattern(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:?\d{2})?$/))),
@@ -1521,6 +1557,23 @@ export const getApiV1IntakesIntakeId200ResponseDraftPathChaptersItemStepsItemRes
 export const getApiV1IntakesIntakeId200ResponseDraftPathChaptersItemStepsItemResourcesItemKindMax = 40;
 
 export const getApiV1IntakesIntakeId200ResponseDraftPathChaptersItemStepsItemResourcesItemOgImageUrlDefault = null;
+export const getApiV1IntakesIntakeId200ResponseGenerationProgressSourcesFoundMin = 0;
+
+export const getApiV1IntakesIntakeId200ResponseGenerationProgressTotalUrlsMin = 0;
+
+export const getApiV1IntakesIntakeId200ResponseGenerationProgressVerifiedUrlsMin = 0;
+
+export const getApiV1IntakesIntakeId200ResponseGenerationProgressKeptUrlsMin = 0;
+
+export const getApiV1IntakesIntakeId200ResponseGenerationProgressDroppedUrlsMin = 0;
+
+export const getApiV1IntakesIntakeId200ResponseGenerationProgressRepairingChapterCountMin = 0;
+
+export const getApiV1IntakesIntakeId200ResponseGenerationProgressChaptersItemTargetStepCountMin = 0;
+
+export const getApiV1IntakesIntakeId200ResponseGenerationProgressChaptersItemStepCountMin = 0;
+
+
 
 export const GetApiV1IntakesIntakeId200Response = S.Struct({
   "id": S.String,
@@ -1567,6 +1620,25 @@ export const GetApiV1IntakesIntakeId200Response = S.Struct({
   "generationStage": S.NullOr(S.Union(S.Literal('planning_blueprint'), S.Literal('expanding_chapters'), S.Literal('verifying_resources'), S.Literal('repairing_chapters'), S.Literal(null))),
   "generationChaptersCompleted": S.NullOr(S.Number),
   "generationChaptersTotal": S.NullOr(S.Number),
+  "generationProgress": S.NullOr(S.Struct({
+  "draftTitle": S.NullOr(S.String),
+  "sourcesFound": S.Number.pipe(S.greaterThanOrEqualTo(getApiV1IntakesIntakeId200ResponseGenerationProgressSourcesFoundMin)),
+  "totalUrls": S.NullOr(S.Number.pipe(S.greaterThanOrEqualTo(getApiV1IntakesIntakeId200ResponseGenerationProgressTotalUrlsMin))),
+  "verifiedUrls": S.NullOr(S.Number.pipe(S.greaterThanOrEqualTo(getApiV1IntakesIntakeId200ResponseGenerationProgressVerifiedUrlsMin))),
+  "keptUrls": S.NullOr(S.Number.pipe(S.greaterThanOrEqualTo(getApiV1IntakesIntakeId200ResponseGenerationProgressKeptUrlsMin))),
+  "droppedUrls": S.NullOr(S.Number.pipe(S.greaterThanOrEqualTo(getApiV1IntakesIntakeId200ResponseGenerationProgressDroppedUrlsMin))),
+  "blueprintRetryReason": S.NullOr(S.Union(S.Literal('schema_invalid'), S.Literal('topology_invalid'), S.Literal('readability_invalid'), S.Literal('timeout'), S.Literal('transient_error'), S.Literal(null))),
+  "repairingChapterCount": S.NullOr(S.Number.pipe(S.greaterThanOrEqualTo(getApiV1IntakesIntakeId200ResponseGenerationProgressRepairingChapterCountMin))),
+  "repairReason": S.NullOr(S.Union(S.Literal('verification_quality'), S.Literal('expansion_failed'), S.Literal('mixed'), S.Literal(null))),
+  "chapters": S.Array(S.Struct({
+  "key": S.String,
+  "title": S.String,
+  "targetStepCount": S.Number.pipe(S.greaterThanOrEqualTo(getApiV1IntakesIntakeId200ResponseGenerationProgressChaptersItemTargetStepCountMin)),
+  "stepCount": S.NullOr(S.Number.pipe(S.greaterThanOrEqualTo(getApiV1IntakesIntakeId200ResponseGenerationProgressChaptersItemStepCountMin))),
+  "status": S.Literal('pending', 'reused', 'expanding', 'expanded', 'repairing', 'ready')
+})),
+  "updatedAt": S.String.pipe(S.pattern(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:?\d{2})?$/))
+})),
   "generationAttempts": S.Number,
   "generationError": S.NullOr(S.String),
   "generationStartedAt": S.NullOr(S.String.pipe(S.pattern(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:?\d{2})?$/))),
@@ -1817,6 +1889,23 @@ export const postApiV1IntakesIntakeIdGenerate202ResponseDraftPathChaptersItemSte
 export const postApiV1IntakesIntakeIdGenerate202ResponseDraftPathChaptersItemStepsItemResourcesItemKindMax = 40;
 
 export const postApiV1IntakesIntakeIdGenerate202ResponseDraftPathChaptersItemStepsItemResourcesItemOgImageUrlDefault = null;
+export const postApiV1IntakesIntakeIdGenerate202ResponseGenerationProgressSourcesFoundMin = 0;
+
+export const postApiV1IntakesIntakeIdGenerate202ResponseGenerationProgressTotalUrlsMin = 0;
+
+export const postApiV1IntakesIntakeIdGenerate202ResponseGenerationProgressVerifiedUrlsMin = 0;
+
+export const postApiV1IntakesIntakeIdGenerate202ResponseGenerationProgressKeptUrlsMin = 0;
+
+export const postApiV1IntakesIntakeIdGenerate202ResponseGenerationProgressDroppedUrlsMin = 0;
+
+export const postApiV1IntakesIntakeIdGenerate202ResponseGenerationProgressRepairingChapterCountMin = 0;
+
+export const postApiV1IntakesIntakeIdGenerate202ResponseGenerationProgressChaptersItemTargetStepCountMin = 0;
+
+export const postApiV1IntakesIntakeIdGenerate202ResponseGenerationProgressChaptersItemStepCountMin = 0;
+
+
 
 export const PostApiV1IntakesIntakeIdGenerate202Response = S.Struct({
   "id": S.String,
@@ -1863,6 +1952,25 @@ export const PostApiV1IntakesIntakeIdGenerate202Response = S.Struct({
   "generationStage": S.NullOr(S.Union(S.Literal('planning_blueprint'), S.Literal('expanding_chapters'), S.Literal('verifying_resources'), S.Literal('repairing_chapters'), S.Literal(null))),
   "generationChaptersCompleted": S.NullOr(S.Number),
   "generationChaptersTotal": S.NullOr(S.Number),
+  "generationProgress": S.NullOr(S.Struct({
+  "draftTitle": S.NullOr(S.String),
+  "sourcesFound": S.Number.pipe(S.greaterThanOrEqualTo(postApiV1IntakesIntakeIdGenerate202ResponseGenerationProgressSourcesFoundMin)),
+  "totalUrls": S.NullOr(S.Number.pipe(S.greaterThanOrEqualTo(postApiV1IntakesIntakeIdGenerate202ResponseGenerationProgressTotalUrlsMin))),
+  "verifiedUrls": S.NullOr(S.Number.pipe(S.greaterThanOrEqualTo(postApiV1IntakesIntakeIdGenerate202ResponseGenerationProgressVerifiedUrlsMin))),
+  "keptUrls": S.NullOr(S.Number.pipe(S.greaterThanOrEqualTo(postApiV1IntakesIntakeIdGenerate202ResponseGenerationProgressKeptUrlsMin))),
+  "droppedUrls": S.NullOr(S.Number.pipe(S.greaterThanOrEqualTo(postApiV1IntakesIntakeIdGenerate202ResponseGenerationProgressDroppedUrlsMin))),
+  "blueprintRetryReason": S.NullOr(S.Union(S.Literal('schema_invalid'), S.Literal('topology_invalid'), S.Literal('readability_invalid'), S.Literal('timeout'), S.Literal('transient_error'), S.Literal(null))),
+  "repairingChapterCount": S.NullOr(S.Number.pipe(S.greaterThanOrEqualTo(postApiV1IntakesIntakeIdGenerate202ResponseGenerationProgressRepairingChapterCountMin))),
+  "repairReason": S.NullOr(S.Union(S.Literal('verification_quality'), S.Literal('expansion_failed'), S.Literal('mixed'), S.Literal(null))),
+  "chapters": S.Array(S.Struct({
+  "key": S.String,
+  "title": S.String,
+  "targetStepCount": S.Number.pipe(S.greaterThanOrEqualTo(postApiV1IntakesIntakeIdGenerate202ResponseGenerationProgressChaptersItemTargetStepCountMin)),
+  "stepCount": S.NullOr(S.Number.pipe(S.greaterThanOrEqualTo(postApiV1IntakesIntakeIdGenerate202ResponseGenerationProgressChaptersItemStepCountMin))),
+  "status": S.Literal('pending', 'reused', 'expanding', 'expanded', 'repairing', 'ready')
+})),
+  "updatedAt": S.String.pipe(S.pattern(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:?\d{2})?$/))
+})),
   "generationAttempts": S.Number,
   "generationError": S.NullOr(S.String),
   "generationStartedAt": S.NullOr(S.String.pipe(S.pattern(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:?\d{2})?$/))),
@@ -2017,6 +2125,23 @@ export const postApiV1IntakesIntakeIdDiscard200ResponseDraftPathChaptersItemStep
 export const postApiV1IntakesIntakeIdDiscard200ResponseDraftPathChaptersItemStepsItemResourcesItemKindMax = 40;
 
 export const postApiV1IntakesIntakeIdDiscard200ResponseDraftPathChaptersItemStepsItemResourcesItemOgImageUrlDefault = null;
+export const postApiV1IntakesIntakeIdDiscard200ResponseGenerationProgressSourcesFoundMin = 0;
+
+export const postApiV1IntakesIntakeIdDiscard200ResponseGenerationProgressTotalUrlsMin = 0;
+
+export const postApiV1IntakesIntakeIdDiscard200ResponseGenerationProgressVerifiedUrlsMin = 0;
+
+export const postApiV1IntakesIntakeIdDiscard200ResponseGenerationProgressKeptUrlsMin = 0;
+
+export const postApiV1IntakesIntakeIdDiscard200ResponseGenerationProgressDroppedUrlsMin = 0;
+
+export const postApiV1IntakesIntakeIdDiscard200ResponseGenerationProgressRepairingChapterCountMin = 0;
+
+export const postApiV1IntakesIntakeIdDiscard200ResponseGenerationProgressChaptersItemTargetStepCountMin = 0;
+
+export const postApiV1IntakesIntakeIdDiscard200ResponseGenerationProgressChaptersItemStepCountMin = 0;
+
+
 
 export const PostApiV1IntakesIntakeIdDiscard200Response = S.Struct({
   "id": S.String,
@@ -2063,6 +2188,25 @@ export const PostApiV1IntakesIntakeIdDiscard200Response = S.Struct({
   "generationStage": S.NullOr(S.Union(S.Literal('planning_blueprint'), S.Literal('expanding_chapters'), S.Literal('verifying_resources'), S.Literal('repairing_chapters'), S.Literal(null))),
   "generationChaptersCompleted": S.NullOr(S.Number),
   "generationChaptersTotal": S.NullOr(S.Number),
+  "generationProgress": S.NullOr(S.Struct({
+  "draftTitle": S.NullOr(S.String),
+  "sourcesFound": S.Number.pipe(S.greaterThanOrEqualTo(postApiV1IntakesIntakeIdDiscard200ResponseGenerationProgressSourcesFoundMin)),
+  "totalUrls": S.NullOr(S.Number.pipe(S.greaterThanOrEqualTo(postApiV1IntakesIntakeIdDiscard200ResponseGenerationProgressTotalUrlsMin))),
+  "verifiedUrls": S.NullOr(S.Number.pipe(S.greaterThanOrEqualTo(postApiV1IntakesIntakeIdDiscard200ResponseGenerationProgressVerifiedUrlsMin))),
+  "keptUrls": S.NullOr(S.Number.pipe(S.greaterThanOrEqualTo(postApiV1IntakesIntakeIdDiscard200ResponseGenerationProgressKeptUrlsMin))),
+  "droppedUrls": S.NullOr(S.Number.pipe(S.greaterThanOrEqualTo(postApiV1IntakesIntakeIdDiscard200ResponseGenerationProgressDroppedUrlsMin))),
+  "blueprintRetryReason": S.NullOr(S.Union(S.Literal('schema_invalid'), S.Literal('topology_invalid'), S.Literal('readability_invalid'), S.Literal('timeout'), S.Literal('transient_error'), S.Literal(null))),
+  "repairingChapterCount": S.NullOr(S.Number.pipe(S.greaterThanOrEqualTo(postApiV1IntakesIntakeIdDiscard200ResponseGenerationProgressRepairingChapterCountMin))),
+  "repairReason": S.NullOr(S.Union(S.Literal('verification_quality'), S.Literal('expansion_failed'), S.Literal('mixed'), S.Literal(null))),
+  "chapters": S.Array(S.Struct({
+  "key": S.String,
+  "title": S.String,
+  "targetStepCount": S.Number.pipe(S.greaterThanOrEqualTo(postApiV1IntakesIntakeIdDiscard200ResponseGenerationProgressChaptersItemTargetStepCountMin)),
+  "stepCount": S.NullOr(S.Number.pipe(S.greaterThanOrEqualTo(postApiV1IntakesIntakeIdDiscard200ResponseGenerationProgressChaptersItemStepCountMin))),
+  "status": S.Literal('pending', 'reused', 'expanding', 'expanded', 'repairing', 'ready')
+})),
+  "updatedAt": S.String.pipe(S.pattern(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:?\d{2})?$/))
+})),
   "generationAttempts": S.Number,
   "generationError": S.NullOr(S.String),
   "generationStartedAt": S.NullOr(S.String.pipe(S.pattern(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:?\d{2})?$/))),

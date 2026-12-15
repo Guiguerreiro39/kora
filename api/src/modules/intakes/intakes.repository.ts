@@ -1,4 +1,19 @@
+import type {
+  BlueprintRetryReason,
+  ChapterRepairReason,
+  GenerationChapterStatus,
+  IntakeGenerationChapterProgress,
+  IntakeGenerationProgress,
+} from "@/core/intake-generation-progress";
 import type { DraftPath, IntakeBrief, IntakeBriefPatch } from "@/core/ports/ai.port";
+
+export type {
+  BlueprintRetryReason,
+  ChapterRepairReason,
+  GenerationChapterStatus,
+  IntakeGenerationChapterProgress,
+  IntakeGenerationProgress,
+};
 
 export type IntakeStatus = "in_progress" | "completed" | "discarded";
 export type IntakeGenerationStatus = "idle" | "generating" | "failed";
@@ -25,6 +40,7 @@ export interface IntakeRecord {
   generationStage: IntakeGenerationStage | null;
   generationChaptersCompleted: number | null;
   generationChaptersTotal: number | null;
+  generationProgress: IntakeGenerationProgress | null;
   generationAttempts: number;
   generationError: string | null;
   generationStartedAt: Date | null;
@@ -51,6 +67,7 @@ export interface UpdateGenerationProgressInput {
   stage: IntakeGenerationStage;
   chaptersCompleted: number | null;
   chaptersTotal: number | null;
+  progress?: IntakeGenerationProgress | null;
 }
 
 export interface RecoverStaleGenerationsInput {
@@ -99,7 +116,11 @@ export interface IntakeRepository {
     draftPath: DraftPath,
   ) => Promise<IntakeRecord | null>;
   startGeneration: (input: StartGenerationInput) => Promise<IntakeRecord | null>;
-  updateGenerationAttempt: (intakeId: string, attempts: number) => Promise<void>;
+  updateGenerationAttempt: (
+    intakeId: string,
+    attempts: number,
+    progress?: IntakeGenerationProgress | null,
+  ) => Promise<void>;
   updateGenerationProgress: (intakeId: string, progress: UpdateGenerationProgressInput) => Promise<void>;
   completeGeneration: (
     learnerId: string,

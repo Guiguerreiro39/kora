@@ -7,8 +7,16 @@ export interface UrlReachabilityResult {
   finalUrl?: string;
 }
 
+export interface UrlReachabilityProgress {
+  checked: number;
+  total: number;
+  kept: number;
+  dropped: number;
+}
+
 export interface UrlReachabilityCheckOptions {
   signal?: AbortSignal;
+  onProgress?: (progress: UrlReachabilityProgress) => void;
 }
 
 export interface UrlReachabilityPort {

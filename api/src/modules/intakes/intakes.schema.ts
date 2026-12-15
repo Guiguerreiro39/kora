@@ -1,6 +1,21 @@
 import { z } from "@hono/zod-openapi";
 
+import {
+  BlueprintRetryReasonSchema,
+  ChapterRepairReasonSchema,
+  GenerationChapterStatusSchema,
+  IntakeGenerationChapterProgressSchema,
+  IntakeGenerationProgressSchema,
+} from "@/core/intake-generation-progress";
 import { AI_OPERATIONS, DraftPathSchema, IntakeBriefSchema, StructurePreferenceSchema } from "@/core/ports/ai.port";
+
+export {
+  BlueprintRetryReasonSchema,
+  ChapterRepairReasonSchema,
+  GenerationChapterStatusSchema,
+  IntakeGenerationChapterProgressSchema,
+  IntakeGenerationProgressSchema,
+};
 
 export const IntakeStatusSchema = z.enum(["in_progress", "completed", "discarded"]).openapi("IntakeStatus");
 export const IntakeGenerationStatusSchema = z.enum(["idle", "generating", "failed"]).openapi("IntakeGenerationStatus");
@@ -64,6 +79,7 @@ export const IntakeViewSchema = z.object({
   generationStage: IntakeGenerationStageSchema.nullable(),
   generationChaptersCompleted: z.number().int().nullable(),
   generationChaptersTotal: z.number().int().nullable(),
+  generationProgress: IntakeGenerationProgressSchema.nullable(),
   generationAttempts: z.number().int(),
   generationError: z.string().nullable(),
   generationStartedAt: z.iso.datetime().nullable(),
