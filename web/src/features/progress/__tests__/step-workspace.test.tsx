@@ -1095,7 +1095,7 @@ describe("Step workspace", () => {
     );
   });
 
-  it("streams Study Guide on demand, renders Quick Self-Check Ask Tutor & formative hand-off, preserves cached guide on Regenerate error, and collapses Resources on quiz Steps once guide is ready", async () => {
+  it("opens Study Guide in centered reading modal on demand, keeps Resources expanded, renders sticky header Regenerate + Quick Self-Check Ask Tutor + footer handoff, and preserves cached guide on Regenerate error", async () => {
     const server = installFakeProgressServer([progressFixture]);
     const view = await renderAppRoutes({
       initialEntries: [`/paths/${PATH_ID}/steps/apprentice-ssrf`],
@@ -1111,41 +1111,55 @@ describe("Step workspace", () => {
     const resourcesToggle = screen.getByRole("button", { name: /^Resources \(1\)/i });
     expect(resourcesToggle).toHaveAttribute("aria-expanded", "true");
 
-    // Explicit trigger streams Study Guide
-    await view.user.click(screen.getByRole("button", { name: "Generate Study Guide" }));
+    // Explicit trigger opens centered wide reading modal immediately and streams Study Guide
+    const generateTrigger = screen.getByRole("button", { name: "Generate Study Guide" });
+    await view.user.click(generateTrigger);
     expect(server.studyGuideCalls).toHaveLength(1);
-    expect(await screen.findByText(/How to approach this Step/i)).toBeInTheDocument();
 
-    // Plain "Generated <Date>" timestamp (never "Done ")
-    expect(screen.getByText(/^Generated\s+\d{1,2}\s+[A-Z][a-z]{2}$/)).toBeInTheDocument();
-    expect(screen.queryByText(/Generated\s+Done/i)).toBeNull();
-    expect(screen.getByText(/Quick Self-Check/i)).toBeInTheDocument();
+    const dialog = await screen.findByRole("dialog", { name: /Study Guide/i });
+    expect(dialog).toHaveAttribute("data-variant", "reading");
+    expect(await within(dialog).findByText(/How to approach this Step/i)).toBeInTheDocument();
 
-    // Formative hand-off band renders Take the Quiz CTA
-    const handoff = document.querySelector('[data-slot="study-guide-handoff"]') as HTMLElement;
+    // Sticky header shows plain "Generated <Date>", Regenerate, and non-overlapping Close control
+    expect(within(dialog).getByText(/^Generated\s+\d{1,2}\s+[A-Z][a-z]{2}$/)).toBeInTheDocument();
+    expect(within(dialog).queryByText(/Generated\s+Done/i)).toBeNull();
+    expect(within(dialog).getByRole("button", { name: "Regenerate" })).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "Close Study Guide" })).toBeInTheDocument();
+    expect(within(dialog).getByText(/Quick Self-Check/i)).toBeInTheDocument();
+
+    // Sticky footer formative hand-off band renders Take the Quiz CTA inside modal
+    const handoff = dialog.querySelector('[data-slot="study-guide-handoff"]') as HTMLElement;
     expect(handoff).not.toBeNull();
     expect(within(handoff).getByRole("button", { name: "Take the Quiz" })).toBeInTheDocument();
 
-    // Resources collapses automatically once Study Guide exists on a quiz Step (user hasn't toggled it yet)
-    expect(resourcesToggle).toHaveAttribute("aria-expanded", "false");
-    await view.user.click(resourcesToggle);
+    // Close modal via Escape -> focus returns to inline trigger row ("Open Study Guide"), Resources stays expanded
+    await view.user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    const openTrigger = screen.getByRole("button", { name: "Open Study Guide" });
+    expect(document.activeElement).toBe(openTrigger);
+    expect(screen.getByText(/^Generated\s+\d{1,2}\s+[A-Z][a-z]{2}$/)).toBeInTheDocument();
     expect(resourcesToggle).toHaveAttribute("aria-expanded", "true");
 
-    // Inline Ask Tutor switches to Tutor and sends the self-check prompt
-    const askButtons = screen.getAllByRole("button", { name: /^Ask Tutor:/i });
+    // Reopen modal and click Ask Tutor -> closes modal FIRST, switches/focuses Tutor, and sends prompt
+    await view.user.click(openTrigger);
+    const reopenedDialog = await screen.findByRole("dialog", { name: /Study Guide/i });
+    const askButtons = within(reopenedDialog).getAllByRole("button", { name: /^Ask Tutor:/i });
     const firstAskButton = askButtons[0];
     if (!firstAskButton) {
       throw new Error("Expected at least one Ask Tutor button");
     }
     await view.user.click(firstAskButton);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+
     const tutorPanel = document.querySelector('[data-tab-panel="tutor"]') as HTMLElement;
     expect(tutorPanel).not.toBeNull();
+    expect(tutorPanel.contains(document.activeElement)).toBe(true);
     expect(
       await within(tutorPanel).findByText(/What invariant protects Apprentice labs: SSRF/i),
     ).toBeInTheDocument();
     expect(await within(tutorPanel).findByText(/Tutor tip for/i)).toBeInTheDocument();
 
-    // Regenerate failure preserves previously cached Study Guide + shows alert
+    // Reopen modal and trigger Regenerate failure -> preserves previously cached Study Guide + shows alert inside modal
     mswServer.use(
       http.post("*/api/v1/paths/:pathId/steps/:stepId/study-guide", () =>
         HttpResponse.json(
@@ -1154,9 +1168,13 @@ describe("Step workspace", () => {
         ),
       ),
     );
-    await view.user.click(screen.getByRole("button", { name: "Regenerate" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent(/Daily Study Guide quota reached/i);
-    expect(screen.getByText(/How to approach this Step/i)).toBeInTheDocument();
+    await view.user.click(screen.getByRole("button", { name: "Open Study Guide" }));
+    const errorDialog = await screen.findByRole("dialog", { name: /Study Guide/i });
+    await view.user.click(within(errorDialog).getByRole("button", { name: "Regenerate" }));
+    expect(await within(errorDialog).findByRole("alert")).toHaveTextContent(
+      /Daily Study Guide quota reached/i,
+    );
+    expect(within(errorDialog).getByText(/How to approach this Step/i)).toBeInTheDocument();
   });
 
   it("keeps Resources expanded by default even with a cached Study Guide on manual Steps and supports Variant A Tutor starter chips, Append to Notes, indicator dot, Reset, [ / ] suppression, and Quick action shortcuts", async () => {
@@ -1233,7 +1251,7 @@ describe("Step workspace", () => {
     await waitFor(() => {
       expect(within(tutorPanelAfterReset).queryByText(/Tutor tip for/i)).toBeNull();
     });
-    expect(screen.getByText(/Deliverable & Approach/i)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Open Study Guide" })).toBeInTheDocument();
     expect(
       screen.getByRole("textbox", { name: "Note" }).getAttribute("value") ??
         (screen.getByRole("textbox", { name: "Note" }) as HTMLTextAreaElement).value,
@@ -1262,6 +1280,7 @@ describe("Step workspace", () => {
       "true",
     );
     expect(screen.getByRole("button", { name: "Generate Study Guide" })).toBeDisabled();
+    expect(screen.getByText(/Locked — unlock earlier Steps first/i)).toBeInTheDocument();
     expect(screen.getByRole("textbox", { name: "Ask Tutor" })).toBeDisabled();
     expect(screen.getByRole("textbox", { name: "Ask Tutor" })).toHaveAttribute(
       "placeholder",
@@ -1269,6 +1288,190 @@ describe("Step workspace", () => {
     );
     expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
     expect(screen.queryByRole("button", { name: "Explain the core mental model" })).toBeNull();
+  });
+
+  it("keeps Study Guide SSE stream alive when modal is closed mid-stream, shows accumulated text on reopen, and aborts on Step navigation", async () => {
+    installFakeProgressServer([progressFixture]);
+    const encoder = new TextEncoder();
+    const controllers: ReadableStreamDefaultController<Uint8Array>[] = [];
+    const signals: AbortSignal[] = [];
+
+    mswServer.use(
+      http.post("*/api/v1/paths/:pathId/steps/:stepId/study-guide", ({ request }) => {
+        signals.push(request.signal);
+        const stream = new ReadableStream<Uint8Array>({
+          start(controller) {
+            controllers.push(controller);
+          },
+        });
+        return new Response(stream, {
+          status: 200,
+          headers: { "content-type": "text/event-stream; charset=utf-8" },
+        });
+      }),
+    );
+
+    const view = await renderAppRoutes({
+      initialEntries: [`/paths/${PATH_ID}/steps/apprentice-ssrf`],
+      user: learner,
+    });
+
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Apprentice labs: SSRF" }),
+    ).toBeInTheDocument();
+
+    // Start generation -> modal opens immediately with Writing…
+    await view.user.click(screen.getByRole("button", { name: "Generate Study Guide" }));
+    const dialog = await screen.findByRole("dialog", { name: /Study Guide/i });
+    expect(within(dialog).getByText("Writing Study Guide…")).toBeInTheDocument();
+    await waitFor(() => {
+      expect(controllers).toHaveLength(1);
+    });
+
+    // Close modal mid-stream via Escape -> SSE stays alive, inline trigger shows Writing… + Open Study Guide
+    await view.user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(signals[0]?.aborted).toBe(false);
+    expect(screen.getByText("Writing…")).toBeInTheDocument();
+    const openBtn = screen.getByRole("button", { name: "Open Study Guide" });
+    expect(document.activeElement).toBe(openBtn);
+
+    // Emit partial chunk while modal is closed -> reopen immediately displays accumulated content
+    act(() => {
+      controllers[0]?.enqueue(
+        encoder.encode(
+          `event: chunk\ndata: ${JSON.stringify({ delta: "## Mental Model\n\nLive streamed draft." })}\n\n`,
+        ),
+      );
+    });
+    await view.user.click(openBtn);
+    const reopenedDialog = await screen.findByRole("dialog", { name: /Study Guide/i });
+    expect(await within(reopenedDialog).findByText(/Live streamed draft\./i)).toBeInTheDocument();
+
+    // Complete stream cleanly -> shows Generated date, Regenerate, and Take the Quiz
+    const markdown =
+      "## Mental Model\n\nLive streamed draft.\n\n## Quick Self-Check\n\n1. Why validate URLs?";
+    act(() => {
+      controllers[0]?.enqueue(
+        encoder.encode(
+          `event: done\ndata: ${JSON.stringify({
+            stepId: "apprentice-ssrf",
+            studyGuideMarkdown: markdown,
+            studyGuideGeneratedAt: "2026-12-05T14:00:00.000Z",
+          })}\n\n`,
+        ),
+      );
+      controllers[0]?.close();
+    });
+
+    expect(
+      await within(reopenedDialog).findByRole("button", { name: "Regenerate" }),
+    ).toBeInTheDocument();
+    expect(
+      within(reopenedDialog).getByRole("button", { name: "Take the Quiz" }),
+    ).toBeInTheDocument();
+
+    // Trigger Regenerate and close mid-stream -> inline shows Regenerating…
+    await view.user.click(within(reopenedDialog).getByRole("button", { name: "Regenerate" }));
+    await waitFor(() => {
+      expect(controllers).toHaveLength(2);
+    });
+    await view.user.click(
+      within(reopenedDialog).getByRole("button", { name: "Close Study Guide" }),
+    );
+    expect(screen.getByText("Regenerating…")).toBeInTheDocument();
+    expect(signals[1]?.aborted).toBe(false);
+
+    // Navigating to another Step via ] aborts the active SSE stream cleanly
+    await view.user.keyboard("]");
+    await waitFor(() => {
+      expect(view.router.state.location.pathname).toBe(`/paths/${PATH_ID}/steps/apprentice-xxe`);
+    });
+    expect(signals[1]?.aborted).toBe(true);
+  });
+
+  it("closes Study Guide modal before opening Quiz Runner on Take the Quiz, preserves Mark Step complete on manual Steps, and switches to ?tab=tutor on narrow screens", async () => {
+    const server = installFakeProgressServer([progressFixture, rustPathFixture]);
+    server.seedStudyGuide(
+      "apprentice-ssrf",
+      "## Overview\n\nSSRF basics.\n\n## Quick Self-Check\n\n1. What is an allowlist?",
+    );
+    server.seedStudyGuide(
+      "rust-echo-server",
+      "## Deliverable & Approach\n\nBuild the echo loop.\n\nFinished the deliverable? Mark this Step complete.",
+    );
+
+    // 1. Take the Quiz inside Study Guide modal closes Study Guide first, then opens Step Quiz Sheet without stacking
+    const quizView = await renderAppRoutes({
+      initialEntries: [`/paths/${PATH_ID}/steps/apprentice-ssrf`],
+      user: learner,
+    });
+    await quizView.user.click(await screen.findByRole("button", { name: "Open Study Guide" }));
+    const guideDialog = await screen.findByRole("dialog", { name: /Study Guide/i });
+    await quizView.user.click(within(guideDialog).getByRole("button", { name: "Take the Quiz" }));
+
+    await waitFor(() => {
+      expect(screen.getAllByRole("dialog")).toHaveLength(1);
+    });
+    const quizSheet = screen.getByRole("dialog", { name: "Step Quiz" });
+    expect(quizSheet).toHaveAttribute("data-variant", "sheet");
+    expect(screen.queryByRole("dialog", { name: /Study Guide/i })).not.toBeInTheDocument();
+    await quizView.user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+
+    // 2. Manual Step preserves Mark Step complete handoff inside modal
+    const manualQueryClient = createTestQueryClient();
+    const manualView = await renderAppRoutes({
+      initialEntries: [`/paths/${rustPathFixture.path.id}/steps/rust-echo-server`],
+      user: learner,
+      queryClient: manualQueryClient,
+    });
+    await manualView.user.click(await screen.findByRole("button", { name: "Open Study Guide" }));
+    const manualDialog = await screen.findByRole("dialog", { name: /Study Guide/i });
+    await manualView.user.click(
+      within(manualDialog).getByRole("button", { name: "Mark Step complete" }),
+    );
+    await settled(manualQueryClient);
+    expect(server.calls).toContainEqual({
+      method: "PUT",
+      stepId: "rust-echo-server",
+      body: {},
+    });
+    await manualView.user.keyboard("{Escape}");
+
+    // 3. Narrow (<1120px) Ask Tutor closes modal, updates ?tab=tutor, and focuses Tutor
+    const originalMatchMedia = window.matchMedia;
+    window.matchMedia = ((query: string) => ({
+      matches: query === "(max-width: 1119px)",
+      media: query,
+      onchange: null,
+      addListener: () => {},
+      removeListener: () => {},
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      dispatchEvent: () => false,
+    })) as typeof window.matchMedia;
+
+    try {
+      const mobileView = await renderAppRoutes({
+        initialEntries: [`/paths/${PATH_ID}/steps/apprentice-ssrf`],
+        user: learner,
+      });
+      await mobileView.user.click(await screen.findByRole("button", { name: "Open Study Guide" }));
+      const mobileGuide = await screen.findByRole("dialog", { name: /Study Guide/i });
+      await mobileView.user.click(
+        within(mobileGuide).getByRole("button", { name: "Ask Tutor: What is an allowlist?" }),
+      );
+
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      await waitFor(() => {
+        expect(mobileView.router.state.location.search).toEqual({ tab: "tutor" });
+      });
+      const tutorPanel = document.querySelector('[data-tab-panel="tutor"]') as HTMLElement;
+      expect(tutorPanel.contains(document.activeElement)).toBe(true);
+    } finally {
+      window.matchMedia = originalMatchMedia;
+    }
   });
 
   it("renders a compact icon-only Tutor composer with scroll containment and empty/whitespace disabled state", async () => {
