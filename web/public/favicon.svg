@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none">
+  <title>Kora</title>
+  <style>
+    .kora-ink {
+      stroke: #171717;
+      fill: #171717;
+    }
+    .kora-accent {
+      stroke: #c4460f;
+      fill: #c4460f;
+    }
+    @media (prefers-color-scheme: dark) {
+      .kora-ink {
+        stroke: #ededed;
+        fill: #ededed;
+      }
+      .kora-accent {
+        stroke: #e8825a;
+        fill: #e8825a;
+      }
+    }
+  </style>
+  <line class="kora-accent" x1="10.5" y1="12" x2="18.5" y2="4" stroke-width="1.5" stroke-linecap="round" />
+  <circle class="kora-accent" cx="18.5" cy="4" r="1.55" stroke="none" />
+  <line class="kora-ink" x1="5.5" y1="4" x2="5.5" y2="20" stroke-width="1.5" stroke-linecap="round" />
+  <line class="kora-ink" x1="5.5" y1="12" x2="10.5" y2="12" stroke-width="1.5" stroke-linecap="round" />
+  <line class="kora-ink" x1="10.5" y1="12" x2="18.5" y2="20" stroke-width="1.5" stroke-linecap="round" />
+  <circle class="kora-ink" cx="5.5" cy="4" r="1.55" stroke="none" />
+  <circle class="kora-ink" cx="5.5" cy="12" r="1.55" stroke="none" />
+  <circle class="kora-ink" cx="5.5" cy="20" r="1.55" stroke="none" />
+  <circle class="kora-ink" cx="10.5" cy="12" r="1.55" stroke="none" />
+  <circle class="kora-ink" cx="18.5" cy="20" r="1.55" stroke="none" />
+</svg>

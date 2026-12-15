@@ -1,3 +1,9 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./docs/assets/kora-banner-dark.svg" />
+  <source media="(prefers-color-scheme: light)" srcset="./docs/assets/kora-banner-light.svg" />
+  <img alt="Kora — Structured AI learning Paths" src="./docs/assets/kora-banner-light.svg" width="640" />
+</picture>
+
 # security-path
 
 Personal gamified tracker for the frontend to AppSec path
