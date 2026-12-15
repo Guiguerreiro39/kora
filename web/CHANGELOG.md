@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.1.10](https://github.com/Guiguerreiro39/kora/compare/web-v0.1.9...web-v0.1.10) (2026-12-15)
+
+
+### Features
+
+* complete Kora rebrand, brand kit, and public Landing page ([44f4f80](https://github.com/Guiguerreiro39/kora/commit/44f4f80ba420d0c7fb807e28259e904bb5d8d7b9))
+* rebrand packages, containers, workflows, and docs to kora ([1450448](https://github.com/Guiguerreiro39/kora/commit/1450448b3e87d74b6d8ca9502c2471d0c25e5d2d))
+* **verify:** rename verification skill to verify-kora with landing checks ([74cb0cb](https://github.com/Guiguerreiro39/kora/commit/74cb0cbad87f3ab03de3b7b0db9df729421cd1f3))
+* **web:** add 4-topic workspace preview and editorial illustrations ([59dc5ee](https://github.com/Guiguerreiro39/kora/commit/59dc5ee93990c2d918edaf4faf68b4b4608f0284))
+* **web:** add Kora brand asset kit, head metadata, and aligned Wordmark ([773f7a0](https://github.com/Guiguerreiro39/kora/commit/773f7a0907652732e3d3f95868678f287d11e14c))
+* **web:** serve public Kora landing page at / with session branching ([c55ef5f](https://github.com/Guiguerreiro39/kora/commit/c55ef5f3e35d33a4ff4576c3ccc7c945c154917f))
+
+
+### Bug Fixes
+
+* **web,docs:** resolve spec [#158](https://github.com/Guiguerreiro39/kora/issues/158) interrogate findings ([5210008](https://github.com/Guiguerreiro39/kora/commit/521000803c6711e5d3c8279bc393a69dfafc839c))
+
 ## [0.1.9](https://github.com/Guiguerreiro39/security-path/compare/web-v0.1.8...web-v0.1.9) (2026-12-15)
 
 
