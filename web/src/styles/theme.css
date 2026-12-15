@@ -698,6 +698,49 @@
   }
 }
 
+@media (max-width: 1119px) {
+  [data-slot="app-shell"]:has([data-viewport-lock="compact"]) {
+    height: 100dvh;
+    max-height: 100dvh;
+    overflow: hidden;
+  }
+
+  [data-slot="app-shell"]:has([data-viewport-lock="compact"]) [data-slot="app-shell-main"] {
+    display: flex;
+    min-height: 0;
+    flex-direction: column;
+    overflow: hidden;
+    padding-bottom: calc(var(--tabbar) + env(safe-area-inset-bottom));
+  }
+
+  [data-slot="app-shell"]:has([data-viewport-lock="compact"]) [data-slot="app-shell-inner"] {
+    display: flex;
+    min-height: 0;
+    flex: 1 1 0%;
+    flex-direction: column;
+    width: 100%;
+    padding-bottom: var(--s-3);
+  }
+
+  [data-slot="path-layout"]:has([data-viewport-lock="compact"]) {
+    display: flex;
+    min-height: 0;
+    flex: 1 1 0%;
+    flex-direction: column;
+  }
+}
+
+@media (min-width: 768px) and (max-width: 1119px) {
+  [data-slot="app-shell"]:has([data-viewport-lock="compact"]) [data-slot="app-shell-main"] {
+    padding-bottom: 0;
+  }
+
+  [data-slot="app-shell"]:has([data-viewport-lock="compact"]) [data-slot="app-shell-inner"] {
+    padding-top: var(--s-10);
+    padding-bottom: var(--s-6);
+  }
+}
+
 @media (min-width: 1120px) {
   [data-slot="app-shell"]:has([data-viewport-lock="wide"]) {
     height: 100dvh;
