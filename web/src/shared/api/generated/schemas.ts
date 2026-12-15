@@ -2310,7 +2310,7 @@ export const PostApiV1PathsPathIdStepsStepIdQuizAttemptsParams = S.Struct({
 })
 
 
-export const postApiV1PathsPathIdStepsStepIdQuizAttemptsBodyAnswersMax = 5;
+export const postApiV1PathsPathIdStepsStepIdQuizAttemptsBodyAnswersMax = 8;
 
 export const postApiV1PathsPathIdStepsStepIdQuizAttemptsBodyAnswersItemMax = 6;
 

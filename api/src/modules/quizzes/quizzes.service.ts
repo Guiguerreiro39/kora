@@ -1,7 +1,8 @@
 import type { GradedQuestionResult } from "./domain/grading";
 import type { QuizAttemptRecord, QuizRepository, StepQuizRecord } from "./quizzes.repository";
 import type { AiQuotaService } from "@/core/ai-quota";
-import type { AiPort, GeneratedQuizQuestion } from "@/core/ports/ai.port";
+import type { AiPort, GeneratedQuizQuestion, IntakeBrief } from "@/core/ports/ai.port";
+import type { IntakeRepository } from "@/modules/intakes/intakes.repository";
 import type { PathProgressView, PathRecord, StepCompletionMode } from "@/modules/paths/domain/types";
 import type { PathRepository } from "@/modules/paths/paths.repository";
 import type { CompletionResult } from "@/modules/paths/paths.service";
@@ -48,6 +49,7 @@ export interface QuizAttemptResult {
 export interface QuizzesServiceDeps {
   pathRepository: PathRepository;
   quizRepository: QuizRepository;
+  intakeRepository?: IntakeRepository;
   ai: AiPort;
   aiQuota: AiQuotaService;
 }
@@ -98,6 +100,7 @@ interface StepContext {
   pathTitle: string;
   chapterTitle: string;
   stepTitle: string;
+  stepXp: number;
   studyBriefMarkdown: string;
   studyGuideMarkdown: string | null;
   locked: boolean;
@@ -105,7 +108,18 @@ interface StepContext {
 }
 
 export function createQuizzesService(deps: QuizzesServiceDeps): QuizzesService {
-  const { pathRepository, quizRepository, ai, aiQuota } = deps;
+  const { pathRepository, quizRepository, intakeRepository, ai, aiQuota } = deps;
+
+  async function loadIntakeBrief(
+    learnerId: string,
+    intakeId: string | null | undefined,
+  ): Promise<IntakeBrief | null> {
+    if (!intakeId || !intakeRepository) {
+      return null;
+    }
+    const intake = await intakeRepository.findByIdForLearner(learnerId, intakeId);
+    return intake?.brief ?? null;
+  }
 
   async function resolveStep(
     learnerId: string,
@@ -144,6 +158,7 @@ export function createQuizzesService(deps: QuizzesServiceDeps): QuizzesService {
         pathTitle: path.title,
         chapterTitle: chapter.title,
         stepTitle: step.title,
+        stepXp: step.xp,
         studyBriefMarkdown: step.studyBriefMarkdown,
         studyGuideMarkdown: step.studyGuideMarkdown ?? null,
         locked: stepView?.lockState === "locked",
@@ -173,12 +188,15 @@ export function createQuizzesService(deps: QuizzesServiceDeps): QuizzesService {
     const reservation = await aiQuota.reserveSlot(learnerId, "quiz_generate");
     let questions: GeneratedQuizQuestion[];
     try {
+      const intakeBrief = await loadIntakeBrief(learnerId, context.path.intakeId);
       questions = await ai.generateQuiz({
         pathTitle: context.pathTitle,
         chapterTitle: context.chapterTitle,
         stepTitle: context.stepTitle,
         studyBriefMarkdown: context.studyBriefMarkdown,
         studyGuideMarkdown: context.studyGuideMarkdown,
+        intakeBrief,
+        stepXp: context.stepXp,
         version,
       });
     }

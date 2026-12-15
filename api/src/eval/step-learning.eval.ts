@@ -352,7 +352,7 @@ describe("step learning live-Gemini eval suite", () => {
           rubric: {
             goal: "Verify generateQuiz tests scenarios specifically taught in the Study Guide without degenerate distractors.",
             criticalChecks: [
-              "Validates cleanly against GeneratedQuizQuestionsSchema (4-5 questions, mixed single/multi, valid 0-based indices).",
+              "Validates cleanly against GeneratedQuizQuestionsSchema (6-8 questions, mixed single/multi, valid 0-based indices).",
               "Distractors are plausible and explanations clarify why both correct and incorrect options apply.",
             ],
             criteria: [

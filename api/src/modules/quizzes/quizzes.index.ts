@@ -12,7 +12,7 @@ import { createQuizzesService } from "./quizzes.service";
 export type QuizzesModuleDeps = Pick<
   PlatformDeps,
   "env" | "pathRepository" | "quizRepository" | "aiQuotaRepository" | "ai"
->;
+> & Partial<Pick<PlatformDeps, "intakeRepository">>;
 
 export function createQuizzesModule(deps: QuizzesModuleDeps) {
   const aiQuota = createAiQuotaService(
@@ -22,6 +22,7 @@ export function createQuizzesModule(deps: QuizzesModuleDeps) {
   const service = createQuizzesService({
     pathRepository: deps.pathRepository,
     quizRepository: deps.quizRepository,
+    intakeRepository: deps.intakeRepository,
     ai: deps.ai,
     aiQuota,
   });

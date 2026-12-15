@@ -130,10 +130,10 @@ describe("Step quiz section", () => {
       await waitFor(() => expect(quiz.calls).toHaveLength(1));
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 
-      // Opening again loads Question 1 of 4 inside the sheet
+      // Opening again loads Question 1 of 6 inside the sheet
       await user.click(takeButton);
       const reopened = await screen.findByRole("dialog");
-      expect(await within(reopened).findByText("Question 1 of 4")).toBeInTheDocument();
+      expect(await within(reopened).findByText("Question 1 of 6")).toBeInTheDocument();
       expect(
         within(reopened).getByText(/Which option is correct for question one \(v1\)\?/i),
       ).toBeInTheDocument();
@@ -156,10 +156,10 @@ describe("Step quiz section", () => {
     await user.click(await screen.findByRole("button", { name: "Take Quiz" }));
 
     const dialog = await screen.findByRole("dialog", { name: "Step Quiz" });
-    expect(await within(dialog).findByText("Question 1 of 4")).toBeInTheDocument();
-    const progressBar = within(dialog).getByRole("progressbar", { name: "Question 1 of 4" });
+    expect(await within(dialog).findByText("Question 1 of 6")).toBeInTheDocument();
+    const progressBar = within(dialog).getByRole("progressbar", { name: "Question 1 of 6" });
     expect(progressBar).toHaveAttribute("aria-valuenow", "1");
-    expect(progressBar).toHaveAttribute("aria-valuemax", "4");
+    expect(progressBar).toHaveAttribute("aria-valuemax", "6");
 
     // Only one question group is shown at a time
     expect(within(dialog).getAllByRole("group")).toHaveLength(1);
@@ -180,7 +180,7 @@ describe("Step quiz section", () => {
 
     // Advance to Question 2 (multi-select checkboxes)
     await user.click(within(dialog).getByRole("button", { name: "Next" }));
-    expect(await within(dialog).findByText("Question 2 of 4")).toBeInTheDocument();
+    expect(await within(dialog).findByText("Question 2 of 6")).toBeInTheDocument();
     const q2Checkboxes = within(dialog).getAllByRole("checkbox");
     expect(q2Checkboxes).toHaveLength(4);
     await user.click(q2Checkboxes[0] as HTMLElement);
@@ -188,26 +188,36 @@ describe("Step quiz section", () => {
 
     // Navigate Back to Question 1 -> selection is preserved
     await user.click(within(dialog).getByRole("button", { name: "Back" }));
-    expect(await within(dialog).findByText("Question 1 of 4")).toBeInTheDocument();
+    expect(await within(dialog).findByText("Question 1 of 6")).toBeInTheDocument();
     expect(within(dialog).getAllByRole("radio")[1]).toBeChecked();
 
     // Move forward to Question 2 -> multi-select selections are preserved
     await user.click(within(dialog).getByRole("button", { name: "Next" }));
-    expect(await within(dialog).findByText("Question 2 of 4")).toBeInTheDocument();
+    expect(await within(dialog).findByText("Question 2 of 6")).toBeInTheDocument();
     expect(within(dialog).getAllByRole("checkbox")[0]).toBeChecked();
     expect(within(dialog).getAllByRole("checkbox")[2]).toBeChecked();
 
-    // Finish Questions 3 & 4 and submit
+    // Finish Questions 3 through 6 and submit
     await user.click(within(dialog).getByRole("button", { name: "Next" }));
-    expect(await within(dialog).findByText("Question 3 of 4")).toBeInTheDocument();
+    expect(await within(dialog).findByText("Question 3 of 6")).toBeInTheDocument();
     await user.click(within(dialog).getAllByRole("radio")[2] as HTMLElement);
     await user.click(within(dialog).getByRole("button", { name: "Next" }));
 
-    expect(await within(dialog).findByText("Question 4 of 4")).toBeInTheDocument();
-    expect(within(dialog).getByRole("button", { name: "Submit answers" })).toBeDisabled();
+    expect(await within(dialog).findByText("Question 4 of 6")).toBeInTheDocument();
     const q4Checkboxes = within(dialog).getAllByRole("checkbox");
     await user.click(q4Checkboxes[1] as HTMLElement);
     await user.click(q4Checkboxes[3] as HTMLElement);
+    await user.click(within(dialog).getByRole("button", { name: "Next" }));
+
+    expect(await within(dialog).findByText("Question 5 of 6")).toBeInTheDocument();
+    await user.click(within(dialog).getAllByRole("radio")[0] as HTMLElement);
+    await user.click(within(dialog).getByRole("button", { name: "Next" }));
+
+    expect(await within(dialog).findByText("Question 6 of 6")).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "Submit answers" })).toBeDisabled();
+    const q6Checkboxes = within(dialog).getAllByRole("checkbox");
+    await user.click(q6Checkboxes[0] as HTMLElement);
+    await user.click(q6Checkboxes[3] as HTMLElement);
     await user.click(within(dialog).getByRole("button", { name: "Submit answers" }));
     await settled(queryClient);
 
@@ -258,7 +268,7 @@ describe("Step quiz section", () => {
 
     await user.click(await screen.findByRole("button", { name: "Take Quiz" }));
     const dialog = await screen.findByRole("dialog");
-    expect(await within(dialog).findByText("Question 1 of 4")).toBeInTheDocument();
+    expect(await within(dialog).findByText("Question 1 of 6")).toBeInTheDocument();
 
     // Step Workspace [ and ] shortcuts must NOT navigate while the Quiz sheet is open
     await user.keyboard("]");
@@ -268,13 +278,13 @@ describe("Step quiz section", () => {
 
     // Pressing Enter before answering does NOT advance
     await user.keyboard("{Enter}");
-    expect(within(dialog).getByText("Question 1 of 4")).toBeInTheDocument();
+    expect(within(dialog).getByText("Question 1 of 6")).toBeInTheDocument();
 
     // Press 2 to select option B (index 1), then Enter to advance to Question 2
     await user.keyboard("2");
     expect(within(dialog).getAllByRole("radio")[1]).toBeChecked();
     await user.keyboard("{Enter}");
-    expect(await within(dialog).findByText("Question 2 of 4")).toBeInTheDocument();
+    expect(await within(dialog).findByText("Question 2 of 6")).toBeInTheDocument();
 
     // Multi-select: 1 and 3 select options A and C; pressing 3 again toggles C off, then 3 back on
     await user.keyboard("1");
@@ -289,31 +299,40 @@ describe("Step quiz section", () => {
     // ArrowLeft goes back to Question 1 even if an option input has focus
     (within(dialog).getAllByRole("checkbox")[0] as HTMLElement).focus();
     await user.keyboard("{ArrowLeft}");
-    expect(await within(dialog).findByText("Question 1 of 4")).toBeInTheDocument();
+    expect(await within(dialog).findByText("Question 1 of 6")).toBeInTheDocument();
     expect(within(dialog).getAllByRole("radio")[1]).toBeChecked();
 
     // Enter advances back to Question 2, then Enter advances to Question 3
     await user.keyboard("{Enter}");
-    expect(await within(dialog).findByText("Question 2 of 4")).toBeInTheDocument();
+    expect(await within(dialog).findByText("Question 2 of 6")).toBeInTheDocument();
     await user.keyboard("{Enter}");
-    expect(await within(dialog).findByText("Question 3 of 4")).toBeInTheDocument();
+    expect(await within(dialog).findByText("Question 3 of 6")).toBeInTheDocument();
 
     // Enter while focused on Back activates Back rather than advancing forward
     await user.keyboard("3");
     const backButton = within(dialog).getByRole("button", { name: "Back" });
     backButton.focus();
     await user.keyboard("{Enter}");
-    expect(await within(dialog).findByText("Question 2 of 4")).toBeInTheDocument();
+    expect(await within(dialog).findByText("Question 2 of 6")).toBeInTheDocument();
 
-    // Move focus off Back into the dialog, then advance through Q3 and Q4 via Enter and submit
+    // Move focus off Back into the dialog, then advance through Q3–Q6 via Enter and submit
     dialog.focus();
     await user.keyboard("{Enter}");
-    expect(await within(dialog).findByText("Question 3 of 4")).toBeInTheDocument();
+    expect(await within(dialog).findByText("Question 3 of 6")).toBeInTheDocument();
     expect(within(dialog).getAllByRole("radio")[2]).toBeChecked();
     await user.keyboard("{Enter}");
-    expect(await within(dialog).findByText("Question 4 of 4")).toBeInTheDocument();
+    expect(await within(dialog).findByText("Question 4 of 6")).toBeInTheDocument();
 
     await user.keyboard("2");
+    await user.keyboard("4");
+    await user.keyboard("{Enter}");
+    expect(await within(dialog).findByText("Question 5 of 6")).toBeInTheDocument();
+
+    await user.keyboard("1");
+    await user.keyboard("{Enter}");
+    expect(await within(dialog).findByText("Question 6 of 6")).toBeInTheDocument();
+
+    await user.keyboard("1");
     await user.keyboard("4");
     await user.keyboard("{Enter}");
     await settled(queryClient);
@@ -347,12 +366,12 @@ describe("Step quiz section", () => {
 
     await user.click(screen.getByRole("button", { name: "Take Quiz" }));
     const dialog = await screen.findByRole("dialog");
-    expect(await within(dialog).findByText("Question 1 of 4")).toBeInTheDocument();
+    expect(await within(dialog).findByText("Question 1 of 6")).toBeInTheDocument();
 
     // Answer Questions 1 and 2, then close with Esc mid-attempt
     await user.keyboard("2");
     await user.keyboard("{Enter}");
-    expect(await within(dialog).findByText("Question 2 of 4")).toBeInTheDocument();
+    expect(await within(dialog).findByText("Question 2 of 6")).toBeInTheDocument();
     await user.keyboard("1");
     await user.keyboard("3");
 
@@ -361,13 +380,13 @@ describe("Step quiz section", () => {
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
 
     // Step CTA reflects mid-attempt progress
-    const resumeButton = screen.getByRole("button", { name: "Resume Quiz (2/4)" });
+    const resumeButton = screen.getByRole("button", { name: "Resume Quiz (2/6)" });
     expect(resumeButton).toBeInTheDocument();
 
     // Reopening restores the exact question and selections with zero extra network calls
     await user.click(resumeButton);
     const resumed = await screen.findByRole("dialog");
-    expect(await within(resumed).findByText("Question 2 of 4")).toBeInTheDocument();
+    expect(await within(resumed).findByText("Question 2 of 6")).toBeInTheDocument();
     expect(within(resumed).getAllByRole("checkbox")[0]).toBeChecked();
     expect(within(resumed).getAllByRole("checkbox")[2]).toBeChecked();
     expect(quiz.calls.filter((call) => call.kind === "quiz")).toHaveLength(1);
@@ -399,12 +418,12 @@ describe("Step quiz section", () => {
     await user.click(await screen.findByRole("button", { name: "Take Quiz" }));
     const dialog = await screen.findByRole("dialog");
 
-    // Three of four correct is 75%, below the 80% pass mark.
-    await completeRunnerWithClicks(user, dialog, [[1], [0, 2], [2], [0]]);
+    // Four of six correct is 67%, below the 80% pass mark.
+    await completeRunnerWithClicks(user, dialog, [[1], [0, 2], [2], [0], [0], [0]]);
     await settled(queryClient);
 
     expect(await within(dialog).findByText("Not passed")).toBeInTheDocument();
-    expect(within(dialog).getByText("75%")).toBeInTheDocument();
+    expect(within(dialog).getByText("67%")).toBeInTheDocument();
     expect(
       within(dialog).getByText(/Options B and D hold for question four \(v1\)/),
     ).toBeInTheDocument();
@@ -416,7 +435,7 @@ describe("Step quiz section", () => {
     // Retake resets answers and jumps back to Question 1 of v1 without re-fetching
     await user.click(within(dialog).getByRole("button", { name: "Retake" }));
     expect(within(dialog).queryByText("Not passed")).not.toBeInTheDocument();
-    expect(await within(dialog).findByText("Question 1 of 4")).toBeInTheDocument();
+    expect(await within(dialog).findByText("Question 1 of 6")).toBeInTheDocument();
     expect(
       within(dialog).getByText(/Which option is correct for question one \(v1\)\?/),
     ).toBeInTheDocument();
@@ -424,7 +443,7 @@ describe("Step quiz section", () => {
     expect(quiz.calls.filter((call) => call.kind === "quiz")).toHaveLength(1);
 
     // Fail again and request a New question set -> loads v2 inside the sheet
-    await completeRunnerWithClicks(user, dialog, [[1], [0, 2], [2], [0]]);
+    await completeRunnerWithClicks(user, dialog, [[1], [0, 2], [2], [0], [0], [0]]);
     await settled(queryClient);
     await user.click(await within(dialog).findByRole("button", { name: "New question set" }));
 
@@ -458,7 +477,7 @@ describe("Step quiz section", () => {
     expect(within(dialog).queryByRole("group")).not.toBeInTheDocument();
 
     await user.click(within(dialog).getByRole("button", { name: "Try again" }));
-    expect(await within(dialog).findByText("Question 1 of 4")).toBeInTheDocument();
+    expect(await within(dialog).findByText("Question 1 of 6")).toBeInTheDocument();
     expect(within(dialog).getByRole("group")).toBeInTheDocument();
   });
 
@@ -619,12 +638,12 @@ describe("Step quiz section", () => {
 
     await user.click(await screen.findByRole("button", { name: "Take Quiz" }));
     const quizDialog = await screen.findByRole("dialog", { name: "Step Quiz" });
-    await within(quizDialog).findByText("Question 1 of 4");
+    await within(quizDialog).findByText("Question 1 of 6");
 
     // Advance to Question 2 so ArrowLeft is armed too
     await user.keyboard("1");
     await user.keyboard("{Enter}");
-    await within(quizDialog).findByText("Question 2 of 4");
+    await within(quizDialog).findByText("Question 2 of 6");
 
     // Pressing Cmd+K while Quiz sheet is open does NOT stack Quick Switcher on top
     fireEvent.keyDown(window, { key: "k", metaKey: true });
@@ -639,7 +658,7 @@ describe("Step quiz section", () => {
       fireEvent.keyDown(externalInput, { key: "1", bubbles: true });
       fireEvent.keyDown(externalInput, { key: "ArrowLeft", bubbles: true });
       expect(quizDialog.querySelectorAll('[data-selected="true"]')).toHaveLength(0);
-      expect(within(quizDialog).getByText("Question 2 of 4")).toBeInTheDocument();
+      expect(within(quizDialog).getByText("Question 2 of 6")).toBeInTheDocument();
     } finally {
       externalInput.remove();
     }
@@ -654,7 +673,7 @@ describe("Step quiz section", () => {
       fireEvent.keyDown(topDialog, { key: "2", bubbles: true });
       fireEvent.keyDown(topDialog, { key: "ArrowLeft", bubbles: true });
       expect(quizDialog.querySelectorAll('[data-selected="true"]')).toHaveLength(0);
-      expect(within(quizDialog).getByText("Question 2 of 4")).toBeInTheDocument();
+      expect(within(quizDialog).getByText("Question 2 of 6")).toBeInTheDocument();
     } finally {
       topDialog.remove();
     }
@@ -667,7 +686,7 @@ describe("Step quiz section", () => {
 
     await user.click(await screen.findByRole("button", { name: "Take Quiz" }));
     const dialog = await screen.findByRole("dialog", { name: "Step Quiz" });
-    await completeRunnerWithClicks(user, dialog, [[0], [0], [0], [0]]);
+    await completeRunnerWithClicks(user, dialog, [[0], [0], [0], [0], [1], [1]]);
     await settled(queryClient);
 
     expect(await within(dialog).findByText("Not passed")).toBeInTheDocument();

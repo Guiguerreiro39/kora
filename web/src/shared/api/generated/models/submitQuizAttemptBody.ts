@@ -10,7 +10,7 @@ export interface SubmitQuizAttemptBody {
   quizId: string;
   /**
      * @minItems 1
-     * @maxItems 5
+     * @maxItems 8
      * @items.maxItems 6
      * @items.items.minimum 0
      */

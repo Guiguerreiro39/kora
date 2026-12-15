@@ -399,7 +399,7 @@ describe("step learning API (Study Guides & Step Tutor)", () => {
     expect(quotaJson.quotas.find(q => q.operation === "study_guide")?.limit).toBe(30);
     expect(quotaJson.quotas.find(q => q.operation === "step_tutor")?.limit).toBe(100);
 
-    // Start a Quiz on step1 and submit a failed attempt so quizStatus shows attemptCount=1, bestScorePercent=60
+    // Start a Quiz on step1 and submit a failed attempt so quizStatus shows attemptCount=1, bestScorePercent=67
     const quiz = await (await ctx.app.request(`/api/v1/paths/${pathId}/steps/${step1.id}/quiz`, {
       method: "POST",
       headers: { ...alice.cookieHeaders, "content-type": "application/json" },
@@ -410,7 +410,7 @@ describe("step learning API (Study Guides & Step Tutor)", () => {
     const failAttemptRes = await ctx.app.request(`/api/v1/paths/${pathId}/steps/${step1.id}/quiz/attempts`, {
       method: "POST",
       headers: { ...alice.cookieHeaders, "content-type": "application/json" },
-      body: JSON.stringify({ quizId: quiz.id, answers: [[0], [0, 2], [1], [0], [1]] }),
+      body: JSON.stringify({ quizId: quiz.id, answers: [[0], [0, 2], [1], [0], [1], [1, 2]] }),
     });
     expect(failAttemptRes.status).toBe(200);
 
@@ -456,7 +456,7 @@ describe("step learning API (Study Guides & Step Tutor)", () => {
     expect(capturedInputs[1]?.quizStatus).toEqual({
       attemptCount: 1,
       passed: false,
-      bestScorePercent: 60,
+      bestScorePercent: 67,
     });
     // Active quiz question prompt must NEVER appear in Tutor input
     expect(JSON.stringify(capturedInputs)).not.toContain(quizSecretPrompt);
@@ -465,7 +465,7 @@ describe("step learning API (Study Guides & Step Tutor)", () => {
     const passAttemptRes = await ctx.app.request(`/api/v1/paths/${pathId}/steps/${step1.id}/quiz/attempts`, {
       method: "POST",
       headers: { ...alice.cookieHeaders, "content-type": "application/json" },
-      body: JSON.stringify({ quizId: quiz.id, answers: [[0], [0, 2], [1], [1, 3], [0]] }),
+      body: JSON.stringify({ quizId: quiz.id, answers: [[0], [0, 2], [1], [1, 3], [0], [1, 2]] }),
     });
     expect(passAttemptRes.status).toBe(200);
     await (await ctx.app.request(`/api/v1/paths/${pathId}/steps/${step2.id}/tutor/messages`, {
