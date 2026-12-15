@@ -1,6 +1,6 @@
-# Hono OpenAPI Starter
+# Kora API — Code Glossary
 
-A reusable Node.js backend starter built on Hono, Zod OpenAPI, Better Auth, and Drizzle ORM with swappable infrastructure adapters.
+Code-level architectural vocabulary for `kora-api` (Hono, Zod OpenAPI, Better Auth, and Drizzle ORM on PostgreSQL 17). For Kora product domain terms (**Path**, **Chapter**, **Step**, **Intake**, **Learner**, **XP**, **Badge**, **Streak**), see [the root glossary](../GLOSSARY.md).
 
 ## Language
 

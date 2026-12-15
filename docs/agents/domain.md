@@ -5,7 +5,7 @@ How the engineering skills should consume this repo's domain documentation when 
 ## This repo
 
 - Single-context repo; the domain glossary is [GLOSSARY.md](../../GLOSSARY.md) at the repo root.
-- Product docs are [docs/prd.md](../prd.md) and [docs/architecture.md](../architecture.md).
+- Active design and architecture docs live in [DESIGN.md](../../DESIGN.md), [api/docs/](../../api/docs/), [web/docs/](../../web/docs/), and [docs/adr/](../adr/); superseded v1 snapshots live in [docs/archive/](../archive/).
 - Template ADRs live in `api/docs/adr/` and `web/docs/adr/`.
 - `api/GLOSSARY.md` and `web/GLOSSARY.md` describe template code vocabulary; the root [GLOSSARY.md](../../GLOSSARY.md) wins on domain terms.
 

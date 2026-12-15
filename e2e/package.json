@@ -1,5 +1,5 @@
 {
-  "name": "security-path-e2e",
+  "name": "kora-e2e",
   "type": "module",
   "private": true,
   "packageManager": "pnpm@10.19.0",

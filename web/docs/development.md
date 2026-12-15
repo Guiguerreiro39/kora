@@ -1,12 +1,12 @@
-# TanStack OpenAPI Starter — Development & Onboarding Playbooks
+# Kora Web — Development Guide
 
-This guide covers local development workflows, template onboarding playbooks, the 7-step checklist for scaffolding new feature slices, the boundary-only testing strategy, and the complete environment variable reference.
+This guide covers local development workflows, maintenance playbooks, the 7-step checklist for scaffolding new feature slices, the boundary-only testing strategy, and the complete environment variable reference for `kora-web`.
 
 ---
 
 ## 1. Local Development Modes
 
-The starter kit supports three distinct development modes depending on your workflow and backend availability.
+`kora-web` supports three distinct development modes depending on your workflow and API availability.
 
 ### Mode 1: Standalone Mock Mode (Offline with MSW v2)
 
@@ -21,24 +21,24 @@ Use this mode when building UI components, prototyping new flows, or working off
    - Network requests are intercepted in-browser by MSW v2 service worker or handled gracefully via client-side fallbacks.
    - Ideal for isolated UI development and design token iteration.
 
-### Mode 2: Paired with Local `hono-open-api` Backend (`http://localhost:9999`)
+### Mode 2: Paired with Local Kora API (`http://localhost:9999`)
 
 The standard full-stack development workflow.
 
 1. **Start Backend**:
-   In your local `hono-open-api` clone:
+   In `api/`:
 
    ```bash
-   pnpm dev   # Starts backend on http://localhost:9999
+   pnpm dev   # Starts Kora API on http://localhost:9999
    ```
 2. **Start Frontend**:
-   In `tanstack-open-api`:
+   In `web/`:
 
    ```bash
-   pnpm dev   # Starts frontend on http://localhost:3000
+   pnpm dev   # Starts Kora Web on http://localhost:3001
    ```
 3. **Behavior**:
-   - `vite.config.ts` proxies `/api` and `/_storage` directly to `http://localhost:9999`.
+   - `vite.config.ts` proxies `/api` directly to `http://localhost:9999`.
    - Browser cookies and Better Auth sessions work seamlessly same-origin (`VITE_API_URL=""`).
 
 ### Mode 3: Containerized Full-Stack via Docker Compose
@@ -57,62 +57,38 @@ Use this mode to test production builds, reverse proxies, and health probes iden
 
 ---
 
-## 2. Template Onboarding Playbooks
+## 2. Maintenance Playbooks
 
-Four step-by-step playbooks for transforming this starter kit into your own production application.
+Four step-by-step playbooks for maintaining and evolving `kora-web`.
 
-### Playbook 1: Bootstrap / Rebrand
+### Playbook 1: Metadata & Shell Updates
 
-Follow these steps to rename and brand the project for your organization:
+Follow these steps when updating metadata or shell navigation:
 
 1. **Update `package.json`**:
-   - Change `"name": "my-company-app"`.
-   - Update `"description"`, `"repository"`, and `"author"`.
+   - Verify `"name": "kora-web"`, `"version"`, and script definitions.
 2. **Update HTML Document Metadata (`src/routes/__root.tsx`)**:
-   - Change the `<title>` tag default and template:
-
-     ```tsx
-     <title>My Company App</title>
-     ```
-   - Update meta tags (description, OpenGraph, favicon links in `public/`).
-3. **Customize Application Shell Branding (`src/shared/ui/app-shell.tsx`)**:
-   - Replace the application logo icon and text (`"TanStack Starter"` $\to$ `"My Application"`).
-   - Configure primary navigation links and mobile sidebar items.
+   - Update `<title>`, meta description, Open Graph tags, and favicon/manifest links in `public/`.
+3. **Update Application Shell Navigation (`src/shared/ui/app-shell.tsx`)**:
+   - Configure primary navigation links, **Drafts** sidebar section, and mobile sheet items.
 4. **Verify Clean Build**:
 
    ```bash
    pnpm typecheck && pnpm build
    ```
 
-### Playbook 2: Single-File Restyle
+### Playbook 2: Theme & Design Tokens
 
-Restyle the entire application without touching React component markup by modifying `src/styles/theme.css`:
+Maintain Kora's hairline ledger visual system strictly from [DESIGN.md](../../DESIGN.md) and `src/styles/theme.css`:
 
-1. **Select or Switch Theme Presets**:
-   In `src/routes/__root.tsx` or using the `ThemeSwitcher` component, set the active preset on `<html>`:
-   - `warm-tactile`: Default warm terracotta and sage palette with tactile physical shadows.
-   - `editorial-slate`: Minimal monochrome palette with diffuse SaaS elevation.
-   - `neo-brutalist`: High-contrast retro brutalism with hard borders and offset depth.
-2. **Modify OKLCH Color Tokens**:
-   Open `src/styles/theme.css` and adjust Layer 1 CSS custom properties:
-
-   ```css
-   :root {
-     --primary: oklch(0.55 0.22 260); /* Switch to vibrant indigo */
-     --primary-foreground: oklch(1 0 0);
-     --radius: 0.5rem;                 /* Tighter border radii */
-   }
-   ```
-3. **Adjust Tactile Elevation Physics**:
-   Tweak the tactile shadow variables to change the physical feel:
-
-   ```css
-   --shadow-tactile: 4px 4px 0px 0px rgb(var(--shadow-color) / 0.15);
-   --tactile-hover-translate-y: -3px;
-   --tactile-active-translate-y: 2px;
-   ```
+1. **Verify Appearance Modes**:
+   Light, Dark, and System modes are controlled via `data-theme="light" | "dark"` on `<html>` (persisted under `kora:appearance`) and CSS variables in `src/styles/theme.css`.
+2. **Modify Semantic Tokens in `src/styles/theme.css`**:
+   Update Layer 1 CSS custom properties (`--paper`, `--paper-2`, `--ink`, `--accent`, `--rule`, `--rule-strong`, `--hud`) while keeping [DESIGN.md](../../DESIGN.md) as the source of truth.
+3. **Respect Elevation & Radius Rules**:
+   Keep `--radius` at `6px`, use 1px hairlines instead of cards/shadows, and reserve `shadow-hud` exclusively for the bottom HUD pill.
 4. **Enforce Design System Hygiene**:
-   Run the automated theme hygiene test to ensure zero hardcoded hex values or utility regressions:
+   Run the automated theme hygiene test to ensure zero hardcoded hex values or banned utility regressions:
 
    ```bash
    pnpm test src/shared/ui/__tests__/theme-hygiene.test.ts
@@ -120,7 +96,7 @@ Restyle the entire application without touching React component markup by modify
 
 ### Playbook 3: OpenAPI Contract Sync
 
-When the backend API changes in `hono-open-api`:
+When the backend API changes in `api/` (`kora-api`):
 
 1. **Ensure Backend is Running**:
    Confirm `http://localhost:9999/doc` is accessible.

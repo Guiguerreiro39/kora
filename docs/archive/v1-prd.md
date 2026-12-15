@@ -1,3 +1,6 @@
+> [!WARNING]
+> **Superseded v1 Snapshot:** This document captures the original single-user v1 (`security-path`) PRD from November 2026 and is preserved strictly for historical reference. Kora has since evolved into a multi-user, topic-agnostic AI **Path** learning platform — see [GLOSSARY.md](../../GLOSSARY.md), [DESIGN.md](../../DESIGN.md), [README.md](../../README.md), and [docs/adr/](../adr/) for current behavior.
+
 # PRD: Security Path
 
 Status: draft, 29 Nov 2026. Owner: PO. Source plan: [security path Page](https://cursor.com/canvas/store-9056f528-a8f6-4f85-aa52-76b7354bf3cf/0b190e84-aded-4635-bb26-33ef7f110997). Vocabulary: see `GLOSSARY.md`.

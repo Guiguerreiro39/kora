@@ -17,11 +17,11 @@
   ],
   "packages": {
     "api": {
-      "package-name": "security-path-api",
+      "package-name": "kora-api",
       "component": "api"
     },
     "web": {
-      "package-name": "security-path-web",
+      "package-name": "kora-web",
       "component": "web",
       "bump-minor-pre-major": true,
       "bump-patch-for-minor-pre-major": true

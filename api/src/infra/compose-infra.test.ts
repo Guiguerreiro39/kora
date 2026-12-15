@@ -130,7 +130,7 @@ describe("compose infra scaffold", () => {
     expect(postgresBlock).toContain("pg_isready");
 
     const migrateBlock = extractServiceBlock(composeYaml, "migrate");
-    expect(migrateBlock).toContain("image: security-path-api-migrate:local");
+    expect(migrateBlock).toContain("image: kora-api-migrate:local");
     expect(migrateBlock).toContain("node dist/src/infra/db/migrate.js && node dist/src/infra/db/seed.js --if-configured");
     expect(migrateBlock).toContain("LEARNER_EMAIL");
     expect(migrateBlock).toContain("LEARNER_PASSWORD");
@@ -140,7 +140,7 @@ describe("compose infra scaffold", () => {
     expect(migrateBlock).not.toContain("/data");
 
     const apiBlock = extractServiceBlock(composeYaml, "api");
-    expect(apiBlock).toContain("image: security-path-api:local");
+    expect(apiBlock).toContain("image: kora-api:local");
     expect(apiBlock).not.toContain("LEARNER_PASSWORD");
     expect(apiBlock).toContain("9999:9999");
     expect(apiBlock).not.toContain("/data");
@@ -159,6 +159,7 @@ describe("compose infra scaffold", () => {
     const composeYaml = readFileSync(path.join(REPO_ROOT, "../docker-compose.e2e.yml"), "utf8");
     const sharedEnvBlock = composeYaml.split(/^services:$/m)[0] ?? "";
 
+    expect(sharedEnvBlock).toContain("name: kora-e2e");
     expect(sharedEnvBlock).toContain("NODE_ENV: test");
     expect(sharedEnvBlock).toContain("AI_MODE: fake");
     expect(sharedEnvBlock).toContain("DATABASE_URL: postgresql://kora:kora@postgres:5432/kora_e2e");
@@ -203,7 +204,7 @@ describe("compose infra scaffold", () => {
     expect(postgresBlock).toContain("pg_isready");
 
     const migrateBlock = extractServiceBlock(composeYaml, "migrate");
-    expect(migrateBlock).toContain("image: security-path-api-migrate:e2e");
+    expect(migrateBlock).toContain("image: kora-api-migrate:e2e");
     expect(migrateBlock).toContain("node dist/src/infra/db/migrate.js && node dist/src/infra/db/seed.js\"");
     expect(migrateBlock).not.toContain("--if-configured");
     expect(migrateBlock).toContain("E2E_LEARNER_EMAIL");
@@ -213,7 +214,7 @@ describe("compose infra scaffold", () => {
     expect(migrateBlock).not.toContain("/data");
 
     const apiBlock = extractServiceBlock(composeYaml, "api");
-    expect(apiBlock).toContain("image: security-path-api:e2e");
+    expect(apiBlock).toContain("image: kora-api:e2e");
     expect(apiBlock).not.toContain("LEARNER_PASSWORD");
     expect(apiBlock).not.toContain("/data");
     expect(apiBlock).toContain("http://127.0.0.1:9999/health");
@@ -222,6 +223,7 @@ describe("compose infra scaffold", () => {
     expect(apiBlock).toContain("service_completed_successfully");
 
     const webBlock = extractServiceBlock(composeYaml, "web");
+    expect(webBlock).toContain("image: kora-web:e2e");
     expect(webBlock).toContain("API_INTERNAL_URL: http://api:9999");
     expect(webBlock).toContain("http://127.0.0.1:3000/health");
     expect(webBlock).toContain("service_healthy");
@@ -275,7 +277,7 @@ describe("compose infra scaffold", () => {
     expect(parsedProdEnv.AI_MODEL_STRONG).toBe("gemini-4-hydrogen");
 
     const migrateBlock = extractServiceBlock(composeYaml, "migrate");
-    expect(migrateBlock).toContain("image: ghcr.io/guiguerreiro39/security-path-api:${API_IMAGE_TAG:-latest}");
+    expect(migrateBlock).toContain("image: ghcr.io/guiguerreiro39/kora-api:${API_IMAGE_TAG:-latest}");
     expect(migrateBlock).toContain("pull_policy: always");
     expect(migrateBlock).toContain("node dist/src/infra/db/migrate.js && node dist/src/infra/db/seed.js --if-configured");
     expect(migrateBlock).toMatch(/restart:\s+"?no"?/);
@@ -285,7 +287,7 @@ describe("compose infra scaffold", () => {
     expect(migrateBlock).toContain("LEARNER_PASSWORD: ${LEARNER_PASSWORD:-}");
 
     const apiBlock = extractServiceBlock(composeYaml, "api");
-    expect(apiBlock).toContain("image: ghcr.io/guiguerreiro39/security-path-api:${API_IMAGE_TAG:-latest}");
+    expect(apiBlock).toContain("image: ghcr.io/guiguerreiro39/kora-api:${API_IMAGE_TAG:-latest}");
     expect(apiBlock).toContain("pull_policy: always");
     expect(apiBlock).toContain("restart: unless-stopped");
     expect(apiBlock).toContain("<<: *api-env");
@@ -298,7 +300,7 @@ describe("compose infra scaffold", () => {
     expect(apiBlock).toContain("http://127.0.0.1:9999/health");
 
     const webBlock = extractServiceBlock(composeYaml, "web");
-    expect(webBlock).toContain("image: ghcr.io/guiguerreiro39/security-path-web:${WEB_IMAGE_TAG:-latest}");
+    expect(webBlock).toContain("image: ghcr.io/guiguerreiro39/kora-web:${WEB_IMAGE_TAG:-latest}");
     expect(webBlock).toContain("pull_policy: always");
     expect(webBlock).toContain("restart: unless-stopped");
     expect(webBlock).toContain("expose:");

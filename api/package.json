@@ -1,5 +1,5 @@
 {
-  "name": "security-path-api",
+  "name": "kora-api",
   "type": "module",
   "version": "1.8.0",
   "private": true,

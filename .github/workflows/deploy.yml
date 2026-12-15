@@ -11,11 +11,11 @@ on:
   workflow_call:
     inputs:
       api_tag:
-        description: Image tag for security-path-api
+        description: Image tag for kora-api
         required: false
         type: string
       web_tag:
-        description: Image tag for security-path-web
+        description: Image tag for kora-web
         required: false
         type: string
       force:
