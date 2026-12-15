@@ -6,9 +6,9 @@ import { authClient } from "@/features/auth/api/client";
 import { invalidateAuthSession } from "@/features/auth/api/session";
 import {
   AuthEmailSchema,
+  parseRedirectTarget,
   SignInPasswordSchema,
   SignInSchema,
-  sanitizeRedirect,
 } from "@/features/auth/model/schemas";
 import { PasswordInput } from "@/features/auth/ui/password-input";
 import { Button } from "@/shared/ui/button";
@@ -78,9 +78,9 @@ export function SignInForm({ redirectTo }: SignInFormProps) {
       queryClient.clear();
       await invalidateAuthSession(queryClient);
       await router.invalidate();
-      const dest = sanitizeRedirect(redirectTo);
+      const target = parseRedirectTarget(redirectTo);
       // biome-ignore lint/suspicious/noExplicitAny: Dynamic validated redirect target
-      await navigate({ to: dest as any });
+      await navigate(target as any);
     },
   });
 

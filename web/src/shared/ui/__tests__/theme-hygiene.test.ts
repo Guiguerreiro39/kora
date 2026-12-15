@@ -46,6 +46,7 @@ describe("Theme Hygiene & Single-Source Tokens", () => {
     expect(existsSync(canonicalRootDesignPath)).toBe(true);
 
     const rootDesign = readFileSync(canonicalRootDesignPath, "utf8");
+    expect(rootDesign).toContain("**Landing**");
     expect(rootDesign).toContain("Path");
     expect(rootDesign).toContain("Chapter");
     expect(rootDesign).not.toContain("--burp");

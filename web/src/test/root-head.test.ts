@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { Route as RootRoute } from "@/routes/__root";
+import { Route as IndexRoute } from "@/routes/index";
 
 describe("Root Document <head> Brand Metadata", () => {
   it("wires origin-agnostic favicon, manifest, description, and Open Graph / Twitter tags", async () => {
@@ -42,6 +43,42 @@ describe("Root Document <head> Brand Metadata", () => {
         expect.objectContaining({ rel: "icon", href: "/favicon.ico", sizes: "any" }),
         expect.objectContaining({ rel: "apple-touch-icon", href: "/apple-touch-icon.png" }),
         expect.objectContaining({ rel: "manifest", href: "/site.webmanifest" }),
+      ]),
+    );
+  });
+
+  it("wires landing-specific title and OG/Twitter metadata on /", async () => {
+    const headFn = IndexRoute.options.head;
+    expect(typeof headFn).toBe("function");
+
+    const headResult = await headFn?.({} as Parameters<NonNullable<typeof headFn>>[0]);
+    const meta = (headResult?.meta ?? []) as Array<Record<string, unknown>>;
+
+    expect(meta).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ title: "Kora — Structured AI learning Paths" }),
+        expect.objectContaining({
+          name: "description",
+          content: expect.stringContaining("Path"),
+        }),
+        expect.objectContaining({
+          property: "og:title",
+          content: "Kora — Structured AI learning Paths",
+        }),
+        expect.objectContaining({
+          property: "og:description",
+          content: expect.stringContaining("Path"),
+        }),
+        expect.objectContaining({ property: "og:image", content: "/og-image.png" }),
+        expect.objectContaining({
+          name: "twitter:title",
+          content: "Kora — Structured AI learning Paths",
+        }),
+        expect.objectContaining({
+          name: "twitter:description",
+          content: expect.stringContaining("Path"),
+        }),
+        expect.objectContaining({ name: "twitter:image", content: "/og-image.png" }),
       ]),
     );
   });

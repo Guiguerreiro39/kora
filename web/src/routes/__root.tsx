@@ -1,6 +1,13 @@
 import type { QueryClient } from "@tanstack/react-query";
-import { createRootRouteWithContext, HeadContent, Outlet, Scripts } from "@tanstack/react-router";
+import {
+  createRootRouteWithContext,
+  HeadContent,
+  Outlet,
+  Scripts,
+  useMatches,
+} from "@tanstack/react-router";
 import { domMax, LazyMotion, MotionConfig } from "motion/react";
+import { AuthenticatedLayout } from "@/app/authenticated-layout";
 import type { AppRuntime } from "@/app/runtime";
 import {
   APPEARANCE_INIT_SCRIPT,
@@ -124,6 +131,13 @@ export const Route = createRootRouteWithContext<RouterAppContext>()({
 
 function RootDocument() {
   useSyncAppearance();
+  const matches = useMatches();
+  const shouldUseAuthenticatedLayout = matches.some(
+    (match) =>
+      match.routeId === "/_app" ||
+      (match.routeId === "/" &&
+        Boolean((match.context as { isAuthenticated?: boolean } | undefined)?.isAuthenticated)),
+  );
 
   return (
     <html lang="en" suppressHydrationWarning>
@@ -133,7 +147,13 @@ function RootDocument() {
       <body className="bg-paper text-ink min-h-dvh font-sans antialiased">
         <MotionConfig reducedMotion="user">
           <LazyMotion features={domMax} strict>
-            <Outlet />
+            {shouldUseAuthenticatedLayout ? (
+              <AuthenticatedLayout>
+                <Outlet />
+              </AuthenticatedLayout>
+            ) : (
+              <Outlet />
+            )}
           </LazyMotion>
         </MotionConfig>
         <Scripts />

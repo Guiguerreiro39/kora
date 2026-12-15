@@ -297,6 +297,15 @@ describe("Production Server (server.mjs)", () => {
   });
 
   describe("SSR WinterCG Handler Delegation", () => {
+    it("renders public landing page via SSR with HTTP 200 and landing metadata on / when unauthenticated", async () => {
+      const res = await request(`${baseUrl}/`);
+      expect(res.statusCode).toBe(200);
+      expect(res.headers["content-type"]).toMatch(/text\/html/);
+      expect(res.body).toContain("<!DOCTYPE html>");
+      expect(res.body).toContain("Kora — Structured AI learning Paths");
+      expect(res.body).toContain("Intake &amp; Draft Path");
+    });
+
     it("renders HTML pages via TanStack Start SSR handler on /login", async () => {
       const res = await request(`${baseUrl}/login`);
       expect(res.statusCode).toBe(200);
