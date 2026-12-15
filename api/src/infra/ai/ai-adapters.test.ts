@@ -7,6 +7,8 @@ import {
   createSeededIntakeBrief,
   DraftPathSchema,
   GeneratedQuizQuestionsSchema,
+  IntakeBriefPatchSchema,
+  IntakeBriefSchema,
   mergeIntakeBrief,
   parseStoredDraftPath,
 } from "@/core/ports/ai.port";
@@ -530,7 +532,7 @@ describe("aI adapters", () => {
     expect(parsedDraft.description).toContain("Service Workers");
   });
 
-  it("geminiAiAdapter routes streaming calls to fastModel via result.stream and instructions", async () => {
+  it("geminiAiAdapter routes streamIntakeReply to strongModel and streamChapterSummary to fastModel via result.stream and instructions", async () => {
     const capturedUrls: string[] = [];
     const capturedBodies: Array<Record<string, unknown>> = [];
     const origFetch = globalThis.fetch;
@@ -595,7 +597,7 @@ describe("aI adapters", () => {
       expect(intakeChunks.join("")).toBe("Hello Learner.");
       expect(summaryChunks.join("")).toBe("Hello Learner.");
       expect(capturedUrls).toHaveLength(2);
-      expect(capturedUrls[0]).toContain("gemini-3.5-flash-lite");
+      expect(capturedUrls[0]).toContain("gemini-4-hydrogen");
       expect(capturedUrls[1]).toContain("gemini-3.5-flash-lite");
 
       for (const body of capturedBodies) {
@@ -1677,5 +1679,107 @@ describe("aI adapters", () => {
     const parsedMultiRoot = parseStoredDraftPath(multiRootDraft);
     expect(parsedMultiRoot).not.toBeNull();
     expect(parsedMultiRoot?.chapters.map(c => c.prerequisiteKeys)).toEqual([[], []]);
+  });
+
+  it("intakeBriefSchema and mergeIntakeBrief support horizon, depth, 25-item scope lists, and legacy briefJson backfill", () => {
+    // Legacy brief JSON omitting horizon and depth parses cleanly with null defaults
+    const legacy = IntakeBriefSchema.parse({
+      experience: "Intermediate",
+      pace: "5–8h",
+      focus: "Hands-on",
+      goal: "Master AppSec",
+      currentBaseline: "Writes Express APIs",
+      inScope: ["XSS", "SQLi"],
+      outOfScope: ["Binary exploitation"],
+      constraints: [],
+      preferredFormats: [],
+      structurePreference: null,
+      readyToGenerate: false,
+    });
+    expect(legacy.horizon).toBeNull();
+    expect(legacy.depth).toBeNull();
+
+    // 25 items allowed in inScope / outOfScope; 26 rejected by schema, capped at 25 in mergeIntakeBrief
+    const twentyFiveScope = Array.from({ length: 25 }, (_, i) => `Subdomain ${i + 1}`);
+    const twentySixScope = Array.from({ length: 26 }, (_, i) => `Subdomain ${i + 1}`);
+    const thirteenConstraints = Array.from({ length: 13 }, (_, i) => `Constraint ${i + 1}`);
+
+    expect(IntakeBriefPatchSchema.safeParse({
+      horizon: " 8 weeks ",
+      depth: " Production-ready ",
+      inScope: twentyFiveScope,
+      outOfScope: twentyFiveScope,
+    }).success).toBe(true);
+    expect(IntakeBriefPatchSchema.safeParse({ inScope: twentySixScope }).success).toBe(false);
+    expect(IntakeBriefPatchSchema.safeParse({ outOfScope: twentySixScope }).success).toBe(false);
+    expect(IntakeBriefPatchSchema.safeParse({ constraints: thirteenConstraints }).success).toBe(false);
+
+    const merged = mergeIntakeBrief(legacy, {
+      horizon: " 8 weeks ",
+      depth: " Production-ready ",
+      inScope: [...twentySixScope, "Subdomain 1"],
+      outOfScope: twentySixScope,
+      constraints: thirteenConstraints,
+      preferredFormats: thirteenConstraints,
+    });
+    expect(merged.horizon).toBe("8 weeks");
+    expect(merged.depth).toBe("Production-ready");
+    expect(merged.inScope).toHaveLength(25);
+    expect(merged.outOfScope).toHaveLength(25);
+    expect(merged.constraints).toHaveLength(12);
+    expect(merged.preferredFormats).toHaveLength(12);
+
+    const cleared = mergeIntakeBrief(merged, { horizon: null, depth: "  " });
+    expect(cleared.horizon).toBeNull();
+    expect(cleared.depth).toBeNull();
+  });
+
+  it("fakeAiAdapter emits horizon and depth updates in brief patches during scoping without misclassifying past experience", async () => {
+    const ai = createFakeAiAdapter();
+    let brief = createSeededIntakeBrief();
+    const briefPatches: Array<{ horizon?: string | null; depth?: string | null }> = [];
+
+    const runTurn = async (messages: Array<{ role: "user" | "assistant"; content: string }>) => {
+      const chunks: string[] = [];
+      for await (const event of ai.streamIntakeReply({
+        phase: "scoping",
+        topic: "Application Security",
+        brief,
+        messages,
+        onUpdateBrief: async (patch) => {
+          briefPatches.push(patch);
+          brief = mergeIntakeBrief(brief, patch);
+          return brief;
+        },
+      })) {
+        if (event.type === "chunk") {
+          chunks.push(event.delta);
+        }
+      }
+      return chunks.join("");
+    };
+
+    // Past experience duration ("3 years of TypeScript experience") must NOT set horizon
+    await runTurn([
+      { role: "assistant", content: "What is your current background with Application Security?" },
+      { role: "user", content: "I have 3 years of TypeScript experience and build Express APIs." },
+    ]);
+    expect(brief.currentBaseline).toContain("3 years of TypeScript");
+    expect(brief.horizon).toBeNull();
+    expect(brief.depth).toBeNull();
+
+    // Target horizon and depth update brief cleanly
+    const reply2 = await runTurn([
+      { role: "assistant", content: "What subtopics and timeline are you targeting?" },
+      {
+        role: "user",
+        content: "I want to master threat modeling, OWASP Top 10, and SSRF defense over 8 weeks to production-ready mastery.",
+      },
+    ]);
+    expect(brief.horizon).toBe("8 weeks");
+    expect(brief.depth).toBe("production-ready mastery");
+    expect(briefPatches.some(p => p.horizon === "8 weeks" && p.depth === "production-ready mastery")).toBe(true);
+    expect(reply2).toContain("8 weeks");
+    expect(reply2).toContain("production-ready mastery");
   });
 });

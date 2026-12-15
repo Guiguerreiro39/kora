@@ -1,4 +1,5 @@
 import { EventEmitter } from "node:events";
+import { sql } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 
 import { createAiQuotaService, getQuotaConfigFromEnv } from "@/core/ai-quota";
@@ -1920,6 +1921,8 @@ describe("intakes and AI Quotas API", () => {
             focus: null,
             goal: "Learn Rust",
             currentBaseline: null,
+            horizon: null,
+            depth: null,
             inScope: [],
             outOfScope: [],
             constraints: [],
@@ -2464,6 +2467,8 @@ describe("intakes and AI Quotas API", () => {
         focus: null,
         goal: null,
         currentBaseline: null,
+        horizon: null,
+        depth: null,
         inScope: [],
         outOfScope: [],
         constraints: [],
@@ -4106,6 +4111,96 @@ describe("intakes and AI Quotas API", () => {
       expect(pathView.chapters[0]?.lockState).toBe("unlocked");
       expect(pathView.chapters[1]?.prerequisiteChapterIds).toEqual([pathView.chapters[0]!.id]);
       expect(pathView.chapters[2]?.prerequisiteChapterIds).toEqual([pathView.chapters[0]!.id]);
+    }
+    finally {
+      await t.cleanup();
+    }
+  });
+
+  it("hydrates legacy persisted briefJson without horizon/depth as null and streams horizon, depth, and 25-item scope lists", async () => {
+    const scope25 = Array.from({ length: 25 }, (_, idx) => `Topic ${idx + 1}`);
+    const outOfScope25 = Array.from({ length: 25 }, (_, idx) => `Excluded ${idx + 1}`);
+
+    const ai = createFakeAiAdapter({
+      async* streamIntakeReply(input) {
+        const updated = await input.onUpdateBrief?.({
+          horizon: "8 weeks",
+          depth: "Production-ready mastery",
+          inScope: scope25,
+          outOfScope: outOfScope25,
+        });
+        if (updated) {
+          yield { type: "brief" as const, brief: updated };
+        }
+        yield { type: "chunk" as const, delta: "Recorded your 8-week production-ready horizon and scope." };
+      },
+    });
+
+    const t = await createTestApp(undefined, { ai });
+    try {
+      const alice = await t.seedUser({ email: "alice-brief-compat@example.com" });
+      const createRes = await t.app.request("/api/v1/intakes", {
+        method: "POST",
+        headers: { ...alice.cookieHeaders, "content-type": "application/json" },
+        body: JSON.stringify({ topic: "Application Security" }),
+      });
+      expect(createRes.status).toBe(201);
+      const created = await createRes.json() as { id: string };
+
+      // Simulate legacy persisted brief_json omitting horizon and depth
+      const legacyJson = JSON.stringify({
+        experience: "Intermediate",
+        pace: "5–8h",
+        focus: "Hands-on",
+        goal: "Secure web apps",
+        currentBaseline: "Knows Express",
+        inScope: ["XSS"],
+        outOfScope: [],
+        constraints: [],
+        preferredFormats: [],
+        structurePreference: null,
+        readyToGenerate: false,
+      });
+      await t.container.db.execute(
+        sql`UPDATE intake SET brief_json = ${legacyJson}::text WHERE id = ${created.id}::text`,
+      );
+
+      const legacyGetRes = await t.app.request(`/api/v1/intakes/${created.id}`, {
+        headers: alice.cookieHeaders,
+      });
+      expect(legacyGetRes.status).toBe(200);
+      const legacyView = await legacyGetRes.json() as {
+        brief: { horizon: string | null; depth: string | null; goal: string | null };
+      };
+      expect(legacyView.brief.goal).toBe("Secure web apps");
+      expect(legacyView.brief.horizon).toBeNull();
+      expect(legacyView.brief.depth).toBeNull();
+
+      // Stream SSE message updating horizon, depth, and 25 inScope/outOfScope items
+      const msgRes = await t.app.request(`/api/v1/intakes/${created.id}/messages`, {
+        method: "POST",
+        headers: { ...alice.cookieHeaders, "content-type": "application/json" },
+        body: JSON.stringify({ content: "8 weeks to production-ready mastery." }),
+      });
+      expect(msgRes.status).toBe(200);
+      const events = parseSseBody(await msgRes.text());
+      const briefEvent = events.find(e => e.event === "brief")?.data as {
+        brief: { horizon: string | null; depth: string | null; inScope: string[]; outOfScope: string[] };
+      };
+      expect(briefEvent.brief.horizon).toBe("8 weeks");
+      expect(briefEvent.brief.depth).toBe("Production-ready mastery");
+      expect(briefEvent.brief.inScope).toHaveLength(25);
+      expect(briefEvent.brief.outOfScope).toHaveLength(25);
+
+      const refreshed = await (await t.app.request(`/api/v1/intakes/${created.id}`, {
+        headers: alice.cookieHeaders,
+      })).json() as {
+        brief: { horizon: string | null; depth: string | null; inScope: string[]; outOfScope: string[] };
+      };
+      expect(refreshed.brief.horizon).toBe("8 weeks");
+      expect(refreshed.brief.depth).toBe("Production-ready mastery");
+      expect(refreshed.brief.inScope).toHaveLength(25);
+      expect(refreshed.brief.outOfScope).toHaveLength(25);
     }
     finally {
       await t.cleanup();

@@ -5043,4 +5043,141 @@ describe("Async Draft Path polling and failure recovery on /new", () => {
       globalThis.ResizeObserver = OriginalResizeObserver;
     }
   });
+
+  it("renders Horizon, Depth, and up to 25 inScope/outOfScope items live over SSE without adding Stage 1 selectors", async () => {
+    const intakeId = "intake-horizon-depth-1";
+    const inScope25 = Array.from({ length: 25 }, (_, i) => `Subdomain ${i + 1}`);
+    const outOfScope25 = Array.from({ length: 25 }, (_, i) => `Excluded ${i + 1}`);
+
+    const initialIntake = {
+      id: intakeId,
+      topic: "Application Security",
+      status: "in_progress" as const,
+      brief: {
+        experience: null,
+        pace: null,
+        focus: null,
+        goal: null,
+        currentBaseline: null,
+        horizon: null,
+        depth: null,
+        inScope: [],
+        outOfScope: [],
+        constraints: [],
+        preferredFormats: [],
+        structurePreference: null,
+        readyToGenerate: false,
+      },
+      draftPath: null,
+      generationStatus: "idle" as const,
+      generationAttempts: 0,
+      generationError: null,
+      generationStartedAt: null,
+      messages: [
+        {
+          id: "msg-hd-0",
+          role: "assistant" as const,
+          content: "What timeline and mastery depth are you targeting?",
+          orderIndex: 0,
+          createdAt: "2026-12-15T10:00:00.000Z",
+        },
+      ],
+      createdAt: "2026-12-15T10:00:00.000Z",
+      updatedAt: "2026-12-15T10:00:00.000Z",
+    };
+
+    const updatedBrief = {
+      ...initialIntake.brief,
+      horizon: "8 weeks",
+      depth: "Production-ready mastery",
+      inScope: inScope25,
+      outOfScope: outOfScope25,
+    };
+
+    const updatedIntake = {
+      ...initialIntake,
+      brief: updatedBrief,
+      messages: [
+        ...initialIntake.messages,
+        {
+          id: "msg-hd-1",
+          role: "user" as const,
+          content: "8 weeks to production-ready mastery.",
+          orderIndex: 1,
+          createdAt: "2026-12-15T10:01:00.000Z",
+        },
+        {
+          id: "msg-hd-2",
+          role: "assistant" as const,
+          content: "Got it—8 weeks to production-ready mastery. What is your baseline?",
+          orderIndex: 2,
+          createdAt: "2026-12-15T10:01:02.000Z",
+        },
+      ],
+    };
+
+    registerAllOrigins("get", "/api/v1/intakes", async () => HttpResponse.json({ intakes: [] }));
+    registerAllOrigins("get", `/api/v1/intakes/${intakeId}`, async () =>
+      HttpResponse.json(initialIntake),
+    );
+    registerAllOrigins("post", `/api/v1/intakes/${intakeId}/messages`, async () => {
+      const encoder = new TextEncoder();
+      const stream = new ReadableStream({
+        start(controller) {
+          controller.enqueue(
+            encoder.encode(`event: brief\ndata: ${JSON.stringify({ brief: updatedBrief })}\n\n`),
+          );
+          controller.enqueue(
+            encoder.encode(
+              `event: chunk\ndata: ${JSON.stringify({ delta: "Got it—8 weeks to production-ready mastery." })}\n\n`,
+            ),
+          );
+          controller.enqueue(
+            encoder.encode(
+              `event: done\ndata: ${JSON.stringify({ message: updatedIntake.messages[2], intake: updatedIntake })}\n\n`,
+            ),
+          );
+          controller.close();
+        },
+      });
+      return new HttpResponse(stream, {
+        status: 200,
+        headers: { "content-type": "text/event-stream; charset=utf-8" },
+      });
+    });
+
+    // Stage 1 (/new) does not add Horizon or Depth selectors
+    const stage1 = await renderAppRoutes({
+      initialEntries: ["/new"],
+      user: learner,
+    });
+    expect(await stage1.findByLabelText(/what do you want to learn/i)).toBeInTheDocument();
+    expect(stage1.queryByText(/horizon/i)).not.toBeInTheDocument();
+    expect(stage1.queryByText(/depth/i)).not.toBeInTheDocument();
+    stage1.unmount();
+
+    // Stage 2 (/new?intakeId=...) streams Horizon, Depth, and 25 inScope/outOfScope badges into IntakeBriefPanel
+    const { user } = await renderAppRoutes({
+      initialEntries: [`/new?intakeId=${intakeId}`],
+      user: learner,
+    });
+
+    const rail = await screen.findByRole("complementary", { name: /intake summary/i });
+    expect(
+      within(rail).getByText("Details fill in as you clarify your goals."),
+    ).toBeInTheDocument();
+
+    await user.type(screen.getByLabelText(/your reply/i), "8 weeks to production-ready mastery.");
+    await user.click(screen.getByRole("button", { name: /^send$/i }));
+
+    const briefRegion = await within(rail).findByRole("region", { name: "Intake Brief" });
+    expect(await within(briefRegion).findByText("Horizon")).toBeInTheDocument();
+    expect(within(briefRegion).getByText("8 weeks")).toBeInTheDocument();
+    expect(within(briefRegion).getByText("Depth")).toBeInTheDocument();
+    expect(within(briefRegion).getByText("Production-ready mastery")).toBeInTheDocument();
+    expect(within(briefRegion).getByText("Subdomain 1")).toBeInTheDocument();
+    expect(within(briefRegion).getByText("Subdomain 25")).toBeInTheDocument();
+    expect(within(briefRegion).getByText("Excluded 1")).toBeInTheDocument();
+    expect(within(briefRegion).getByText("Excluded 25")).toBeInTheDocument();
+  });
 });

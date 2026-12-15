@@ -1323,6 +1323,20 @@
             "maxLength": 400,
             "default": null
           },
+          "horizon": {
+            "type": "string",
+            "nullable": true,
+            "minLength": 1,
+            "maxLength": 200,
+            "default": null
+          },
+          "depth": {
+            "type": "string",
+            "nullable": true,
+            "minLength": 1,
+            "maxLength": 200,
+            "default": null
+          },
           "inScope": {
             "type": "array",
             "items": {
@@ -1330,7 +1344,7 @@
               "minLength": 1,
               "maxLength": 200
             },
-            "maxItems": 12,
+            "maxItems": 25,
             "default": []
           },
           "outOfScope": {
@@ -1340,7 +1354,7 @@
               "minLength": 1,
               "maxLength": 200
             },
-            "maxItems": 12,
+            "maxItems": 25,
             "default": []
           },
           "constraints": {

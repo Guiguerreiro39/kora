@@ -189,8 +189,10 @@ export const IntakeBriefSchema = z.object({
   focus: z.string().trim().min(1).max(100).nullable().default(null),
   goal: z.string().trim().min(1).max(400).nullable().default(null),
   currentBaseline: z.string().trim().min(1).max(400).nullable().default(null),
-  inScope: z.array(z.string().trim().min(1).max(200)).max(12).default([]),
-  outOfScope: z.array(z.string().trim().min(1).max(200)).max(12).default([]),
+  horizon: z.string().trim().min(1).max(200).nullable().default(null),
+  depth: z.string().trim().min(1).max(200).nullable().default(null),
+  inScope: z.array(z.string().trim().min(1).max(200)).max(25).default([]),
+  outOfScope: z.array(z.string().trim().min(1).max(200)).max(25).default([]),
   constraints: z.array(z.string().trim().min(1).max(200)).max(12).default([]),
   preferredFormats: z.array(z.string().trim().min(1).max(100)).max(12).default([]),
   structurePreference: StructurePreferenceSchema.nullable().default(null),
@@ -205,13 +207,15 @@ export const IntakeBriefPatchSchema = z.object({
   pace: z.string().trim().min(1).max(100).nullable().optional().describe("Single concise string for weekly time commitment (e.g. 5-8h)."),
   focus: z.string().trim().min(1).max(100).nullable().optional().describe("Single concise string for learning focus (e.g. Hands-on, Conceptual, Balanced)."),
   goal: z.string().trim().min(1).max(400).nullable().optional().describe("Single concise string summarizing the Learner's end goal (must be a string, not an array)."),
-  currentBaseline: z.string().trim().min(1).max(400).nullable().optional().describe("Single concise string summarizing the Learner's current background/baseline (must be a string, not an array)."),
-  inScope: z.array(z.string().trim().min(1).max(200)).max(12).optional().describe("Array of topics/skills explicitly in scope."),
-  outOfScope: z.array(z.string().trim().min(1).max(200)).max(12).optional().describe("Array of topics/skills explicitly out of scope."),
+  currentBaseline: z.string().trim().min(1).max(400).nullable().optional().describe("Single concise string summarizing what the Learner already knows and specific gaps/weak spots (must be a string, not an array)."),
+  horizon: z.string().trim().min(1).max(200).nullable().optional().describe("Single concise string for the Learner's target timeline or horizon (e.g. '6 weeks', '3 months', 'by Q3')."),
+  depth: z.string().trim().min(1).max(200).nullable().optional().describe("Single concise string for target mastery depth (e.g. 'foundational overview', 'working fluency', 'production-ready mastery')."),
+  inScope: z.array(z.string().trim().min(1).max(200)).max(25).optional().describe("Array of specific sub-domains/topics/skills explicitly in scope (up to 25)."),
+  outOfScope: z.array(z.string().trim().min(1).max(200)).max(25).optional().describe("Array of topics/skills explicitly out of scope (up to 25)."),
   constraints: z.array(z.string().trim().min(1).max(200)).max(12).optional().describe("Array of practical constraints (e.g. time, tooling, format restrictions)."),
   preferredFormats: z.array(z.string().trim().min(1).max(100)).max(12).optional().describe("Array of preferred Resource formats (e.g. docs, labs, articles, videos, books)."),
   structurePreference: StructurePreferenceSchema.nullable().optional().describe("Optional Path structure preference ('linear' or 'branching'), set only if the Learner explicitly expresses one."),
-  readyToGenerate: z.boolean().optional().describe("Boolean indicating whether goal, currentBaseline, and inScope are concrete enough to generate a Draft Path."),
+  readyToGenerate: z.boolean().optional().describe("Boolean indicating whether goal, granular currentBaseline, horizon, depth, and concrete inScope are settled enough to generate a Draft Path (or the Learner asked to skip ahead)."),
 });
 
 export type IntakeBriefPatch = z.infer<typeof IntakeBriefPatchSchema>;
@@ -224,7 +228,7 @@ function normalizeOptionalBriefScalar(value: string | null | undefined): string 
   return trimmed.length > 0 ? trimmed : null;
 }
 
-function normalizeBriefList(items: readonly string[] | undefined, maxItemLen: number): string[] {
+function normalizeBriefList(items: readonly string[] | undefined, maxItemLen: number, maxItems = 12): string[] {
   if (!items || items.length === 0) {
     return [];
   }
@@ -241,7 +245,7 @@ function normalizeBriefList(items: readonly string[] | undefined, maxItemLen: nu
     }
     seen.add(key);
     result.push(trimmed);
-    if (result.length >= 12) {
+    if (result.length >= maxItems) {
       break;
     }
   }
@@ -280,11 +284,13 @@ export function mergeIntakeBrief(current: IntakeBrief | null | undefined, patch:
     focus: resolveScalar(patch.focus, base.focus),
     goal: resolveScalar(patch.goal, base.goal),
     currentBaseline: resolveScalar(patch.currentBaseline, base.currentBaseline),
-    inScope: patch.inScope !== undefined ? normalizeBriefList(patch.inScope, 200) : base.inScope,
-    outOfScope: patch.outOfScope !== undefined ? normalizeBriefList(patch.outOfScope, 200) : base.outOfScope,
-    constraints: patch.constraints !== undefined ? normalizeBriefList(patch.constraints, 200) : base.constraints,
+    horizon: resolveScalar(patch.horizon, base.horizon),
+    depth: resolveScalar(patch.depth, base.depth),
+    inScope: patch.inScope !== undefined ? normalizeBriefList(patch.inScope, 200, 25) : base.inScope,
+    outOfScope: patch.outOfScope !== undefined ? normalizeBriefList(patch.outOfScope, 200, 25) : base.outOfScope,
+    constraints: patch.constraints !== undefined ? normalizeBriefList(patch.constraints, 200, 12) : base.constraints,
     preferredFormats: patch.preferredFormats !== undefined
-      ? normalizeBriefList(patch.preferredFormats, 100)
+      ? normalizeBriefList(patch.preferredFormats, 100, 12)
       : base.preferredFormats,
     structurePreference: patch.structurePreference !== undefined
       ? patch.structurePreference

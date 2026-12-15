@@ -844,6 +844,8 @@ describe("intake live-Gemini eval suite", () => {
           focus: "Hands-on",
           goal: "Diagnose and fix slow PostgreSQL queries in production TypeScript/Node.js services",
           currentBaseline: "Writes TypeScript and SQL with basic B-tree indexes; new to query planner internals",
+          horizon: null,
+          depth: null,
           inScope: ["EXPLAIN ANALYZE", "B-tree vs GIN indexing", "lock and contention diagnostics"],
           outOfScope: ["streaming replication", "cluster failover"],
           constraints: ["Prefer official PostgreSQL documentation and hands-on SQL exercises"],

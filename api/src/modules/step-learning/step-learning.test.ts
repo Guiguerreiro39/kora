@@ -70,6 +70,8 @@ describe("step learning API (Study Guides & Step Tutor)", () => {
         pace: "5–8h",
         focus: "Hands-on",
         currentBaseline: "Knows TCP and HTTP",
+        horizon: null,
+        depth: null,
         inScope: ["TLS 1.3 handshake"],
         outOfScope: ["SSLv3"],
         constraints: ["No video lectures"],

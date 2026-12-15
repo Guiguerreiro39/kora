@@ -298,6 +298,56 @@ describe("prompt builders", () => {
     ]);
   });
 
+  it("intake prompts require deep axis grilling (horizon, depth, granular baseline, concrete inScope) and prohibit premature readyToGenerate", () => {
+    const opener = buildIntakeOpenerPrompt({
+      topic: "Application Security",
+      brief: createSeededIntakeBrief({ experience: "Intermediate" }),
+    });
+    expect(opener.instructions).toContain("horizon");
+    expect(opener.instructions).toContain("depth");
+    expect(opener.instructions).toMatch(/already known|what they already know/i);
+    expect(opener.instructions).toMatch(/specific gaps|weak spots/i);
+
+    const scoping = buildIntakeScopingPrompt({
+      topic: "Application Security",
+      brief: {
+        ...createSeededIntakeBrief({ experience: "Intermediate", pace: "5–8h", focus: "Hands-on" }),
+        goal: "Become an AppSec engineer",
+        currentBaseline: "Knows Express and TypeScript",
+        horizon: null,
+        depth: null,
+        inScope: ["OWASP Top 10"],
+        readyToGenerate: false,
+      },
+      messages: [
+        { role: "assistant", content: "Which specific areas of AppSec matter most?" },
+        { role: "user", content: "Web security and threat modeling." },
+      ],
+    });
+
+    expect(scoping.instructions).toContain("horizon");
+    expect(scoping.instructions).toContain("depth");
+    expect(scoping.instructions).toMatch(/prohibit|never set|do not set/i);
+    expect(scoping.instructions).toMatch(/readyToGenerate: true/i);
+    expect(scoping.instructions).toMatch(/missing or vague/i);
+    expect(scoping.instructions).toMatch(/skip ahead/i);
+    expect(scoping.instructions).toMatch(/sub-domains|subtopics/i);
+
+    const review = buildIntakeReviewPrompt({
+      topic: "Application Security",
+      brief: {
+        ...createSeededIntakeBrief(),
+        horizon: "12 weeks",
+        depth: "Production-ready",
+        readyToGenerate: true,
+      },
+      existingDraft: null,
+      messages: [{ role: "user", content: "Make it fit a 4-week sprint instead." }],
+    });
+    expect(review.instructions).toContain("horizon");
+    expect(review.instructions).toContain("depth");
+  });
+
   it("buildDraftPathSearchPrompt frames IntakeBrief, topic, messages, existingDraft, instruction, and retryFeedback", () => {
     const brief = createSeededIntakeBrief({
       experience: "Intermediate",
