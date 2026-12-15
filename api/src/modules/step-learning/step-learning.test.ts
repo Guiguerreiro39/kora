@@ -1,4 +1,3 @@
-import type { IntakeBrief } from "@/core/ports/ai.port";
 import type { ResetStepTutorResultDto, StepTutorThreadViewDto } from "@/modules/step-learning/step-learning.schema";
 import { afterEach, describe, expect, it } from "vitest";
 import { createSeededIntakeBrief } from "@/core/ports/ai.port";
@@ -70,8 +69,8 @@ describe("step learning API (Study Guides & Step Tutor)", () => {
         pace: "5–8h",
         focus: "Hands-on",
         currentBaseline: "Knows TCP and HTTP",
-        horizon: null,
-        depth: null,
+        horizon: "6 weeks",
+        depth: "Production-ready mastery",
         inScope: ["TLS 1.3 handshake"],
         outOfScope: ["SSLv3"],
         constraints: ["No video lectures"],
@@ -186,8 +185,8 @@ describe("step learning API (Study Guides & Step Tutor)", () => {
     expect(await lockedTutorDel.json()).toMatchObject({ error: { code: "STEP_LOCKED" } });
   });
 
-  it("streams and persists Study Guide on StepDetailView, threads IntakeBrief, overwrites on Regenerate independently of Notes/Tutor, and keeps PathProgressView lightweight", async () => {
-    const receivedBriefs: Array<IntakeBrief | null | undefined> = [];
+  it("streams and persists Study Guide on StepDetailView, threads IntakeBrief and Step XP, overwrites on Regenerate independently of Notes/Tutor, and keeps PathProgressView lightweight", async () => {
+    const receivedInputs: Array<Parameters<ReturnType<typeof createFakeAiAdapter>["streamStudyGuide"]>[0]> = [];
     let genCount = 0;
     const base = createFakeAiAdapter();
 
@@ -195,7 +194,7 @@ describe("step learning API (Study Guides & Step Tutor)", () => {
       ...base,
       async* streamStudyGuide(input: Parameters<typeof base.streamStudyGuide>[0]) {
         genCount += 1;
-        receivedBriefs.push(input.intakeBrief);
+        receivedInputs.push(input);
         yield `## How to approach this Step\n\n`;
         yield `Guide generation #${genCount} for ${input.stepTitle}. Ready to test yourself? Take the Quiz.`;
       },
@@ -237,7 +236,10 @@ describe("step learning API (Study Guides & Step Tutor)", () => {
       studyGuideGeneratedAt: expect.any(String),
     });
 
-    expect(receivedBriefs[0]?.goal).toBe("Trace TLS 1.3 packets fluently");
+    expect(receivedInputs[0]?.intakeBrief?.goal).toBe("Trace TLS 1.3 packets fluently");
+    expect(receivedInputs[0]?.intakeBrief?.horizon).toBe("6 weeks");
+    expect(receivedInputs[0]?.intakeBrief?.depth).toBe("Production-ready mastery");
+    expect(receivedInputs[0]?.stepXp).toBe(50);
 
     // StepDetailView exposes studyGuideMarkdown + studyGuideGeneratedAt at top level
     const stepDetail1 = await (await ctx.app.request(`/api/v1/paths/${pathId}/steps/${step1.id}`, {
@@ -446,6 +448,8 @@ describe("step learning API (Study Guides & Step Tutor)", () => {
     await turn2.text();
 
     expect(capturedInputs).toHaveLength(2);
+    expect(capturedInputs[0]?.intakeBrief?.horizon).toBe("6 weeks");
+    expect(capturedInputs[0]?.intakeBrief?.depth).toBe("Production-ready mastery");
     expect(capturedInputs[0]?.noteMarkdown).toBe("Fresh Note content v1");
     expect(capturedInputs[1]?.noteMarkdown).toBe("Updated Note content v2");
     expect(capturedInputs[1]?.studyGuideMarkdown).toContain("## How to approach this Step");

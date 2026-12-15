@@ -1466,7 +1466,7 @@ describe("aI adapters", () => {
     expect(quizWithGuide.map(q => q.correctIndices)).toEqual([[0], [0, 2], [1], [1, 3], [0]]);
   });
 
-  it("geminiAiAdapter routes streamStudyGuide (strongModel) and streamStepTutorReply (fastModel) with zero tools and simplifies Quiz Output.object schema", async () => {
+  it("geminiAiAdapter routes streamStudyGuide (strongModel) and streamStepTutorReply (strongModel) with zero tools, forwards stepXp/24k context, and simplifies Quiz Output.object schema", async () => {
     const origFetch = globalThis.fetch;
     const calls: Array<{ url: string; body: Record<string, unknown> }> = [];
 
@@ -1526,14 +1526,21 @@ describe("aI adapters", () => {
         strongModel: "gemini-4-hydrogen",
       });
 
+      const brief = {
+        ...createSeededIntakeBrief({ experience: "Intermediate", focus: "Hands-on" }),
+        horizon: "6 weeks",
+        depth: "Production-ready mastery",
+      };
+
       let guideOut = "";
       for await (const chunk of adapter.streamStudyGuide({
         pathTitle: "SQL",
         pathDescription: "",
-        intakeBrief: null,
+        intakeBrief: brief,
         chapterTitle: "Joins",
         chapterDescription: "",
         stepTitle: "Hash Join",
+        stepXp: 150,
         completionMode: "quiz",
         studyBriefMarkdown: "Build phase and probe phase.",
         resources: [],
@@ -1543,19 +1550,25 @@ describe("aI adapters", () => {
       expect(guideOut).toContain("Study Guide body");
       expect(calls[0]!.url).toContain("gemini-4-hydrogen");
       expect(calls[0]!.body.tools).toBeUndefined();
+      expect(JSON.stringify(calls[0]!.body.contents)).toContain("150 XP");
+      expect(JSON.stringify(calls[0]!.body.contents)).toContain("Production-ready mastery");
+
+      const largeStudyGuide = `${guideOut}\n\n${"Hash join invariant detail. ".repeat(650)}GUIDE_TAIL_MARKER`;
+      expect(largeStudyGuide.length).toBeGreaterThan(10_000);
+      expect(largeStudyGuide.length).toBeLessThan(24_000);
 
       let tutorOut = "";
       for await (const chunk of adapter.streamStepTutorReply({
         pathTitle: "SQL",
         pathDescription: "",
-        intakeBrief: null,
+        intakeBrief: brief,
         chapterTitle: "Joins",
         chapterDescription: "",
         completedChapterStepTitles: [],
         stepTitle: "Hash Join",
         completionMode: "quiz",
         studyBriefMarkdown: "Build phase and probe phase.",
-        studyGuideMarkdown: guideOut,
+        studyGuideMarkdown: largeStudyGuide,
         resources: [],
         noteMarkdown: null,
         quizStatus: { attemptCount: 0, passed: false, bestScorePercent: null },
@@ -1564,8 +1577,10 @@ describe("aI adapters", () => {
         tutorOut += chunk;
       }
       expect(tutorOut).toBe("Tutor explanation chunk.");
-      expect(calls[1]!.url).toContain("gemini-3.5-flash-lite");
+      expect(calls[1]!.url).toContain("gemini-4-hydrogen");
       expect(calls[1]!.body.tools).toBeUndefined();
+      expect(JSON.stringify(calls[1]!.body.systemInstruction)).toContain("GUIDE_TAIL_MARKER");
+      expect(JSON.stringify(calls[1]!.body.systemInstruction)).toContain("Production-ready mastery");
 
       const quiz = await adapter.generateQuiz({
         pathTitle: "SQL",
