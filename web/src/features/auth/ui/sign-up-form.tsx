@@ -8,9 +8,9 @@ import { invalidateAuthSession } from "@/features/auth/api/session";
 import {
   AuthEmailSchema,
   AuthNameSchema,
+  parseRedirectTarget,
   SignUpPasswordSchema,
   SignUpSchema,
-  sanitizeRedirect,
 } from "@/features/auth/model/schemas";
 import { PasswordInput } from "@/features/auth/ui/password-input";
 import { detectBrowserTimeZone } from "@/shared/lib/timezone";
@@ -127,9 +127,9 @@ export function SignUpForm({ redirectTo }: SignUpFormProps) {
       queryClient.clear();
       await invalidateAuthSession(queryClient);
       await router.invalidate();
-      const dest = sanitizeRedirect(redirectTo);
+      const target = parseRedirectTarget(redirectTo);
       // biome-ignore lint/suspicious/noExplicitAny: Dynamic validated redirect target
-      await navigate({ to: dest as any });
+      await navigate(target as any);
     },
   });
 

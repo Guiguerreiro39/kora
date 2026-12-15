@@ -44,3 +44,28 @@ export function sanitizeRedirect(url?: string | null): string {
   }
   return "/";
 }
+
+export interface RedirectTarget {
+  to: string;
+  search?: Record<string, string>;
+  hash?: string;
+}
+
+export function parseRedirectTarget(url?: string | null): RedirectTarget {
+  const safe = sanitizeRedirect(url);
+  try {
+    const parsed = new URL(safe, "http://localhost");
+    const search: Record<string, string> = {};
+    for (const [key, value] of parsed.searchParams.entries()) {
+      search[key] = value;
+    }
+    const hash = parsed.hash ? parsed.hash.slice(1) : undefined;
+    return {
+      to: parsed.pathname || "/",
+      ...(Object.keys(search).length > 0 ? { search } : {}),
+      ...(hash ? { hash } : {}),
+    };
+  } catch {
+    return { to: "/" };
+  }
+}

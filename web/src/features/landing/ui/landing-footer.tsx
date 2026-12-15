@@ -1,0 +1,32 @@
+import { Link } from "@tanstack/react-router";
+import { Wordmark } from "@/shared/ui/wordmark";
+
+export function LandingFooter() {
+  return (
+    <footer className="border-rule bg-paper border-t">
+      <div className="mx-auto flex w-full max-w-[1040px] flex-col gap-4 px-4 py-8 md:flex-row md:items-center md:justify-between md:px-8">
+        <div className="flex flex-col gap-1">
+          <Wordmark className="px-0" />
+          <p className="text-pencil text-sm text-pretty">
+            Structured AI learning Paths for self-directed Learners.
+          </p>
+        </div>
+
+        <nav aria-label="Footer" className="flex flex-wrap items-center gap-4">
+          <Link
+            className="text-graphite hover:text-ink inline-flex min-h-[var(--hit)] items-center text-sm font-medium no-underline underline-offset-4 hover:underline md:min-h-0"
+            to="/login"
+          >
+            Sign in
+          </Link>
+          <Link
+            className="text-graphite hover:text-ink inline-flex min-h-[var(--hit)] items-center text-sm font-medium no-underline underline-offset-4 hover:underline md:min-h-0"
+            to="/signup"
+          >
+            Create account
+          </Link>
+        </nav>
+      </div>
+    </footer>
+  );
+}

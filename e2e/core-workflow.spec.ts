@@ -92,13 +92,20 @@ test("the Learner completes guided 3-stage Intake, async Draft Path background g
     });
   });
 
-  // 1. Unauthenticated root redirects to Sign in -> Create account with password visibility toggle
+  // 1. Unauthenticated root serves public Landing page -> Create account with password visibility toggle
   await page.goto("/");
   await expect(
-    page.getByRole("heading", { level: 1, name: "Sign in" }),
+    page.getByRole("heading", {
+      level: 1,
+      name: "Turn any deep topic into a structured learning Path.",
+    }),
   ).toBeVisible();
 
-  await page.getByRole("link", { name: "Create an account" }).click();
+  await page
+    .getByRole("main")
+    .getByRole("link", { name: "Create account" })
+    .first()
+    .click();
   await expect(
     page.getByRole("heading", { level: 1, name: "Create account" }),
   ).toBeVisible();
