@@ -311,7 +311,8 @@ drive_landing_page() {
   [[ "$root_code" == "200" ]] || { echo "FAIL: unauthenticated GET / returned HTTP ${root_code} (expected 200)" >&2; return 1; }
 
   grep -q 'data-slot="landing-page"' "${run_dir}/landing.html" || { echo "FAIL: landing.html missing data-slot=\"landing-page\"" >&2; return 1; }
-  grep -q 'Turn any deep topic into a Path you actually finish.' "${run_dir}/landing.html" || { echo "FAIL: landing.html missing hero headline" >&2; return 1; }
+  grep -q 'Turn any topic into a Path you' "${run_dir}/landing.html" || { echo "FAIL: landing.html missing hero headline" >&2; return 1; }
+  grep -q 'actually finish.' "${run_dir}/landing.html" || { echo "FAIL: landing.html missing hero headline closing phrase" >&2; return 1; }
   grep -q '<title>Kora — Structured AI learning Paths</title>' "${run_dir}/landing.html" || { echo "FAIL: landing.html missing expected <title>" >&2; return 1; }
   grep -q 'property="og:title"' "${run_dir}/landing.html" || { echo "FAIL: landing.html missing og:title meta tag" >&2; return 1; }
   grep -q '/og-image.png' "${run_dir}/landing.html" || { echo "FAIL: landing.html missing /og-image.png meta tag" >&2; return 1; }
@@ -377,54 +378,46 @@ const { chromium } = require("@playwright/test");
   });
 
   await page.goto(`${webUrl}/`, { waitUntil: "networkidle" });
-  await page.getByRole("heading", { level: 1, name: "Turn any deep topic into a Path you actually finish." }).waitFor({ state: "visible" });
+  await page.getByRole("heading", { level: 1, name: "Turn any topic into a Path you actually finish." }).waitFor({ state: "visible" });
 
-  // 4-topic preview switching
-  const topicTablist = page.getByRole("tablist", { name: "Sample Path topics" });
-  await topicTablist.scrollIntoViewIfNeeded();
-  const topics = [
-    "Web Application Security",
-    "Rust Systems Programming",
-    "Kubernetes & Cloud Infrastructure",
-    "SQL & Database Internals",
-  ];
-  for (const topic of topics) {
-    const tab = topicTablist.getByRole("tab", { name: topic });
-    await tab.click();
-    const selected = await tab.getAttribute("aria-selected");
-    if (selected !== "true") {
-      throw new Error(`Topic tab "${topic}" was not selected after click`);
-    }
-  }
-  const activePanel = page.getByRole("tabpanel", { name: "SQL & Database Internals" });
-  await activePanel.waitFor({ state: "visible" });
-  const panelText = await activePanel.innerText();
-  if (!panelText.includes("5/6")) {
-    throw new Error(`Expected SQL & Database Internals panel to contain "5/6", got: ${panelText.slice(0, 120)}`);
+  // Live topic personalizer + Tutor follow-up + Quiz Completion (4/4, +50, Unlocked)
+  const previewSection = page.locator("#try-it");
+  await previewSection.scrollIntoViewIfNeeded();
+  await previewSection.getByRole("heading", { level: 3, name: "Your Path" }).waitFor({ state: "visible" });
+  const initialPreviewText = await previewSection.innerText();
+  if (!initialPreviewText.includes("3/4")) {
+    throw new Error(`Expected preview section to contain "3/4", got: ${initialPreviewText.slice(0, 120)}`);
   }
 
-  // Interactive Tutor follow-up + Quiz Completion (+50 / segment update)
-  const toolTablist = activePanel.getByRole("tablist", { name: "Step workspace tools" });
+  const personalizer = previewSection.getByRole("textbox", { name: "Personalize preview topic" });
+  await personalizer.fill("Music theory");
+  await previewSection.getByRole("heading", { level: 3, name: "Music theory" }).waitFor({ state: "visible" });
+  await previewSection.getByRole("button", { name: "Clear" }).click();
+  await previewSection.getByRole("heading", { level: 3, name: "Your Path" }).waitFor({ state: "visible" });
+
+  const toolTablist = previewSection.getByRole("tablist", { name: "Step workspace tools" });
   await toolTablist.getByRole("tab", { name: "Tutor" }).click();
-  const tutorPanel = activePanel.getByRole("tabpanel", { name: "Tutor" });
+  const tutorPanel = previewSection.getByRole("tabpanel", { name: "Tutor" });
   const tutorPanelText = await tutorPanel.innerText();
   if (!/isolated from Quiz answers/i.test(tutorPanelText)) {
     throw new Error(`Expected Tutor panel text to mention isolated from Quiz answers`);
   }
-  await tutorPanel
-    .getByRole("button", { name: /Which catalog view lets me measure the live HOT update ratio/i })
-    .click();
-  await tutorPanel.getByText(/pg_stat_user_tables/i).waitFor({ state: "visible" });
+  await tutorPanel.getByRole("button", { name: "Ask for a simpler analogy" }).click();
+  await tutorPanel.getByText(/Think of it like learning a recipe/i).waitFor({ state: "visible" });
 
   await toolTablist.getByRole("tab", { name: "Quiz" }).click();
-  const quizPanel = activePanel.getByRole("tabpanel", { name: "Quiz" });
+  const quizPanel = previewSection.getByRole("tabpanel", { name: "Quiz" });
   await quizPanel
-    .getByText("The UPDATE modifies a column included in any index on the table", { exact: true })
+    .getByText("Completing every Prerequisite Chapter before it", { exact: true })
     .click();
-  await quizPanel.getByText("Step verified").waitFor({ state: "visible" });
-  const updatedPanelText = await activePanel.innerText();
-  if (!updatedPanelText.includes("6/6") || !updatedPanelText.includes("+50")) {
-    throw new Error(`Expected SQL & Database Internals panel to update to "6/6" and "+50" after Quiz pass`);
+  await quizPanel.getByText(/Step complete\./).waitFor({ state: "visible" });
+  const updatedPreviewText = await previewSection.innerText();
+  if (
+    !updatedPreviewText.includes("4/4") ||
+    !updatedPreviewText.includes("+50") ||
+    !updatedPreviewText.includes("Unlocked")
+  ) {
+    throw new Error(`Expected preview section to update to "4/4", "+50", and "Unlocked" after Quiz pass`);
   }
   await toolTablist.getByRole("tab", { name: "Study Guide" }).click();
 
@@ -454,16 +447,16 @@ const { chromium } = require("@playwright/test");
 
   await banner.getByText("System", { exact: true }).click();
 
-  // Starter-topic handoff into /signup?redirect=/new?topic=...
-  await page
-    .locator('[data-slot="landing-starter-topics"]')
-    .getByRole("link", { name: "Rust Systems Programming" })
-    .click();
+  // Closing topic form handoff into /signup?redirect=/new?topic=...
+  const closingSection = page.locator('[data-slot="landing-starter-topics"]');
+  await closingSection.scrollIntoViewIfNeeded();
+  await closingSection.getByRole("textbox", { name: "Topic to start with" }).fill("Music theory");
+  await closingSection.getByRole("button", { name: "Create account" }).click();
   await page.getByRole("heading", { level: 1, name: "Create account" }).waitFor({ state: "visible" });
   const currentUrl = new URL(page.url());
   const redirectParam = decodeURIComponent(currentUrl.searchParams.get("redirect") || "");
-  if (currentUrl.pathname !== "/signup" || redirectParam !== "/new?topic=Rust Systems Programming") {
-    throw new Error(`Unexpected starter-topic handoff URL: ${page.url()} (redirect=${redirectParam})`);
+  if (currentUrl.pathname !== "/signup" || redirectParam !== "/new?topic=Music theory") {
+    throw new Error(`Unexpected closing-topic handoff URL: ${page.url()} (redirect=${redirectParam})`);
   }
 
   if (failedResponses.length > 0) {
@@ -478,7 +471,7 @@ const { chromium } = require("@playwright/test");
 
   fs.writeFileSync(
     path.join(runDir, "browser-check.json"),
-    JSON.stringify({ ok: true, topicsVerified: topics.length, handoffUrl: page.url() }, null, 2),
+    JSON.stringify({ ok: true, personalizedTopicVerified: true, quizCompleted: true, handoffUrl: page.url() }, null, 2),
   );
   await browser.close();
 })().catch((err) => {

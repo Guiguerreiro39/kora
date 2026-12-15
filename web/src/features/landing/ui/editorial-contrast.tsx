@@ -8,10 +8,14 @@ interface EditorialArtworkProps {
 
 function EditorialArtwork({ lightSrc, darkSrc, alt }: EditorialArtworkProps) {
   return (
-    <div className="bg-paper">
+    <div className="border-rule relative overflow-hidden border-y py-4 md:py-6">
+      <div
+        aria-hidden="true"
+        className="kora-drafting-grid-soft pointer-events-none absolute inset-0"
+      />
       <img
         alt={alt}
-        className="kora-art-light aspect-[4/3] h-auto w-full object-contain"
+        className="kora-art-light kora-art-blend relative aspect-[4/3] h-auto w-full object-contain"
         decoding="async"
         height={864}
         loading="lazy"
@@ -20,7 +24,7 @@ function EditorialArtwork({ lightSrc, darkSrc, alt }: EditorialArtworkProps) {
       />
       <img
         alt={alt}
-        className="kora-art-dark aspect-[4/3] h-auto w-full object-contain"
+        className="kora-art-dark kora-art-blend relative aspect-[4/3] h-auto w-full object-contain"
         decoding="async"
         height={864}
         loading="lazy"
@@ -37,54 +41,54 @@ export function EditorialContrast() {
   return (
     <section
       aria-labelledby={headingId}
-      className="border-rule scroll-mt-20 border-t"
+      className="border-rule bg-paper scroll-mt-20 border-t"
       data-slot="landing-editorial-contrast"
       id="why-kora"
     >
       <div className="mx-auto w-full max-w-[1120px] px-4 py-16 md:px-8 md:py-24">
         <div className="max-w-[60ch]">
           <h2
-            className="text-ink max-w-[22ch] text-[clamp(1.75rem,3vw,2.5rem)] leading-[1.08] font-semibold tracking-[-0.03em] text-balance"
+            className="text-ink max-w-[24ch] text-[clamp(1.75rem,3vw,2.5rem)] leading-[1.08] font-semibold tracking-[-0.03em] text-balance"
             id={headingId}
           >
-            Built for week four, not day one
+            Built to keep you studying past week one
           </h2>
           <p className="text-graphite mt-4 text-[16px] leading-[26px] font-normal text-pretty">
-            Generic AI study plans look tidy on day one and fall apart once the material gets dense.
-            Kora holds together through checked sources, honest recall, and calm pacing.
+            Chat threads get buried and gamified streaks reward tapping instead of learning. Kora
+            stays calm, verified, and grounded in real recall.
           </p>
         </div>
 
         <div className="border-rule divide-rule mt-10 divide-y border-y md:mt-12">
-          {/* Band 1: Verified external Resources + Quiz-isolated Tutor */}
+          {/* Band 1: Verified links + Quiz-isolated Tutor */}
           <div className="grid grid-cols-1 items-center gap-8 py-10 md:grid-cols-12 md:gap-12 md:py-14">
             <div className="divide-rule divide-y md:col-span-6">
               <div className="pb-7">
                 <h3 className="text-ink text-[16px] leading-[26px] font-semibold tracking-[-0.01em] text-balance">
-                  Verified external Resources
+                  Verified links, not dead ends
                 </h3>
                 <p className="text-graphite mt-2 text-[16px] leading-[26px] font-normal text-pretty">
-                  Every Draft Path verifies Resource URLs against primary documentation, talks, and
-                  interactive labs. Dead links and generic homepages are dropped before your Path
-                  ever starts.
+                  Every Draft Path checks its reading, video, and reference links before you begin.
+                  Broken pages and vague homepages are removed so your study time goes into real
+                  material.
                 </p>
               </div>
 
               <div className="pt-7">
                 <h3 className="text-ink text-[16px] leading-[26px] font-semibold tracking-[-0.01em] text-balance">
-                  Quiz-isolated Tutor
+                  A Tutor that protects your Quizzes
                 </h3>
                 <p className="text-graphite mt-2 text-[16px] leading-[26px] font-normal text-pretty">
-                  Ask the Step Tutor for worked intuition or Socratic hints grounded in your Study
-                  Guide, Resources, Notes, and Intake Brief. Quiz questions and answers stay
-                  strictly separated so every pass reflects real recall.
+                  Ask the Step Tutor for plain-language explanations or gentle hints grounded in
+                  your Study Guide and Notes. Quiz questions and answers stay strictly separate so
+                  every pass reflects real recall.
                 </p>
               </div>
             </div>
 
             <div className="md:col-span-6">
               <EditorialArtwork
-                alt="Architectural ink and burnt-orange diagram showing a Step reading spine beside an isolated Tutor column and calibrated recall checkpoints."
+                alt="Architectural ink and burnt-orange diagram showing a Step reading spine beside an isolated Tutor column and recall checkpoints."
                 darkSrc="/illustrations/ledger-study-dark.webp"
                 lightSrc="/illustrations/ledger-study-light.webp"
               />
@@ -107,9 +111,8 @@ export function EditorialContrast() {
                   Chapter Summaries from your Notes
                 </h3>
                 <p className="text-graphite mt-2 text-[16px] leading-[26px] font-normal text-pretty">
-                  When a Chapter reaches completion, Kora synthesizes its Steps, Study Briefs, Study
-                  Guides, and your personal Notes into a durable Chapter Summary built for fast
-                  revision weeks later.
+                  When you finish a Chapter, Kora brings together its Steps, Study Guides, and your
+                  own Notes into a clean Chapter Summary you can revisit weeks later.
                 </p>
               </div>
 
@@ -118,9 +121,9 @@ export function EditorialContrast() {
                   Calm weekly cadence across devices
                 </h3>
                 <p className="text-graphite mt-2 text-[16px] leading-[26px] font-normal text-pretty">
-                  Draft a branching Path and read deep Study Guides at your desk, then review Notes,
-                  Chapter Summaries, and your timezone-calibrated Monday-to-Sunday Streak from your
-                  phone without losing context.
+                  Plan a Path and read full Study Guides at your desk, then review Notes, Chapter
+                  Summaries, and your Monday-to-Sunday Streak from your phone without losing your
+                  place.
                 </p>
               </div>
             </div>

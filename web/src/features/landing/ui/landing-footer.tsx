@@ -3,7 +3,7 @@ import { Wordmark } from "@/shared/ui/wordmark";
 
 export function LandingFooter() {
   return (
-    <footer className="border-rule bg-paper border-t">
+    <footer className="border-rule bg-paper relative z-10 border-t">
       <div className="mx-auto flex w-full max-w-[1120px] flex-col gap-4 px-4 py-8 md:flex-row md:items-center md:justify-between md:px-8 md:py-10">
         <div className="flex flex-col gap-1">
           <Wordmark className="px-0" />

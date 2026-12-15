@@ -37,7 +37,7 @@ describe("Auth Routes & Guards", () => {
     expect(
       await screen.findByRole("heading", {
         level: 1,
-        name: "Turn any deep topic into a Path you actually finish.",
+        name: "Turn any topic into a Path you actually finish.",
       }),
     ).toBeInTheDocument();
     expect(screen.queryByRole("navigation", { name: "Paths" })).toBeNull();

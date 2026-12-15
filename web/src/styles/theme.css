@@ -173,6 +173,57 @@
   }
 }
 
+/* Architectural drafting-paper grid & warm accent atmosphere for Landing surfaces. */
+.kora-landing-hero-bg {
+  background-color: var(--paper);
+  background-image:
+    radial-gradient(
+      ellipse 72% 54% at 50% 18%,
+      color-mix(in srgb, var(--accent) 9%, transparent) 0%,
+      color-mix(in srgb, var(--accent) 3%, transparent) 44%,
+      transparent 74%
+    ),
+    radial-gradient(
+      ellipse 60% 42% at 50% 88%,
+      color-mix(in srgb, var(--accent) 5%, transparent) 0%,
+      transparent 70%
+    );
+}
+
+.kora-drafting-grid {
+  background-image:
+    linear-gradient(to right, color-mix(in srgb, var(--rule) 72%, transparent) 1px, transparent 1px),
+    linear-gradient(
+      to bottom,
+      color-mix(in srgb, var(--rule) 72%, transparent) 1px,
+      transparent 1px
+    );
+  background-size: 48px 48px;
+  background-position: center top;
+  mask-image: radial-gradient(ellipse 88% 76% at 50% 34%, black 38%, transparent 100%);
+}
+
+.kora-drafting-grid-soft {
+  background-image:
+    linear-gradient(to right, color-mix(in srgb, var(--rule) 58%, transparent) 1px, transparent 1px),
+    linear-gradient(
+      to bottom,
+      color-mix(in srgb, var(--rule) 58%, transparent) 1px,
+      transparent 1px
+    );
+  background-size: 48px 48px;
+  background-position: center center;
+  mask-image: radial-gradient(ellipse 82% 72% at 50% 50%, black 25%, transparent 100%);
+}
+
+.kora-art-light.kora-art-blend {
+  mix-blend-mode: multiply;
+}
+
+.kora-art-dark.kora-art-blend {
+  mix-blend-mode: lighten;
+}
+
 @custom-variant dark {
   &:where([data-theme="dark"], [data-theme="dark"] *) {
     @slot;

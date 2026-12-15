@@ -1,25 +1,21 @@
-import { AnimatePresence, m, useReducedMotion } from "motion/react";
+import { m, useReducedMotion } from "motion/react";
 import * as React from "react";
 import { BadgeRing } from "@/features/badges/ui/badge-ring";
 import {
   type PreviewToolTab,
-  WORKSPACE_PREVIEW_TOPICS,
+  WORKSPACE_PREVIEW_DEMO,
 } from "@/features/landing/model/preview-fixtures";
 import { SegmentedProgress } from "@/features/progress/ui/segmented-progress";
 import { WeekStrip } from "@/features/streak/ui/week-strip";
 import type { StreakView } from "@/shared/api/generated/models/streakView";
 import { cn } from "@/shared/lib/utils";
-import { MarkdownContent } from "@/shared/ui/markdown-content";
 
 const KORA_EASE_OUT = [0.22, 1, 0.36, 1] as const;
-
-type NoteMode = "write" | "preview";
 
 const TOOL_TABS: ReadonlyArray<{ id: PreviewToolTab; label: string }> = [
   { id: "study-guide", label: "Study Guide" },
   { id: "tutor", label: "Tutor" },
   { id: "quiz", label: "Quiz" },
-  { id: "notes", label: "Notes" },
 ];
 
 function nextIndexForKey(key: string, currentIndex: number, length: number): number | null {
@@ -88,107 +84,41 @@ function ExternalArrowIcon({ className }: { className?: string }) {
   );
 }
 
-function PlusIcon({ className }: { className?: string }) {
-  return (
-    <svg
-      aria-hidden="true"
-      className={cn("size-4 shrink-0", className)}
-      fill="none"
-      stroke="currentColor"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      strokeWidth={1.6}
-      viewBox="0 0 24 24"
-    >
-      <path d="M12 5v14M5 12h14" />
-    </svg>
-  );
-}
-
 export function WorkspacePreview() {
   const baseId = React.useId();
   const headingId = `${baseId}-heading`;
+  const topicInputId = `${baseId}-topic-input`;
+  const quizStemId = `${baseId}-quiz-stem`;
   const shouldReduceMotion = Boolean(useReducedMotion());
 
-  const [selectedTopicIndex, setSelectedTopicIndex] = React.useState(0);
+  const [customTopic, setCustomTopic] = React.useState("");
   const [selectedToolIndex, setSelectedToolIndex] = React.useState(0);
-  const [selectedBranchByTopic, setSelectedBranchByTopic] = React.useState<Record<string, number>>(
-    {},
+  const [askedAnalogy, setAskedAnalogy] = React.useState(false);
+  const [selectedQuizOptionId, setSelectedQuizOptionId] = React.useState<string | undefined>(
+    undefined,
   );
-  const [askedFollowUpsByTopic, setAskedFollowUpsByTopic] = React.useState<
-    Record<string, ReadonlyArray<string>>
-  >({});
-  const [selectedQuizOptionByTopic, setSelectedQuizOptionByTopic] = React.useState<
-    Record<string, string | undefined>
-  >({});
-  const [completedByTopic, setCompletedByTopic] = React.useState<Record<string, boolean>>({});
-  const [freshlyCompletedTopicId, setFreshlyCompletedTopicId] = React.useState<string | null>(null);
-  const [notesByTopic, setNotesByTopic] = React.useState<Record<string, string>>({});
-  const [noteMode, setNoteMode] = React.useState<NoteMode>("write");
+  const [justCompleted, setJustCompleted] = React.useState(false);
 
-  const topicTabRefs = React.useRef<Array<HTMLButtonElement | null>>([]);
   const toolTabRefs = React.useRef<Array<HTMLButtonElement | null>>([]);
 
-  const activeTopic = WORKSPACE_PREVIEW_TOPICS[selectedTopicIndex] ?? WORKSPACE_PREVIEW_TOPICS[0];
   const activeTool = TOOL_TABS[selectedToolIndex] ?? TOOL_TABS[0];
-  if (!activeTopic || !activeTool) return null;
+  if (!activeTool) return null;
 
-  const activeTopicTabId = `${baseId}-topic-tab-${activeTopic.id}`;
-  const topicPanelId = `${baseId}-topic-panel`;
   const activeToolTabId = `${baseId}-tool-tab-${activeTool.id}`;
   const toolPanelId = `${baseId}-tool-panel`;
 
-  const isCompleted = Boolean(completedByTopic[activeTopic.id]);
-  const justCompleted = freshlyCompletedTopicId === activeTopic.id && isCompleted;
-  const currentDone = Math.min(
-    activeTopic.chapterTotal,
-    activeTopic.chapterDone + (isCompleted ? 1 : 0),
+  const displayTopic = customTopic.trim() || WORKSPACE_PREVIEW_DEMO.defaultTopicTitle;
+  const selectedQuizOption = WORKSPACE_PREVIEW_DEMO.quiz.options.find(
+    (option) => option.id === selectedQuizOptionId,
   );
-  const chapterComplete = currentDone >= activeTopic.chapterTotal;
-  const badgeEarned = chapterComplete;
-  const liveStreak = buildLiveStreak(activeTopic.ledger.streak, isCompleted);
-  const livePathXp = activeTopic.ledger.pathXp + (isCompleted ? activeTopic.nextStep.xp : 0);
-  const liveChaptersDone =
-    activeTopic.ledger.chaptersDone +
-    (chapterComplete && activeTopic.chapterDone < activeTopic.chapterTotal ? 1 : 0);
-
-  const selectedBranchIndex = selectedBranchByTopic[activeTopic.id] ?? 0;
-  const selectedBranch = activeTopic.branches[selectedBranchIndex] ?? activeTopic.branches[0];
-  const selectedBranchNote =
-    selectedBranchIndex === 0 && chapterComplete
-      ? "Complete. All Steps verified and Chapter 3 Prerequisites ready."
-      : (selectedBranch?.summary ?? "");
-
-  const askedFollowUpIds = askedFollowUpsByTopic[activeTopic.id] ?? [];
-  const askedFollowUps = activeTopic.tools.tutor.followUps.filter((item) =>
-    askedFollowUpIds.includes(item.id),
-  );
-  const remainingFollowUps = activeTopic.tools.tutor.followUps.filter(
-    (item) => !askedFollowUpIds.includes(item.id),
-  );
-
-  const selectedOptionId = selectedQuizOptionByTopic[activeTopic.id];
-  const selectedOption = activeTopic.tools.quiz.options.find(
-    (option) => option.id === selectedOptionId,
-  );
-
-  const currentNote = notesByTopic[activeTopic.id] ?? activeTopic.tools.initialNote;
-  const noteModified =
-    notesByTopic[activeTopic.id] !== undefined &&
-    notesByTopic[activeTopic.id] !== activeTopic.tools.initialNote;
-
-  const selectTopic = (nextIndex: number) => {
-    setSelectedTopicIndex(nextIndex);
-    setFreshlyCompletedTopicId(null);
-  };
-
-  const handleTopicKeyDown = (event: React.KeyboardEvent<HTMLButtonElement>, index: number) => {
-    const nextIndex = nextIndexForKey(event.key, index, WORKSPACE_PREVIEW_TOPICS.length);
-    if (nextIndex === null) return;
-    event.preventDefault();
-    selectTopic(nextIndex);
-    topicTabRefs.current[nextIndex]?.focus();
-  };
+  const isCompleted = Boolean(selectedQuizOption?.correct);
+  const currentStepsDone = isCompleted
+    ? WORKSPACE_PREVIEW_DEMO.totalSteps
+    : WORKSPACE_PREVIEW_DEMO.initialStepsDone;
+  const liveStreak = buildLiveStreak(WORKSPACE_PREVIEW_DEMO.streak, isCompleted);
+  const livePathXp =
+    WORKSPACE_PREVIEW_DEMO.initialPathXp + (isCompleted ? WORKSPACE_PREVIEW_DEMO.stepXp : 0);
+  const liveChaptersDone = WORKSPACE_PREVIEW_DEMO.initialChaptersDone + (isCompleted ? 1 : 0);
 
   const handleToolKeyDown = (event: React.KeyboardEvent<HTMLButtonElement>, index: number) => {
     const nextIndex = nextIndexForKey(event.key, index, TOOL_TABS.length);
@@ -199,31 +129,21 @@ export function WorkspacePreview() {
   };
 
   const handleSelectQuizOption = (optionId: string, correct: boolean) => {
-    setSelectedQuizOptionByTopic((prev) => ({ ...prev, [activeTopic.id]: optionId }));
-    if (correct) {
-      setCompletedByTopic((prev) => ({ ...prev, [activeTopic.id]: true }));
-      setFreshlyCompletedTopicId(activeTopic.id);
+    setSelectedQuizOptionId(optionId);
+    setJustCompleted(correct);
+  };
+
+  const handleReplayDemo = () => {
+    setSelectedQuizOptionId(undefined);
+    setJustCompleted(false);
+  };
+
+  const handleJumpToQuiz = () => {
+    const quizIndex = TOOL_TABS.findIndex((tab) => tab.id === "quiz");
+    if (quizIndex >= 0) {
+      setSelectedToolIndex(quizIndex);
+      toolTabRefs.current[quizIndex]?.focus();
     }
-  };
-
-  const handleResetDemo = () => {
-    setCompletedByTopic((prev) => ({ ...prev, [activeTopic.id]: false }));
-    setSelectedQuizOptionByTopic((prev) => ({ ...prev, [activeTopic.id]: undefined }));
-    setFreshlyCompletedTopicId((prev) => (prev === activeTopic.id ? null : prev));
-  };
-
-  const handleAskFollowUp = (followUpId: string) => {
-    setAskedFollowUpsByTopic((prev) => {
-      const existing = prev[activeTopic.id] ?? [];
-      if (existing.includes(followUpId)) {
-        return prev;
-      }
-      return { ...prev, [activeTopic.id]: [...existing, followUpId] };
-    });
-  };
-
-  const handleResetTutorThread = () => {
-    setAskedFollowUpsByTopic((prev) => ({ ...prev, [activeTopic.id]: [] }));
   };
 
   return (
@@ -231,340 +151,152 @@ export function WorkspacePreview() {
       aria-labelledby={headingId}
       className="border-rule scroll-mt-20 border-t"
       data-slot="workspace-preview"
-      id="workspace"
+      id="try-it"
     >
       <div className="mx-auto w-full max-w-[1120px] px-4 py-16 md:px-8 md:py-24">
-        <div className="max-w-[60ch]">
+        <div className="max-w-[58ch]">
           <h2
             className="text-ink text-[clamp(1.75rem,3vw,2.5rem)] leading-[1.08] font-semibold tracking-[-0.03em] text-balance"
             id={headingId}
           >
-            Try the workspace before you sign up
+            See how a Step feels
           </h2>
-          <p className="text-graphite mt-3 text-[16px] leading-[26px] text-pretty">
-            Switch subjects, explore parallel Branches, ask the Tutor a follow-up, or answer the
-            Step Quiz to watch the ledger update.
+          <p className="text-graphite mt-3 max-w-[58ch] text-[16px] leading-[26px] text-pretty">
+            Type any subject you want to learn, switch between the three core study tools, and
+            answer the quick check to see your progress update.
           </p>
         </div>
 
-        {/* Connected Segmented Topic Switcher */}
-        <div
-          aria-label="Sample Path topics"
-          className="bg-rule mt-8 grid grid-cols-2 gap-px overflow-hidden rounded-md p-px md:mt-10 md:grid-cols-4"
-          role="tablist"
-        >
-          {WORKSPACE_PREVIEW_TOPICS.map((topic, index) => {
-            const isSelected = index === selectedTopicIndex;
-            const topicDone = Boolean(completedByTopic[topic.id]);
-            return (
+        {/* Optional Live Subject Personalizer */}
+        <div className="mt-8 max-w-[420px]">
+          <label className="text-graphite mb-2 block text-sm font-medium" htmlFor={topicInputId}>
+            Try with any subject (optional)
+          </label>
+          <div className="relative flex items-center">
+            <input
+              aria-label="Personalize preview topic"
+              className={cn(
+                "border-rule-strong bg-paper text-ink placeholder:text-pencil min-h-[var(--hit)] w-full rounded-md border py-2 pl-3.5 text-[16px] leading-[24px] transition-colors duration-[var(--t-press)] ease-out motion-reduce:transition-none",
+                customTopic.length > 0 ? "pr-16" : "pr-3.5",
+              )}
+              id={topicInputId}
+              maxLength={48}
+              onChange={(event) => {
+                setCustomTopic(event.target.value);
+              }}
+              placeholder="Personalize with any topic…"
+              type="text"
+              value={customTopic}
+            />
+            {customTopic.length > 0 ? (
               <button
-                key={topic.id}
-                ref={(element) => {
-                  topicTabRefs.current[index] = element;
-                }}
-                aria-controls={topicPanelId}
-                aria-selected={isSelected}
-                className={cn(
-                  "relative flex min-h-[var(--hit)] cursor-pointer items-center justify-between gap-2 px-3.5 py-2.5 text-left text-sm font-medium transition-[background-color,color] duration-[var(--t-press)] ease-out focus-visible:outline-offset-[-2px] motion-reduce:transition-none md:min-h-[46px]",
-                  isSelected
-                    ? "bg-accent-wash text-ink"
-                    : "bg-paper text-graphite hover:bg-paper-2 hover:text-ink",
-                )}
-                id={`${baseId}-topic-tab-${topic.id}`}
+                className="text-graphite hover:text-ink absolute right-2 inline-flex min-h-8 cursor-pointer items-center px-2 text-sm font-medium underline-offset-4 hover:underline"
                 onClick={() => {
-                  selectTopic(index);
+                  setCustomTopic("");
                 }}
-                onKeyDown={(event) => handleTopicKeyDown(event, index)}
-                role="tab"
-                tabIndex={isSelected ? 0 : -1}
                 type="button"
               >
-                <span className="min-w-0 leading-[18px]">{topic.title}</span>
-                {topicDone ? <CheckIcon className="text-accent" /> : null}
-                {isSelected ? (
-                  <m.span
-                    aria-hidden="true"
-                    className="bg-accent pointer-events-none absolute inset-x-0 bottom-0 h-[2px]"
-                    layoutId={shouldReduceMotion ? undefined : "workspace-topic-active"}
-                    transition={
-                      shouldReduceMotion ? { duration: 0 } : { duration: 0.2, ease: KORA_EASE_OUT }
-                    }
-                  />
-                ) : null}
+                Clear
               </button>
-            );
-          })}
+            ) : null}
+          </div>
         </div>
 
-        {/* Clean Hairline Workspace Surface */}
-        <div
-          aria-labelledby={activeTopicTabId}
-          className="border-rule bg-paper mt-4 rounded-md border"
-          id={topicPanelId}
-          role="tabpanel"
-        >
-          <div className="divide-rule grid grid-cols-1 divide-y wide:grid-cols-[minmax(0,1fr)_272px] wide:divide-x wide:divide-y-0">
-            {/* Main Column */}
-            <div className="min-w-0 p-5 md:p-8">
-              {/* A. Chapter Progress & Interactive Branching Path Map */}
-              <div className="flex flex-wrap items-baseline justify-between gap-2">
-                <h3 className="text-ink text-[16px] leading-[24px] font-semibold tracking-[-0.01em] text-balance">
-                  {activeTopic.chapterTitle}
-                </h3>
+        {/* Uncluttered 2-Column Hairline Frame */}
+        <div className="border-rule bg-paper mt-5 rounded-md border">
+          <div className="divide-rule grid grid-cols-1 divide-y wide:grid-cols-[minmax(0,1fr)_280px] wide:divide-x wide:divide-y-0">
+            {/* Left Column: ONE Clear Step */}
+            <div className="min-w-0 p-6 md:p-8">
+              {/* A. Simple 3-Chapter Progress Bar */}
+              <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+                <div className="min-w-0">
+                  <h3 className="text-ink truncate text-[16px] leading-[24px] font-semibold tracking-[-0.01em]">
+                    {displayTopic}
+                  </h3>
+                  <p className="text-graphite mt-0.5 text-sm">
+                    {WORKSPACE_PREVIEW_DEMO.activeChapterSubtitle}
+                  </p>
+                </div>
                 <span
                   aria-live="polite"
                   className={cn(
                     "text-sm font-medium whitespace-nowrap",
-                    chapterComplete ? "text-accent" : "text-graphite",
+                    isCompleted ? "text-accent" : "text-graphite",
                   )}
                 >
-                  {chapterComplete ? "Chapter complete" : "Active Chapter"}
+                  <span className="font-mono tabular-nums">
+                    {currentStepsDone}/{WORKSPACE_PREVIEW_DEMO.totalSteps}
+                  </span>{" "}
+                  Steps
                 </span>
               </div>
 
-              <SegmentedProgress
-                key={activeTopic.id}
-                className="mt-3"
-                done={currentDone}
-                growIndex={justCompleted ? activeTopic.chapterDone : undefined}
-                label={`${activeTopic.chapterTitle} progress`}
-                total={activeTopic.chapterTotal}
-              />
+              <ol aria-label="Path Chapters" className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-3">
+                {WORKSPACE_PREVIEW_DEMO.chapters.map((chapter) => {
+                  const status =
+                    chapter.initialState === "complete"
+                      ? "complete"
+                      : chapter.initialState === "active"
+                        ? isCompleted
+                          ? "complete"
+                          : "active"
+                        : isCompleted
+                          ? "unlocked"
+                          : "locked";
 
-              {/* Interactive 3-Node Horizontal Prerequisite Flow */}
-              <section
-                aria-label="Branching Prerequisite unlock state"
-                className="border-rule mt-5 border-t pt-5"
-              >
-                <div className="grid grid-cols-1 gap-4 md:grid-cols-[minmax(0,1fr)_28px_minmax(0,1.45fr)_28px_minmax(0,1fr)] md:items-center md:gap-0">
-                  {/* Node 1: Completed Prerequisite */}
-                  <div className="min-w-0 md:pr-2">
-                    <div className="flex items-center justify-between gap-2 text-sm">
-                      <span className="text-pencil">Prerequisite</span>
-                      <span className="text-accent inline-flex items-center gap-1 font-medium">
-                        <CheckIcon />
-                        Complete
-                      </span>
-                    </div>
-                    <p className="text-ink mt-1.5 text-sm font-medium text-pretty">
-                      <span className="font-mono tabular-nums">
-                        {activeTopic.prerequisiteLabel}
-                      </span>{" "}
-                      {activeTopic.prerequisiteTitle}
-                    </p>
-                  </div>
+                  const isHighlighted = status === "active" || status === "unlocked";
 
-                  {/* Fork Connector */}
-                  <svg
-                    aria-hidden="true"
-                    className="text-accent hidden h-20 w-7 shrink-0 md:block"
-                    fill="none"
-                    viewBox="0 0 28 80"
-                  >
-                    <path
-                      d="M0 40h12V20h16M12 40v20h16"
-                      stroke="currentColor"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      strokeWidth={1.25}
-                    />
-                  </svg>
-
-                  {/* Node 2: Two Parallel Clickable Branches */}
-                  <div className="min-w-0">
-                    <div className="mb-1.5 flex items-center justify-between gap-2 text-sm">
-                      <span className="text-pencil">Branches</span>
-                      <span className="text-ink font-medium">Unlocked</span>
-                    </div>
-                    <div className="border-rule divide-rule divide-y overflow-hidden rounded-md border">
-                      {activeTopic.branches.map((branch, branchIndex) => {
-                        const isBranchSelected = branchIndex === selectedBranchIndex;
-                        const isBranchComplete =
-                          branch.status === "complete" || (branchIndex === 0 && chapterComplete);
-                        return (
-                          <button
-                            key={branch.id}
-                            aria-pressed={isBranchSelected}
-                            className={cn(
-                              "flex min-h-[var(--hit)] w-full cursor-pointer items-center justify-between gap-2 px-3 py-2 text-left text-sm transition-colors duration-[var(--t-press)] ease-out focus-visible:outline-offset-[-2px] motion-reduce:transition-none",
-                              isBranchSelected
-                                ? "bg-accent-wash text-ink"
-                                : "bg-paper text-graphite hover:bg-paper-2 hover:text-ink",
-                            )}
-                            onClick={() => {
-                              setSelectedBranchByTopic((prev) => ({
-                                ...prev,
-                                [activeTopic.id]: branchIndex,
-                              }));
-                            }}
-                            type="button"
-                          >
-                            <span className="flex min-w-0 items-center gap-2">
-                              <span
-                                aria-hidden="true"
-                                className={cn(
-                                  "size-1.5 shrink-0 rounded-full",
-                                  isBranchSelected || isBranchComplete
-                                    ? "bg-accent"
-                                    : "bg-rule-strong",
-                                )}
-                              />
-                              <span
-                                className={cn(
-                                  "shrink-0 font-mono font-medium tabular-nums",
-                                  isBranchSelected ? "text-accent" : "text-graphite",
-                                )}
-                              >
-                                {branch.label}
-                              </span>
-                              <span className="truncate font-medium">{branch.title}</span>
-                            </span>
-                            {isBranchComplete ? <CheckIcon className="text-accent" /> : null}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-
-                  {/* Join Connector */}
-                  <svg
-                    aria-hidden="true"
-                    className={cn(
-                      "hidden h-20 w-7 shrink-0 transition-colors duration-[var(--t-ui)] ease-out motion-reduce:transition-none md:block",
-                      chapterComplete ? "text-accent" : "text-rule-strong",
-                    )}
-                    fill="none"
-                    viewBox="0 0 28 80"
-                  >
-                    <path
-                      d="M0 20h16v20h12M0 60h16V40"
-                      stroke="currentColor"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      strokeWidth={1.25}
-                    />
-                  </svg>
-
-                  {/* Node 3: Dependent Chapter */}
-                  <div className="min-w-0 md:pl-2">
-                    <div className="flex items-center justify-between gap-2 text-sm">
-                      <span className="text-pencil">Dependent</span>
-                      <span
+                  return (
+                    <li
+                      key={chapter.id}
+                      className={cn(
+                        "rounded-md border px-3 py-2.5 transition-[background-color,border-color,color] duration-[var(--t-ui)] ease-out motion-reduce:transition-none",
+                        isHighlighted ? "border-accent bg-accent-wash" : "border-rule bg-paper",
+                      )}
+                    >
+                      <div className="flex items-center justify-between gap-2 text-sm">
+                        <span className="text-pencil font-mono font-medium tabular-nums">
+                          {chapter.label}
+                        </span>
+                        {status === "complete" ? (
+                          <span className="text-accent inline-flex items-center gap-1 font-medium">
+                            <CheckIcon />
+                            Complete
+                          </span>
+                        ) : status === "active" ? (
+                          <span className="text-accent font-medium">Active</span>
+                        ) : status === "unlocked" ? (
+                          <span className="text-accent font-medium">Unlocked</span>
+                        ) : (
+                          <span className="text-pencil">Locked</span>
+                        )}
+                      </div>
+                      <p
                         className={cn(
-                          "font-medium",
-                          chapterComplete ? "text-accent" : "text-pencil",
+                          "mt-1 text-sm font-medium",
+                          status === "locked" ? "text-graphite" : "text-ink",
                         )}
                       >
-                        {chapterComplete ? "Unlocked" : "Locked"}
-                      </span>
-                    </div>
-                    <p
-                      className={cn(
-                        "mt-1.5 text-sm font-medium text-pretty",
-                        chapterComplete ? "text-ink" : "text-graphite",
-                      )}
-                    >
-                      <span className="font-mono tabular-nums">
-                        {activeTopic.dependentChapter.label}
-                      </span>{" "}
-                      {activeTopic.dependentChapter.title}
-                    </p>
-                    <p
-                      aria-live="polite"
-                      className={cn(
-                        "mt-1 text-sm",
-                        chapterComplete ? "text-accent font-medium" : "text-pencil",
-                      )}
-                    >
-                      {chapterComplete ? (
-                        <>
-                          <span className="font-mono tabular-nums">2/2</span> Prerequisites ready
-                        </>
-                      ) : (
-                        <>
-                          <span className="font-mono tabular-nums">1/2</span> Prerequisites complete
-                        </>
-                      )}
-                    </p>
-                  </div>
-                </div>
+                        {chapter.title}
+                      </p>
+                    </li>
+                  );
+                })}
+              </ol>
 
-                {selectedBranch ? (
-                  <p className="text-graphite mt-3 text-sm text-pretty">
-                    <span className="text-ink font-mono font-medium tabular-nums">
-                      {selectedBranch.label}
-                    </span>{" "}
-                    {selectedBranchNote}
-                  </p>
-                ) : null}
-              </section>
+              <SegmentedProgress
+                className="mt-4"
+                done={currentStepsDone}
+                growIndex={justCompleted ? 3 : undefined}
+                label="Chapter 2 progress"
+                total={WORKSPACE_PREVIEW_DEMO.totalSteps}
+              />
 
-              {/* B. Focal --accent-wash Current Step Band */}
-              <div
-                className="bg-accent-wash mt-6 rounded-md p-4 md:p-5"
-                data-slot="preview-next-step"
-              >
-                <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
-                  <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
-                    <span className="text-accent inline-flex items-center gap-1 font-medium">
-                      {isCompleted ? <CheckIcon /> : null}
-                      {isCompleted ? "Step complete" : "Next Step"}
-                    </span>
-                    <span
-                      aria-hidden="true"
-                      className="border-rule-strong inline-block h-3.5 border-l"
-                    />
-                    <span className="text-ink">
-                      Step{" "}
-                      <span className="font-mono font-medium tabular-nums">
-                        {activeTopic.nextStep.number}
-                      </span>
-                    </span>
-                    <span
-                      aria-hidden="true"
-                      className="border-rule-strong inline-block h-3.5 border-l"
-                    />
-                    <span className="text-graphite">{activeTopic.nextStep.mode}</span>
-                  </div>
-                  <div className="flex items-center gap-3">
-                    <span className="text-accent font-medium whitespace-nowrap">
-                      {isCompleted ? "Completed " : null}
-                      <span className="font-mono tabular-nums">+{activeTopic.nextStep.xp}</span> XP
-                    </span>
-                    {isCompleted ? (
-                      <button
-                        className="text-graphite hover:text-ink cursor-pointer text-sm font-medium underline underline-offset-4 transition-colors duration-[var(--t-press)] ease-out motion-reduce:transition-none"
-                        onClick={handleResetDemo}
-                        type="button"
-                      >
-                        Reset demo
-                      </button>
-                    ) : null}
-                  </div>
-                </div>
-
-                <h4 className="text-ink mt-2.5 text-[16px] leading-[24px] font-semibold tracking-[-0.01em] text-balance">
-                  {activeTopic.nextStep.title}
-                </h4>
-
-                <p className="text-graphite mt-2 text-[16px] leading-[26px] text-pretty">
-                  {activeTopic.nextStep.studyBrief}
-                </p>
-
-                <div className="border-rule mt-4 flex flex-wrap items-center justify-between gap-2 border-t pt-3 text-sm">
-                  <span className="text-ink font-medium">{activeTopic.nextStep.resourceTitle}</span>
-                  <span className="text-pencil inline-flex items-center gap-1.5">
-                    <span>{activeTopic.nextStep.resourceDomain}</span>
-                    <ExternalArrowIcon />
-                  </span>
-                </div>
-              </div>
-
-              {/* C. Interactive Step Tools (Study Guide | Tutor | Quiz | Notes) */}
+              {/* B. Clean 3-Tab Step Switcher (Study Guide | Tutor | Quiz) */}
               <div className="mt-6">
                 <div
                   aria-label="Step workspace tools"
-                  className="border-rule flex items-center gap-1 overflow-x-auto border-b"
+                  className="border-rule flex items-center gap-1 border-b"
                   role="tablist"
                 >
                   {TOOL_TABS.map((tool, index) => {
@@ -598,7 +330,7 @@ export function WorkspacePreview() {
                           <m.span
                             aria-hidden="true"
                             className="bg-accent pointer-events-none absolute inset-x-0 bottom-0 h-[2px]"
-                            layoutId={shouldReduceMotion ? undefined : "workspace-tool-underline"}
+                            layoutId={shouldReduceMotion ? undefined : "demo-tool-underline"}
                             transition={
                               shouldReduceMotion
                                 ? { duration: 0 }
@@ -619,120 +351,126 @@ export function WorkspacePreview() {
                 >
                   {activeTool.id === "study-guide" ? (
                     <div className="space-y-4">
-                      <div>
-                        <p className="text-ink text-[16px] leading-[24px] font-semibold text-pretty">
-                          {activeTopic.tools.studyGuide.heading}
-                        </p>
-                        <p className="text-graphite mt-2 text-[16px] leading-[26px] text-pretty">
-                          {activeTopic.tools.studyGuide.concept}
-                        </p>
+                      {WORKSPACE_PREVIEW_DEMO.studyGuideItems.map((item, index) => (
+                        <div key={item.id} className={cn(index > 0 && "border-rule border-t pt-4")}>
+                          <p className="text-ink text-[16px] leading-[24px] font-semibold">
+                            {item.label}
+                          </p>
+                          <p className="text-graphite mt-1 text-[16px] leading-[26px] text-pretty">
+                            {item.description}
+                          </p>
+                        </div>
+                      ))}
+
+                      <div className="border-rule flex min-h-[var(--hit)] flex-wrap items-center justify-between gap-2 border-t border-b py-3.5">
+                        <div className="min-w-0">
+                          <p className="text-ink text-[16px] leading-[24px] font-semibold">
+                            {WORKSPACE_PREVIEW_DEMO.verifiedResource.title}
+                          </p>
+                          <p className="text-graphite mt-0.5 text-sm text-pretty">
+                            {WORKSPACE_PREVIEW_DEMO.verifiedResource.detail}
+                          </p>
+                        </div>
+                        <span className="text-pencil inline-flex items-center gap-1.5 text-sm font-medium whitespace-nowrap">
+                          <span>{WORKSPACE_PREVIEW_DEMO.verifiedResource.statusLabel}</span>
+                          <ExternalArrowIcon />
+                        </span>
                       </div>
-                      <div className="border-rule border-t pt-4">
-                        <p className="text-ink text-sm font-semibold">Worked practice</p>
-                        <p className="text-graphite mt-1 text-[16px] leading-[26px] text-pretty">
-                          {activeTopic.tools.studyGuide.workedExample}
+
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-sm">
+                        <p className="text-graphite text-pretty">
+                          Ready to test it? Try the Tutor or switch to Quiz.
                         </p>
-                      </div>
-                      <div className="border-rule border-t pt-4">
-                        <p className="text-ink text-sm font-semibold">Common pitfall</p>
-                        <p className="text-graphite mt-1 text-[16px] leading-[26px] text-pretty">
-                          {activeTopic.tools.studyGuide.pitfall}
-                        </p>
+                        <button
+                          className="text-accent hover:text-accent-hover inline-flex min-h-[var(--hit)] cursor-pointer items-center text-sm font-medium underline underline-offset-4 transition-colors duration-[var(--t-press)] ease-out motion-reduce:transition-none md:min-h-8"
+                          onClick={handleJumpToQuiz}
+                          type="button"
+                        >
+                          Try the Quiz
+                        </button>
                       </div>
                     </div>
                   ) : null}
 
                   {activeTool.id === "tutor" ? (
                     <div className="space-y-4">
-                      <div>
-                        <p className="text-pencil text-sm font-medium">Learner</p>
+                      <div className="border-rule rounded-md border px-4 py-3">
+                        <p className="text-pencil text-sm font-medium">You</p>
                         <p className="text-ink mt-1 text-[16px] leading-[26px] text-pretty">
-                          {activeTopic.tools.tutor.learnerQuestion}
+                          {WORKSPACE_PREVIEW_DEMO.tutor.learnerQuestion}
                         </p>
                       </div>
 
-                      <div className="border-rule border-t pt-4">
-                        <p className="text-accent text-sm font-medium">Step Tutor</p>
-                        <p className="text-graphite mt-1 text-[16px] leading-[26px] text-pretty">
-                          {activeTopic.tools.tutor.tutorReply}
+                      <div className="border-rule bg-paper-2 rounded-md border px-4 py-3">
+                        <p className="text-accent text-sm font-medium">Tutor</p>
+                        <p className="text-ink mt-1 text-[16px] leading-[26px] text-pretty">
+                          {WORKSPACE_PREVIEW_DEMO.tutor.tutorReply}
                         </p>
                       </div>
 
-                      <AnimatePresence initial={false}>
-                        {askedFollowUps.map((followUp) => (
-                          <m.div
-                            key={followUp.id}
-                            animate={{ opacity: 1, y: 0 }}
-                            className="border-rule space-y-4 border-t pt-4"
-                            exit={{ opacity: 0 }}
-                            initial={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, y: 6 }}
-                            transition={{
-                              duration: shouldReduceMotion ? 0.12 : 0.2,
-                              ease: KORA_EASE_OUT,
-                            }}
-                          >
-                            <div>
-                              <p className="text-pencil text-sm font-medium">Learner</p>
-                              <p className="text-ink mt-1 text-[16px] leading-[26px] text-pretty">
-                                {followUp.prompt}
-                              </p>
-                            </div>
-                            <div className="border-rule border-t pt-4">
-                              <p className="text-accent text-sm font-medium">Step Tutor</p>
-                              <p className="text-graphite mt-1 text-[16px] leading-[26px] text-pretty">
-                                {followUp.reply}
-                              </p>
-                            </div>
-                          </m.div>
-                        ))}
-                      </AnimatePresence>
-
-                      <div className="border-rule flex flex-wrap items-center justify-between gap-2 border-t pt-3 text-sm">
-                        <p className="text-pencil">{activeTopic.tools.tutor.groundingNote}</p>
-                        {askedFollowUps.length > 0 ? (
+                      {askedAnalogy ? (
+                        <m.div
+                          animate={{ opacity: 1, y: 0 }}
+                          className="border-rule bg-paper-2 rounded-md border px-4 py-3"
+                          initial={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, y: 6 }}
+                          transition={{
+                            duration: shouldReduceMotion ? 0.12 : 0.2,
+                            ease: KORA_EASE_OUT,
+                          }}
+                        >
+                          <p className="text-accent text-sm font-medium">Tutor</p>
+                          <p className="text-ink mt-1 text-[16px] leading-[26px] text-pretty">
+                            {WORKSPACE_PREVIEW_DEMO.tutor.followUpReply}
+                          </p>
+                        </m.div>
+                      ) : (
+                        <div>
                           <button
-                            className="text-graphite hover:text-ink inline-flex min-h-[var(--hit)] cursor-pointer items-center text-sm font-medium underline-offset-4 hover:underline md:min-h-8"
-                            onClick={handleResetTutorThread}
+                            className="border-rule-strong bg-paper text-ink hover:bg-paper-2 inline-flex min-h-[var(--hit)] cursor-pointer items-center rounded-md border px-3.5 py-2 text-sm font-medium transition-colors duration-[var(--t-press)] ease-out active:scale-[0.985] motion-reduce:transition-none motion-reduce:active:scale-100 md:min-h-9"
+                            onClick={() => {
+                              setAskedAnalogy(true);
+                            }}
                             type="button"
                           >
-                            Reset thread
+                            {WORKSPACE_PREVIEW_DEMO.tutor.followUpPrompt}
+                          </button>
+                        </div>
+                      )}
+
+                      <div className="border-rule flex flex-wrap items-center justify-between gap-2 border-t pt-3 text-sm">
+                        <p className="text-pencil text-pretty">
+                          {WORKSPACE_PREVIEW_DEMO.tutor.isolationNote}
+                        </p>
+                        {askedAnalogy ? (
+                          <button
+                            className="text-graphite hover:text-ink inline-flex min-h-[var(--hit)] cursor-pointer items-center text-sm font-medium underline underline-offset-4 transition-colors duration-[var(--t-press)] ease-out motion-reduce:transition-none md:min-h-8"
+                            onClick={() => {
+                              setAskedAnalogy(false);
+                            }}
+                            type="button"
+                          >
+                            Reset
                           </button>
                         ) : null}
                       </div>
-
-                      {remainingFollowUps.length > 0 ? (
-                        <div>
-                          <p className="text-pencil mb-2 text-sm font-medium">Ask a follow-up</p>
-                          <div className="border-rule divide-rule divide-y border-t border-b">
-                            {remainingFollowUps.map((followUp) => (
-                              <button
-                                key={followUp.id}
-                                className="text-ink hover:bg-paper-2 flex min-h-[var(--hit)] w-full cursor-pointer items-center justify-between gap-3 px-2 py-2.5 text-left text-sm font-medium transition-colors duration-[var(--t-press)] ease-out motion-reduce:transition-none"
-                                onClick={() => {
-                                  handleAskFollowUp(followUp.id);
-                                }}
-                                type="button"
-                              >
-                                <span className="text-pretty">{followUp.prompt}</span>
-                                <PlusIcon className="text-pencil" />
-                              </button>
-                            ))}
-                          </div>
-                        </div>
-                      ) : null}
                     </div>
                   ) : null}
 
                   {activeTool.id === "quiz" ? (
                     <div className="space-y-4">
-                      <fieldset className="m-0 border-0 p-0">
-                        <legend className="text-ink text-[16px] leading-[24px] font-semibold text-pretty">
-                          {activeTopic.tools.quiz.stem}
-                        </legend>
+                      <p
+                        className="text-ink text-[16px] leading-[24px] font-semibold text-pretty"
+                        id={quizStemId}
+                      >
+                        {WORKSPACE_PREVIEW_DEMO.quiz.stem}
+                      </p>
 
-                        <div className="mt-4 space-y-2">
-                          {activeTopic.tools.quiz.options.map((option) => {
-                            const isSelected = selectedOptionId === option.id;
+                      <fieldset aria-labelledby={quizStemId} className="m-0 border-0 p-0">
+                        <legend className="sr-only">Quiz answer options</legend>
+
+                        <div className="space-y-2">
+                          {WORKSPACE_PREVIEW_DEMO.quiz.options.map((option) => {
+                            const isSelected = selectedQuizOptionId === option.id;
                             const isCorrectChoice = isSelected && option.correct;
                             const isWrongChoice = isSelected && !option.correct;
 
@@ -751,7 +489,7 @@ export function WorkspacePreview() {
                                 <input
                                   checked={isSelected}
                                   className="sr-only"
-                                  name={`${baseId}-quiz-${activeTopic.id}`}
+                                  name={`${baseId}-quiz`}
                                   onChange={() => {
                                     handleSelectQuizOption(option.id, option.correct);
                                   }}
@@ -783,141 +521,43 @@ export function WorkspacePreview() {
                       </fieldset>
 
                       <div aria-live="polite">
-                        {selectedOption ? (
-                          selectedOption.correct ? (
-                            <div className="bg-accent-wash rounded-md px-4 py-3.5">
-                              <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
-                                <span className="text-accent inline-flex items-center gap-1.5 font-semibold">
-                                  <CheckIcon />
-                                  Step verified
-                                </span>
-                                <span className="text-accent font-mono font-medium tabular-nums">
-                                  +{activeTopic.nextStep.xp} XP
-                                </span>
-                              </div>
-                              <p className="text-ink mt-1.5 text-[16px] leading-[26px] text-pretty">
-                                {selectedOption.feedback}
+                        {selectedQuizOption ? (
+                          selectedQuizOption.correct ? (
+                            <div className="bg-accent-wash flex flex-wrap items-center justify-between gap-3 rounded-md px-4 py-3.5">
+                              <p className="text-ink text-[16px] leading-[24px] text-pretty">
+                                {WORKSPACE_PREVIEW_DEMO.quiz.completionSummary}
                               </p>
-                              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-sm">
-                                <span className="text-graphite">
-                                  Ledger, Chapter progress, and Weekly Streak updated.
-                                </span>
-                                <button
-                                  className="text-graphite hover:text-ink inline-flex min-h-[var(--hit)] cursor-pointer items-center text-sm font-medium underline underline-offset-4 md:min-h-8"
-                                  onClick={handleResetDemo}
-                                  type="button"
-                                >
-                                  Reset demo
-                                </button>
-                              </div>
+                              <button
+                                className="text-accent hover:text-accent-hover inline-flex min-h-[var(--hit)] shrink-0 cursor-pointer items-center text-sm font-medium underline underline-offset-4 transition-colors duration-[var(--t-press)] ease-out motion-reduce:transition-none md:min-h-8"
+                                onClick={handleReplayDemo}
+                                type="button"
+                              >
+                                Replay demo
+                              </button>
                             </div>
                           ) : (
-                            <div className="bg-alarm-wash rounded-md px-4 py-3.5 text-sm">
-                              <p className="text-alarm font-semibold">Not quite</p>
-                              <p className="text-ink mt-1 text-[16px] leading-[26px] text-pretty">
-                                {selectedOption.feedback} Pick another answer to verify this Step.
+                            <div className="bg-alarm-wash rounded-md px-4 py-3.5">
+                              <p className="text-alarm text-[16px] leading-[24px] text-pretty">
+                                {selectedQuizOption.feedback}
                               </p>
                             </div>
                           )
                         ) : (
                           <p className="text-pencil text-sm">
-                            {activeTopic.tools.quiz.passCriteria}
+                            {WORKSPACE_PREVIEW_DEMO.quiz.promptHint}
                           </p>
                         )}
                       </div>
-                    </div>
-                  ) : null}
-
-                  {activeTool.id === "notes" ? (
-                    <div className="space-y-3">
-                      <div className="border-rule flex flex-wrap items-center justify-between gap-3 border-b">
-                        <div className="-mb-px flex items-center gap-4">
-                          {(["write", "preview"] as const).map((modeOption) => {
-                            const isActive = noteMode === modeOption;
-                            return (
-                              <button
-                                key={modeOption}
-                                aria-pressed={isActive}
-                                className={cn(
-                                  "relative inline-flex min-h-[var(--hit)] cursor-pointer items-center border-0 bg-transparent pb-2 text-sm font-medium transition-colors duration-[var(--t-press)] ease-out motion-reduce:transition-none md:min-h-9",
-                                  isActive ? "text-ink" : "text-graphite hover:text-ink",
-                                )}
-                                onClick={() => {
-                                  setNoteMode(modeOption);
-                                }}
-                                type="button"
-                              >
-                                <span>{modeOption === "write" ? "Write" : "Preview"}</span>
-                                {isActive ? (
-                                  <m.span
-                                    aria-hidden="true"
-                                    className="bg-accent pointer-events-none absolute inset-x-0 bottom-0 h-[2px]"
-                                    layoutId={
-                                      shouldReduceMotion ? undefined : "workspace-note-mode"
-                                    }
-                                    transition={
-                                      shouldReduceMotion
-                                        ? { duration: 0 }
-                                        : { duration: 0.2, ease: KORA_EASE_OUT }
-                                    }
-                                  />
-                                ) : null}
-                              </button>
-                            );
-                          })}
-                        </div>
-
-                        <div className="flex items-center gap-3 pb-2 text-sm">
-                          <span className="text-pencil">Markdown supported</span>
-                          {noteModified ? (
-                            <button
-                              className="text-graphite hover:text-ink cursor-pointer font-medium underline-offset-4 hover:underline"
-                              onClick={() => {
-                                setNotesByTopic((prev) => ({
-                                  ...prev,
-                                  [activeTopic.id]: activeTopic.tools.initialNote,
-                                }));
-                              }}
-                              type="button"
-                            >
-                              Reset note
-                            </button>
-                          ) : null}
-                        </div>
-                      </div>
-
-                      {noteMode === "write" ? (
-                        <textarea
-                          aria-label="Step Note"
-                          className="border-rule-strong bg-paper text-ink placeholder:text-pencil min-h-[164px] w-full resize-y rounded-md border px-3.5 py-3 text-[16px] leading-[26px] transition-colors duration-[var(--t-press)] ease-out motion-reduce:transition-none"
-                          onChange={(event) => {
-                            setNotesByTopic((prev) => ({
-                              ...prev,
-                              [activeTopic.id]: event.target.value,
-                            }));
-                          }}
-                          placeholder="Write your own notes for this Step. Markdown is supported."
-                          value={currentNote}
-                        />
-                      ) : (
-                        <div className="border-rule bg-paper-2 [&_code]:bg-paper [&_pre]:bg-paper min-h-[164px] rounded-md border px-4 py-3 text-[16px] leading-[26px]">
-                          {currentNote.trim().length > 0 ? (
-                            <MarkdownContent content={currentNote} />
-                          ) : (
-                            <p className="text-pencil text-sm">Nothing to preview yet.</p>
-                          )}
-                        </div>
-                      )}
                     </div>
                   ) : null}
                 </div>
               </div>
             </div>
 
-            {/* Right Ledger Rail */}
+            {/* Right Column: Simple Progress Ledger */}
             <aside
               aria-label="Sample Path ledger"
-              className="bg-paper flex flex-col gap-6 p-5 md:p-8"
+              className="bg-paper flex flex-col gap-6 p-6 md:p-8"
             >
               <div>
                 <div className="flex items-baseline justify-between gap-2">
@@ -930,12 +570,7 @@ export function WorkspacePreview() {
                   </span>
                 </div>
 
-                <WeekStrip
-                  key={activeTopic.id}
-                  className="mt-3"
-                  growThisWeek={justCompleted}
-                  streak={liveStreak}
-                />
+                <WeekStrip className="mt-3" growThisWeek={justCompleted} streak={liveStreak} />
 
                 <p aria-live="polite" className="mt-3 text-sm text-pretty">
                   {isCompleted ? (
@@ -943,7 +578,7 @@ export function WorkspacePreview() {
                       This week counted in your Streak.
                     </span>
                   ) : (
-                    <span className="text-pencil">Answer the Step Quiz to count this week.</span>
+                    <span className="text-pencil">Pass the Quiz to count this week.</span>
                   )}
                 </p>
               </div>
@@ -955,7 +590,7 @@ export function WorkspacePreview() {
                     <span className="font-mono tabular-nums">{livePathXp}</span> XP
                     {isCompleted ? (
                       <span className="text-accent ml-1.5 font-mono font-medium tabular-nums">
-                        +{activeTopic.nextStep.xp}
+                        +{WORKSPACE_PREVIEW_DEMO.stepXp}
                       </span>
                     ) : null}
                   </dd>
@@ -963,45 +598,39 @@ export function WorkspacePreview() {
                 <div className="flex items-baseline justify-between gap-2 py-3">
                   <dt className="text-graphite">Chapters</dt>
                   <dd className="text-ink font-mono font-medium tabular-nums">
-                    {liveChaptersDone}/{activeTopic.ledger.chaptersTotal}
-                  </dd>
-                </div>
-                <div className="flex items-baseline justify-between gap-2 py-3">
-                  <dt className="text-graphite">Verified Resources</dt>
-                  <dd className="text-ink font-medium whitespace-nowrap">
-                    <span className="font-mono tabular-nums">
-                      {activeTopic.ledger.verifiedResources}
-                    </span>{" "}
-                    links
+                    {liveChaptersDone}/{WORKSPACE_PREVIEW_DEMO.totalChapters}
                   </dd>
                 </div>
               </dl>
 
               <div className="flex items-start gap-3.5">
                 <BadgeRing
-                  key={`${activeTopic.id}-${badgeEarned ? "earned" : "locked"}`}
-                  closing={justCompleted && badgeEarned}
-                  earned={badgeEarned}
-                  glyph={activeTopic.ledger.milestone.glyph}
-                  numeral={activeTopic.ledger.milestone.chapterNumeral}
-                  progress={{ done: currentDone, total: activeTopic.chapterTotal }}
+                  key={isCompleted ? "earned" : "locked"}
+                  closing={justCompleted}
+                  earned={isCompleted}
+                  glyph="numeral"
+                  numeral={WORKSPACE_PREVIEW_DEMO.badge.numeral}
+                  progress={{
+                    done: currentStepsDone,
+                    total: WORKSPACE_PREVIEW_DEMO.totalSteps,
+                  }}
                   size={40}
                 />
                 <div className="min-w-0">
                   <p
                     className={cn(
                       "text-sm font-semibold",
-                      badgeEarned ? "text-accent" : "text-ink",
+                      isCompleted ? "text-accent" : "text-ink",
                     )}
                   >
-                    {badgeEarned
-                      ? `${activeTopic.ledger.milestone.badgeName} earned`
-                      : activeTopic.ledger.milestone.badgeName}
+                    {isCompleted
+                      ? WORKSPACE_PREVIEW_DEMO.badge.earnedTitle
+                      : WORKSPACE_PREVIEW_DEMO.badge.title}
                   </p>
                   <p className="text-graphite mt-0.5 text-sm text-pretty">
-                    {badgeEarned
-                      ? activeTopic.ledger.milestone.earnedDescription
-                      : activeTopic.ledger.milestone.lockedDescription}
+                    {isCompleted
+                      ? WORKSPACE_PREVIEW_DEMO.badge.earnedDescription
+                      : WORKSPACE_PREVIEW_DEMO.badge.lockedDescription}
                   </p>
                 </div>
               </div>

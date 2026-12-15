@@ -90,12 +90,12 @@ test("the Learner completes guided 3-stage Intake, async Draft Path background g
     });
   });
 
-  // 1. Unauthenticated root serves public Landing page -> interactive 4-topic sandbox (Tutor + Quiz Completion), editorial artwork theme swap, starter topic handoff -> Create account
+  // 1. Unauthenticated root serves public Landing page -> live topic personalizer + Tutor/Quiz Completion demo, editorial artwork theme swap, generic closing topic form handoff -> Create account
   await page.goto("/");
   await expect(
     page.getByRole("heading", {
       level: 1,
-      name: "Turn any deep topic into a Path you actually finish.",
+      name: "Turn any topic into a Path you actually finish.",
     }),
   ).toBeVisible();
 
@@ -105,38 +105,42 @@ test("the Learner completes guided 3-stage Intake, async Draft Path background g
   }));
   expect(landingOverflow.scrollWidth).toBeLessThanOrEqual(landingOverflow.innerWidth);
 
-  const topicTablist = page.getByRole("tablist", { name: "Sample Path topics" });
-  await topicTablist.scrollIntoViewIfNeeded();
-  await expect(topicTablist).toBeVisible();
-  const webSecTab = topicTablist.getByRole("tab", { name: "Web Application Security" });
-  const rustTab = topicTablist.getByRole("tab", { name: "Rust Systems Programming" });
-  const sqlTab = topicTablist.getByRole("tab", { name: "SQL & Database Internals" });
-  await webSecTab.focus();
-  await page.keyboard.press("ArrowRight");
-  await expect(rustTab).toHaveAttribute("aria-selected", "true");
-  await sqlTab.click();
-  await expect(sqlTab).toHaveAttribute("aria-selected", "true");
+  const previewSection = page.locator("#try-it");
+  await previewSection.scrollIntoViewIfNeeded();
+  await expect(previewSection).toBeVisible();
+  await expect(
+    previewSection.getByRole("heading", { level: 3, name: "Your Path" }),
+  ).toBeVisible();
+  await expect(previewSection).toContainText("3/4");
 
-  const previewPanel = page.getByRole("tabpanel", { name: "SQL & Database Internals" });
-  await expect(previewPanel).toContainText("5/6");
-  const toolTablist = previewPanel.getByRole("tablist", { name: "Step workspace tools" });
+  const topicPersonalizer = previewSection.getByRole("textbox", {
+    name: "Personalize preview topic",
+  });
+  await topicPersonalizer.fill("Music theory");
+  await expect(
+    previewSection.getByRole("heading", { level: 3, name: "Music theory" }),
+  ).toBeVisible();
+  await previewSection.getByRole("button", { name: "Clear" }).click();
+  await expect(
+    previewSection.getByRole("heading", { level: 3, name: "Your Path" }),
+  ).toBeVisible();
+
+  const toolTablist = previewSection.getByRole("tablist", { name: "Step workspace tools" });
   await toolTablist.getByRole("tab", { name: "Tutor" }).click();
-  const tutorPanel = previewPanel.getByRole("tabpanel", { name: "Tutor" });
+  const tutorPanel = previewSection.getByRole("tabpanel", { name: "Tutor" });
   await expect(tutorPanel).toContainText(/isolated from Quiz answers/i);
-  await tutorPanel
-    .getByRole("button", { name: /Which catalog view lets me measure the live HOT update ratio/i })
-    .click();
-  await expect(tutorPanel).toContainText(/pg_stat_user_tables/i);
+  await tutorPanel.getByRole("button", { name: "Ask for a simpler analogy" }).click();
+  await expect(tutorPanel).toContainText(/Think of it like learning a recipe/i);
 
   await toolTablist.getByRole("tab", { name: "Quiz" }).click();
-  const quizPanel = previewPanel.getByRole("tabpanel", { name: "Quiz" });
+  const quizPanel = previewSection.getByRole("tabpanel", { name: "Quiz" });
   await quizPanel
-    .getByText("The UPDATE modifies a column included in any index on the table", { exact: true })
+    .getByText("Completing every Prerequisite Chapter before it", { exact: true })
     .click();
-  await expect(quizPanel).toContainText("Step verified");
-  await expect(previewPanel).toContainText("6/6");
-  await expect(previewPanel).toContainText("+50");
-  await expect(previewPanel).toContainText("Chapter complete");
+  await expect(quizPanel).toContainText("Step complete.");
+  await expect(previewSection).toContainText("4/4");
+  await expect(previewSection).toContainText("+50");
+  await expect(previewSection).toContainText("Unlocked");
 
   const banner = page.getByRole("banner");
   const contrastSection = page.locator('[data-slot="landing-editorial-contrast"]');
@@ -154,20 +158,19 @@ test("the Learner completes guided 3-stage Intake, async Draft Path background g
 
   await banner.getByText("System", { exact: true }).click();
 
-  await page
-    .locator('[data-slot="landing-starter-topics"]')
-    .getByRole("link", { name: "Rust Systems Programming" })
-    .click();
-  await expect(page).toHaveURL(/\/signup\?redirect=.*Rust/);
+  const closingSection = page.locator('[data-slot="landing-starter-topics"]');
+  await closingSection.scrollIntoViewIfNeeded();
+  await closingSection.getByRole("textbox", { name: "Topic to start with" }).fill("Music theory");
+  await closingSection.getByRole("button", { name: "Create account" }).click();
+  await expect(page).toHaveURL(/\/signup\?redirect=.*Music/);
   await expect(
     page.getByRole("heading", { level: 1, name: "Create account" }),
   ).toBeVisible();
 
   await page.goto("/");
   await page
-    .getByRole("main")
-    .getByRole("link", { name: "Create account" })
-    .first()
+    .locator('[data-slot="landing-hero"]')
+    .getByRole("button", { name: "Start a Path" })
     .click();
   await expect(
     page.getByRole("heading", { level: 1, name: "Create account" }),

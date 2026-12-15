@@ -5,6 +5,13 @@ import { APPEARANCE_STORAGE_KEY, resetAppearanceMemoryState } from "@/shared/lib
 import { mockAuthConfig, mockAuthSession, server } from "@/test/msw-server";
 import { renderAppRoutes } from "@/test/render";
 
+const REMOVED_NICHE_TOPICS = [
+  "Web Application Security",
+  "Rust Systems Programming",
+  "Kubernetes & Cloud Infrastructure",
+  "SQL & Database Internals",
+];
+
 describe("Public Landing Page (/)", () => {
   afterEach(() => {
     window.localStorage.removeItem(APPEARANCE_STORAGE_KEY);
@@ -12,7 +19,7 @@ describe("Public Landing Page (/)", () => {
     resetAppearanceMemoryState();
   });
 
-  it("renders semantic landmarks, header with anchor nav and Appearance toggle, Hero, 4-stage walkthrough, WorkspacePreview, EditorialContrast, starter topics, and minimal footer", async () => {
+  it("renders semantic landmarks, header with anchor nav and Appearance toggle, Hero, 3-step explainer, WorkspacePreview, EditorialContrast, closing topic form, and minimal footer with zero niche topics", async () => {
     mockAuthSession(null);
     mockAuthConfig(false);
 
@@ -46,9 +53,9 @@ describe("Public Landing Page (/)", () => {
       "href",
       "#how-it-works",
     );
-    expect(within(sectionsNav).getByRole("link", { name: "Workspace" })).toHaveAttribute(
+    expect(within(sectionsNav).getByRole("link", { name: "Try it" })).toHaveAttribute(
       "href",
-      "#workspace",
+      "#try-it",
     );
     expect(within(sectionsNav).getByRole("link", { name: "Why Kora" })).toHaveAttribute(
       "href",
@@ -85,20 +92,24 @@ describe("Public Landing Page (/)", () => {
     expect(document.documentElement.dataset.theme).toBeUndefined();
     expect(window.localStorage.getItem(APPEARANCE_STORAGE_KEY)).toBeNull();
 
-    // Hero headline, single primary CTA, Nano Banana 3 architecture artwork, and no invite-only microcopy
+    // Hero headline, generic topic input + Start a Path CTA, Nano Banana 3 artwork with kora-art-blend, and no invite-only microcopy
     const heroSection = main.querySelector('[data-slot="landing-hero"]') as HTMLElement | null;
     expect(heroSection).not.toBeNull();
     expect(
       within(heroSection as HTMLElement).getByRole("heading", {
         level: 1,
-        name: "Turn any deep topic into a Path you actually finish.",
+        name: "Turn any topic into a Path you actually finish.",
       }),
     ).toBeInTheDocument();
 
-    const heroLinks = within(heroSection as HTMLElement).getAllByRole("link");
-    expect(heroLinks).toHaveLength(1);
-    expect(heroLinks[0]).toHaveAccessibleName("Create account");
-    expect(heroLinks[0]).toHaveAttribute("href", "/signup");
+    expect(
+      within(heroSection as HTMLElement).getByRole("textbox", {
+        name: "What do you want to learn?",
+      }),
+    ).toBeInTheDocument();
+    expect(
+      within(heroSection as HTMLElement).getByRole("button", { name: "Start a Path" }),
+    ).toHaveAttribute("type", "submit");
     expect(within(heroSection as HTMLElement).queryByText(/invite code/i)).toBeNull();
 
     const heroLightArt = (heroSection as HTMLElement).querySelectorAll("img.kora-art-light");
@@ -107,96 +118,67 @@ describe("Public Landing Page (/)", () => {
     expect(heroDarkArt).toHaveLength(1);
     expect(heroLightArt[0]).toHaveAttribute("src", "/illustrations/ledger-architecture-light.webp");
     expect(heroDarkArt[0]).toHaveAttribute("src", "/illustrations/ledger-architecture-dark.webp");
+    expect(heroLightArt[0]).toHaveClass("kora-art-blend");
+    expect(heroDarkArt[0]).toHaveClass("kora-art-blend");
     expect(heroLightArt[0]?.getAttribute("alt")).toBeTruthy();
     expect(heroDarkArt[0]?.getAttribute("alt")).toBeTruthy();
-    expect(within(heroSection as HTMLElement).getByText("Intake Brief")).toBeInTheDocument();
-    expect(within(heroSection as HTMLElement).getByText("Branching Chapters")).toBeInTheDocument();
-    expect(within(heroSection as HTMLElement).getByText("Verified Steps")).toBeInTheDocument();
-    expect(within(heroSection as HTMLElement).getByText("Weekly Ledger")).toBeInTheDocument();
+    expect(within(heroSection as HTMLElement).getByText("Short Intake")).toBeInTheDocument();
+    expect(within(heroSection as HTMLElement).getByText("Verified Path")).toBeInTheDocument();
+    expect(within(heroSection as HTMLElement).getByText("Focused Steps")).toBeInTheDocument();
+    expect(within(heroSection as HTMLElement).getByText("Weekly Streak")).toBeInTheDocument();
 
-    // Interactive 4-stage walkthrough (LandingStages)
+    // 3-step visual explainer (LandingStages)
     const stagesSection = main.querySelector('[data-slot="landing-stages"]') as HTMLElement | null;
     expect(stagesSection).not.toBeNull();
     expect(stagesSection).toHaveAttribute("id", "how-it-works");
     expect(
       within(stagesSection as HTMLElement).getByRole("heading", {
         level: 2,
-        name: "From a rough topic to verified mastery",
+        name: "How Kora turns a goal into a habit",
       }),
     ).toBeInTheDocument();
-
-    const stagesTablist = within(stagesSection as HTMLElement).getByRole("tablist", {
-      name: "Four stages of a Kora Path",
-    });
-    const stageTabs = within(stagesTablist).getAllByRole("tab");
-    expect(stageTabs).toHaveLength(4);
-    expect(stageTabs[0]).toHaveAttribute("aria-selected", "true");
     expect(
-      within(stagesSection as HTMLElement).getByRole("tabpanel", {
-        name: /clarify goals in an intake/i,
+      within(stagesSection as HTMLElement).getByRole("heading", {
+        level: 3,
+        name: "Shape your Path in minutes",
       }),
-    ).toHaveTextContent(/Intake dialogue/i);
-
-    // Tab click -> Stage 2 (Draft Path)
-    const draftPathTab = stageTabs[1];
-    expect(draftPathTab).toBeDefined();
-    if (draftPathTab) {
-      await user.click(draftPathTab);
-    }
-    expect(stageTabs[1]).toHaveAttribute("aria-selected", "true");
-    expect(
-      await within(stagesSection as HTMLElement).findByText(/Multi-pass Draft Path ledger/i),
     ).toBeInTheDocument();
-
-    // Keyboard navigation across stages: ArrowDown -> Stage 3, End -> Stage 4, Home -> Stage 1, ArrowUp -> Stage 4
-    stageTabs[1]?.focus();
-    await user.keyboard("{ArrowDown}");
-    expect(stageTabs[2]).toHaveFocus();
-    expect(stageTabs[2]).toHaveAttribute("aria-selected", "true");
     expect(
-      await within(stagesSection as HTMLElement).findByText(
-        /Index-only scans and visibility maps/i,
-      ),
+      within(stagesSection as HTMLElement).getByRole("heading", {
+        level: 3,
+        name: "Study one Step at a time",
+      }),
     ).toBeInTheDocument();
-
-    await user.keyboard("{End}");
-    expect(stageTabs[3]).toHaveFocus();
-    expect(stageTabs[3]).toHaveAttribute("aria-selected", "true");
     expect(
-      await within(stagesSection as HTMLElement).findByText(
-        /Completion recorded and Chapter 4 unlocked/i,
-      ),
+      within(stagesSection as HTMLElement).getByRole("heading", {
+        level: 3,
+        name: "Verify recall and stay steady",
+      }),
     ).toBeInTheDocument();
-
-    await user.keyboard("{Home}");
-    expect(stageTabs[0]).toHaveFocus();
-    expect(stageTabs[0]).toHaveAttribute("aria-selected", "true");
-    expect(
-      await within(stagesSection as HTMLElement).findByText(/Intake dialogue/i),
-    ).toBeInTheDocument();
-
-    await user.keyboard("{ArrowUp}");
-    expect(stageTabs[3]).toHaveFocus();
-    expect(stageTabs[3]).toHaveAttribute("aria-selected", "true");
 
     // Dedicated WorkspacePreview section
     const workspaceSection = main.querySelector(
       '[data-slot="workspace-preview"]',
     ) as HTMLElement | null;
     expect(workspaceSection).not.toBeNull();
-    expect(workspaceSection).toHaveAttribute("id", "workspace");
+    expect(workspaceSection).toHaveAttribute("id", "try-it");
     expect(
       within(workspaceSection as HTMLElement).getByRole("heading", {
         level: 2,
-        name: "Try the workspace before you sign up",
+        name: "See how a Step feels",
+      }),
+    ).toBeInTheDocument();
+    expect(
+      within(workspaceSection as HTMLElement).getByRole("textbox", {
+        name: "Personalize preview topic",
       }),
     ).toBeInTheDocument();
     const previewTablist = within(workspaceSection as HTMLElement).getByRole("tablist", {
-      name: /sample path topics/i,
+      name: /step workspace tools/i,
     });
-    expect(within(previewTablist).getAllByRole("tab")).toHaveLength(4);
+    expect(within(previewTablist).getAllByRole("tab")).toHaveLength(3);
 
-    // "Built for week four, not day one" EditorialContrast section + lazy-loaded light/dark artwork
+    // EditorialContrast section + lazy-loaded light/dark artwork with kora-art-blend
     const contrastSection = main.querySelector(
       '[data-slot="landing-editorial-contrast"]',
     ) as HTMLElement | null;
@@ -205,19 +187,19 @@ describe("Public Landing Page (/)", () => {
     expect(
       within(contrastSection as HTMLElement).getByRole("heading", {
         level: 2,
-        name: "Built for week four, not day one",
+        name: "Built to keep you studying past week one",
       }),
     ).toBeInTheDocument();
     expect(
       within(contrastSection as HTMLElement).getByRole("heading", {
         level: 3,
-        name: "Verified external Resources",
+        name: "Verified links, not dead ends",
       }),
     ).toBeInTheDocument();
     expect(
       within(contrastSection as HTMLElement).getByRole("heading", {
         level: 3,
-        name: "Quiz-isolated Tutor",
+        name: "A Tutor that protects your Quizzes",
       }),
     ).toBeInTheDocument();
     expect(
@@ -243,8 +225,29 @@ describe("Public Landing Page (/)", () => {
     expect(darkArt[1]).toHaveAttribute("src", "/illustrations/ledger-compass-dark.webp");
     for (const img of [...lightArt, ...darkArt]) {
       expect(img).toHaveAttribute("loading", "lazy");
+      expect(img).toHaveClass("kora-art-blend");
       expect(img.getAttribute("alt")).toBeTruthy();
     }
+
+    // Closing generic topic form (LandingStarterTopics)
+    const closingSection = main.querySelector(
+      '[data-slot="landing-starter-topics"]',
+    ) as HTMLElement | null;
+    expect(closingSection).not.toBeNull();
+    expect(
+      within(closingSection as HTMLElement).getByRole("heading", {
+        level: 2,
+        name: "What do you want to master next?",
+      }),
+    ).toBeInTheDocument();
+    expect(
+      within(closingSection as HTMLElement).getByRole("textbox", {
+        name: "Topic to start with",
+      }),
+    ).toBeInTheDocument();
+    expect(
+      within(closingSection as HTMLElement).getByRole("button", { name: "Create account" }),
+    ).toHaveAttribute("type", "submit");
 
     // Footer includes Wordmark and auth links, omits GitHub links
     expect(within(footer).getByRole("link", { name: "Kora" })).toHaveAttribute("href", "/");
@@ -257,6 +260,66 @@ describe("Public Landing Page (/)", () => {
     for (const link of screen.getAllByRole("link")) {
       expect(link.getAttribute("href") ?? "").not.toMatch(/github\.com/i);
     }
+
+    // Zero hardcoded niche topics anywhere on the landing page
+    const pageText = document.body.textContent ?? "";
+    for (const nicheTopic of REMOVED_NICHE_TOPICS) {
+      expect(pageText).not.toContain(nicheTopic);
+    }
+  });
+
+  it("routes Hero topic bar to /signup?redirect=/new?topic=... when filled", async () => {
+    mockAuthSession(null);
+    mockAuthConfig(false);
+
+    const { router, user } = await renderAppRoutes({
+      initialEntries: ["/"],
+      user: null,
+    });
+
+    const heroSection = screen
+      .getByRole("main")
+      .querySelector('[data-slot="landing-hero"]') as HTMLElement | null;
+    expect(heroSection).not.toBeNull();
+
+    const heroInput = within(heroSection as HTMLElement).getByRole("textbox", {
+      name: "What do you want to learn?",
+    });
+    await user.type(heroInput, "Music theory");
+    await user.click(
+      within(heroSection as HTMLElement).getByRole("button", { name: "Start a Path" }),
+    );
+
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe("/signup");
+    });
+    expect(router.state.location.search).toEqual({
+      redirect: "/new?topic=Music%20theory",
+    });
+  });
+
+  it("routes Hero topic bar directly to /signup when submitted empty", async () => {
+    mockAuthSession(null);
+    mockAuthConfig(false);
+
+    const { router, user } = await renderAppRoutes({
+      initialEntries: ["/"],
+      user: null,
+    });
+
+    const heroSection = screen
+      .getByRole("main")
+      .querySelector('[data-slot="landing-hero"]') as HTMLElement | null;
+    expect(heroSection).not.toBeNull();
+
+    await user.click(
+      within(heroSection as HTMLElement).getByRole("button", { name: "Start a Path" }),
+    );
+
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe("/signup");
+    });
+    expect(router.state.location.search).toEqual({});
   });
 
   it("displays understated invite-only microcopy only when inviteCodeRequired is true", async () => {
@@ -273,7 +336,7 @@ describe("Public Landing Page (/)", () => {
     ).toBeInTheDocument();
   });
 
-  it("hands off starter topic links through /signup into /new with topic prefilled", async () => {
+  it("hands off closing generic topic form through /signup into /new with topic prefilled", async () => {
     mockAuthSession(null);
     mockAuthConfig(false);
 
@@ -308,20 +371,24 @@ describe("Public Landing Page (/)", () => {
       user: null,
     });
 
-    const starterSection = screen
+    const closingSection = screen
       .getByRole("main")
       .querySelector('[data-slot="landing-starter-topics"]') as HTMLElement | null;
-    expect(starterSection).not.toBeNull();
+    expect(closingSection).not.toBeNull();
 
-    const sqlLink = within(starterSection as HTMLElement).getByRole("link", {
-      name: "SQL & Database Internals",
+    const topicInput = within(closingSection as HTMLElement).getByRole("textbox", {
+      name: "Topic to start with",
     });
-    expect(sqlLink.getAttribute("href")).toContain("/signup");
-
-    await user.click(sqlLink);
+    await user.type(topicInput, "Macroeconomics");
+    await user.click(
+      within(closingSection as HTMLElement).getByRole("button", { name: "Create account" }),
+    );
 
     await waitFor(() => {
       expect(router.state.location.pathname).toBe("/signup");
+    });
+    expect(router.state.location.search).toEqual({
+      redirect: "/new?topic=Macroeconomics",
     });
 
     await user.type(screen.getByLabelText(/^name$/i), "Starter Learner");
@@ -332,9 +399,9 @@ describe("Public Landing Page (/)", () => {
     await waitFor(() => {
       expect(router.state.location.pathname).toBe("/new");
     });
-    expect(router.state.location.search).toEqual({ topic: "SQL & Database Internals" });
+    expect(router.state.location.search).toEqual({ topic: "Macroeconomics" });
     expect(await screen.findByLabelText(/what do you want to learn/i)).toHaveValue(
-      "SQL & Database Internals",
+      "Macroeconomics",
     );
   });
 });

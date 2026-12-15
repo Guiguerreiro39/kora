@@ -1,81 +1,91 @@
-import { Link } from "@tanstack/react-router";
+import { useNavigate } from "@tanstack/react-router";
 import * as React from "react";
-import { LANDING_STARTER_TOPICS } from "@/features/landing/model/landing-content";
+import { cn } from "@/shared/lib/utils";
 import { Button } from "@/shared/ui/button";
+
+function CornerRegistrationMark({ className }: { className?: string }) {
+  return (
+    <svg
+      aria-hidden="true"
+      className={cn("text-rule-strong pointer-events-none size-[11px]", className)}
+      fill="none"
+      stroke="currentColor"
+      strokeLinecap="square"
+      strokeWidth={1.25}
+      viewBox="0 0 11 11"
+    >
+      <path d="M5.5 0.5v10M0.5 5.5h10" />
+    </svg>
+  );
+}
 
 export function LandingStarterTopics() {
   const headingId = React.useId();
-  const listBaseId = React.useId();
+  const navigate = useNavigate();
+  const [topic, setTopic] = React.useState("");
+
+  const handleSubmit = (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const trimmed = topic.trim();
+    if (trimmed) {
+      void navigate({
+        to: "/signup",
+        search: { redirect: `/new?topic=${encodeURIComponent(trimmed)}` },
+      });
+      return;
+    }
+    void navigate({ to: "/signup" });
+  };
 
   return (
     <section
       aria-labelledby={headingId}
-      className="border-rule border-t"
+      className="border-rule bg-paper border-t"
       data-slot="landing-starter-topics"
     >
       <div className="mx-auto w-full max-w-[1120px] px-4 py-16 md:px-8 md:py-24">
-        <div className="grid grid-cols-1 gap-10 md:grid-cols-12 md:items-start md:gap-12">
-          <div className="md:col-span-5">
+        <div className="border-rule relative border-y py-12 md:py-16">
+          <div
+            aria-hidden="true"
+            className="kora-drafting-grid-soft pointer-events-none absolute inset-0"
+          />
+          <CornerRegistrationMark className="absolute -top-[6px] left-0" />
+          <CornerRegistrationMark className="absolute -top-[6px] right-0" />
+          <CornerRegistrationMark className="absolute -bottom-[6px] left-0" />
+          <CornerRegistrationMark className="absolute right-0 -bottom-[6px]" />
+
+          <div className="relative mx-auto max-w-[640px] px-2 text-center">
             <h2
-              className="text-ink max-w-[16ch] text-[clamp(1.75rem,3vw,2.5rem)] leading-[1.08] font-semibold tracking-[-0.03em] text-balance"
+              className="text-ink mx-auto max-w-[20ch] text-[clamp(1.75rem,3vw,2.5rem)] leading-[1.08] font-semibold tracking-[-0.03em] text-balance"
               id={headingId}
             >
-              Pick a topic you have been putting off
+              What do you want to master next?
             </h2>
-            <p className="text-graphite mt-4 max-w-[44ch] text-[16px] leading-[26px] font-normal text-pretty">
-              Choose a curated subject to prefill your Intake right after sign-up, or start from any
-              topic of your own.
+            <p className="text-graphite mx-auto mt-4 max-w-[48ch] text-[16px] leading-[26px] font-normal text-pretty">
+              Bring any subject, big or small. Kora prefills your Intake the moment you create your
+              account.
             </p>
 
-            <div className="mt-8">
-              <Button asChild className="w-full sm:w-auto sm:px-7" variant="go">
-                <Link to="/signup">Create account</Link>
+            <form
+              className="bg-paper border-rule-strong focus-within:border-accent mx-auto mt-8 flex max-w-[540px] flex-col gap-2 rounded-md border p-1.5 transition-colors duration-[var(--t-press)] ease-out motion-reduce:transition-none sm:flex-row sm:items-center"
+              onSubmit={handleSubmit}
+            >
+              <input
+                aria-label="Topic to start with"
+                autoComplete="off"
+                className="text-ink placeholder:text-pencil min-h-[var(--hit)] flex-1 bg-transparent px-3 text-[16px] leading-[22px] focus:outline-none md:min-h-9"
+                name="topic"
+                onChange={(event) => {
+                  setTopic(event.target.value);
+                }}
+                placeholder="Enter any subject you want to learn…"
+                type="text"
+                value={topic}
+              />
+              <Button className="w-full shrink-0 sm:w-auto sm:px-5" type="submit" variant="go">
+                Create account
               </Button>
-            </div>
-          </div>
-
-          <div className="md:col-span-7">
-            <ul className="border-rule divide-rule m-0 list-none divide-y border-y p-0">
-              {LANDING_STARTER_TOPICS.map((topic, index) => {
-                const summaryId = `${listBaseId}-summary-${index}`;
-                return (
-                  <li key={topic.title}>
-                    <Link
-                      aria-describedby={summaryId}
-                      aria-label={topic.title}
-                      className="group hover:bg-paper-2 flex min-h-[var(--hit)] items-center justify-between gap-4 px-2 py-5 no-underline transition-colors duration-[var(--t-press)] ease-out motion-reduce:transition-none md:px-3"
-                      search={{ redirect: `/new?topic=${encodeURIComponent(topic.title)}` }}
-                      to="/signup"
-                    >
-                      <span className="min-w-0">
-                        <span className="text-ink block text-[16px] leading-[26px] font-semibold tracking-[-0.01em] text-balance">
-                          {topic.title}
-                        </span>
-                        <span
-                          className="text-graphite mt-0.5 block text-sm text-pretty"
-                          id={summaryId}
-                        >
-                          {topic.summary}
-                        </span>
-                      </span>
-
-                      <svg
-                        aria-hidden="true"
-                        className="text-pencil group-hover:text-accent size-4 shrink-0 transition-[color,transform] duration-[var(--t-press)] ease-out group-hover:translate-x-[2px] group-hover:-translate-y-[2px] motion-reduce:transition-none motion-reduce:group-hover:translate-x-0 motion-reduce:group-hover:translate-y-0"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        strokeWidth={1.6}
-                        viewBox="0 0 24 24"
-                      >
-                        <path d="M7 17 17 7M9 7h8v8" />
-                      </svg>
-                    </Link>
-                  </li>
-                );
-              })}
-            </ul>
+            </form>
           </div>
         </div>
       </div>

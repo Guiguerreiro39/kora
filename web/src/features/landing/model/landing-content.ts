@@ -1,7 +1,7 @@
 export const LANDING_TITLE = "Kora — Structured AI learning Paths";
 
 export const LANDING_DESCRIPTION =
-  "Turn any deep topic into a branching AI learning Path with verified Resources, Study Guides, a Tutor, Quizzes, and weekly Streaks.";
+  "Turn any topic into a structured AI learning Path with verified Resources, Study Guides, a private Tutor, Quizzes, and weekly Streaks.";
 
 export interface LandingNavLink {
   href: string;
@@ -10,35 +10,44 @@ export interface LandingNavLink {
 
 export const LANDING_NAV_LINKS: ReadonlyArray<LandingNavLink> = [
   { href: "#how-it-works", label: "How it works" },
-  { href: "#workspace", label: "Workspace" },
+  { href: "#try-it", label: "Try it" },
   { href: "#why-kora", label: "Why Kora" },
 ];
 
-export interface HeroDiagramCaption {
+export const HERO_PLACEHOLDER_EXAMPLES: ReadonlyArray<string> = [
+  "Try: Music theory",
+  "Try: Macroeconomics",
+  "Try: Organic chemistry",
+  "Try: Film photography",
+  "Try: Japanese grammar",
+  "Try: Machine learning",
+];
+
+export interface HeroFlowStep {
   label: string;
   detail: string;
 }
 
-export const HERO_DIAGRAM_CAPTIONS: ReadonlyArray<HeroDiagramCaption> = [
+export const HERO_FLOW_STEPS: ReadonlyArray<HeroFlowStep> = [
   {
-    label: "Intake Brief",
-    detail: "Baseline, weekly pace, depth, and explicit exclusions.",
+    label: "Short Intake",
+    detail: "Share your goal, background, and weekly pace.",
   },
   {
-    label: "Branching Chapters",
-    detail: "Strict Prerequisites and parallel Branches you unlock.",
+    label: "Verified Path",
+    detail: "Chapters ordered cleanly with every link checked.",
   },
   {
-    label: "Verified Steps",
-    detail: "Checked external Resources paired with Study Guides.",
+    label: "Focused Steps",
+    detail: "Study Guides, a private Tutor, and Notes.",
   },
   {
-    label: "Weekly Ledger",
-    detail: "Real Completions, tabular XP, and timezone Streaks.",
+    label: "Weekly Streak",
+    detail: "Pass Quizzes to unlock Chapters and progress.",
   },
 ];
 
-export type LandingStageId = "intake" | "draft-path" | "step-workspace" | "mastery";
+export type LandingStageId = "shape-path" | "study-step" | "verify-recall";
 
 export interface LandingStage {
   id: LandingStageId;
@@ -48,51 +57,21 @@ export interface LandingStage {
 
 export const LANDING_STAGES: ReadonlyArray<LandingStage> = [
   {
-    id: "intake",
-    title: "Clarify goals in an Intake",
+    id: "shape-path",
+    title: "Shape your Path in minutes",
     description:
-      "Answer a few focused questions about your starting baseline, weekly pace, and target depth. Kora compiles an Intake Brief before drafting a single Chapter.",
+      "Start with a short Intake conversation about what you know and how much time you have. Kora drafts your Chapters and Steps and checks every external link before you begin.",
   },
   {
-    id: "draft-path",
-    title: "Verify the Draft Path before you start",
+    id: "study-step",
+    title: "Study one Step at a time",
     description:
-      "Inspect the linear or branching graph, review every Prerequisite, and let Kora verify external Resources so dead links are dropped before day one.",
+      "Open any unlocked Step for a tailored Study Guide, vetted reading and video links, a private Tutor you can ask anything, and a space for your own Notes.",
   },
   {
-    id: "step-workspace",
-    title: "Study inside a focused Step workspace",
+    id: "verify-recall",
+    title: "Verify recall and stay steady",
     description:
-      "Read the Study Brief and on-demand Study Guide in the main reading spine while asking the Step Tutor questions and keeping Markdown Notes beside you.",
-  },
-  {
-    id: "mastery",
-    title: "Prove understanding and keep what sticks",
-    description:
-      "Pass the scenario Quiz to earn a Completion and unlock dependent Chapters, then distill your Notes and Study Guides into a lasting Chapter Summary.",
-  },
-];
-
-export interface LandingStarterTopic {
-  title: string;
-  summary: string;
-}
-
-export const LANDING_STARTER_TOPICS: ReadonlyArray<LandingStarterTopic> = [
-  {
-    title: "Web Application Security",
-    summary: "HTTP boundaries, auth flows, threat modeling, and common exploit classes.",
-  },
-  {
-    title: "Rust Systems Programming",
-    summary: "Ownership, lifetimes, trait architecture, and memory-safe async concurrency.",
-  },
-  {
-    title: "Kubernetes & Cloud Infrastructure",
-    summary: "Container isolation, cluster scheduling, networking policies, and rollout safety.",
-  },
-  {
-    title: "SQL & Database Internals",
-    summary: "B-tree storage engines, query planners, MVCC isolation, and write-ahead logging.",
+      "Pass a short Quiz or tick off hands-on work to unlock the next Chapter. Completed Chapters compile into Summaries while your weekly Streak keeps your rhythm.",
   },
 ];

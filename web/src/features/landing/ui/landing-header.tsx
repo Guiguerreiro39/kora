@@ -32,8 +32,8 @@ export function LandingHeader() {
   return (
     <header
       className={cn(
-        "bg-paper relative z-40 border-b transition-[border-color] duration-[var(--t-ui)] ease-out motion-reduce:transition-none md:sticky md:top-0",
-        isScrolled ? "border-rule" : "border-transparent",
+        "relative z-40 border-b transition-[background-color,border-color] duration-[var(--t-ui)] ease-out motion-reduce:transition-none md:sticky md:top-0",
+        isScrolled ? "border-rule bg-paper" : "border-transparent bg-transparent",
       )}
     >
       <div className="mx-auto flex w-full max-w-[1120px] flex-wrap items-center justify-between gap-x-4 gap-y-2.5 px-4 py-3 md:flex-nowrap md:px-8 md:py-4">
