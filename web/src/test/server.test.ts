@@ -314,6 +314,20 @@ describe("Production Server (server.mjs)", () => {
       expect(res.body).toContain("Sign in");
     });
 
+    it("preserves numeric topic across unauthenticated SSR redirect from /new?topic=123", async () => {
+      const res = await request(`${baseUrl}/new?topic=123`);
+      expect(res.statusCode).toBe(200);
+      expect(res.body).toContain("Sign in");
+      expect(res.body).toContain("/signup?redirect=%2Fnew%3Ftopic%3D123");
+    });
+
+    it("renders /signup with encoded redirect query parameter via SSR without crashing", async () => {
+      const res = await request(`${baseUrl}/signup?redirect=%2Fnew%3Ftopic%3Dfoo%2525bar`);
+      expect(res.statusCode).toBe(200);
+      expect(res.headers["content-type"]).toMatch(/text\/html/);
+      expect(res.body).toContain("Create account");
+    });
+
     it("handles SSR execution error returning 500 status", async () => {
       const throwingApp = createAppServer({
         port: 0,

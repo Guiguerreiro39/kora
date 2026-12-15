@@ -44,12 +44,14 @@ Organized under Feature-Sliced Design (`src/app` -> `src/routes` -> `src/feature
 
 ```text
 src/
+├── app/
+│   └── authenticated-layout.tsx   # Authenticated AppShell layout & Quick Switcher
 ├── routes/
 │   ├── __root.tsx                   # Root HTML shell, theme init, router devtools
+│   ├── index.tsx                    # Public Landing or active Path / empty-Paths home
 │   ├── login.tsx                    # Public sign-in route
 │   ├── signup.tsx                   # Public sign-up route (optional invite code)
-│   └── _app.tsx                     # Authenticated app shell & SSR session guard
-│       ├── _app/index.tsx           # Active Path redirect or empty-Paths onboarding
+│   └── _app.tsx                     # Authenticated route guard & Path prefetch
 │       ├── _app/new.tsx             # 3-stage Intake & Draft Path review
 │       ├── _app/settings.tsx        # Appearance, timezone, quotas, archived Paths
 │       └── _app/paths.$pathId.*     # Today, Plan (linear/branching), Steps, Notes, Badges, Intake
