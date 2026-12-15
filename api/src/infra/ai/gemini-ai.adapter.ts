@@ -498,7 +498,7 @@ export function createGeminiAiAdapter(config: GeminiAiAdapterConfig): AiPort {
       const prompt = buildChapterSummaryPrompt(input);
 
       const result = streamText({
-        model: google(config.fastModel),
+        model: google(config.strongModel),
         instructions: prompt.instructions,
         prompt: prompt.prompt,
         abortSignal: input.signal,
@@ -526,7 +526,7 @@ export function createGeminiAiAdapter(config: GeminiAiAdapterConfig): AiPort {
       const prompt = buildStepTutorPrompt(input);
 
       const result = streamText({
-        model: google(config.fastModel),
+        model: google(config.strongModel),
         instructions: prompt.instructions,
         messages: prompt.messages,
         abortSignal: input.signal,

@@ -59,23 +59,33 @@ describe("aI adapters", () => {
     expect(parsed.chapters.flatMap(ch => ch.steps).some(s => s.completionMode === "manual")).toBe(true);
   });
 
-  it("fakeAiAdapter streams structured Chapter Summary Markdown reflecting Steps and non-empty Notes", async () => {
+  it("fakeAiAdapter streams structured Chapter Summary Markdown grounded in Study Guides, Study Brief fallback, IntakeBrief, and non-empty Notes", async () => {
     const ai = createFakeAiAdapter();
+
+    const brief = createSeededIntakeBrief({
+      experience: "Intermediate",
+      focus: "Hands-on",
+    });
+    brief.goal = "Operate resilient consensus clusters";
+    brief.depth = "Production-ready";
 
     const chunks: string[] = [];
     for await (const delta of ai.streamChapterSummary({
       pathTitle: "Distributed Systems",
       chapterTitle: "Consensus Basics",
       chapterDescription: "Understand Raft leader election and log replication.",
+      intakeBrief: brief,
       steps: [
         {
           title: "Raft leader election",
           studyBriefMarkdown: "Randomized election timeouts prevent split votes.",
+          studyGuideMarkdown: "## Core Concepts & Mental Models\nCandidate requests votes with increasing term invariants.",
           noteMarkdown: "Remember term numbers are monotonically increasing.",
         },
         {
           title: "Log replication",
           studyBriefMarkdown: "Leaders append entries and commit once replicated to a majority.",
+          studyGuideMarkdown: null,
           noteMarkdown: "   ",
         },
       ],
@@ -86,11 +96,15 @@ describe("aI adapters", () => {
     const markdown = chunks.join("");
     expect(chunks.length).toBeGreaterThan(2);
     expect(markdown).toContain("Consensus Basics");
-    expect(markdown).toContain("Key Takeaways");
-    expect(markdown).toContain("Mental Models");
-    expect(markdown).toContain("Common Pitfalls");
+    expect(markdown).toContain("### Key Takeaways");
+    expect(markdown).toContain("### Mental Models & Decision Rules");
+    expect(markdown).toContain("### Quick-Reference Patterns");
+    expect(markdown).toContain("### Common Pitfalls");
+    expect(markdown).toContain("### From Your Notes");
     expect(markdown).toContain("Raft leader election");
+    expect(markdown).toContain("Candidate requests votes with increasing term invariants.");
     expect(markdown).toContain("Log replication");
+    expect(markdown).toContain("Leaders append entries and commit once replicated to a majority.");
     expect(markdown).toContain("Remember term numbers are monotonically increasing.");
   });
 
@@ -541,7 +555,7 @@ describe("aI adapters", () => {
     expect(parsedDraft.description).toContain("Service Workers");
   });
 
-  it("geminiAiAdapter routes streamIntakeReply to strongModel and streamChapterSummary to fastModel via result.stream and instructions", async () => {
+  it("geminiAiAdapter routes streamIntakeReply and streamChapterSummary to strongModel via result.stream and instructions", async () => {
     const capturedUrls: string[] = [];
     const capturedBodies: Array<Record<string, unknown>> = [];
     const origFetch = globalThis.fetch;
@@ -593,12 +607,22 @@ describe("aI adapters", () => {
         }
       }
 
+      const brief = createSeededIntakeBrief({ experience: "Intermediate" });
+      brief.goal = "Optimize indexing latency";
+
       const summaryChunks: string[] = [];
       for await (const delta of adapter.streamChapterSummary({
         pathTitle: "PostgreSQL",
         chapterTitle: "Indexing",
         chapterDescription: "B-Tree basics",
-        steps: [{ title: "Create Index", studyBriefMarkdown: "Create a B-Tree index." }],
+        intakeBrief: brief,
+        steps: [
+          {
+            title: "Create Index",
+            studyBriefMarkdown: "Create a B-Tree index.",
+            studyGuideMarkdown: "## Core Concepts & Mental Models\nBalanced pages keep lookup O(log N).",
+          },
+        ],
       })) {
         summaryChunks.push(delta);
       }
@@ -607,7 +631,9 @@ describe("aI adapters", () => {
       expect(summaryChunks.join("")).toBe("Hello Learner.");
       expect(capturedUrls).toHaveLength(2);
       expect(capturedUrls[0]).toContain("gemini-4-hydrogen");
-      expect(capturedUrls[1]).toContain("gemini-3.5-flash-lite");
+      expect(capturedUrls[1]).toContain("gemini-4-hydrogen");
+      expect(JSON.stringify(capturedBodies[1])).toContain("Optimize indexing latency");
+      expect(JSON.stringify(capturedBodies[1])).toContain("Balanced pages keep lookup O(log N).");
 
       for (const body of capturedBodies) {
         expect(body.systemInstruction).toBeDefined();
@@ -1449,7 +1475,7 @@ describe("aI adapters", () => {
     expect(quizWithGuide.map(q => q.correctIndices)).toEqual([[0], [0, 2], [1], [1, 3], [0]]);
   });
 
-  it("geminiAiAdapter routes streamStudyGuide (strongModel) and streamStepTutorReply (fastModel) with zero tools and simplifies Quiz Output.object schema", async () => {
+  it("geminiAiAdapter routes streamStudyGuide (strongModel) and streamStepTutorReply (strongModel) with zero tools, forwards stepXp/24k context, and simplifies Quiz Output.object schema", async () => {
     const origFetch = globalThis.fetch;
     const calls: Array<{ url: string; body: Record<string, unknown> }> = [];
 
@@ -1509,14 +1535,21 @@ describe("aI adapters", () => {
         strongModel: "gemini-4-hydrogen",
       });
 
+      const brief = {
+        ...createSeededIntakeBrief({ experience: "Intermediate", focus: "Hands-on" }),
+        horizon: "6 weeks",
+        depth: "Production-ready mastery",
+      };
+
       let guideOut = "";
       for await (const chunk of adapter.streamStudyGuide({
         pathTitle: "SQL",
         pathDescription: "",
-        intakeBrief: null,
+        intakeBrief: brief,
         chapterTitle: "Joins",
         chapterDescription: "",
         stepTitle: "Hash Join",
+        stepXp: 150,
         completionMode: "quiz",
         studyBriefMarkdown: "Build phase and probe phase.",
         resources: [],
@@ -1526,19 +1559,25 @@ describe("aI adapters", () => {
       expect(guideOut).toContain("Study Guide body");
       expect(calls[0]!.url).toContain("gemini-4-hydrogen");
       expect(calls[0]!.body.tools).toBeUndefined();
+      expect(JSON.stringify(calls[0]!.body.contents)).toContain("150 XP");
+      expect(JSON.stringify(calls[0]!.body.contents)).toContain("Production-ready mastery");
+
+      const largeStudyGuide = `${guideOut}\n\n${"Hash join invariant detail. ".repeat(650)}GUIDE_TAIL_MARKER`;
+      expect(largeStudyGuide.length).toBeGreaterThan(10_000);
+      expect(largeStudyGuide.length).toBeLessThan(24_000);
 
       let tutorOut = "";
       for await (const chunk of adapter.streamStepTutorReply({
         pathTitle: "SQL",
         pathDescription: "",
-        intakeBrief: null,
+        intakeBrief: brief,
         chapterTitle: "Joins",
         chapterDescription: "",
         completedChapterStepTitles: [],
         stepTitle: "Hash Join",
         completionMode: "quiz",
         studyBriefMarkdown: "Build phase and probe phase.",
-        studyGuideMarkdown: guideOut,
+        studyGuideMarkdown: largeStudyGuide,
         resources: [],
         noteMarkdown: null,
         quizStatus: { attemptCount: 0, passed: false, bestScorePercent: null },
@@ -1547,8 +1586,10 @@ describe("aI adapters", () => {
         tutorOut += chunk;
       }
       expect(tutorOut).toBe("Tutor explanation chunk.");
-      expect(calls[1]!.url).toContain("gemini-3.5-flash-lite");
+      expect(calls[1]!.url).toContain("gemini-4-hydrogen");
       expect(calls[1]!.body.tools).toBeUndefined();
+      expect(JSON.stringify(calls[1]!.body.systemInstruction)).toContain("GUIDE_TAIL_MARKER");
+      expect(JSON.stringify(calls[1]!.body.systemInstruction)).toContain("Production-ready mastery");
 
       const quiz = await adapter.generateQuiz({
         pathTitle: "SQL",

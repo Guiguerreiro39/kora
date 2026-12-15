@@ -475,9 +475,11 @@ export interface StreamChapterSummaryInput {
   pathTitle: string;
   chapterTitle: string;
   chapterDescription: string;
+  intakeBrief?: IntakeBrief | null;
   steps: ReadonlyArray<{
     title: string;
     studyBriefMarkdown: string;
+    studyGuideMarkdown?: string | null;
     noteMarkdown?: string | null;
   }>;
   signal?: AbortSignal;
@@ -496,6 +498,7 @@ export interface StreamStudyGuideInput {
   chapterTitle: string;
   chapterDescription: string;
   stepTitle: string;
+  stepXp?: number;
   studyBriefMarkdown: string;
   completionMode: "quiz" | "manual";
   resources: readonly StepResourceContext[];
