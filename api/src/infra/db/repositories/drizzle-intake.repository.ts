@@ -496,7 +496,8 @@ export function createDrizzleIntakeRepository(db: AppDatabase): IntakeRepository
     async updateGenerationAttempt(
       intakeId: string,
       attempts: number,
-      progress?: IntakeGenerationProgress | null,
+      progress: IntakeGenerationProgress | null | undefined,
+      expectedStartedAt: Date,
     ): Promise<void> {
       await db
         .update(intakeTable)
@@ -511,6 +512,7 @@ export function createDrizzleIntakeRepository(db: AppDatabase): IntakeRepository
           eq(intakeTable.id, intakeId),
           eq(intakeTable.status, "in_progress"),
           eq(intakeTable.generationStatus, "generating"),
+          eq(intakeTable.generationStartedAt, expectedStartedAt),
         ));
     },
 
@@ -533,6 +535,7 @@ export function createDrizzleIntakeRepository(db: AppDatabase): IntakeRepository
           eq(intakeTable.id, intakeId),
           eq(intakeTable.status, "in_progress"),
           eq(intakeTable.generationStatus, "generating"),
+          eq(intakeTable.generationStartedAt, progress.expectedStartedAt),
         ));
     },
 

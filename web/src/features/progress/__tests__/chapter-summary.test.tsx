@@ -543,4 +543,142 @@ describe("Chapter Summaries on Path view", () => {
     await view.user.click(within(dialog).getByRole("button", { name: "Try again" }));
     expect(await within(dialog).findByText("Retry succeeded.")).toBeInTheDocument();
   });
+
+  it("treats a prematurely closed Chapter Summary SSE stream as an error, clears partial draft, preserves cached summary on regenerate, and exposes retry + closed-row alert", async () => {
+    const encoder = new TextEncoder();
+
+    // 1. Unit check: aborted stream does NOT fire onStreamError
+    const abortController = new AbortController();
+    server.use(
+      http.post("*/api/v1/chapters/ch-aborted/summary", () => {
+        const stream = new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(encoder.encode('event: chunk\ndata: {"delta":"Partial"}\n\n'));
+            abortController.abort();
+            controller.close();
+          },
+        });
+        return new HttpResponse(stream, {
+          status: 200,
+          headers: { "content-type": "text/event-stream" },
+        });
+      }),
+    );
+    let abortedStreamErrorCalled = false;
+    await streamChapterSummary("ch-aborted", {
+      signal: abortController.signal,
+      onChunk: () => {},
+      onStreamError: () => {
+        abortedStreamErrorCalled = true;
+      },
+    }).catch(() => {});
+    expect(abortedStreamErrorCalled).toBe(false);
+
+    // 2. First-time generation: stream closes after chunk without done/error -> alert + Try again + partial cleared
+    const fake = installFakeProgressServer([progressFixture]);
+    let failFirstPrematurely = true;
+    server.use(
+      http.post(`*/api/v1/chapters/${CH1_ID}/summary`, () => {
+        if (failFirstPrematurely) {
+          const stream = new ReadableStream<Uint8Array>({
+            start(controller) {
+              controller.enqueue(
+                encoder.encode('event: chunk\ndata: {"delta":"Partial incomplete draft"}\n\n'),
+              );
+              controller.close();
+            },
+          });
+          return new HttpResponse(stream, {
+            status: 200,
+            headers: { "content-type": "text/event-stream" },
+          });
+        }
+        const stream = new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(
+              encoder.encode('event: chunk\ndata: {"delta":"Full summary after retry."}\n\n'),
+            );
+            controller.enqueue(
+              encoder.encode(
+                `event: done\ndata: {"summary":{"chapterId":"${CH1_ID}","summaryMarkdown":"Full summary after retry.","summaryGeneratedAt":"2026-12-05T12:00:00.000Z"},"cached":false}\n\n`,
+              ),
+            );
+            controller.close();
+          },
+        });
+        return new HttpResponse(stream, {
+          status: 200,
+          headers: { "content-type": "text/event-stream" },
+        });
+      }),
+    );
+
+    const view = await renderAppRoutes({
+      initialEntries: [`/paths/${PATH_ID}/plan`],
+      user: learner,
+    });
+    const ch1Section = (await screen.findByRole("heading", { name: /Learn the attacks/ })).closest(
+      "section",
+    ) as HTMLElement;
+    await view.user.click(within(ch1Section).getByRole("button", { name: "Generate" }));
+
+    const dialog = await screen.findByRole("dialog", { name: /Chapter Summary/i });
+    const alert = await within(dialog).findByRole("alert");
+    expect(alert).toHaveTextContent(/ended unexpectedly/i);
+    expect(within(dialog).queryByText("Partial incomplete draft")).not.toBeInTheDocument();
+    const tryAgainBtn = within(dialog).getByRole("button", { name: "Try again" });
+    expect(tryAgainBtn).toBeEnabled();
+
+    // Retry succeeds cleanly
+    failFirstPrematurely = false;
+    await view.user.click(tryAgainBtn);
+    expect(await within(dialog).findByText("Full summary after retry.")).toBeInTheDocument();
+
+    // 3. Regenerating with cached summary: stream closes prematurely -> alert + Regenerate enabled + cached preserved
+    let closeController!: ReadableStreamDefaultController<Uint8Array>;
+    server.use(
+      http.post(`*/api/v1/chapters/${CH1_ID}/summary`, () => {
+        const stream = new ReadableStream<Uint8Array>({
+          start(controller) {
+            closeController = controller;
+            controller.enqueue(
+              encoder.encode('event: chunk\ndata: {"delta":"Truncated regen"}\n\n'),
+            );
+          },
+        });
+        return new HttpResponse(stream, {
+          status: 200,
+          headers: { "content-type": "text/event-stream" },
+        });
+      }),
+    );
+
+    await view.user.click(within(dialog).getByRole("button", { name: "Regenerate" }));
+    expect(await within(dialog).findByText("Truncated regen")).toBeInTheDocument();
+
+    act(() => {
+      closeController.close();
+    });
+
+    const regenAlert = await within(dialog).findByRole("alert");
+    expect(regenAlert).toHaveTextContent(/ended unexpectedly/i);
+    expect(within(dialog).queryByText("Truncated regen")).not.toBeInTheDocument();
+    expect(within(dialog).getByText("Full summary after retry.")).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "Regenerate" })).toBeEnabled();
+
+    // 4. Closing modal mid-stream on premature close renders inline role="alert" on trigger row
+    await view.user.click(within(dialog).getByRole("button", { name: "Regenerate" }));
+    expect(await within(dialog).findByText("Truncated regen")).toBeInTheDocument();
+    await view.user.click(within(dialog).getByRole("button", { name: "Close Chapter Summary" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+
+    act(() => {
+      closeController.close();
+    });
+
+    const rowAlert = await within(ch1Section).findByRole("alert");
+    expect(rowAlert).toHaveTextContent(/ended unexpectedly/i);
+    expect(within(rowAlert).getByRole("button", { name: "Try again" })).toBeEnabled();
+    expect(fake.summaryCalls).toBeDefined();
+  });
 });

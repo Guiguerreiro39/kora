@@ -36,6 +36,7 @@ export interface StepQuizSectionProps {
   onUntick?: () => void;
   onRetryCompletion?: () => void;
   onBeforeNavigate?: () => void;
+  getFallbackFocusTarget?: () => HTMLElement | null;
   quizState?: ReturnType<typeof useStepQuiz>;
 }
 
@@ -108,10 +109,12 @@ function StepQuizSectionBody({
   onUntick,
   onRetryCompletion,
   onBeforeNavigate,
+  getFallbackFocusTarget,
   state,
 }: StepQuizSectionBodyProps) {
   const headingId = React.useId();
   const navigate = useNavigate();
+  const quizTriggerRef = React.useRef<HTMLButtonElement | null>(null);
   const [skipDialogOpen, setSkipDialogOpen] = React.useState(false);
   const { quiz, result, error, isOpen, answeredCount, totalQuestions } = state;
 
@@ -227,6 +230,7 @@ function StepQuizSectionBody({
             <Button
               className="max-md:w-full"
               onClick={state.open}
+              ref={quizTriggerRef}
               type="button"
               variant={transitionAction ? "line" : "go"}
             >
@@ -277,7 +281,13 @@ function StepQuizSectionBody({
                 Mark complete
               </Button>
             ) : null}
-            <Button className="max-md:w-full" onClick={state.open} type="button" variant="line">
+            <Button
+              className="max-md:w-full"
+              onClick={state.open}
+              ref={quizTriggerRef}
+              type="button"
+              variant="line"
+            >
               {quizTriggerLabel}
             </Button>
             {quiz && result && !isOpen ? (
@@ -299,7 +309,13 @@ function StepQuizSectionBody({
             already know this topic.
           </p>
           <div className="flex flex-wrap items-center gap-3">
-            <Button className="max-md:w-full" onClick={state.open} type="button" variant="go">
+            <Button
+              className="max-md:w-full"
+              onClick={state.open}
+              ref={quizTriggerRef}
+              type="button"
+              variant="go"
+            >
               {quizTriggerLabel}
             </Button>
             {onComplete ? (
@@ -343,6 +359,7 @@ function StepQuizSectionBody({
       {!isLocked ? (
         <StepQuizSheet
           chapterTransition={chapterTransition}
+          getFallbackFocusTarget={() => getFallbackFocusTarget?.() ?? quizTriggerRef.current}
           isPractice={isPractice}
           nextStep={nextStep}
           onBeforeNavigate={onBeforeNavigate}

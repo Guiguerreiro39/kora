@@ -94,8 +94,16 @@ export async function streamChapterSummary(
 
   const reader = response.body?.getReader();
   if (!reader) {
+    if (!callbacks.signal?.aborted) {
+      callbacks.onStreamError?.({
+        code: "STREAM_INTERRUPTED",
+        message: "Chapter Summary stream ended unexpectedly. Please try again.",
+      });
+    }
     return;
   }
+
+  let sawTerminalEvent = false;
 
   await consumeSseStream(reader, (parsed) => {
     if (parsed.event === "chunk" && parsed.data && typeof parsed.data === "object") {
@@ -109,12 +117,14 @@ export async function streamChapterSummary(
         cached?: boolean;
       };
       if (payload.summary) {
+        sawTerminalEvent = true;
         callbacks.onDone?.({
           summary: payload.summary,
           cached: payload.cached === true,
         });
       }
     } else if (parsed.event === "error" && parsed.data && typeof parsed.data === "object") {
+      sawTerminalEvent = true;
       const payload = parsed.data as { code?: string; message?: string; details?: unknown };
       callbacks.onStreamError?.({
         code: payload.code ?? "STREAM_ERROR",
@@ -123,4 +133,11 @@ export async function streamChapterSummary(
       });
     }
   });
+
+  if (!sawTerminalEvent && !callbacks.signal?.aborted) {
+    callbacks.onStreamError?.({
+      code: "STREAM_INTERRUPTED",
+      message: "Chapter Summary stream ended unexpectedly. Please try again.",
+    });
+  }
 }
