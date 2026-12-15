@@ -51,20 +51,46 @@ export const DraftChapterSchema = z.object({
     z.string().trim().regex(DRAFT_CHAPTER_KEY_REGEX, {
       message: "Prerequisite key must be lowercase kebab-case",
     }),
-  ).max(12).default([]),
-  steps: z.array(DraftStepSchema).min(1).max(20),
+  ).max(20).default([]),
+  steps: z.array(DraftStepSchema).min(1).max(30),
 }).openapi("DraftChapter");
 
 export const DraftPathSchema = z.object({
   title: z.string().trim().min(1).max(160),
   description: z.string().trim().min(1).max(1000),
-  chapters: z.array(DraftChapterSchema).min(1).max(12),
+  chapters: z.array(DraftChapterSchema).min(1).max(20),
 }).openapi("DraftPath");
 
 export type DraftResource = z.infer<typeof DraftResourceSchema>;
 export type DraftStep = z.infer<typeof DraftStepSchema>;
 export type DraftChapter = z.infer<typeof DraftChapterSchema>;
 export type DraftPath = z.infer<typeof DraftPathSchema>;
+
+export const DRAFT_CHAPTER_BLUEPRINT_ACTIONS = ["unchanged", "revised", "added"] as const;
+export type DraftChapterBlueprintAction = (typeof DRAFT_CHAPTER_BLUEPRINT_ACTIONS)[number];
+
+export const DraftChapterBlueprintSchema = z.object({
+  key: z.string().trim().regex(DRAFT_CHAPTER_KEY_REGEX, {
+    message: "Chapter key must be lowercase kebab-case",
+  }),
+  title: z.string().trim().min(1).max(160),
+  description: z.string().trim().max(600).default(""),
+  prerequisiteKeys: z.array(
+    z.string().trim().min(1),
+  ).max(20).default([]),
+  targetStepCount: z.number().int().min(1).max(30),
+  subtopics: z.array(z.string().trim().min(1).max(200)).max(20).default([]),
+  action: z.enum(DRAFT_CHAPTER_BLUEPRINT_ACTIONS).optional(),
+});
+
+export const DraftPathBlueprintSchema = z.object({
+  title: z.string().trim().min(1).max(160),
+  description: z.string().trim().min(1).max(1000),
+  chapters: z.array(DraftChapterBlueprintSchema).min(1).max(20),
+});
+
+export type DraftChapterBlueprint = z.infer<typeof DraftChapterBlueprintSchema>;
+export type DraftPathBlueprint = z.infer<typeof DraftPathBlueprintSchema>;
 
 /**
  * Unverified Draft Path returned directly from an AI model prior to
@@ -92,16 +118,17 @@ export const RawDraftChapterSchema = z.object({
   description: z.string().trim().max(600).default(""),
   prerequisiteKeys: z.array(
     z.string().trim().min(1),
-  ).max(12).default([]).describe("Unique kebab-case keys of Prerequisite Chapters that must complete before this Chapter unlocks ([] for root Chapters)."),
-  steps: z.array(RawDraftStepSchema).min(1).max(20),
+  ).max(20).default([]).describe("Unique kebab-case keys of Prerequisite Chapters that must complete before this Chapter unlocks ([] for root Chapters)."),
+  steps: z.array(RawDraftStepSchema).min(1).max(30),
 });
 
 export const RawDraftPathSchema = z.object({
   title: z.string().trim().min(1).max(160),
   description: z.string().trim().min(1).max(1000),
-  chapters: z.array(RawDraftChapterSchema).min(1).max(12),
+  chapters: z.array(RawDraftChapterSchema).min(1).max(20),
 });
 
+export type RawDraftChapter = z.infer<typeof RawDraftChapterSchema>;
 export type RawDraftPath = z.infer<typeof RawDraftPathSchema>;
 
 /**
@@ -357,6 +384,40 @@ export interface GenerateDraftPathInput {
   signal?: AbortSignal;
 }
 
+export interface PlanDraftPathBlueprintInput {
+  topic: string;
+  brief?: IntakeBrief | null;
+  messages: readonly IntakeConversationMessage[];
+  existingDraft?: DraftPath | null;
+  instruction?: string;
+  retryFeedback?: string;
+  signal?: AbortSignal;
+}
+
+export interface RetrieveChapterResourcesInput {
+  topic: string;
+  brief?: IntakeBrief | null;
+  blueprint: DraftPathBlueprint;
+  chapter: DraftChapterBlueprint;
+  existingChapter?: DraftChapter | null;
+  instruction?: string;
+  retryFeedback?: string;
+  signal?: AbortSignal;
+}
+
+export interface GenerateDraftChapterInput {
+  topic: string;
+  brief?: IntakeBrief | null;
+  messages: readonly IntakeConversationMessage[];
+  blueprint: DraftPathBlueprint;
+  chapter: DraftChapterBlueprint;
+  existingChapter?: DraftChapter | null;
+  instruction?: string;
+  resourceDossier?: ResourceDossier;
+  retryFeedback?: string;
+  signal?: AbortSignal;
+}
+
 export const QUIZ_SELECTION_MODES = ["single", "multi"] as const;
 export type QuizSelectionMode = (typeof QUIZ_SELECTION_MODES)[number];
 
@@ -477,6 +538,9 @@ export interface StreamStepTutorReplyInput {
 
 export interface AiPort {
   streamIntakeReply: (input: StreamIntakeReplyInput) => AsyncIterable<IntakeStreamEvent>;
+  planDraftPathBlueprint: (input: PlanDraftPathBlueprintInput) => Promise<DraftPathBlueprint>;
+  retrieveChapterResources: (input: RetrieveChapterResourcesInput) => Promise<ResourceDossier>;
+  generateDraftChapter: (input: GenerateDraftChapterInput) => Promise<RawDraftChapter>;
   retrieveDraftResources: (input: RetrieveDraftResourcesInput) => Promise<ResourceDossier>;
   generateDraftPath: (input: GenerateDraftPathInput) => Promise<RawDraftPath>;
   generateQuiz: (input: GenerateQuizInput) => Promise<GeneratedQuizQuestion[]>;

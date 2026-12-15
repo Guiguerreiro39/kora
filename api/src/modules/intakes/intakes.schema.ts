@@ -4,6 +4,12 @@ import { AI_OPERATIONS, DraftPathSchema, IntakeBriefSchema, StructurePreferenceS
 
 export const IntakeStatusSchema = z.enum(["in_progress", "completed", "discarded"]).openapi("IntakeStatus");
 export const IntakeGenerationStatusSchema = z.enum(["idle", "generating", "failed"]).openapi("IntakeGenerationStatus");
+export const IntakeGenerationStageSchema = z.enum([
+  "planning_blueprint",
+  "expanding_chapters",
+  "verifying_resources",
+  "repairing_chapters",
+]).openapi("IntakeGenerationStage");
 export const IntakeMessageRoleSchema = z.enum(["user", "assistant"]).openapi("IntakeMessageRole");
 export const AiOperationSchema = z.enum(AI_OPERATIONS).openapi("AiOperation");
 
@@ -34,6 +40,9 @@ export const IntakeSummaryViewSchema = z.object({
   hasDraftPath: z.boolean(),
   draftPathTitle: z.string().nullable(),
   generationStatus: IntakeGenerationStatusSchema,
+  generationStage: IntakeGenerationStageSchema.nullable(),
+  generationChaptersCompleted: z.number().int().nullable(),
+  generationChaptersTotal: z.number().int().nullable(),
   generationAttempts: z.number().int(),
   generationError: z.string().nullable(),
   generationStartedAt: z.iso.datetime().nullable(),
@@ -52,6 +61,9 @@ export const IntakeViewSchema = z.object({
   brief: IntakeBriefSchema.nullable(),
   draftPath: DraftPathSchema.nullable(),
   generationStatus: IntakeGenerationStatusSchema,
+  generationStage: IntakeGenerationStageSchema.nullable(),
+  generationChaptersCompleted: z.number().int().nullable(),
+  generationChaptersTotal: z.number().int().nullable(),
   generationAttempts: z.number().int(),
   generationError: z.string().nullable(),
   generationStartedAt: z.iso.datetime().nullable(),

@@ -59,6 +59,7 @@ const stubIntakeRepository: IntakeRepository = {
   saveDraftPath: async () => null,
   startGeneration: async () => null,
   updateGenerationAttempt: async () => {},
+  updateGenerationProgress: async () => {},
   completeGeneration: async () => null,
   failGeneration: async () => null,
   countActiveGenerations: async () => 0,

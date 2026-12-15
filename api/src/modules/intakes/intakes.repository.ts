@@ -2,6 +2,7 @@ import type { DraftPath, IntakeBrief, IntakeBriefPatch } from "@/core/ports/ai.p
 
 export type IntakeStatus = "in_progress" | "completed" | "discarded";
 export type IntakeGenerationStatus = "idle" | "generating" | "failed";
+export type IntakeGenerationStage = "planning_blueprint" | "expanding_chapters" | "verifying_resources" | "repairing_chapters";
 export type IntakeMessageRole = "user" | "assistant";
 
 export interface IntakeMessageRecord {
@@ -21,6 +22,9 @@ export interface IntakeRecord {
   brief: IntakeBrief | null;
   draftPath: DraftPath | null;
   generationStatus: IntakeGenerationStatus;
+  generationStage: IntakeGenerationStage | null;
+  generationChaptersCompleted: number | null;
+  generationChaptersTotal: number | null;
   generationAttempts: number;
   generationError: string | null;
   generationStartedAt: Date | null;
@@ -41,6 +45,12 @@ export interface StartGenerationInput {
   startedAt: Date;
   maxConcurrentForLearner: number;
   brief?: IntakeBrief;
+}
+
+export interface UpdateGenerationProgressInput {
+  stage: IntakeGenerationStage;
+  chaptersCompleted: number | null;
+  chaptersTotal: number | null;
 }
 
 export interface RecoverStaleGenerationsInput {
@@ -90,6 +100,7 @@ export interface IntakeRepository {
   ) => Promise<IntakeRecord | null>;
   startGeneration: (input: StartGenerationInput) => Promise<IntakeRecord | null>;
   updateGenerationAttempt: (intakeId: string, attempts: number) => Promise<void>;
+  updateGenerationProgress: (intakeId: string, progress: UpdateGenerationProgressInput) => Promise<void>;
   completeGeneration: (
     learnerId: string,
     intakeId: string,
