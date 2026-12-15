@@ -12,7 +12,8 @@ export const FOCUS_OPTIONS = ["Hands-on", "Conceptual", "Balanced"] as const;
 
 export const QUICK_REVISION_PROMPTS = [
   "Make it more hands-on",
-  "Shorten to 3 Chapters",
+  "Go deeper (more Chapters & Steps)",
+  "Make it more compact",
   "Add a capstone Step",
   "Focus more on fundamentals",
 ] as const;
@@ -45,8 +46,13 @@ export const LINEAR_QUICK_REVISION_CHIPS: readonly QuickRevisionChip[] = [
   },
   {
     kind: "generate",
-    label: "Shorten to 3 Chapters",
-    instruction: "Shorten to 3 Chapters",
+    label: "Go deeper (more Chapters & Steps)",
+    instruction: "Go deeper (more Chapters & Steps)",
+  },
+  {
+    kind: "generate",
+    label: "Make it more compact",
+    instruction: "Make it more compact",
   },
   {
     kind: "generate",
@@ -79,8 +85,13 @@ export const BRANCHING_QUICK_REVISION_CHIPS: readonly QuickRevisionChip[] = [
   },
   {
     kind: "generate",
-    label: "Shorten to 3 Chapters",
-    instruction: "Shorten to 3 Chapters",
+    label: "Go deeper (more Chapters & Steps)",
+    instruction: "Go deeper (more Chapters & Steps)",
+  },
+  {
+    kind: "generate",
+    label: "Make it more compact",
+    instruction: "Make it more compact",
   },
   {
     kind: "generate",

@@ -34,15 +34,36 @@ export function IntakeThinkingIndicator({
   );
 }
 
+export type DraftGenerationStage =
+  | "planning_blueprint"
+  | "expanding_chapters"
+  | "verifying_resources"
+  | "repairing_chapters";
+
+const GENERATION_STAGE_LABELS: Record<DraftGenerationStage, string> = {
+  planning_blueprint: "Planning blueprint & prerequisites",
+  expanding_chapters: "Expanding Chapters & Study Briefs",
+  verifying_resources: "Verifying Resource links",
+  repairing_chapters: "Repairing Chapter links",
+};
+
 export const DRAFT_GENERATING_STEPS = [
-  { label: "Reviewing your Intake notes", startAtMs: 0 },
-  { label: "Structuring Chapters & Study Briefs", startAtMs: 4500 },
-  { label: "Verifying Resource links & finalizing Draft Path", startAtMs: 14500 },
+  { key: "planning_blueprint", label: GENERATION_STAGE_LABELS.planning_blueprint },
+  { key: "expanding_chapters", label: GENERATION_STAGE_LABELS.expanding_chapters },
+  { key: "verifying_resources", label: GENERATION_STAGE_LABELS.verifying_resources },
 ] as const;
+
+const DRAFT_REPAIR_STEP = {
+  key: "repairing_chapters",
+  label: GENERATION_STAGE_LABELS.repairing_chapters,
+} as const;
 
 export interface DraftPathGeneratingViewProps {
   startedAt?: string | null;
   attempts?: number;
+  generationStage?: DraftGenerationStage | null;
+  chaptersCompleted?: number | null;
+  chaptersTotal?: number | null;
 }
 
 function parseStartedAtMs(startedAt: string | null | undefined, fallbackStartMs: number): number {
@@ -59,15 +80,19 @@ function computeElapsedSeconds(startMs: number, nowMs: number): number {
   return Math.max(0, Math.floor((nowMs - startMs) / 1000));
 }
 
-function computeStepIndexForElapsedMs(elapsedMs: number): number {
-  let idx = 0;
-  for (let i = 1; i < DRAFT_GENERATING_STEPS.length; i += 1) {
-    const step = DRAFT_GENERATING_STEPS[i];
-    if (step && elapsedMs >= step.startAtMs) {
-      idx = i;
-    }
+function formatChapterProgress(
+  chaptersCompleted: number | null | undefined,
+  chaptersTotal: number | null | undefined,
+): { completed: number; total: number; label: string } | null {
+  if (chaptersTotal == null || chaptersTotal <= 0) {
+    return null;
   }
-  return idx;
+  const completed = Math.max(0, Math.min(chaptersTotal, chaptersCompleted ?? 0));
+  return {
+    completed,
+    total: chaptersTotal,
+    label: `${completed} of ${chaptersTotal}`,
+  };
 }
 
 function formatElapsedSeconds(seconds: number): string {
@@ -104,40 +129,25 @@ function useDraftElapsedSeconds(startedAt?: string | null): {
   };
 }
 
-export function DraftPathGeneratingView({ startedAt, attempts = 1 }: DraftPathGeneratingViewProps) {
-  const mountMsRef = React.useRef<number>(Date.now());
-  const startMs = parseStartedAtMs(startedAt, mountMsRef.current);
+export function DraftPathGeneratingView({
+  startedAt,
+  attempts = 1,
+  generationStage,
+  chaptersCompleted,
+  chaptersTotal,
+}: DraftPathGeneratingViewProps) {
   const { elapsedSeconds } = useDraftElapsedSeconds(startedAt);
-  const [activeStepIndex, setActiveStepIndex] = React.useState<number>(() =>
-    computeStepIndexForElapsedMs(Math.max(0, Date.now() - startMs)),
+  const resolvedStage: DraftGenerationStage = generationStage ?? "planning_blueprint";
+  const steps =
+    resolvedStage === "repairing_chapters"
+      ? [...DRAFT_GENERATING_STEPS, DRAFT_REPAIR_STEP]
+      : DRAFT_GENERATING_STEPS;
+  const activeStepIndex = Math.max(
+    0,
+    steps.findIndex((step) => step.key === resolvedStage),
   );
-
-  React.useEffect(() => {
-    const currentNow = Date.now();
-    const resolvedStartMs = parseStartedAtMs(startedAt, mountMsRef.current);
-    const initialElapsedMs = Math.max(0, currentNow - resolvedStartMs);
-    setActiveStepIndex(computeStepIndexForElapsedMs(initialElapsedMs));
-
-    const stepTimers = DRAFT_GENERATING_STEPS.slice(1)
-      .map((step, offset) => {
-        const delayMs = step.startAtMs - initialElapsedMs;
-        if (delayMs <= 0) {
-          return null;
-        }
-        return window.setTimeout(() => {
-          setActiveStepIndex(offset + 1);
-        }, delayMs);
-      })
-      .filter((id): id is number => id !== null);
-
-    return () => {
-      for (const id of stepTimers) {
-        window.clearTimeout(id);
-      }
-    };
-  }, [startedAt]);
-
-  const currentStep = DRAFT_GENERATING_STEPS[activeStepIndex] ?? DRAFT_GENERATING_STEPS[0];
+  const currentStep = steps[activeStepIndex] ?? DRAFT_GENERATING_STEPS[0];
+  const chapterProgress = formatChapterProgress(chaptersCompleted, chaptersTotal);
 
   return (
     <section
@@ -172,11 +182,13 @@ export function DraftPathGeneratingView({ startedAt, attempts = 1 }: DraftPathGe
         </div>
 
         <span aria-live="polite" className="sr-only" role="status">
-          {currentStep.label}
+          {chapterProgress
+            ? `${currentStep.label} (${chapterProgress.label} Chapters)`
+            : currentStep.label}
         </span>
 
         <ol className="border-rule mt-5 space-y-2.5 border-t pt-4">
-          {DRAFT_GENERATING_STEPS.map((step, idx) => {
+          {steps.map((step, idx) => {
             const isComplete = idx < activeStepIndex;
             const isCurrent = idx === activeStepIndex;
             const stepState = isComplete ? "complete" : isCurrent ? "current" : "pending";
@@ -185,7 +197,7 @@ export function DraftPathGeneratingView({ startedAt, attempts = 1 }: DraftPathGe
               <li
                 className="flex items-center gap-2.5 text-sm"
                 data-step-state={stepState}
-                key={step.label}
+                key={step.key}
               >
                 {isComplete ? (
                   <svg
@@ -218,6 +230,17 @@ export function DraftPathGeneratingView({ startedAt, attempts = 1 }: DraftPathGe
                 >
                   {step.label}
                 </span>
+                {isCurrent && chapterProgress ? (
+                  <span
+                    className="text-graphite ml-auto shrink-0 text-xs"
+                    data-slot="draft-path-chapter-progress"
+                  >
+                    <span className="font-mono font-medium tabular-nums">
+                      {chapterProgress.label}
+                    </span>{" "}
+                    Chapters
+                  </span>
+                ) : null}
               </li>
             );
           })}
@@ -244,6 +267,9 @@ export function DraftPathGeneratingView({ startedAt, attempts = 1 }: DraftPathGe
 export interface DraftPathRefiningBannerProps {
   startedAt?: string | null;
   attempts?: number;
+  generationStage?: DraftGenerationStage | null;
+  chaptersCompleted?: number | null;
+  chaptersTotal?: number | null;
   compact?: boolean;
   className?: string;
 }
@@ -251,10 +277,15 @@ export interface DraftPathRefiningBannerProps {
 export function DraftPathRefiningBanner({
   startedAt,
   attempts = 1,
+  generationStage,
+  chaptersCompleted,
+  chaptersTotal,
   compact = false,
   className,
 }: DraftPathRefiningBannerProps) {
   const { elapsedSeconds } = useDraftElapsedSeconds(startedAt);
+  const stageLabel = generationStage ? GENERATION_STAGE_LABELS[generationStage] : null;
+  const chapterProgress = formatChapterProgress(chaptersCompleted, chaptersTotal);
 
   return (
     <div
@@ -270,7 +301,9 @@ export function DraftPathRefiningBanner({
       <div className="flex min-w-0 items-center gap-2.5">
         <IntakeSpinner className="text-accent shrink-0" size="sm" />
         <div className="min-w-0">
-          <p className="text-ink font-medium">Updating Draft Path…</p>
+          <p className="text-ink font-medium" data-slot="draft-path-refining-stage">
+            {stageLabel ? `Updating Draft Path: ${stageLabel}` : "Updating Draft Path…"}
+          </p>
           {!compact ? (
             <p className="text-graphite text-xs text-pretty">
               Your existing Draft Path stays inspectable below until the update is ready.
@@ -278,13 +311,23 @@ export function DraftPathRefiningBanner({
           ) : null}
         </div>
       </div>
-      <div className="flex shrink-0 items-center gap-3 font-mono text-xs font-medium tabular-nums">
+      <div className="flex shrink-0 items-center gap-3 text-xs tabular-nums">
+        {chapterProgress ? (
+          <span className="text-graphite" data-slot="draft-path-chapter-progress">
+            <span className="font-mono font-medium tabular-nums">{chapterProgress.label}</span>{" "}
+            Chapters
+          </span>
+        ) : null}
         {attempts > 1 ? (
-          <span className="text-graphite" data-slot="draft-path-attempt">
+          <span className="text-graphite font-mono font-medium" data-slot="draft-path-attempt">
             Attempt {attempts} of 3
           </span>
         ) : null}
-        <span aria-hidden="true" className="text-pencil" data-slot="draft-path-elapsed">
+        <span
+          aria-hidden="true"
+          className="text-pencil font-mono font-medium"
+          data-slot="draft-path-elapsed"
+        >
           {formatElapsedSeconds(elapsedSeconds)}
         </span>
       </div>

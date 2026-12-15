@@ -17,13 +17,13 @@ export interface DraftChapter {
   /** @maxLength 600 */
   description?: string;
   /**
-     * @maxItems 12
+     * @maxItems 20
      * @items.pattern ^[a-z0-9]+(?:-[a-z0-9]+)*$
      */
   prerequisiteKeys?: string[];
   /**
      * @minItems 1
-     * @maxItems 20
+     * @maxItems 30
      */
   steps: DraftStep[];
 }

@@ -22,7 +22,7 @@ export type DraftPath = {
   description: string;
   /**
      * @minItems 1
-     * @maxItems 12
+     * @maxItems 20
      */
   chapters: DraftChapter[];
 } | null;
