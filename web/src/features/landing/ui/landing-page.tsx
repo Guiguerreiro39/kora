@@ -3,17 +3,25 @@ import { EditorialContrast } from "@/features/landing/ui/editorial-contrast";
 import { LandingFooter } from "@/features/landing/ui/landing-footer";
 import { LandingHeader } from "@/features/landing/ui/landing-header";
 import { LandingHero } from "@/features/landing/ui/landing-hero";
+import { HeroParallaxBackdrop } from "@/features/landing/ui/landing-motion";
 import { LandingStages } from "@/features/landing/ui/landing-stages";
 import { LandingStarterTopics } from "@/features/landing/ui/landing-starter-topics";
+import { WorkspacePreview } from "@/features/landing/ui/workspace-preview";
 
 export function LandingPage() {
   const authConfig = useAuthConfig();
   const inviteCodeRequired = authConfig.data?.inviteCodeRequired === true;
 
   return (
-    <div className="bg-paper text-ink flex min-h-dvh flex-col" data-slot="landing-page">
+    <div
+      className="bg-paper text-ink relative flex min-h-dvh flex-col"
+      data-slot="landing-page"
+      data-theme="dark"
+    >
+      <HeroParallaxBackdrop />
+
       <a
-        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:inline-flex focus:min-h-[var(--hit)] focus:items-center focus:rounded-md focus:border focus:border-rule-strong focus:bg-paper focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:text-ink focus:no-underline"
+        className="focus:border-rule-strong focus:bg-paper focus:text-ink sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:inline-flex focus:min-h-[var(--hit)] focus:items-center focus:rounded-md focus:border focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:no-underline"
         href="#main-content"
       >
         Skip to main content
@@ -21,9 +29,10 @@ export function LandingPage() {
 
       <LandingHeader />
 
-      <main className="flex-1" id="main-content" tabIndex={-1}>
+      <main className="relative flex-1" id="main-content" tabIndex={-1}>
         <LandingHero inviteCodeRequired={inviteCodeRequired} />
         <LandingStages />
+        <WorkspacePreview />
         <EditorialContrast />
         <LandingStarterTopics />
       </main>

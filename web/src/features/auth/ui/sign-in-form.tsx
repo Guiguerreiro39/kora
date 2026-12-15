@@ -86,9 +86,14 @@ export function SignInForm({ redirectTo }: SignInFormProps) {
 
   return (
     <div className="w-full space-y-6">
-      <h1 className="text-ink text-xl font-semibold tracking-[-0.02em] text-balance md:text-2xl">
-        Sign in
-      </h1>
+      <div className="space-y-1.5">
+        <h1 className="text-ink text-[28px] leading-[34px] font-semibold tracking-[-0.03em] text-balance">
+          Sign in
+        </h1>
+        <p className="text-graphite text-[15px] leading-[22px] text-pretty">
+          Pick up your Path where you left off.
+        </p>
+      </div>
 
       <form
         className="space-y-4"
@@ -122,6 +127,7 @@ export function SignInForm({ redirectTo }: SignInFormProps) {
                   autoCapitalize="none"
                   autoComplete="email"
                   autoCorrect="off"
+                  className="bg-paper-2 border-rule focus:border-accent"
                   id={emailId}
                   name={field.name}
                   onBlur={field.handleBlur}
@@ -167,6 +173,7 @@ export function SignInForm({ redirectTo }: SignInFormProps) {
                   aria-describedby={errorText ? passwordErrorId : undefined}
                   aria-invalid={Boolean(errorText)}
                   autoComplete="current-password"
+                  className="bg-paper-2 border-rule focus:border-accent"
                   id={passwordId}
                   name={field.name}
                   onBlur={field.handleBlur}
@@ -193,17 +200,17 @@ export function SignInForm({ redirectTo }: SignInFormProps) {
 
         <form.Subscribe selector={(state) => [state.isSubmitting]}>
           {([isSubmitting]) => (
-            <Button busy={isSubmitting} className="w-full md:w-auto" type="submit" variant="go">
+            <Button busy={isSubmitting} className="mt-2 w-full md:h-10" type="submit" variant="go">
               Sign in
             </Button>
           )}
         </form.Subscribe>
       </form>
 
-      <p className="border-rule text-graphite border-t pt-4 text-sm">
+      <p className="border-rule text-graphite border-t pt-5 text-sm">
         New to Kora?{" "}
         <Link
-          className="text-ink underline-offset-4 hover:underline"
+          className="text-ink font-medium underline-offset-4 hover:underline"
           search={redirectTo ? { redirect: redirectTo } : {}}
           to="/signup"
         >

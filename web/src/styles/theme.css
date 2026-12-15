@@ -173,6 +173,198 @@
   }
 }
 
+/* Architectural drafting-paper grid & warm accent atmosphere for Landing surfaces. */
+.kora-landing-hero-bg {
+  background-color: var(--paper);
+  background-image:
+    radial-gradient(
+      ellipse 72% 54% at 50% 18%,
+      color-mix(in srgb, var(--accent) 9%, transparent) 0%,
+      color-mix(in srgb, var(--accent) 3%, transparent) 44%,
+      transparent 74%
+    ),
+    radial-gradient(
+      ellipse 60% 42% at 50% 88%,
+      color-mix(in srgb, var(--accent) 5%, transparent) 0%,
+      transparent 70%
+    );
+}
+
+.kora-drafting-grid {
+  background-image:
+    linear-gradient(to right, color-mix(in srgb, var(--rule) 72%, transparent) 1px, transparent 1px),
+    linear-gradient(
+      to bottom,
+      color-mix(in srgb, var(--rule) 72%, transparent) 1px,
+      transparent 1px
+    );
+  background-size: 48px 48px;
+  background-position: center top;
+  mask-image: radial-gradient(ellipse 88% 76% at 50% 34%, black 38%, transparent 100%);
+}
+
+.kora-drafting-grid-soft {
+  background-image:
+    linear-gradient(to right, color-mix(in srgb, var(--rule) 58%, transparent) 1px, transparent 1px),
+    linear-gradient(
+      to bottom,
+      color-mix(in srgb, var(--rule) 58%, transparent) 1px,
+      transparent 1px
+    );
+  background-size: 48px 48px;
+  background-position: center center;
+  mask-image: radial-gradient(ellipse 82% 72% at 50% 50%, black 25%, transparent 100%);
+}
+
+.kora-art-light.kora-art-blend {
+  mix-blend-mode: multiply;
+}
+
+.kora-art-dark.kora-art-blend,
+.kora-art-blend-dark {
+  mix-blend-mode: lighten;
+}
+
+/* Public landing & auth surfaces are strictly dark-only regardless of app-wide light preference. */
+html:has([data-slot="landing-page"], [data-slot="auth-page"]),
+body:has([data-slot="landing-page"], [data-slot="auth-page"]) {
+  color-scheme: dark;
+  background: #0a0a0a;
+  color: #ededed;
+}
+
+/* Precision architectural illustration animations (GPU-composited + stroke-dashoffset). */
+@keyframes kora-node-pulse {
+  0% {
+    opacity: 0.72;
+    transform: scale(1);
+  }
+  70% {
+    opacity: 0;
+    transform: scale(2.7);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(2.7);
+  }
+}
+
+@keyframes kora-sheet-scan {
+  0% {
+    transform: translateY(0);
+    opacity: 0;
+  }
+  12% {
+    opacity: 0.85;
+  }
+  85% {
+    opacity: 0.85;
+  }
+  100% {
+    transform: translateY(330px);
+    opacity: 0;
+  }
+}
+
+@keyframes kora-dial-orbit {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes kora-dial-sway {
+  0%,
+  100% {
+    transform: rotate(-18deg);
+  }
+  50% {
+    transform: rotate(24deg);
+  }
+}
+
+@keyframes kora-barrier-glow {
+  0%,
+  100% {
+    opacity: 0.2;
+  }
+  50% {
+    opacity: 0.72;
+  }
+}
+
+@keyframes kora-ring-sweep {
+  0% {
+    stroke-dashoffset: 724;
+  }
+  100% {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes kora-ruler-step {
+  0%,
+  100% {
+    transform: translateX(0);
+    opacity: 0.45;
+  }
+  25% {
+    transform: translateX(52px);
+    opacity: 0.95;
+  }
+  50% {
+    transform: translateX(118px);
+    opacity: 0.95;
+  }
+  75% {
+    transform: translateX(182px);
+    opacity: 0.95;
+  }
+}
+
+.kora-ill-node-pulse {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: kora-node-pulse 3.6s var(--ease-out) infinite;
+}
+
+.kora-ill-sheet-scan {
+  animation: kora-sheet-scan 6.2s var(--ease-out) infinite;
+}
+
+.kora-ill-dial-orbit {
+  transform-box: view-box;
+  transform-origin: 839.5px 432px;
+  animation: kora-dial-orbit 26s linear infinite;
+}
+
+.kora-ill-dial-sway {
+  transform-box: view-box;
+  transform-origin: 839.5px 432px;
+  animation: kora-dial-sway 7.5s ease-in-out infinite;
+}
+
+.kora-ill-barrier {
+  animation: kora-barrier-glow 4.6s ease-in-out infinite;
+}
+
+.kora-ill-ring-sweep {
+  stroke-dasharray: 120 604;
+  animation: kora-ring-sweep 8.5s linear infinite;
+}
+
+.kora-ill-compass-orbit {
+  transform-box: view-box;
+  transform-origin: 794.5px 310.5px;
+  animation: kora-dial-orbit 22s linear infinite;
+}
+
+.kora-ill-ruler-step {
+  animation: kora-ruler-step 6.8s var(--ease-out) infinite;
+}
+
 @custom-variant dark {
   &:where([data-theme="dark"], [data-theme="dark"] *) {
     @slot;
@@ -687,6 +879,18 @@
     animation: none;
     opacity: 0.72;
     transform: none;
+  }
+
+  .kora-ill-node-pulse,
+  .kora-ill-sheet-scan,
+  .kora-ill-dial-orbit,
+  .kora-ill-dial-sway,
+  .kora-ill-barrier,
+  .kora-ill-ring-sweep,
+  .kora-ill-compass-orbit,
+  .kora-ill-ruler-step {
+    animation: none;
+    opacity: 0;
   }
 }
 

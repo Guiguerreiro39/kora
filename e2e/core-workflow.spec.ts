@@ -90,14 +90,24 @@ test("the Learner completes guided 3-stage Intake, async Draft Path background g
     });
   });
 
-  // 1. Unauthenticated root serves public Landing page -> interactive 4-topic preview, editorial artwork theme swap, starter topic handoff -> Create account
+  // 1. Unauthenticated root serves dark-only public Landing page -> zero Appearance radios, interactive HeroBranchingPath simulation, interactive Tutor/Quiz Completion demo, dark animated editorial illustrations -> Create account
   await page.goto("/");
+  await expect(page.locator('[data-slot="landing-page"]')).toHaveAttribute("data-theme", "dark");
   await expect(
     page.getByRole("heading", {
       level: 1,
-      name: "Turn any deep topic into a structured learning Path.",
+      name: "Turn any topic into a Path you actually finish.",
     }),
   ).toBeVisible();
+  await expect(page.getByRole("banner").getByRole("radio")).toHaveCount(0);
+
+  const heroBranchingPath = page.locator('[data-slot="hero-branching-path"]');
+  await expect(heroBranchingPath).toBeVisible();
+  await heroBranchingPath.getByRole("button", { name: "Merge", exact: true }).click();
+  await expect(heroBranchingPath).toHaveAttribute("data-stage", "merge");
+  await expect(heroBranchingPath).toContainText(
+    "Both Branches finished (2/2). Capstone Chapter unlocks.",
+  );
 
   const landingOverflow = await page.evaluate(() => ({
     scrollWidth: document.documentElement.scrollWidth,
@@ -105,58 +115,50 @@ test("the Learner completes guided 3-stage Intake, async Draft Path background g
   }));
   expect(landingOverflow.scrollWidth).toBeLessThanOrEqual(landingOverflow.innerWidth);
 
-  const topicTablist = page.getByRole("tablist", { name: "Sample Path topics" });
-  await expect(topicTablist).toBeVisible();
-  const webSecTab = topicTablist.getByRole("tab", { name: "Web Application Security" });
-  const rustTab = topicTablist.getByRole("tab", { name: "Rust Systems Programming" });
-  const sqlTab = topicTablist.getByRole("tab", { name: "SQL & Database Internals" });
-  await webSecTab.focus();
-  await page.keyboard.press("ArrowRight");
-  await expect(rustTab).toHaveAttribute("aria-selected", "true");
-  await sqlTab.click();
-  await expect(sqlTab).toHaveAttribute("aria-selected", "true");
+  const previewSection = page.locator("#try-it");
+  await previewSection.scrollIntoViewIfNeeded();
+  await expect(previewSection).toBeVisible();
+  await expect(
+    previewSection.getByRole("heading", { level: 3, name: "Your Path" }),
+  ).toBeVisible();
+  await expect(previewSection.getByRole("textbox")).toHaveCount(0);
+  await expect(previewSection).toContainText("3/4");
 
-  const previewPanel = page.getByRole("tabpanel", { name: "SQL & Database Internals" });
-  await expect(previewPanel).toContainText("5/6");
-  const toolTablist = previewPanel.getByRole("tablist", { name: "Step workspace tools" });
+  const toolTablist = previewSection.getByRole("tablist", { name: "Step workspace tools" });
   await toolTablist.getByRole("tab", { name: "Tutor" }).click();
-  await expect(previewPanel.getByRole("tabpanel", { name: "Tutor" })).toContainText(
-    /isolated from Quiz answers/i,
-  );
-  await toolTablist.getByRole("tab", { name: "Quiz" }).click();
-  await expect(previewPanel.getByRole("tabpanel", { name: "Quiz" })).toContainText(/Pass/i);
+  const previewTutorPanel = previewSection.getByRole("tabpanel", { name: "Tutor" });
+  await expect(previewTutorPanel).toContainText(/isolated from Quiz answers/i);
+  await previewTutorPanel.getByRole("button", { name: "Ask for a simpler analogy" }).click();
+  await expect(previewTutorPanel).toContainText(/Think of it like learning a recipe/i);
 
-  const banner = page.getByRole("banner");
-  const contrastSection = page.locator('[data-slot="landing-editorial-contrast"]');
+  await toolTablist.getByRole("tab", { name: "Quiz" }).click();
+  const previewQuizPanel = previewSection.getByRole("tabpanel", { name: "Quiz" });
+  await previewQuizPanel
+    .getByText("Completing every Prerequisite Chapter before it", { exact: true })
+    .click();
+  await expect(previewQuizPanel).toContainText("Step complete.");
+  await expect(previewSection).toContainText("4/4");
+  await expect(previewSection).toContainText("+50");
+  await expect(previewSection).toContainText("Unlocked");
+
+  const contrastSection = page.locator("#why-kora");
   await contrastSection.scrollIntoViewIfNeeded();
   await expect(contrastSection).toBeVisible();
-  await banner.getByText("Dark", { exact: true }).click();
-  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
-  await expect(contrastSection.locator("img.kora-art-dark").first()).toBeVisible();
-  await expect(contrastSection.locator("img.kora-art-light").first()).toBeHidden();
+  const contrastIllustrations = contrastSection.locator("img.kora-art-blend-dark");
+  const contrastOverlays = contrastSection.locator('svg[aria-hidden="true"]');
+  await expect(contrastIllustrations).toHaveCount(2);
+  await expect(contrastOverlays).toHaveCount(2);
+  await contrastIllustrations.nth(0).scrollIntoViewIfNeeded();
+  await expect(contrastIllustrations.nth(0)).toBeVisible();
+  await expect(contrastOverlays.nth(0)).toBeVisible();
+  await contrastIllustrations.nth(1).scrollIntoViewIfNeeded();
+  await expect(contrastIllustrations.nth(1)).toBeVisible();
+  await expect(contrastOverlays.nth(1)).toBeVisible();
 
-  await banner.getByText("Light", { exact: true }).click();
-  await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
-  await expect(contrastSection.locator("img.kora-art-light").first()).toBeVisible();
-  await expect(contrastSection.locator("img.kora-art-dark").first()).toBeHidden();
-
-  await banner.getByText("System", { exact: true }).click();
-
-  await page
-    .locator('[data-slot="landing-starter-topics"]')
-    .getByRole("link", { name: "Rust Systems Programming" })
-    .click();
-  await expect(page).toHaveURL(/\/signup\?redirect=.*Rust/);
-  await expect(
-    page.getByRole("heading", { level: 1, name: "Create account" }),
-  ).toBeVisible();
-
-  await page.goto("/");
-  await page
-    .getByRole("main")
-    .getByRole("link", { name: "Create account" })
-    .first()
-    .click();
+  const closingSection = page.locator('[data-slot="landing-starter-topics"]');
+  await closingSection.scrollIntoViewIfNeeded();
+  await closingSection.getByRole("link", { name: "Create account" }).click();
+  await expect(page).toHaveURL(/\/signup$/);
   await expect(
     page.getByRole("heading", { level: 1, name: "Create account" }),
   ).toBeVisible();

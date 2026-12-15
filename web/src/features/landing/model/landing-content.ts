@@ -1,38 +1,44 @@
 export const LANDING_TITLE = "Kora — Structured AI learning Paths";
 
 export const LANDING_DESCRIPTION =
-  "Turn any topic into a structured AI learning Path with Study Guides, Tutor coaching, Quizzes, and weekly Streaks.";
+  "Turn any topic into a structured AI learning Path with verified Resources, Study Guides, a private Tutor, Quizzes, and weekly Streaks.";
+
+export interface LandingNavLink {
+  href: string;
+  label: string;
+}
+
+export const LANDING_NAV_LINKS: ReadonlyArray<LandingNavLink> = [
+  { href: "#how-it-works", label: "How it works" },
+  { href: "#try-it", label: "Try it" },
+  { href: "#why-kora", label: "Why Kora" },
+];
+
+export type LandingStageId = "shape-path" | "study-step" | "verify-recall";
 
 export interface LandingStage {
-  number: string;
+  id: LandingStageId;
   title: string;
   description: string;
 }
 
 export const LANDING_STAGES: ReadonlyArray<LandingStage> = [
   {
-    number: "01",
-    title: "Intake & Draft Path",
+    id: "shape-path",
+    title: "Shape your Path in minutes",
     description:
-      "Clarify your topic, starting baseline, and weekly pace in an adaptive Intake conversation. Review your Intake Brief and inspect or revise the generated Draft Path—linear or branching with Prerequisites—before you start.",
+      "Start with a short Intake conversation about what you know and how much time you have. Kora drafts your Chapters and Steps and checks every external link before you begin.",
   },
   {
-    number: "02",
-    title: "Study Guides, Tutor & Quizzes",
+    id: "study-step",
+    title: "Study one Step at a time",
     description:
-      "Work through unlocked Chapters and Steps at your own pace. Read each Study Brief, generate an on-demand Study Guide, probe concepts with the Step Tutor, keep Notes, and pass the Quiz or tick off hands-on Steps.",
+      "Open any unlocked Step for a tailored Study Guide, vetted reading and video links, a private Tutor you can ask anything, and a space for your own Notes.",
   },
   {
-    number: "03",
-    title: "A ledger, not a game board",
+    id: "verify-recall",
+    title: "Verify recall and stay steady",
     description:
-      "Track real Completions with Chapter progress segments, Chapter Summaries, path-scoped Badges, tabular XP, and a Monday-to-Sunday Streak calibrated to your timezone.",
+      "Pass a short Quiz or tick off hands-on work to unlock the next Chapter. Completed Chapters compile into Summaries while your weekly Streak keeps your rhythm.",
   },
 ];
-
-export const LANDING_STARTER_TOPICS = [
-  "Web Application Security",
-  "Rust Systems Programming",
-  "Kubernetes & Cloud Infrastructure",
-  "SQL & Database Internals",
-] as const;

@@ -311,7 +311,10 @@ drive_landing_page() {
   [[ "$root_code" == "200" ]] || { echo "FAIL: unauthenticated GET / returned HTTP ${root_code} (expected 200)" >&2; return 1; }
 
   grep -q 'data-slot="landing-page"' "${run_dir}/landing.html" || { echo "FAIL: landing.html missing data-slot=\"landing-page\"" >&2; return 1; }
-  grep -q 'Turn any deep topic into a structured learning Path.' "${run_dir}/landing.html" || { echo "FAIL: landing.html missing hero headline" >&2; return 1; }
+  grep -q 'data-theme="dark"' "${run_dir}/landing.html" || { echo "FAIL: landing.html missing data-theme=\"dark\"" >&2; return 1; }
+  grep -q 'data-slot="hero-branching-path"' "${run_dir}/landing.html" || { echo "FAIL: landing.html missing data-slot=\"hero-branching-path\"" >&2; return 1; }
+  grep -q 'Turn any topic into a Path you' "${run_dir}/landing.html" || { echo "FAIL: landing.html missing hero headline" >&2; return 1; }
+  grep -q 'actually finish.' "${run_dir}/landing.html" || { echo "FAIL: landing.html missing hero headline closing phrase" >&2; return 1; }
   grep -q '<title>Kora — Structured AI learning Paths</title>' "${run_dir}/landing.html" || { echo "FAIL: landing.html missing expected <title>" >&2; return 1; }
   grep -q 'property="og:title"' "${run_dir}/landing.html" || { echo "FAIL: landing.html missing og:title meta tag" >&2; return 1; }
   grep -q '/og-image.png' "${run_dir}/landing.html" || { echo "FAIL: landing.html missing /og-image.png meta tag" >&2; return 1; }
@@ -332,6 +335,8 @@ drive_landing_page() {
     "/site.webmanifest"
     "/illustrations/ledger-architecture-light.webp"
     "/illustrations/ledger-architecture-dark.webp"
+    "/illustrations/ledger-study-light.webp"
+    "/illustrations/ledger-study-dark.webp"
     "/illustrations/ledger-compass-light.webp"
     "/illustrations/ledger-compass-dark.webp"
   )
@@ -375,81 +380,94 @@ const { chromium } = require("@playwright/test");
   });
 
   await page.goto(`${webUrl}/`, { waitUntil: "networkidle" });
-  await page.getByRole("heading", { level: 1, name: "Turn any deep topic into a structured learning Path." }).waitFor({ state: "visible" });
-
-  // 4-topic preview switching
-  const topicTablist = page.getByRole("tablist", { name: "Sample Path topics" });
-  const topics = [
-    "Web Application Security",
-    "Rust Systems Programming",
-    "Kubernetes & Cloud Infrastructure",
-    "SQL & Database Internals",
-  ];
-  for (const topic of topics) {
-    const tab = topicTablist.getByRole("tab", { name: topic });
-    await tab.click();
-    const selected = await tab.getAttribute("aria-selected");
-    if (selected !== "true") {
-      throw new Error(`Topic tab "${topic}" was not selected after click`);
-    }
+  const landingTheme = await page.locator('[data-slot="landing-page"]').getAttribute("data-theme");
+  if (landingTheme !== "dark") {
+    throw new Error(`Expected [data-slot="landing-page"] to have data-theme="dark", got: ${landingTheme}`);
   }
-  const activePanel = page.getByRole("tabpanel", { name: "SQL & Database Internals" });
-  await activePanel.waitFor({ state: "visible" });
-  const panelText = await activePanel.innerText();
-  if (!panelText.includes("5/6")) {
-    throw new Error(`Expected SQL & Database Internals panel to contain "5/6", got: ${panelText.slice(0, 120)}`);
+  await page.getByRole("heading", { level: 1, name: "Turn any topic into a Path you actually finish." }).waitFor({ state: "visible" });
+
+  // Zero Appearance radio picker on /
+  const banner = page.getByRole("banner");
+  const bannerRadios = await banner.getByRole("radio").count();
+  if (bannerRadios !== 0) {
+    throw new Error(`Expected zero Appearance radios in landing banner, found ${bannerRadios}`);
   }
 
-  // Study Guide / Tutor / Quiz tab switching
-  const toolTablist = activePanel.getByRole("tablist", { name: "Step workspace tools" });
+  // Interactive HeroBranchingPath simulation (Merge stage click)
+  const heroBranching = page.locator('[data-slot="hero-branching-path"]');
+  await heroBranching.waitFor({ state: "visible" });
+  await heroBranching.getByRole("button", { name: "Merge", exact: true }).click();
+  await heroBranching
+    .getByText("Both Branches finished (2/2). Capstone Chapter unlocks.")
+    .waitFor({ state: "visible" });
+  const heroStage = await heroBranching.getAttribute("data-stage");
+  if (heroStage !== "merge") {
+    throw new Error(`Expected [data-slot="hero-branching-path"] data-stage="merge", got: ${heroStage}`);
+  }
+
+  // Streamlined interactive Tutor follow-up + Quiz Completion (4/4, +50, Unlocked)
+  const previewSection = page.locator("#try-it");
+  await previewSection.scrollIntoViewIfNeeded();
+  await previewSection.getByRole("heading", { level: 3, name: "Your Path" }).waitFor({ state: "visible" });
+  const previewTextboxes = await previewSection.getByRole("textbox").count();
+  if (previewTextboxes !== 0) {
+    throw new Error(`Expected zero textboxes in #try-it preview, found ${previewTextboxes}`);
+  }
+  const initialPreviewText = await previewSection.innerText();
+  if (!initialPreviewText.includes("3/4")) {
+    throw new Error(`Expected preview section to contain "3/4", got: ${initialPreviewText.slice(0, 120)}`);
+  }
+
+  const toolTablist = previewSection.getByRole("tablist", { name: "Step workspace tools" });
   await toolTablist.getByRole("tab", { name: "Tutor" }).click();
-  const tutorPanelText = await activePanel.getByRole("tabpanel", { name: "Tutor" }).innerText();
+  const tutorPanel = previewSection.getByRole("tabpanel", { name: "Tutor" });
+  const tutorPanelText = await tutorPanel.innerText();
   if (!/isolated from Quiz answers/i.test(tutorPanelText)) {
     throw new Error(`Expected Tutor panel text to mention isolated from Quiz answers`);
   }
+  await tutorPanel.getByRole("button", { name: "Ask for a simpler analogy" }).click();
+  await tutorPanel.getByText(/Think of it like learning a recipe/i).waitFor({ state: "visible" });
+
   await toolTablist.getByRole("tab", { name: "Quiz" }).click();
-  const quizPanelText = await activePanel.getByRole("tabpanel", { name: "Quiz" }).innerText();
-  if (!/Pass/i.test(quizPanelText)) {
-    throw new Error(`Expected Quiz panel text to mention Pass`);
+  const quizPanel = previewSection.getByRole("tabpanel", { name: "Quiz" });
+  await quizPanel
+    .getByText("Completing every Prerequisite Chapter before it", { exact: true })
+    .click();
+  await quizPanel.getByText(/Step complete\./).waitFor({ state: "visible" });
+  const updatedPreviewText = await previewSection.innerText();
+  if (
+    !updatedPreviewText.includes("4/4") ||
+    !updatedPreviewText.includes("+50") ||
+    !updatedPreviewText.includes("Unlocked")
+  ) {
+    throw new Error(`Expected preview section to update to "4/4", "+50", and "Unlocked" after Quiz pass`);
   }
   await toolTablist.getByRole("tab", { name: "Study Guide" }).click();
 
-  // Appearance toggle + illustration swap
-  const banner = page.getByRole("banner");
-  const contrastSection = page.locator('[data-slot="landing-editorial-contrast"]');
+  // Dark animated illustrations visible in #why-kora + landing-dark.png capture
+  const contrastSection = page.locator("#why-kora");
   await contrastSection.scrollIntoViewIfNeeded();
-  await banner.getByText("Dark", { exact: true }).click();
-  await page.waitForFunction(() => document.documentElement.getAttribute("data-theme") === "dark");
-  if (!(await contrastSection.locator("img.kora-art-dark").first().isVisible())) {
-    throw new Error("Expected dark editorial illustration to be visible in Dark mode");
+  const darkIllustrations = contrastSection.locator("img.kora-art-blend-dark");
+  const svgOverlays = contrastSection.locator('svg[aria-hidden="true"]');
+  if ((await darkIllustrations.count()) !== 2 || (await svgOverlays.count()) !== 2) {
+    throw new Error(`Expected 2 dark editorial illustrations and 2 SVG overlays in #why-kora`);
   }
-  if (await contrastSection.locator("img.kora-art-light").first().isVisible()) {
-    throw new Error("Expected light editorial illustration to be hidden in Dark mode");
+  for (let i = 0; i < 2; i += 1) {
+    await darkIllustrations.nth(i).scrollIntoViewIfNeeded();
+    if (!(await darkIllustrations.nth(i).isVisible()) || !(await svgOverlays.nth(i).isVisible())) {
+      throw new Error(`Expected dark editorial illustration #${i + 1} and its SVG overlay to be visible`);
+    }
   }
   await page.screenshot({ path: path.join(runDir, "landing-dark.png") });
 
-  await banner.getByText("Light", { exact: true }).click();
-  await page.waitForFunction(() => document.documentElement.getAttribute("data-theme") === "light");
-  if (!(await contrastSection.locator("img.kora-art-light").first().isVisible())) {
-    throw new Error("Expected light editorial illustration to be visible in Light mode");
-  }
-  if (await contrastSection.locator("img.kora-art-dark").first().isVisible()) {
-    throw new Error("Expected dark editorial illustration to be hidden in Light mode");
-  }
-  await page.screenshot({ path: path.join(runDir, "landing-light.png") });
-
-  await banner.getByText("System", { exact: true }).click();
-
-  // Starter-topic handoff into /signup?redirect=/new?topic=...
-  await page
-    .locator('[data-slot="landing-starter-topics"]')
-    .getByRole("link", { name: "Rust Systems Programming" })
-    .click();
+  // Direct Create account CTA -> /signup
+  const closingSection = page.locator('[data-slot="landing-starter-topics"]');
+  await closingSection.scrollIntoViewIfNeeded();
+  await closingSection.getByRole("link", { name: "Create account" }).click();
   await page.getByRole("heading", { level: 1, name: "Create account" }).waitFor({ state: "visible" });
   const currentUrl = new URL(page.url());
-  const redirectParam = decodeURIComponent(currentUrl.searchParams.get("redirect") || "");
-  if (currentUrl.pathname !== "/signup" || redirectParam !== "/new?topic=Rust Systems Programming") {
-    throw new Error(`Unexpected starter-topic handoff URL: ${page.url()} (redirect=${redirectParam})`);
+  if (currentUrl.pathname !== "/signup") {
+    throw new Error(`Unexpected Create account navigation URL: ${page.url()}`);
   }
 
   if (failedResponses.length > 0) {
@@ -464,7 +482,17 @@ const { chromium } = require("@playwright/test");
 
   fs.writeFileSync(
     path.join(runDir, "browser-check.json"),
-    JSON.stringify({ ok: true, topicsVerified: topics.length, handoffUrl: page.url() }, null, 2),
+    JSON.stringify(
+      {
+        ok: true,
+        darkOnlyEnforced: true,
+        heroBranchingInteractive: true,
+        quizCompleted: true,
+        signupUrl: page.url(),
+      },
+      null,
+      2,
+    ),
   );
   await browser.close();
 })().catch((err) => {

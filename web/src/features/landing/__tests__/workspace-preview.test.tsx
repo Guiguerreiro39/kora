@@ -1,115 +1,173 @@
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { WorkspacePreview } from "@/features/landing/ui/workspace-preview";
 import { renderWithProviders } from "@/test/render";
 
 describe("WorkspacePreview", () => {
-  it("switches across all 4 curated topics via click and ARIA keyboard navigation", async () => {
-    const { user } = await renderWithProviders(<WorkspacePreview />);
+  it("renders Your Path cleanly without a Personalize preview topic input", async () => {
+    await renderWithProviders(<WorkspacePreview />);
 
-    const topicTablist = screen.getByRole("tablist", { name: /sample path topics/i });
-    const topicTabs = within(topicTablist).getAllByRole("tab");
-    expect(topicTabs).toHaveLength(4);
-    expect(topicTabs.map((tab) => tab.textContent?.trim())).toEqual([
-      "Web Application Security",
-      "Rust Systems Programming",
-      "Kubernetes & Cloud Infrastructure",
-      "SQL & Database Internals",
-    ]);
-
-    expect(topicTabs[0]).toHaveAttribute("aria-selected", "true");
-    const initialPanelId = topicTabs[0]?.getAttribute("aria-controls");
-    expect(initialPanelId).toBeTruthy();
-
-    const panel = screen.getByRole("tabpanel", { name: "Web Application Security" });
-    expect(panel).toHaveAttribute("id", initialPanelId);
-    expect(within(panel).getByRole("progressbar")).toBeInTheDocument();
-    expect(within(panel).getByText("4/6")).toBeInTheDocument();
-    expect(within(panel).getByText(/450/)).toBeInTheDocument();
-    expect(within(panel).getByRole("img", { name: /last 12 weeks/i })).toBeInTheDocument();
-
-    // Keyboard navigation: ArrowRight -> Rust Systems Programming, End -> SQL & Database Internals, Home -> Web Application Security, ArrowLeft wraps to SQL
-    topicTabs[0]?.focus();
-    await user.keyboard("{ArrowRight}");
-    expect(topicTabs[1]).toHaveFocus();
-    expect(topicTabs[1]).toHaveAttribute("aria-selected", "true");
-    expect(screen.getByRole("tabpanel", { name: "Rust Systems Programming" })).toBeInTheDocument();
-
-    await user.keyboard("{End}");
-    expect(topicTabs[3]).toHaveFocus();
-    expect(topicTabs[3]).toHaveAttribute("aria-selected", "true");
-    const sqlPanel = screen.getByRole("tabpanel", { name: "SQL & Database Internals" });
     expect(
-      within(sqlPanel).getByRole("heading", { level: 2, name: /B-Tree/i }),
+      screen.getByRole("heading", { level: 2, name: "See how a Step feels" }),
     ).toBeInTheDocument();
-
-    await user.keyboard("{Home}");
-    expect(topicTabs[0]).toHaveFocus();
-    expect(topicTabs[0]).toHaveAttribute("aria-selected", "true");
-
-    await user.keyboard("{ArrowLeft}");
-    expect(topicTabs[3]).toHaveFocus();
-    expect(topicTabs[3]).toHaveAttribute("aria-selected", "true");
-
-    // Pointer click -> Kubernetes & Cloud Infrastructure
-    const k8sTab = topicTabs[2];
-    expect(k8sTab).toBeDefined();
-    if (k8sTab) {
-      await user.click(k8sTab);
-    }
-    expect(topicTabs[2]).toHaveAttribute("aria-selected", "true");
-    const k8sPanel = screen.getByRole("tabpanel", {
-      name: "Kubernetes & Cloud Infrastructure",
-    });
-    expect(
-      within(k8sPanel).getByRole("heading", { level: 2, name: /Pod Scheduling/i }),
-    ).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 3, name: "Your Path" })).toBeInTheDocument();
+    expect(screen.queryByRole("textbox", { name: "Personalize preview topic" })).toBeNull();
+    expect(screen.queryByRole("textbox")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Clear" })).toBeNull();
   });
 
-  it("renders branching Prerequisite unlock state, focal Next Step, and switchable Study Guide / Tutor / Quiz preview tabs", async () => {
+  it("supports 3-tab ARIA keyboard navigation, Try the Quiz shortcut, and interactive Tutor follow-up + Reset", async () => {
     const { user } = await renderWithProviders(<WorkspacePreview />);
 
-    const panel = screen.getByRole("tabpanel", { name: "Web Application Security" });
-
-    // Branching Prerequisite unlock state
-    expect(within(panel).getByText("Prerequisite")).toBeInTheDocument();
-    expect(within(panel).getByText("Unlocked")).toBeInTheDocument();
-    expect(within(panel).getByText("Locked")).toBeInTheDocument();
-    expect(within(panel).getByText("1/2 Prerequisites complete")).toBeInTheDocument();
-
-    // Focal --accent-wash Next Step
-    const nextStepSlot = panel.querySelector('[data-slot="preview-next-step"]');
-    expect(nextStepSlot).not.toBeNull();
-    expect(nextStepSlot).toHaveClass("bg-accent-wash");
-    expect(within(nextStepSlot as HTMLElement).getByText(/\+50/)).toBeInTheDocument();
-
-    // Nested Study Guide / Tutor / Quiz tablist with keyboard navigation
-    const toolTablist = within(panel).getByRole("tablist", { name: /step workspace tools/i });
+    const toolTablist = screen.getByRole("tablist", { name: "Step workspace tools" });
     const toolTabs = within(toolTablist).getAllByRole("tab");
+    expect(toolTabs).toHaveLength(3);
     expect(toolTabs.map((tab) => tab.textContent?.trim())).toEqual([
       "Study Guide",
       "Tutor",
       "Quiz",
     ]);
 
+    // Default Study Guide tab
     expect(toolTabs[0]).toHaveAttribute("aria-selected", "true");
-    expect(within(panel).getByRole("tabpanel", { name: "Study Guide" })).toBeInTheDocument();
+    const guidePanel = screen.getByRole("tabpanel", { name: "Study Guide" });
+    expect(within(guidePanel).getByText("Core idea")).toBeInTheDocument();
+    expect(within(guidePanel).getByText("Worked example")).toBeInTheDocument();
+    expect(within(guidePanel).getByText("Verified external Resource")).toBeInTheDocument();
+    expect(within(guidePanel).getByText("Verified")).toBeInTheDocument();
 
-    toolTabs[0]?.focus();
-    await user.keyboard("{ArrowRight}");
-    expect(toolTabs[1]).toHaveFocus();
-    expect(toolTabs[1]).toHaveAttribute("aria-selected", "true");
-    const tutorPanel = within(panel).getByRole("tabpanel", { name: "Tutor" });
-    expect(within(tutorPanel).getByText(/isolated from Quiz answers/i)).toBeInTheDocument();
-
-    await user.keyboard("{ArrowRight}");
-    expect(toolTabs[2]).toHaveFocus();
+    // "Try the Quiz" shortcut switches directly to Quiz tab and moves focus
+    await user.click(within(guidePanel).getByRole("button", { name: "Try the Quiz" }));
     expect(toolTabs[2]).toHaveAttribute("aria-selected", "true");
-    const quizPanel = within(panel).getByRole("tabpanel", { name: "Quiz" });
-    expect(within(quizPanel).getByText(/Pass/i)).toBeInTheDocument();
+    expect(toolTabs[2]).toHaveFocus();
+    expect(screen.getByRole("tabpanel", { name: "Quiz" })).toBeInTheDocument();
 
+    // ARIA keyboard navigation: Home -> Study Guide, ArrowLeft -> wraps to Quiz, ArrowRight -> Study Guide, ArrowRight -> Tutor, End -> Quiz
     await user.keyboard("{Home}");
     expect(toolTabs[0]).toHaveFocus();
     expect(toolTabs[0]).toHaveAttribute("aria-selected", "true");
+
+    await user.keyboard("{ArrowLeft}");
+    expect(toolTabs[2]).toHaveFocus();
+    expect(toolTabs[2]).toHaveAttribute("aria-selected", "true");
+
+    await user.keyboard("{ArrowRight}");
+    expect(toolTabs[0]).toHaveFocus();
+    expect(toolTabs[0]).toHaveAttribute("aria-selected", "true");
+
+    await user.keyboard("{ArrowRight}");
+    expect(toolTabs[1]).toHaveFocus();
+    expect(toolTabs[1]).toHaveAttribute("aria-selected", "true");
+
+    // Interactive Tutor tab: ask for a simpler analogy + Reset
+    const tutorPanel = screen.getByRole("tabpanel", { name: "Tutor" });
+    expect(
+      within(tutorPanel).getByText(
+        "Reads your Study Guide and Notes. Strictly isolated from Quiz answers.",
+      ),
+    ).toBeInTheDocument();
+    expect(within(tutorPanel).queryByRole("button", { name: "Reset" })).toBeNull();
+
+    await user.click(within(tutorPanel).getByRole("button", { name: "Ask for a simpler analogy" }));
+    expect(
+      await within(tutorPanel).findByText(/Think of it like learning a recipe/i),
+    ).toBeInTheDocument();
+    expect(
+      within(tutorPanel).queryByRole("button", { name: "Ask for a simpler analogy" }),
+    ).toBeNull();
+
+    await user.click(within(tutorPanel).getByRole("button", { name: "Reset" }));
+    await waitFor(() => {
+      expect(within(tutorPanel).queryByText(/Think of it like learning a recipe/i)).toBeNull();
+    });
+    expect(
+      within(tutorPanel).getByRole("button", { name: "Ask for a simpler analogy" }),
+    ).toBeInTheDocument();
+
+    toolTabs[1]?.focus();
+    await user.keyboard("{End}");
+    expect(toolTabs[2]).toHaveFocus();
+    expect(toolTabs[2]).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("handles Quiz wrong feedback, right-answer live Completion updates, and Replay demo", async () => {
+    const { user } = await renderWithProviders(<WorkspacePreview />);
+
+    const chaptersList = screen.getByRole("list", { name: "Path Chapters" });
+    const ledger = screen.getByRole("complementary", { name: "Sample Path ledger" });
+
+    // Initial pre-completion state
+    const progressBar = screen.getByRole("progressbar", { name: "Chapter 2 progress" });
+    expect(progressBar).toHaveAttribute("aria-valuenow", "3");
+    expect(within(progressBar).getByText("3/4")).toBeInTheDocument();
+    expect(within(chaptersList).getByText("Active")).toBeInTheDocument();
+    expect(within(chaptersList).getByText("Locked")).toBeInTheDocument();
+    expect(within(chaptersList).queryByText("Unlocked")).toBeNull();
+
+    expect(within(ledger).getByRole("img", { name: /last 12 weeks/i })).toBeInTheDocument();
+    expect(within(ledger).getByText("150")).toBeInTheDocument();
+    expect(within(ledger).queryByText("+50")).toBeNull();
+    expect(within(ledger).getByText("1/3")).toBeInTheDocument();
+    expect(within(ledger).getByText("Pass the Quiz to count this week.")).toBeInTheDocument();
+    expect(within(ledger).getByText("Chapter 2 Badge")).toBeInTheDocument();
+
+    // Open Quiz tab
+    const toolTablist = screen.getByRole("tablist", { name: "Step workspace tools" });
+    await user.click(within(toolTablist).getByRole("tab", { name: "Quiz" }));
+    const quizPanel = screen.getByRole("tabpanel", { name: "Quiz" });
+
+    // Wrong answer shows inline alarm feedback and preserves pre-completion state
+    await user.click(
+      within(quizPanel).getByRole("radio", {
+        name: "Skimming the page for thirty seconds",
+      }),
+    );
+    expect(
+      within(quizPanel).getByText(
+        "Not quite. Kora only counts real Completions, not passive scrolling.",
+      ),
+    ).toBeInTheDocument();
+    expect(progressBar).toHaveAttribute("aria-valuenow", "3");
+    expect(within(progressBar).getByText("3/4")).toBeInTheDocument();
+    expect(within(ledger).getByText("150")).toBeInTheDocument();
+    expect(within(ledger).getByText("1/3")).toBeInTheDocument();
+    expect(within(chaptersList).getByText("Locked")).toBeInTheDocument();
+
+    // Correct answer triggers live Completion across SegmentedProgress, Chapters, XP, Streak, and Badge
+    await user.click(
+      within(quizPanel).getByRole("radio", {
+        name: "Completing every Prerequisite Chapter before it",
+      }),
+    );
+
+    expect(
+      within(quizPanel).getByText(
+        "Step complete. +50 XP earned, Chapter 2 finished, and Chapter 3 is now unlocked.",
+      ),
+    ).toBeInTheDocument();
+    expect(progressBar).toHaveAttribute("aria-valuenow", "4");
+    expect(within(progressBar).getByText("4/4")).toBeInTheDocument();
+    expect(within(chaptersList).getByText("Unlocked")).toBeInTheDocument();
+    expect(within(chaptersList).queryByText("Locked")).toBeNull();
+
+    expect(within(ledger).getByText("200")).toBeInTheDocument();
+    expect(within(ledger).getByText("+50")).toBeInTheDocument();
+    expect(within(ledger).getByText("2/3")).toBeInTheDocument();
+    expect(within(ledger).getByText("This week counted in your Streak.")).toBeInTheDocument();
+    expect(within(ledger).getByText("Chapter 2 Badge earned")).toBeInTheDocument();
+
+    // Replay demo resets back to initial pre-completion state
+    await user.click(within(quizPanel).getByRole("button", { name: "Replay demo" }));
+
+    expect(progressBar).toHaveAttribute("aria-valuenow", "3");
+    expect(within(progressBar).getByText("3/4")).toBeInTheDocument();
+    expect(within(chaptersList).getByText("Active")).toBeInTheDocument();
+    expect(within(chaptersList).getByText("Locked")).toBeInTheDocument();
+    expect(within(chaptersList).queryByText("Unlocked")).toBeNull();
+    expect(within(ledger).getByText("150")).toBeInTheDocument();
+    expect(within(ledger).queryByText("+50")).toBeNull();
+    expect(within(ledger).getByText("1/3")).toBeInTheDocument();
+    expect(within(ledger).getByText("Pass the Quiz to count this week.")).toBeInTheDocument();
+    expect(within(ledger).getByText("Chapter 2 Badge")).toBeInTheDocument();
   });
 });
