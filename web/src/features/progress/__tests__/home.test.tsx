@@ -201,7 +201,7 @@ describe("Path Today view", () => {
     });
   });
 
-  it("renders Empty Paths with clickable starter topic chips deep-linking to /new?topic=...", async () => {
+  it("renders zero-active-Path Home without starter topic chips and links Customize pace & level first to /new", async () => {
     installFakeProgressServer([]);
     const view = await renderAppRoutes({
       initialEntries: ["/"],
@@ -209,19 +209,20 @@ describe("Path Today view", () => {
     });
 
     expect(
-      await screen.findByRole("heading", { level: 1, name: "Start your first Path" }),
+      await screen.findByRole("heading", { level: 1, name: "Welcome, Learner" }),
     ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("link", { name: "Web Application Security" }),
+    ).not.toBeInTheDocument();
 
-    const starterChip = screen.getByRole("link", { name: "Web Application Security" });
-    expect(starterChip.getAttribute("href")).toContain("/new?topic=");
+    const customizeLink = screen.getByRole("link", { name: "Customize pace & level first" });
+    expect(customizeLink).toHaveAttribute("href", "/new");
 
-    await view.user.click(starterChip);
+    await view.user.click(customizeLink);
     await waitFor(() => {
       expect(view.router.state.location.pathname).toBe("/new");
     });
-    expect(view.router.state.location.search).toMatchObject({
-      topic: "Web Application Security",
-    });
+    expect(await screen.findByRole("heading", { level: 1, name: "New Path" })).toBeInTheDocument();
   });
 
   it("shows a load error and Reload refetches", async () => {

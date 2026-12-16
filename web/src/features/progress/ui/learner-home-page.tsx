@@ -6,13 +6,13 @@ import {
   type HomePathSummaryData,
   useLearnerHome,
 } from "@/features/progress/api/home";
-import { EmptyPaths } from "@/features/progress/ui/empty-paths";
 import { LearnerHomeActivity } from "@/features/progress/ui/learner-home-activity";
 import {
   LearnerHomeInlineLedger,
   LearnerHomeLedger,
 } from "@/features/progress/ui/learner-home-ledger";
 import { LearnerHomeSkeleton } from "@/features/progress/ui/learner-home-skeleton";
+import { LearnerHomeZeroPaths } from "@/features/progress/ui/learner-home-zero-paths";
 import { LoadError } from "@/features/progress/ui/load-error";
 import { SegmentedProgress } from "@/features/progress/ui/segmented-progress";
 import { DEFAULT_TIME_ZONE, formatWeekClose } from "@/shared/lib/format";
@@ -256,12 +256,12 @@ export function LearnerHomePage() {
     return showSkeleton ? <LearnerHomeSkeleton /> : <main className={MAIN_COLUMN_CLASS} />;
   }
 
-  // Temporarily preserve existing zero-active-Path rendering until Ticket #172 lands.
+  const firstName = extractFirstName(user?.name);
+
   if (home.totals.activePathCount === 0) {
-    return <EmptyPaths archivedPathCount={home.totals.archivedPathCount} />;
+    return <LearnerHomeZeroPaths firstName={firstName} home={home} timeZone={timeZone} />;
   }
 
-  const firstName = extractFirstName(user?.name);
   const heading = firstName ? `Welcome back, ${firstName}` : "Home";
   const { weekday, time } = formatWeekClose(home.streak.weekClosesAt, timeZone);
   const stepsThisWeek = home.totals.stepsCompletedThisWeek;
