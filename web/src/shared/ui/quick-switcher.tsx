@@ -56,9 +56,9 @@ interface QuickSwitcherItem {
 }
 
 const APPEARANCE_OPTIONS: readonly { mode: Appearance; label: string; keywords: string }[] = [
-  { mode: "system", label: "Appearance: System", keywords: "theme appearance system auto default" },
+  { mode: "dark", label: "Appearance: Dark", keywords: "theme appearance dark night default" },
   { mode: "light", label: "Appearance: Light", keywords: "theme appearance light bright day" },
-  { mode: "dark", label: "Appearance: Dark", keywords: "theme appearance dark night" },
+  { mode: "system", label: "Appearance: System", keywords: "theme appearance system auto device" },
 ];
 
 const GROUP_ORDER: readonly ItemGroup[] = [

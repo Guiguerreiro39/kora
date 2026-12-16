@@ -16,9 +16,9 @@ import { cn } from "@/shared/lib/utils";
 import { Button } from "@/shared/ui/button";
 
 const APPEARANCE_OPTIONS: ReadonlyArray<{ value: Appearance; label: string }> = [
-  { value: "system", label: "System" },
-  { value: "light", label: "Light" },
   { value: "dark", label: "Dark" },
+  { value: "light", label: "Light" },
+  { value: "system", label: "System" },
 ];
 
 export function SettingsPage() {
@@ -118,11 +118,11 @@ export function SettingsPage() {
   return (
     <div className="space-y-8">
       <header>
-        <h1 className="text-ink text-xl font-semibold tracking-[-0.02em] text-balance md:text-2xl">
+        <h1 className="text-ink text-xl font-semibold tracking-[-0.025em] text-balance md:text-2xl md:tracking-[-0.03em]">
           Settings
         </h1>
         <p className="text-graphite mt-1 text-pretty">
-          Manage your Kora timezone and session preferences.
+          Manage your Kora appearance, timezone, and session preferences.
         </p>
       </header>
 
@@ -139,10 +139,10 @@ export function SettingsPage() {
       <section className="border-rule border-t pt-6">
         <h2 className="text-ink text-base font-semibold tracking-[-0.01em]">Appearance</h2>
         <p className="text-graphite mt-1 text-sm text-pretty">
-          Choose how Kora looks on this browser.{" "}
+          Choose how Kora looks on this browser. Dark is the default;{" "}
           {appearance === "system"
-            ? `Currently following your device (${systemTheme}).`
-            : `Pinned to ${appearance} mode.`}
+            ? `currently following your device (${systemTheme}).`
+            : `currently using ${appearance} mode.`}
         </p>
 
         <fieldset className="mt-4 max-w-sm border-0 p-0">

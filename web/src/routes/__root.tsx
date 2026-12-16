@@ -12,7 +12,7 @@ import type { AppRuntime } from "@/app/runtime";
 import { authSessionQueryOptions } from "@/features/auth/api/session";
 import {
   APPEARANCE_INIT_SCRIPT,
-  THEME_COLOR_LIGHT,
+  THEME_COLOR_DARK,
   useSyncAppearance,
 } from "@/shared/lib/appearance";
 import appCss from "@/styles/index.css?url";
@@ -38,11 +38,11 @@ export const Route = createRootRouteWithContext<RouterAppContext>()({
       },
       {
         name: "color-scheme",
-        content: "light dark",
+        content: "dark",
       },
       {
         name: "theme-color",
-        content: THEME_COLOR_LIGHT,
+        content: THEME_COLOR_DARK,
       },
       {
         title: "Kora",
@@ -151,7 +151,7 @@ function RootDocument() {
   });
 
   return (
-    <html lang="en" suppressHydrationWarning>
+    <html data-theme="dark" lang="en" suppressHydrationWarning>
       <head>
         <HeadContent />
       </head>

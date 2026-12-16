@@ -1,6 +1,7 @@
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { HttpResponse, http } from "msw";
 import { describe, expect, it } from "vitest";
+import { APPEARANCE_STORAGE_KEY } from "@/shared/lib/appearance";
 import { mockAuthSession, server } from "@/test/msw-server";
 import { renderAppRoutes } from "@/test/render";
 
@@ -367,5 +368,31 @@ describe("Auth Routes & Guards", () => {
       expect(boolRouter.state.location.pathname).toBe("/new");
     });
     expect(boolRouter.state.location.search).toEqual({ topic: "true" });
+  });
+
+  it("keeps /login and /signup strictly dark-only even when app Appearance is pinned to light", async () => {
+    window.localStorage.setItem(APPEARANCE_STORAGE_KEY, "light");
+    mockAuthSession(null);
+
+    const loginView = await renderAppRoutes({
+      initialEntries: ["/login"],
+      user: null,
+    });
+    expect(await screen.findByRole("heading", { name: /sign in/i })).toBeInTheDocument();
+    expect(document.documentElement.dataset.theme).toBe("light");
+    const loginPage = document.querySelector('[data-slot="auth-page"]');
+    expect(loginPage).not.toBeNull();
+    expect(loginPage).toHaveAttribute("data-theme", "dark");
+    loginView.unmount();
+
+    await renderAppRoutes({
+      initialEntries: ["/signup"],
+      user: null,
+    });
+    expect(await screen.findByRole("heading", { name: /create account/i })).toBeInTheDocument();
+    expect(document.documentElement.dataset.theme).toBe("light");
+    const signupPage = document.querySelector('[data-slot="auth-page"]');
+    expect(signupPage).not.toBeNull();
+    expect(signupPage).toHaveAttribute("data-theme", "dark");
   });
 });
