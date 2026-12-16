@@ -164,6 +164,29 @@ describe("Theme Hygiene & Single-Source Tokens", () => {
     expect(compactBlock).toContain("calc(var(--tabbar) + env(safe-area-inset-bottom))");
   });
 
+  it("defines Light- and Dark-calibrated top-anchored app-canvas drafting backdrop classes across explicit and system themes", () => {
+    const content = readFileSync(themeCssPath, "utf8");
+
+    expect(content).toContain(".kora-app-canvas-glow");
+    expect(content).toContain(".kora-app-canvas-grid");
+    expect(content).toMatch(/\.kora-app-canvas-glow\s*\{[^}]*radial-gradient\(/s);
+    expect(content).toMatch(/\.kora-app-canvas-grid\s*\{[^}]*background-size:\s*48px 48px/s);
+    expect(content).toMatch(/\.kora-app-canvas-grid\s*\{[^}]*mask-image:\s*radial-gradient\(/s);
+
+    // Light (:root and [data-theme="light"]) uses restrained 4% peak accent glow;
+    // Dark ([data-theme="dark"] and system :root:not([data-theme="light"])) uses 6% peak accent glow.
+    const rootBlock = content.match(/:root\s*\{([^}]*)\}/)?.[1] ?? "";
+    const systemDarkBlock =
+      content.match(/:root:not\(\[data-theme="light"\]\)\s*\{([^}]*)\}/)?.[1] ?? "";
+    const lightBlock = content.match(/\[data-theme="light"\]\s*\{([^}]*)\}/)?.[1] ?? "";
+    const darkBlock = content.match(/\[data-theme="dark"\]\s*\{([^}]*)\}/)?.[1] ?? "";
+
+    expect(rootBlock).toContain("--canvas-glow-peak: 4%");
+    expect(lightBlock).toContain("--canvas-glow-peak: 4%");
+    expect(systemDarkBlock).toContain("--canvas-glow-peak: 6%");
+    expect(darkBlock).toContain("--canvas-glow-peak: 6%");
+  });
+
   it("forbids arbitrary hex utilities, rounded-xl, default shadow-*, transition-all, and unprefixed skip-link layout classes with focus:not-sr-only", () => {
     const srcDir = join(process.cwd(), "src");
     const files = getSourceFiles(srcDir);

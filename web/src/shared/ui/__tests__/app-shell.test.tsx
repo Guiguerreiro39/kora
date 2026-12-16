@@ -954,4 +954,89 @@ describe("app shell multi-Path navigation and switcher", () => {
     });
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
   });
+
+  it("renders a clipped decorative app-canvas backdrop and architectural accent active states across desktop sidebar and mobile bottom tab bar", async () => {
+    installFakeProgressServer([progressFixture, rustPathFixture]);
+
+    const { container, user, router } = await renderAppRoutes({
+      initialEntries: ["/"],
+      user: learner,
+    });
+
+    await screen.findByRole("heading", { level: 1, name: "Welcome back, Learner" });
+
+    // Clipped decorative backdrop inside app-shell-main without participating in flex/document flow
+    const shellMain = container.querySelector('[data-slot="app-shell-main"]') as HTMLElement | null;
+    const backdrop = container.querySelector(
+      '[data-slot="app-canvas-backdrop"]',
+    ) as HTMLElement | null;
+    const shellInner = container.querySelector(
+      '[data-slot="app-shell-inner"]',
+    ) as HTMLElement | null;
+
+    expect(shellMain).toHaveClass("relative", "overflow-x-clip");
+    expect(backdrop).not.toBeNull();
+    expect(backdrop?.parentElement).toBe(shellMain);
+    expect(backdrop).toHaveAttribute("aria-hidden", "true");
+    expect(backdrop).toHaveClass("pointer-events-none", "absolute", "overflow-hidden");
+    expect(backdrop?.querySelector(".kora-app-canvas-glow")).not.toBeNull();
+    expect(backdrop?.querySelector(".kora-app-canvas-grid")).not.toBeNull();
+    expect(shellInner).toHaveClass("relative");
+
+    // Active Home in desktop sidebar uses accent-wash + accent hairline border
+    const pathsNav = screen.getByRole("navigation", { name: "Paths" });
+    const sidebarHome = within(pathsNav).getByRole("link", { name: /^Home$/i });
+    const appSecLink = within(pathsNav).getByRole("link", { name: /Application Security/i });
+
+    expect(sidebarHome).toHaveAttribute("aria-current", "page");
+    expect(sidebarHome).toHaveClass(
+      "aria-[current=page]:bg-accent-wash",
+      "aria-[current=page]:border-accent/35",
+    );
+    expect(appSecLink).not.toHaveClass("bg-accent-wash");
+    // Path progress track uses bg-rule with bg-accent fill
+    expect(appSecLink.querySelector("span.bg-rule > span.bg-accent")).not.toBeNull();
+
+    // Outside-Path mobile tab bar puts a decorative 2px accent top indicator strictly on Home
+    const mobileNav = screen.getByRole("navigation", { name: "Primary" });
+    const mobileHome = within(mobileNav).getByRole("link", { name: /^Home$/i });
+    const mobileNewPath = within(mobileNav).getByRole("link", { name: /^New Path$/i });
+    const mobileSettings = within(mobileNav).getByRole("link", { name: /^Settings$/i });
+
+    const homeIndicator = mobileHome.querySelector('[data-slot="mobile-tab-indicator"]');
+    expect(homeIndicator).not.toBeNull();
+    expect(homeIndicator).toHaveAttribute("aria-hidden", "true");
+    expect(homeIndicator).toHaveClass("bg-accent", "h-[2px]", "pointer-events-none");
+    expect(mobileNewPath.querySelector('[data-slot="mobile-tab-indicator"]')).toBeNull();
+    expect(mobileSettings.querySelector('[data-slot="mobile-tab-indicator"]')).toBeNull();
+
+    // Navigate into an active Path: active Path link gains accent-wash + border-accent/35,
+    // and mobile bottom tab bar shifts the 2px accent indicator onto Today
+    await user.click(appSecLink);
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe("/paths/path-appsec");
+    });
+
+    expect(appSecLink).toHaveAttribute("aria-current", "page");
+    expect(appSecLink).toHaveClass("bg-accent-wash", "border-accent/35");
+
+    const mobileToday = within(mobileNav).getByRole("link", { name: /^Today$/i });
+    const mobilePath = within(mobileNav).getByRole("link", { name: /^Path$/i });
+    expect(mobileHome.querySelector('[data-slot="mobile-tab-indicator"]')).toBeNull();
+    expect(mobileToday.querySelector('[data-slot="mobile-tab-indicator"]')).not.toBeNull();
+    expect(mobilePath.querySelector('[data-slot="mobile-tab-indicator"]')).toBeNull();
+
+    // Navigate to Settings: indicator moves to Settings
+    await user.click(within(mobileNav).getByRole("link", { name: /^Settings$/i }));
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe("/settings");
+    });
+    const activeSettings = within(mobileNav).getByRole("link", { name: /^Settings$/i });
+    expect(activeSettings.querySelector('[data-slot="mobile-tab-indicator"]')).not.toBeNull();
+    expect(
+      within(mobileNav)
+        .getByRole("link", { name: /^Home$/i })
+        .querySelector('[data-slot="mobile-tab-indicator"]'),
+    ).toBeNull();
+  });
 });

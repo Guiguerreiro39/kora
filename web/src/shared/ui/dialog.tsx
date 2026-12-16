@@ -1,6 +1,7 @@
 import { Dialog as DialogPrimitive } from "radix-ui";
 import type * as React from "react";
 import { cn } from "@/shared/lib/utils";
+import { RegistrationMark } from "@/shared/ui/drafting-frame";
 
 export const Dialog = DialogPrimitive.Root;
 export const DialogTrigger = DialogPrimitive.Trigger;
@@ -73,6 +74,13 @@ const DIALOG_VARIANT_CLASSES: Record<NonNullable<DialogContentProps["variant"]>,
     "overlay-surface top-1/2 left-1/2 flex max-h-[85dvh] w-[calc(100%-2rem)] max-w-3xl -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-md border p-0",
 };
 
+const DIALOG_CORNER_MARKS = [
+  "absolute top-1 left-1 z-10 size-[9px]",
+  "absolute top-1 right-1 z-10 size-[9px]",
+  "absolute bottom-1 left-1 z-10 size-[9px]",
+  "absolute right-1 bottom-1 z-10 size-[9px]",
+] as const;
+
 export function DialogContent({
   className,
   children,
@@ -81,6 +89,8 @@ export function DialogContent({
   closeLabel = "Close",
   ...props
 }: DialogContentProps) {
+  const showRegistrationMarks = variant === "dialog" || variant === "reading";
+
   return (
     <DialogPortal>
       <DialogOverlay />
@@ -94,9 +104,20 @@ export function DialogContent({
         data-variant={variant}
         {...props}
       >
+        {showRegistrationMarks
+          ? DIALOG_CORNER_MARKS.map((position) => (
+              <RegistrationMark key={position} className={position} />
+            ))
+          : null}
         {children}
         {showCloseButton ? (
-          <DialogCloseButton className="absolute top-3 right-3" closeLabel={closeLabel} />
+          <DialogCloseButton
+            className={cn(
+              "absolute",
+              showRegistrationMarks ? "top-3.5 right-3.5" : "top-3 right-3",
+            )}
+            closeLabel={closeLabel}
+          />
         ) : null}
       </DialogPrimitive.Content>
     </DialogPortal>

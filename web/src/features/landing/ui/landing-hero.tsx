@@ -3,27 +3,11 @@ import { m, useReducedMotion } from "motion/react";
 import * as React from "react";
 import { HeroBranchingPath } from "@/features/landing/ui/hero-branching-path";
 import { KORA_EASE_OUT, ParallaxLayer } from "@/features/landing/ui/landing-motion";
-import { cn } from "@/shared/lib/utils";
 import { Button } from "@/shared/ui/button";
+import { DraftingFrame } from "@/shared/ui/drafting-frame";
 
 export interface LandingHeroProps {
   inviteCodeRequired: boolean;
-}
-
-function RegistrationMark({ className }: { className?: string }) {
-  return (
-    <svg
-      aria-hidden="true"
-      className={cn("text-rule-strong pointer-events-none size-[11px]", className)}
-      fill="none"
-      stroke="currentColor"
-      strokeLinecap="square"
-      strokeWidth={1.25}
-      viewBox="0 0 11 11"
-    >
-      <path d="M5.5 0.5v10M0.5 5.5h10" />
-    </svg>
-  );
 }
 
 function DraftingHighlight({
@@ -158,14 +142,9 @@ export function LandingHero({ inviteCodeRequired }: LandingHeroProps) {
       </m.div>
 
       <ParallaxLayer className="mt-7 md:mt-9" offset={-16}>
-        <figure className="border-rule relative border-y py-5 md:py-6">
-          <RegistrationMark className="absolute -top-[6px] left-0" />
-          <RegistrationMark className="absolute -top-[6px] right-0" />
-          <RegistrationMark className="absolute -bottom-[6px] left-0" />
-          <RegistrationMark className="absolute right-0 -bottom-[6px]" />
-
+        <DraftingFrame as="figure" borderVariant="band" className="py-5 md:py-6" tone="transparent">
           <HeroBranchingPath />
-        </figure>
+        </DraftingFrame>
       </ParallaxLayer>
     </section>
   );

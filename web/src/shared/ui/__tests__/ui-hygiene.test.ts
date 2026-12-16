@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 const DIRECT_MOTION_IMPORT_REGEX =
   /import\s*\{[^}]*\bmotion\b[^}]*\}\s*from\s*["']motion\/react["']/;
 const ACTIVE_OPTIONS_REGEX = /activeOptions=\{\{([^}]*)\}\}/g;
+const REGISTRATION_MARK_PATH_REGEX = /M5\.5 0\.5v10M0\.5 5\.5h10/;
 
 function getSourceFiles(dir: string): string[] {
   if (!existsSync(dir)) return [];
@@ -58,5 +59,25 @@ describe("UI Hygiene & Router / Motion Guardrails", () => {
     }
 
     expect(violations).toEqual([]);
+  });
+
+  it("centralizes corner registration-mark SVG geometry in src/shared/ui/drafting-frame.tsx", () => {
+    const srcDir = join(process.cwd(), "src");
+    const canonicalFile = join(srcDir, "shared/ui/drafting-frame.tsx");
+    const files = getSourceFiles(srcDir);
+    const duplicates: string[] = [];
+
+    for (const file of files) {
+      if (file === canonicalFile) {
+        continue;
+      }
+      const text = readFileSync(file, "utf8");
+      if (REGISTRATION_MARK_PATH_REGEX.test(text)) {
+        duplicates.push(file);
+      }
+    }
+
+    expect(duplicates).toEqual([]);
+    expect(REGISTRATION_MARK_PATH_REGEX.test(readFileSync(canonicalFile, "utf8"))).toBe(true);
   });
 });
