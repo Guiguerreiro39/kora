@@ -6,6 +6,9 @@ const HEX_UTILITY_REGEX =
   /\b(?:bg|text|border|ring|outline|fill|stroke|from|via|to)-\[#[0-9a-fA-F]{3,8}\]/g;
 const BANNED_SHADOW_REGEX = /\bshadow-(?:sm|md|lg|xl|2xl|tactile|inner)\b/g;
 const ROUNDED_XL_REGEX = /\brounded-xl\b/g;
+const TRANSITION_ALL_REGEX = /\btransition-all\b/g;
+const CLASS_STRING_REGEX = /className\s*=\s*["'`]([^"'`]+)["'`]/g;
+const UNPREFIXED_SKIP_LINK_STYLE_REGEX = /(?:^|\s)(?:fixed|absolute|p[xy]?-\S+)(?=\s|$)/;
 
 function getSourceFiles(dir: string): string[] {
   if (!existsSync(dir)) return [];
@@ -161,7 +164,7 @@ describe("Theme Hygiene & Single-Source Tokens", () => {
     expect(compactBlock).toContain("calc(var(--tabbar) + env(safe-area-inset-bottom))");
   });
 
-  it("forbids arbitrary hex utilities, rounded-xl, and default shadow-* across source files", () => {
+  it("forbids arbitrary hex utilities, rounded-xl, default shadow-*, transition-all, and unprefixed skip-link layout classes with focus:not-sr-only", () => {
     const srcDir = join(process.cwd(), "src");
     const files = getSourceFiles(srcDir);
     const violations: string[] = [];
@@ -179,6 +182,21 @@ describe("Theme Hygiene & Single-Source Tokens", () => {
       const roundedMatches = text.match(ROUNDED_XL_REGEX);
       if (roundedMatches) {
         violations.push(`${file} (rounded-xl): ${roundedMatches.join(", ")}`);
+      }
+      const transitionAllMatches = text.match(TRANSITION_ALL_REGEX);
+      if (transitionAllMatches) {
+        violations.push(`${file} (transition-all): ${transitionAllMatches.join(", ")}`);
+      }
+      for (const match of text.matchAll(CLASS_STRING_REGEX)) {
+        const classList = match[1] ?? "";
+        if (
+          /\bfocus:not-sr-only\b/.test(classList) &&
+          UNPREFIXED_SKIP_LINK_STYLE_REGEX.test(classList)
+        ) {
+          violations.push(
+            `${file} (focus:not-sr-only overrides unprefixed position/padding in Tailwind v4 — prefix with focus:)`,
+          );
+        }
       }
     }
 

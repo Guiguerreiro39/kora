@@ -103,41 +103,45 @@ export async function streamChapterSummary(
     return;
   }
 
-  let sawTerminalEvent = false;
-
-  await consumeSseStream(reader, (parsed) => {
-    if (parsed.event === "chunk" && parsed.data && typeof parsed.data === "object") {
-      const delta = (parsed.data as { delta?: unknown }).delta;
-      if (typeof delta === "string" && delta.length > 0) {
-        callbacks.onChunk(delta);
-      }
-    } else if (parsed.event === "done" && parsed.data && typeof parsed.data === "object") {
-      const payload = parsed.data as {
-        summary?: ChapterSummaryData;
-        cached?: boolean;
-      };
-      if (payload.summary) {
-        sawTerminalEvent = true;
-        callbacks.onDone?.({
-          summary: payload.summary,
-          cached: payload.cached === true,
+  await consumeSseStream(
+    reader,
+    (parsed) => {
+      if (parsed.event === "chunk" && parsed.data && typeof parsed.data === "object") {
+        const delta = (parsed.data as { delta?: unknown }).delta;
+        if (typeof delta === "string" && delta.length > 0) {
+          callbacks.onChunk(delta);
+        }
+      } else if (parsed.event === "done" && parsed.data && typeof parsed.data === "object") {
+        const payload = parsed.data as {
+          summary?: ChapterSummaryData;
+          cached?: boolean;
+        };
+        if (payload.summary) {
+          callbacks.onDone?.({
+            summary: payload.summary,
+            cached: payload.cached === true,
+          });
+          return true;
+        }
+      } else if (parsed.event === "error" && parsed.data && typeof parsed.data === "object") {
+        const payload = parsed.data as { code?: string; message?: string; details?: unknown };
+        callbacks.onStreamError?.({
+          code: payload.code ?? "STREAM_ERROR",
+          message: payload.message ?? "Generating Chapter Summary failed. Please try again.",
+          details: payload.details,
         });
+        return true;
       }
-    } else if (parsed.event === "error" && parsed.data && typeof parsed.data === "object") {
-      sawTerminalEvent = true;
-      const payload = parsed.data as { code?: string; message?: string; details?: unknown };
-      callbacks.onStreamError?.({
-        code: payload.code ?? "STREAM_ERROR",
-        message: payload.message ?? "Generating Chapter Summary failed. Please try again.",
-        details: payload.details,
-      });
-    }
-  });
-
-  if (!sawTerminalEvent && !callbacks.signal?.aborted) {
-    callbacks.onStreamError?.({
-      code: "STREAM_INTERRUPTED",
-      message: "Chapter Summary stream ended unexpectedly. Please try again.",
-    });
-  }
+      return undefined;
+    },
+    {
+      signal: callbacks.signal,
+      onUnexpectedEof: () => {
+        callbacks.onStreamError?.({
+          code: "STREAM_INTERRUPTED",
+          message: "Chapter Summary stream ended unexpectedly. Please try again.",
+        });
+      },
+    },
+  );
 }

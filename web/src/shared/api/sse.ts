@@ -28,12 +28,21 @@ export function parseSseBlock(block: string): ParsedSseBlock | null {
   }
 }
 
+export interface ConsumeSseOptions {
+  /** Called if the stream reaches EOF without `onEvent` returning `true` for a terminal event and `signal` is not aborted. */
+  onUnexpectedEof: () => void;
+  signal?: AbortSignal;
+}
+
 export async function consumeSseStream(
   reader: ReadableStreamDefaultReader<Uint8Array>,
-  onEvent: (parsed: ParsedSseBlock) => void,
-): Promise<void> {
+  /** Return `true` when a valid terminal event (e.g. `done` or `error`) is handled. */
+  onEvent: (parsed: ParsedSseBlock) => boolean | undefined,
+  options: ConsumeSseOptions,
+): Promise<boolean> {
   const decoder = new TextDecoder();
   let buffer = "";
+  let sawTerminalEvent = false;
 
   const dispatchBlock = (rawBlock: string) => {
     const trimmed = rawBlock.trim();
@@ -41,8 +50,8 @@ export async function consumeSseStream(
       return;
     }
     const parsed = parseSseBlock(trimmed);
-    if (parsed) {
-      onEvent(parsed);
+    if (parsed && onEvent(parsed) === true) {
+      sawTerminalEvent = true;
     }
   };
 
@@ -73,4 +82,10 @@ export async function consumeSseStream(
   if (buffer.trim().length > 0) {
     dispatchBlock(buffer);
   }
+
+  if (!sawTerminalEvent && !options.signal?.aborted) {
+    options.onUnexpectedEof();
+  }
+
+  return sawTerminalEvent;
 }

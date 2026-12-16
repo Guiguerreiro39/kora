@@ -157,6 +157,14 @@ test("the Learner completes guided 3-stage Intake, async Draft Path background g
 
   const closingSection = page.locator('[data-slot="landing-starter-topics"]');
   await closingSection.scrollIntoViewIfNeeded();
+  if (isMobile) {
+    const footerSignIn = page.locator("footer").getByRole("link", { name: "Sign in" });
+    await footerSignIn.scrollIntoViewIfNeeded();
+    const box = await footerSignIn.boundingBox();
+    expect(box?.width ?? 0).toBeGreaterThanOrEqual(44);
+    expect(box?.height ?? 0).toBeGreaterThanOrEqual(44);
+    await closingSection.scrollIntoViewIfNeeded();
+  }
   await closingSection.getByRole("link", { name: "Create account" }).click();
   await expect(page).toHaveURL(/\/signup$/);
   await expect(

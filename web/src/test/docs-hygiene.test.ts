@@ -297,5 +297,23 @@ describe("Documentation Suite & Kora Hygiene", () => {
       expect(verifySh).toContain("drive_landing_page");
       expect(verifySh).toContain("drive_session_redirect");
     });
+
+    it("ensures backticked src/routes/ paths in live web docs exist on disk", () => {
+      const docsToCheck = ["README.md", "docs/architecture.md", "docs/development.md"];
+      const routePathRegex = /`(src\/routes\/[a-zA-Z0-9_./$-]+\.tsx?)`/g;
+      const missing: string[] = [];
+
+      for (const relDoc of docsToCheck) {
+        const content = readFileSync(resolve(rootDir, relDoc), "utf8");
+        for (const match of content.matchAll(routePathRegex)) {
+          const refPath = match[1];
+          if (refPath && !existsSync(resolve(rootDir, refPath))) {
+            missing.push(`${relDoc}: ${refPath}`);
+          }
+        }
+      }
+
+      expect(missing).toEqual([]);
+    });
   });
 });

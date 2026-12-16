@@ -10,7 +10,7 @@ Configured at the repo root. See [../AGENTS.md](../AGENTS.md).
 
 ## Engineering guardrails
 
-- **Layer boundaries (`src/app/` -> `src/routes/` -> `src/features/<slice>/` -> `src/shared/`).** Keep `Feature Slice`s (`auth`, `intakes`, `progress`, `badges`, `streak`, `settings`) isolated inside `api/`, `model/`, and `ui/` `Segment`s with direct file imports and zero barrel `index.ts` files.
+- **Layer boundaries (`src/app/` -> `src/routes/` -> `src/features/<slice>/` -> `src/shared/`).** Keep `Feature Slice`s (`auth`, `intakes`, `landing`, `progress`, `badges`, `streak`, `settings`) isolated inside `api/`, `model/`, and `ui/` `Segment`s with direct file imports and zero barrel `index.ts` files.
 
 - **Side-effect-free composition.** Wire `QueryClient` and the Effect `ManagedRuntime` exclusively inside `getRouter(options?)` (`src/router.tsx`) and `createAppRuntime(deps?)` (`src/app/runtime.ts`), delegate `<QueryClientProvider>` to `setupRouterSsrQueryIntegration`, and keep all `process.env` / `import.meta.env` reads isolated to `src/shared/config/env.ts`.
 
@@ -26,7 +26,7 @@ Configured at the repo root. See [../AGENTS.md](../AGENTS.md).
 
 - **Boundary-only testing.** Test behavior through the `Test Harness` in `src/test/` (`renderAppRoutes`, `renderWithProviders`, MSW `server` with `onUnhandledRequest: "error"`, and `createSpyObservability()`). Avoid `vi.mock()` on internal modules, `authClient`, `@tanstack/react-query`, or `@tanstack/react-router`.
 
-- **Verification gates.** Before reporting done, pass `pnpm generate:api && git diff --exit-code`, `pnpm typecheck`, `pnpm lint`, `pnpm test`, and `pnpm build` (checking `git diff --exit-code src/routeTree.gen.ts`).
+- **Verification gates.** Before reporting done, pass `pnpm generate:api && git diff --exit-code src/shared/api/generated`, `pnpm typecheck`, `pnpm biome ci --error-on-warnings .`, `pnpm test`, and `pnpm build` (checking `git diff --exit-code src/routeTree.gen.ts`; regenerate `src/routeTree.gen.ts` via `pnpm build`, not `tsr generate`).
 
 - **Commit conventions, releases, and branch protection.** Follow Conventional Commits 1.0.0 (enforced locally via Lefthook and remotely via PR title linting); direct pushes to `main` are blocked unless `ALLOW_DIRECT_MAIN_PUSH=1`. Automated releases and container publishing run via Release-Please (`.github/workflows/release.yml`, `ADR-0010`).
 

@@ -82,6 +82,7 @@ export interface EvalRunResult {
   rubric: RubricEvaluation | null;
   transientRetries: number;
   durationMs: number;
+  evidence?: string;
   error?: string;
 }
 
@@ -403,6 +404,7 @@ async function runSingleAttemptWithTransientRetry(options: {
           rubric: null,
           transientRetries,
           durationMs: Date.now() - startedAt,
+          evidence: execution.rubric.evidence,
         };
       }
 
@@ -422,6 +424,7 @@ async function runSingleAttemptWithTransientRetry(options: {
         rubric,
         transientRetries,
         durationMs: Date.now() - startedAt,
+        evidence: execution.rubric.evidence,
       };
     }
     catch (err) {
@@ -584,6 +587,38 @@ export function buildEvalSuiteJsonReport(options: {
   };
 }
 
+function formatEvalArtifactsMarkdown(report: EvalSuiteJsonReport): string {
+  const sections: string[] = [
+    `# Eval Artifacts: ${report.suite}`,
+    "",
+    `- Generated at: \`${report.generatedAt}\``,
+    `- Fast model: \`${report.models.fastModel}\``,
+    `- Strong model: \`${report.models.strongModel}\``,
+    `- Passed: ${report.summary.passedScenarios}/${report.summary.totalScenarios}`,
+    "",
+  ];
+
+  for (const scenario of report.scenarios) {
+    sections.push(`## ${scenario.scenario} (${scenario.status})`);
+    sections.push("");
+    for (const run of scenario.runResults) {
+      const scoreText = run.rubric ? `meanScore=${run.rubric.meanScore.toFixed(2)}` : "short-circuited";
+      sections.push(`### Run #${run.runIndex + 1} — ${run.passed ? "PASS" : "FAIL"} (${scoreText})`);
+      sections.push("");
+      if (run.rubric?.judgement.rationale) {
+        sections.push(`> ${run.rubric.judgement.rationale}`);
+        sections.push("");
+      }
+      if (run.evidence) {
+        sections.push(run.evidence);
+        sections.push("");
+      }
+    }
+  }
+
+  return `${sections.join("\n").trimEnd()}\n`;
+}
+
 export function writeEvalJsonReport(options: {
   report: EvalSuiteJsonReport;
   reportsDir?: string;
@@ -591,7 +626,10 @@ export function writeEvalJsonReport(options: {
   const reportsDir = options.reportsDir ?? path.resolve(import.meta.dirname, "../../eval-reports");
   mkdirSync(reportsDir, { recursive: true });
   const safeTimestamp = options.report.generatedAt.replace(/[:.]/g, "-");
-  const filePath = path.join(reportsDir, `${options.report.suite}-${safeTimestamp}.json`);
+  const baseName = `${options.report.suite}-${safeTimestamp}`;
+  const filePath = path.join(reportsDir, `${baseName}.json`);
+  const markdownPath = path.join(reportsDir, `${baseName}.md`);
   writeFileSync(filePath, `${JSON.stringify(options.report, null, 2)}\n`, "utf8");
+  writeFileSync(markdownPath, formatEvalArtifactsMarkdown(options.report), "utf8");
   return filePath;
 }

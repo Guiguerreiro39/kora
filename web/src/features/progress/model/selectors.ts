@@ -217,12 +217,9 @@ export function selectHomeUpNext(
 
   // Unambiguous 1-to-1 / merge-ready next Chapter preview:
   // single downstream child whose other Prerequisites are already done, and no competing open Branches.
-  if (
-    directChildren.length === 1 &&
-    siblingFrontiers.length === 0 &&
-    !isChapterCompleted(directChildren[0]!)
-  ) {
-    const nextChapter = directChildren[0]!;
+  const soleChild = directChildren.length === 1 ? directChildren[0] : undefined;
+  if (soleChild && siblingFrontiers.length === 0 && !isChapterCompleted(soleChild)) {
+    const nextChapter = soleChild;
     const allOtherPrereqsDone = (nextChapter.prerequisiteChapterIds ?? []).every((prereqId) => {
       if (prereqId === chapter.id) {
         return true;
@@ -282,8 +279,8 @@ export function selectHomeUpNext(
       if (missingTitles.length > 0) {
         transitionCue = `${blockedMerge.title} also requires ${missingTitles.join(" & ")}.`;
       }
-    } else if (readyAfterThis.length === 1) {
-      transitionCue = `Unlocks ${readyAfterThis[0]!.title} next.`;
+    } else if (readyAfterThis.length === 1 && readyAfterThis[0]) {
+      transitionCue = `Unlocks ${readyAfterThis[0].title} next.`;
     } else if (directChildren.length === 0 && siblingFrontiers.length > 0) {
       transitionCue = `${
         siblingFrontiers.length === 1 ? "Another Branch is" : "Other Branches are"

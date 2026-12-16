@@ -318,75 +318,96 @@ async function postIntakeSse(
 
   const reader = response.body?.getReader();
   if (!reader) {
+    if (!callbacks.signal?.aborted) {
+      callbacks.onStreamError?.({
+        code: "STREAM_INTERRUPTED",
+        message: "Streaming reply ended unexpectedly. Please try again.",
+      });
+    }
     return;
   }
 
-  await consumeSseStream(reader, (parsed) => {
-    if (parsed.event === "chunk" && parsed.data && typeof parsed.data === "object") {
-      const delta = (parsed.data as { delta?: unknown }).delta;
-      if (typeof delta === "string" && delta.length > 0) {
-        callbacks.onChunk(delta);
-      }
-    } else if (parsed.event === "brief" && parsed.data && typeof parsed.data === "object") {
-      const brief = (parsed.data as { brief?: IntakeBriefData | null }).brief;
-      if (brief) {
-        if (callbacks.queryClient) {
-          callbacks.queryClient.setQueryData<IntakeData | undefined>(
-            getGetApiV1IntakesIntakeIdQueryKey(intakeId),
-            (existing) => (existing ? { ...existing, brief } : existing),
-          );
+  await consumeSseStream(
+    reader,
+    (parsed) => {
+      if (parsed.event === "chunk" && parsed.data && typeof parsed.data === "object") {
+        const delta = (parsed.data as { delta?: unknown }).delta;
+        if (typeof delta === "string" && delta.length > 0) {
+          callbacks.onChunk(delta);
         }
-        callbacks.onBrief?.(brief);
-      }
-    } else if (
-      (parsed.event === "draft" || parsed.event === "draft_path") &&
-      parsed.data &&
-      typeof parsed.data === "object"
-    ) {
-      const payload = parsed.data as {
-        draftPath?: DraftPathData;
-        verificationSummary?: UrlVerificationSummaryData;
-      };
-      if (payload.draftPath) {
-        callbacks.onDraft?.(payload.draftPath, payload.verificationSummary);
-      }
-    } else if (parsed.event === "done" && parsed.data && typeof parsed.data === "object") {
-      const payload = parsed.data as {
-        message?: IntakeMessageData | null;
-        intake?: IntakeData;
-        verificationSummary?: UrlVerificationSummaryData;
-      };
-      if (payload.intake) {
-        if (callbacks.queryClient) {
-          callbacks.queryClient.setQueryData(
-            getGetApiV1IntakesIntakeIdQueryKey(payload.intake.id),
-            payload.intake,
-          );
-          void callbacks.queryClient.invalidateQueries({
-            queryKey: getGetApiV1IntakesQueryKey({ status: "in_progress" }),
-          });
-          if (payload.intake.generationStatus === "generating") {
-            void callbacks.queryClient.invalidateQueries({
-              queryKey: getGetApiV1IntakesIntakeIdQueryKey(payload.intake.id),
-              refetchType: "none",
-            });
+      } else if (parsed.event === "brief" && parsed.data && typeof parsed.data === "object") {
+        const brief = (parsed.data as { brief?: IntakeBriefData | null }).brief;
+        if (brief) {
+          if (callbacks.queryClient) {
+            callbacks.queryClient.setQueryData<IntakeData | undefined>(
+              getGetApiV1IntakesIntakeIdQueryKey(intakeId),
+              (existing) => (existing ? { ...existing, brief } : existing),
+            );
           }
+          callbacks.onBrief?.(brief);
         }
-        callbacks.onDone?.({
-          message: payload.message ?? null,
-          intake: payload.intake,
-          verificationSummary: payload.verificationSummary,
+      } else if (
+        (parsed.event === "draft" || parsed.event === "draft_path") &&
+        parsed.data &&
+        typeof parsed.data === "object"
+      ) {
+        const payload = parsed.data as {
+          draftPath?: DraftPathData;
+          verificationSummary?: UrlVerificationSummaryData;
+        };
+        if (payload.draftPath) {
+          callbacks.onDraft?.(payload.draftPath, payload.verificationSummary);
+        }
+      } else if (parsed.event === "done" && parsed.data && typeof parsed.data === "object") {
+        const payload = parsed.data as {
+          message?: IntakeMessageData | null;
+          intake?: IntakeData;
+          verificationSummary?: UrlVerificationSummaryData;
+        };
+        if (payload.intake) {
+          if (callbacks.queryClient) {
+            callbacks.queryClient.setQueryData(
+              getGetApiV1IntakesIntakeIdQueryKey(payload.intake.id),
+              payload.intake,
+            );
+            void callbacks.queryClient.invalidateQueries({
+              queryKey: getGetApiV1IntakesQueryKey({ status: "in_progress" }),
+            });
+            if (payload.intake.generationStatus === "generating") {
+              void callbacks.queryClient.invalidateQueries({
+                queryKey: getGetApiV1IntakesIntakeIdQueryKey(payload.intake.id),
+                refetchType: "none",
+              });
+            }
+          }
+          callbacks.onDone?.({
+            message: payload.message ?? null,
+            intake: payload.intake,
+            verificationSummary: payload.verificationSummary,
+          });
+          return true;
+        }
+      } else if (parsed.event === "error" && parsed.data && typeof parsed.data === "object") {
+        const payload = parsed.data as { code?: string; message?: string; details?: unknown };
+        callbacks.onStreamError?.({
+          code: payload.code ?? "STREAM_ERROR",
+          message: payload.message ?? "Streaming failed.",
+          details: payload.details,
         });
+        return true;
       }
-    } else if (parsed.event === "error" && parsed.data && typeof parsed.data === "object") {
-      const payload = parsed.data as { code?: string; message?: string; details?: unknown };
-      callbacks.onStreamError?.({
-        code: payload.code ?? "STREAM_ERROR",
-        message: payload.message ?? "Streaming failed.",
-        details: payload.details,
-      });
-    }
-  });
+      return undefined;
+    },
+    {
+      signal: callbacks.signal,
+      onUnexpectedEof: () => {
+        callbacks.onStreamError?.({
+          code: "STREAM_INTERRUPTED",
+          message: "Streaming reply ended unexpectedly. Please try again.",
+        });
+      },
+    },
+  );
 }
 
 export async function streamIntakeOpener(

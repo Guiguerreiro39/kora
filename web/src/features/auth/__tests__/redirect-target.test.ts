@@ -3,6 +3,7 @@ import { parseRedirectTarget, sanitizeRedirect } from "@/features/auth/model/sch
 
 describe("sanitizeRedirect", () => {
   it("rejects control characters, encoded leading slashes/backslashes, and cross-origin paths", () => {
+    expect(sanitizeRedirect("/\\evil.com")).toBe("/");
     expect(sanitizeRedirect("/%2f/evil.com")).toBe("/");
     expect(sanitizeRedirect("/%2F/evil.com")).toBe("/");
     expect(sanitizeRedirect("/%5cevil.com")).toBe("/");

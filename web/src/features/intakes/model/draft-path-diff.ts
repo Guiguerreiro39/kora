@@ -85,7 +85,10 @@ function hasChapterContentChanged(prev: DiffableDraftChapter, next: DiffableDraf
   if (prev.steps.length !== next.steps.length) {
     return true;
   }
-  return prev.steps.some((step, idx) => serializeStep(step) !== serializeStep(next.steps[idx]!));
+  return prev.steps.some((step, idx) => {
+    const nextStep = next.steps[idx];
+    return !nextStep || serializeStep(step) !== serializeStep(nextStep);
+  });
 }
 
 function describePrereqChange(

@@ -34,7 +34,10 @@ function reasonFor(badge: BadgeView, chapters: readonly ChapterView[]): string {
         entry.prerequisiteChapterIds.every((pid) => pid === chapter.id || completedSet.has(pid)),
     );
     if (unlockedNext.length === 1) {
-      return `${done} ${unlockedNext[0]!.title} is next.`;
+      const [nextChapter] = unlockedNext;
+      if (nextChapter) {
+        return `${done} ${nextChapter.title} is next.`;
+      }
     }
     if (unlockedNext.length >= 2) {
       return `${done} ${unlockedNext.map((c) => c.title).join(" & ")} unlocked next.`;

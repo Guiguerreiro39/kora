@@ -1,4 +1,7 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { renderHook } from "@testing-library/react";
 import { Effect, Schema } from "effect";
+import React from "react";
 import { describe, expect, it, vi } from "vitest";
 import { FetchError } from "@/shared/api/fetch";
 import type { ObservabilityService } from "@/shared/observability";
@@ -18,6 +21,7 @@ import {
   ServiceUnavailableError,
   UnauthorizedError,
   UnknownError,
+  useEffectMutation,
   ValidationError,
 } from "../contracts";
 
@@ -361,6 +365,37 @@ describe("Contracts & Error Taxonomy", () => {
           level: "warning",
         }),
       );
+    });
+
+    it("handles idle useEffectMutation results without throwing", () => {
+      const queryClient = new QueryClient();
+      const contract = defineContract({
+        path: "/api/test",
+        dataSchema: Schema.Struct({ ok: Schema.Boolean }),
+      });
+
+      const wrapper = ({ children }: { children: React.ReactNode }) =>
+        React.createElement(QueryClientProvider, { client: queryClient }, children);
+
+      const { result } = renderHook(
+        () =>
+          useEffectMutation(
+            {
+              mutationFn: async () => ({ ok: true }),
+            },
+            contract,
+          ),
+        { wrapper },
+      );
+
+      expect(result.current.isIdle).toBe(true);
+      expect(() => {
+        matchEffect(result.current as unknown as Parameters<typeof matchEffect>[0], {
+          onPending: () => "PENDING",
+          onFailure: () => "FAILED",
+          onSuccess: () => "SUCCESS",
+        });
+      }).not.toThrow();
     });
   });
 });

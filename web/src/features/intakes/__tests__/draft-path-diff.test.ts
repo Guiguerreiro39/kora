@@ -56,20 +56,21 @@ function makeDraft(): DiffableDraftPath {
 describe("draft-path-diff", () => {
   it("computes incremental diffs by key with priority New > Rewired > Updated and Inspector notes", () => {
     const prev = makeDraft();
+    const [firstChapter, , thirdChapter] = prev.chapters;
+    if (!firstChapter || !thirdChapter) {
+      throw new Error("Expected baseline chapters");
+    }
     const next: DiffableDraftPath = {
       ...prev,
       chapters: [
         // Updated only (step added)
         {
-          ...prev.chapters[0]!,
-          steps: [
-            ...prev.chapters[0]!.steps,
-            { title: "Inspect TLS & cookies", xp: 50, resources: [] },
-          ],
+          ...firstChapter,
+          steps: [...firstChapter.steps, { title: "Inspect TLS & cookies", xp: 50, resources: [] }],
         },
         // Both prerequisiteKeys AND content changed -> Rewired wins over Updated
         {
-          ...prev.chapters[2]!,
+          ...thirdChapter,
           title: "Combined Audit Capstone",
           prerequisiteKeys: ["http-basics", "sqli-defense"],
         },
@@ -86,7 +87,7 @@ describe("draft-path-diff", () => {
 
     const diff = computeDraftPathDiff(prev, next);
     expect(diff?.kind).toBe("incremental");
-    if (!diff || diff.kind !== "incremental") {
+    if (diff?.kind !== "incremental") {
       throw new Error("Expected incremental diff");
     }
 
@@ -106,11 +107,15 @@ describe("draft-path-diff", () => {
 
   it("treats prerequisite-only reordering as unchanged", () => {
     const prev = makeDraft();
+    const [firstChapter, secondChapter, thirdChapter] = prev.chapters;
+    if (!firstChapter || !secondChapter || !thirdChapter) {
+      throw new Error("Expected baseline chapters");
+    }
     const diamondPrev: DiffableDraftPath = {
       ...prev,
       chapters: [
-        prev.chapters[0]!,
-        prev.chapters[1]!,
+        firstChapter,
+        secondChapter,
         {
           key: "sqli-defense",
           title: "SQLi",
@@ -119,7 +124,7 @@ describe("draft-path-diff", () => {
           steps: [{ title: "SQLi lab", xp: 50, resources: [] }],
         },
         {
-          ...prev.chapters[2]!,
+          ...thirdChapter,
           prerequisiteKeys: ["xss-defense", "sqli-defense"],
         },
       ],
@@ -174,10 +179,14 @@ describe("draft-path-diff", () => {
 
   it("preserves selected Chapter by key, falling back to first New then first root", () => {
     const prev = makeDraft();
+    const [firstChapter, , thirdChapter] = prev.chapters;
+    if (!firstChapter || !thirdChapter) {
+      throw new Error("Expected baseline chapters");
+    }
     const nextWithNew: DiffableDraftPath = {
       ...prev,
       chapters: [
-        prev.chapters[0]!,
+        firstChapter,
         {
           key: "csrf-defense",
           title: "CSRF Defense",
@@ -185,7 +194,7 @@ describe("draft-path-diff", () => {
           prerequisiteKeys: ["http-basics"],
           steps: [{ title: "Tokens", xp: 50, resources: [] }],
         },
-        prev.chapters[2]!,
+        thirdChapter,
       ],
     };
     const incDiff = computeDraftPathDiff(prev, nextWithNew);
@@ -201,7 +210,7 @@ describe("draft-path-diff", () => {
     // Previous key removed and no New -> fallback to first root
     const withoutXss = {
       ...prev,
-      chapters: [prev.chapters[0]!, prev.chapters[2]!],
+      chapters: [firstChapter, thirdChapter],
     };
     expect(
       resolveSelectedChapterKeyAfterRevision(
