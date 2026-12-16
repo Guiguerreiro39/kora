@@ -168,6 +168,7 @@ export function useCreateIntake() {
         void queryClient.invalidateQueries({
           queryKey: getGetApiV1IntakesQueryKey({ status: "in_progress" }),
         });
+        void queryClient.invalidateQueries({ queryKey: getGetApiV1HomeQueryKey() });
       },
     },
     createIntakeContract,
@@ -204,6 +205,7 @@ export function useGenerateDraftPath() {
         void queryClient.invalidateQueries({
           queryKey: getGetApiV1IntakesQueryKey({ status: "in_progress" }),
         });
+        void queryClient.invalidateQueries({ queryKey: getGetApiV1HomeQueryKey() });
         void queryClient.invalidateQueries({ queryKey: getGetApiV1AiQuotasQueryKey() });
       },
     },
@@ -219,9 +221,12 @@ export function useDiscardIntake() {
       mutationFn: (intakeId: string) => postApiV1IntakesIntakeIdDiscard(intakeId),
       onSuccess: async (discarded) => {
         queryClient.setQueryData(getGetApiV1IntakesIntakeIdQueryKey(discarded.id), discarded);
-        await queryClient.invalidateQueries({
-          queryKey: getGetApiV1IntakesQueryKey({ status: "in_progress" }),
-        });
+        await Promise.all([
+          queryClient.invalidateQueries({
+            queryKey: getGetApiV1IntakesQueryKey({ status: "in_progress" }),
+          }),
+          queryClient.invalidateQueries({ queryKey: getGetApiV1HomeQueryKey() }),
+        ]);
       },
     },
     discardIntakeContract,
@@ -376,6 +381,9 @@ async function postIntakeSse(
             );
             void callbacks.queryClient.invalidateQueries({
               queryKey: getGetApiV1IntakesQueryKey({ status: "in_progress" }),
+            });
+            void callbacks.queryClient.invalidateQueries({
+              queryKey: getGetApiV1HomeQueryKey(),
             });
             if (payload.intake.generationStatus === "generating") {
               void callbacks.queryClient.invalidateQueries({

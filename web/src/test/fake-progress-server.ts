@@ -8,7 +8,9 @@ import type { CurrentStep } from "@/shared/api/generated/models/currentStep";
 import type { DeletePathResult } from "@/shared/api/generated/models/deletePathResult";
 import type { HomeClosestBadgeView } from "@/shared/api/generated/models/homeClosestBadgeView";
 import type { HomeContinueStudyingView } from "@/shared/api/generated/models/homeContinueStudyingView";
+import type { HomeFailedQuizAttentionItem } from "@/shared/api/generated/models/homeFailedQuizAttentionItem";
 import type { HomePathSummaryView } from "@/shared/api/generated/models/homePathSummaryView";
+import type { HomePendingChapterSummaryAttentionItem } from "@/shared/api/generated/models/homePendingChapterSummaryAttentionItem";
 import type { HomeRecentActivityItem } from "@/shared/api/generated/models/homeRecentActivityItem";
 import type { HomeView } from "@/shared/api/generated/models/homeView";
 import type { PathListView } from "@/shared/api/generated/models/pathListView";
@@ -129,6 +131,10 @@ export function installFakeProgressServer(
     createdAt: string;
   }> = [];
   let failedQuizCounter = 1;
+  const latestQuizAttemptByStep = new Map<
+    string,
+    { scorePercent: number; passed: boolean; attemptedAt: string }
+  >();
   let summaryQuotaLimit: number | null = null;
   let summaryQuotaUsed = 0;
   let summaryCounter = 1;
@@ -972,11 +978,38 @@ export function installFakeProgressServer(
       string,
       { pathId: string; pathTitle: string; stepTitle: string }
     >();
+    const failedQuizzes: HomeFailedQuizAttentionItem[] = [];
+    const pendingChapterSummaries: HomePendingChapterSummaryAttentionItem[] = [];
 
     for (const entry of derived) {
       const pathId = entry.view.path.id;
       const pathTitle = entry.view.path.title;
       for (const chapter of entry.view.chapters) {
+        if (
+          chapter.total > 0 &&
+          chapter.done === chapter.total &&
+          chapter.summaryGeneratedAt === null
+        ) {
+          let maxCompletedMs: number | null = null;
+          for (const step of chapter.steps) {
+            if (step.completedAt) {
+              const parsed = Date.parse(step.completedAt);
+              if (!Number.isNaN(parsed) && (maxCompletedMs === null || parsed > maxCompletedMs)) {
+                maxCompletedMs = parsed;
+              }
+            }
+          }
+          if (maxCompletedMs !== null) {
+            pendingChapterSummaries.push({
+              pathId,
+              pathTitle,
+              chapterId: chapter.id,
+              chapterTitle: chapter.title,
+              completedAt: new Date(maxCompletedMs).toISOString(),
+            });
+          }
+        }
+
         for (const step of chapter.steps) {
           activeStepMeta.set(step.id, { pathId, pathTitle, stepTitle: step.title });
 
@@ -998,6 +1031,18 @@ export function installFakeProgressServer(
                   xp: step.xp,
                   occurredAt: step.completedAt,
                 },
+              });
+            }
+          } else if (step.lockState === "unlocked") {
+            const latestAttempt = latestQuizAttemptByStep.get(step.id);
+            if (latestAttempt && !latestAttempt.passed) {
+              failedQuizzes.push({
+                pathId,
+                pathTitle,
+                stepId: step.id,
+                stepTitle: step.title,
+                lastScorePercent: latestAttempt.scorePercent,
+                attemptedAt: latestAttempt.attemptedAt,
               });
             }
           }
@@ -1070,6 +1115,8 @@ export function installFakeProgressServer(
       if (kindDiff !== 0) return kindDiff;
       return a.tieKey.localeCompare(b.tieKey);
     });
+    failedQuizzes.sort((a, b) => Date.parse(b.attemptedAt) - Date.parse(a.attemptedAt));
+    pendingChapterSummaries.sort((a, b) => Date.parse(b.completedAt) - Date.parse(a.completedAt));
 
     return {
       totals: {
@@ -1085,6 +1132,10 @@ export function installFakeProgressServer(
       continueStudying,
       allActivePathsComplete: derived.length > 0 && continueStudying === null,
       closestBadge,
+      attention: {
+        failedQuizzes,
+        pendingChapterSummaries: pendingChapterSummaries.slice(0, 2),
+      },
       recentActivity: activityCandidates.slice(0, 5).map((entry) => entry.item),
     };
   }
@@ -1242,7 +1293,9 @@ export function installFakeProgressServer(
   function recordQuizCompletion(pathId: string, stepId: string): CompletionResult | null {
     const before = viewFor(pathId);
     if (!before || completed.has(stepId)) return null;
-    completed.set(stepId, { completedAt: new Date().toISOString(), method: "quiz" });
+    const now = new Date().toISOString();
+    completed.set(stepId, { completedAt: now, method: "quiz" });
+    latestQuizAttemptByStep.set(stepId, { scorePercent: 100, passed: true, attemptedAt: now });
     const after = viewFor(pathId);
     if (!after) return null;
     return {
@@ -1623,6 +1676,25 @@ export function installFakeProgressServer(
     seedTutorMessages(stepId: string, messages: StepTutorMessageView[]) {
       tutorMessagesByStep.set(stepId, [...messages]);
     },
+    seedQuizAttempt(
+      stepId: string,
+      attempt: { scorePercent: number; passed: boolean; attemptedAt?: string },
+    ) {
+      const attemptedAt = attempt.attemptedAt ?? new Date().toISOString();
+      latestQuizAttemptByStep.set(stepId, {
+        scorePercent: attempt.scorePercent,
+        passed: attempt.passed,
+        attemptedAt,
+      });
+      if (!attempt.passed) {
+        failedQuizAttempts.push({
+          id: `failed-quiz-${failedQuizCounter++}`,
+          stepId,
+          scorePercent: attempt.scorePercent,
+          createdAt: attemptedAt,
+        });
+      }
+    },
     seedChapterSummary(
       chapterId: string,
       summaryMarkdown: string,
@@ -1646,6 +1718,11 @@ export function installFakeProgressServer(
         stepId,
         scorePercent,
         createdAt,
+      });
+      latestQuizAttemptByStep.set(stepId, {
+        scorePercent,
+        passed: false,
+        attemptedAt: createdAt,
       });
     },
     noteFor(stepId: string) {

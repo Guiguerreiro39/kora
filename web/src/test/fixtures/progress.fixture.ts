@@ -878,6 +878,10 @@ export const defaultHomeFixture: HomeView = {
     chapterNumber: 1,
     badge: badgesFixture[1] as BadgeView,
   },
+  attention: {
+    failedQuizzes: [],
+    pendingChapterSummaries: [],
+  },
   recentActivity: [
     {
       kind: "completed_step",

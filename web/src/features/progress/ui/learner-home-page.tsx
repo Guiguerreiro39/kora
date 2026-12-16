@@ -7,6 +7,7 @@ import {
   useLearnerHome,
 } from "@/features/progress/api/home";
 import { LearnerHomeActivity } from "@/features/progress/ui/learner-home-activity";
+import { LearnerHomeAttention } from "@/features/progress/ui/learner-home-attention";
 import {
   LearnerHomeInlineLedger,
   LearnerHomeLedger,
@@ -309,6 +310,8 @@ export function LearnerHomePage() {
             firstPathId={home.paths[0]?.id}
           />
         ) : null}
+
+        <LearnerHomeAttention attention={home.attention} />
 
         <section aria-labelledby={pathsHeadingId} className="mt-8">
           <div className="border-rule flex items-baseline justify-between gap-3 border-b pb-2">

@@ -4,6 +4,7 @@
  * Kora
  * OpenAPI spec version: 1.0.0
  */
+import type { HomeAttentionView } from './homeAttentionView.ts';
 import type { HomeClosestBadgeView } from './homeClosestBadgeView.ts';
 import type { HomeContinueStudyingView } from './homeContinueStudyingView.ts';
 import type { HomePathSummaryView } from './homePathSummaryView.ts';
@@ -18,5 +19,6 @@ export interface HomeView {
   continueStudying: HomeContinueStudyingView | null;
   allActivePathsComplete: boolean;
   closestBadge: HomeClosestBadgeView | null;
+  attention: HomeAttentionView;
   recentActivity: HomeRecentActivityItem[];
 }

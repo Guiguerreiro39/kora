@@ -1,3 +1,4 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useRouterState } from "@tanstack/react-router";
 import * as React from "react";
 import { type IntakeSummaryData, useActiveIntakes } from "@/features/intakes/api/intakes";
@@ -6,6 +7,7 @@ import {
   useSessionFeedback,
 } from "@/features/progress/model/session-feedback";
 import { CompletionHud } from "@/features/progress/ui/completion-hud";
+import { getGetApiV1HomeQueryKey } from "@/shared/api/generated/endpoints";
 import { AppShell, type DraftPathNavItem } from "@/shared/ui/app-shell";
 
 function formatDraftLabel(intake: IntakeSummaryData): string {
@@ -13,6 +15,7 @@ function formatDraftLabel(intake: IntakeSummaryData): string {
 }
 
 function AuthenticatedLayoutContent({ children }: { children: React.ReactNode }) {
+  const queryClient = useQueryClient();
   const navigate = useNavigate();
   const { notify } = useSessionFeedback();
   const currentLocation = useRouterState({
@@ -61,6 +64,14 @@ function AuthenticatedLayoutContent({ children }: { children: React.ReactNode })
     }
 
     const { pathname, intakeId: activeIntakeId } = locationRef.current;
+    let generationSettled = false;
+
+    for (const [id, prevStatus] of prevMap.entries()) {
+      if (prevStatus === "generating" && nextMap.get(id) !== "generating") {
+        generationSettled = true;
+        break;
+      }
+    }
 
     for (const intake of intakes) {
       const prevStatus = prevMap.get(intake.id);
@@ -93,8 +104,12 @@ function AuthenticatedLayoutContent({ children }: { children: React.ReactNode })
       }
     }
 
+    if (generationSettled) {
+      void queryClient.invalidateQueries({ queryKey: getGetApiV1HomeQueryKey() });
+    }
+
     prevStatusByIdRef.current = nextMap;
-  }, [activeIntakesQuery.data, navigate, notify]);
+  }, [activeIntakesQuery.data, navigate, notify, queryClient]);
 
   const draftPaths = React.useMemo<DraftPathNavItem[]>(() => {
     const intakes = activeIntakesQuery.data?.intakes ?? [];
