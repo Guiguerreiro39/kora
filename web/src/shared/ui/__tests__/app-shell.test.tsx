@@ -117,7 +117,7 @@ describe("app shell multi-Path navigation and switcher", () => {
     expect(await screen.findByText("1 of 3 earned in Rust Systems.")).toBeInTheDocument();
   });
 
-  it("renders a clean empty state prompting newly registered Learners with zero Paths to create their first Path", async () => {
+  it("renders a clean zero-Path Home prompting newly registered Learners with zero Paths to start their first Path", async () => {
     installFakeProgressServer([]);
 
     const { user, router } = await renderAppRoutes({
@@ -126,7 +126,7 @@ describe("app shell multi-Path navigation and switcher", () => {
     });
 
     expect(
-      await screen.findByRole("heading", { level: 1, name: "Start your first Path" }),
+      await screen.findByRole("heading", { level: 1, name: "Welcome, Learner" }),
     ).toBeInTheDocument();
     expect(router.state.location.pathname).toBe("/");
 
@@ -136,7 +136,7 @@ describe("app shell multi-Path navigation and switcher", () => {
     const globalTotals = screen.getByLabelText("Global totals");
     expect(within(globalTotals).getByText("0 XP")).toBeInTheDocument();
 
-    await user.click(screen.getByRole("link", { name: "+ New Path" }));
+    await user.click(screen.getByRole("link", { name: "Customize pace & level first" }));
     await waitFor(() => {
       expect(router.state.location.pathname).toBe("/new");
     });
