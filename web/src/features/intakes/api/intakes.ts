@@ -5,6 +5,7 @@ import {
   getApiV1Intakes,
   getApiV1IntakesIntakeId,
   getGetApiV1AiQuotasQueryKey,
+  getGetApiV1HomeQueryKey,
   getGetApiV1IntakesIntakeIdQueryKey,
   getGetApiV1IntakesQueryKey,
   getGetApiV1PathsQueryKey,
@@ -234,6 +235,7 @@ export function useStartPathFromIntake() {
       onSuccess: async (started) => {
         await Promise.all([
           queryClient.invalidateQueries({ queryKey: getGetApiV1PathsQueryKey() }),
+          queryClient.invalidateQueries({ queryKey: getGetApiV1HomeQueryKey() }),
           queryClient.invalidateQueries({
             queryKey: getGetApiV1IntakesQueryKey({ status: "in_progress" }),
           }),

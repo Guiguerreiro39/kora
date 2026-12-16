@@ -10,6 +10,7 @@ import { applyTick, applyUntick } from "@/features/progress/model/optimistic";
 import { useSessionFeedback } from "@/features/progress/model/session-feedback";
 import {
   deleteApiV1CompletionsStepId,
+  getGetApiV1HomeQueryKey,
   getGetApiV1PathsPathIdQueryKey,
   getGetApiV1PathsPathIdStepsStepIdQueryKey,
   getGetApiV1PathsQueryKey,
@@ -306,6 +307,7 @@ export function useCompletionActions(pathId?: string): CompletionActions {
             skippedSuccess.delete(queryClient);
             void queryClient.invalidateQueries({ queryKey: pathKey });
             void queryClient.invalidateQueries({ queryKey: listKey });
+            void queryClient.invalidateQueries({ queryKey: getGetApiV1HomeQueryKey() });
             invalidateRelatedPathQueries(queryClient, targetPathId);
           } else {
             skippedSuccess.add(queryClient);
@@ -318,6 +320,7 @@ export function useCompletionActions(pathId?: string): CompletionActions {
           if (queryClient.isMutating({ mutationKey: COMPLETION_MUTATION_KEY }) <= 1) {
             queryClient.setQueryData<PathProgressView>(pathKey, result.view);
             void queryClient.invalidateQueries({ queryKey: listKey });
+            void queryClient.invalidateQueries({ queryKey: getGetApiV1HomeQueryKey() });
             invalidateRelatedPathQueries(queryClient, targetPathId);
             if (skippedSuccess.delete(queryClient)) {
               void queryClient.invalidateQueries({ queryKey: pathKey });

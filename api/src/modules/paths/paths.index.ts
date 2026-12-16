@@ -8,6 +8,7 @@ import {
   deleteCompletionRoute,
   deletePathRoute,
   deleteStepResourceRoute,
+  getHomeRoute,
   getPathRoute,
   getStepRoute,
   listPathsRoute,
@@ -20,6 +21,7 @@ export function createPathsModule(deps: PathsModuleDeps) {
 
   return $(
     createRouter()
+      .openapi(getHomeRoute, handlers.getHome)
       .openapi(listPathsRoute, handlers.listPaths)
       .openapi(getPathRoute, handlers.getPath)
       .openapi(patchPathRoute, handlers.patchPath)

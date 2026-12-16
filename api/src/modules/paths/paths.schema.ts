@@ -280,6 +280,50 @@ export const CompletionResultSchema = z.object({
   streakChanged: z.boolean(),
 }).openapi("CompletionResult");
 
+export const HomeTotalsSchema = LearnerTotalsSchema.extend({
+  activeStepsDone: z.number().int(),
+  activeStepsTotal: z.number().int(),
+  activeBadgesEarned: z.number().int(),
+  activeBadgesTotal: z.number().int(),
+  stepsCompletedThisWeek: z.number().int(),
+}).openapi("HomeTotals");
+
+export const HomePathSummaryViewSchema = PathSummaryViewSchema.extend({
+  lastActivityAt: z.iso.datetime(),
+}).openapi("HomePathSummaryView");
+
+export const HomeContinueStudyingViewSchema = z.object({
+  pathId: z.string(),
+  pathTitle: z.string(),
+  chapterId: z.string(),
+  chapterTitle: z.string(),
+  chapterDone: z.number().int(),
+  chapterTotal: z.number().int(),
+  stepId: z.string(),
+  stepNumber: z.number().int(),
+  stepTitle: z.string(),
+  studyBriefMarkdown: z.string(),
+  xp: z.number().int(),
+  completionMode: StepCompletionModeSchema,
+  openBranchCount: z.number().int(),
+}).openapi("HomeContinueStudyingView");
+
+export const HomeClosestBadgeViewSchema = z.object({
+  pathId: z.string(),
+  pathTitle: z.string(),
+  chapterNumber: z.number().int().nullable(),
+  badge: BadgeViewSchema,
+}).openapi("HomeClosestBadgeView");
+
+export const HomeViewSchema = z.object({
+  totals: HomeTotalsSchema,
+  streak: StreakViewSchema,
+  paths: z.array(HomePathSummaryViewSchema),
+  continueStudying: z.union([HomeContinueStudyingViewSchema, z.null()]),
+  allActivePathsComplete: z.boolean(),
+  closestBadge: z.union([HomeClosestBadgeViewSchema, z.null()]),
+}).openapi("HomeView");
+
 export type PathListViewDto = z.infer<typeof PathListViewSchema>;
 export type PathProgressViewDto = z.infer<typeof PathProgressViewSchema>;
 export type StepDetailViewDto = z.infer<typeof StepDetailViewSchema>;
@@ -287,3 +331,4 @@ export type PatchPathBodyDto = z.infer<typeof PatchPathBodySchema>;
 export type DeletePathResultDto = z.infer<typeof DeletePathResultSchema>;
 export type PutCompletionBodyDto = z.infer<typeof PutCompletionBodySchema>;
 export type CompletionResultDto = z.infer<typeof CompletionResultSchema>;
+export type HomeViewDto = z.infer<typeof HomeViewSchema>;

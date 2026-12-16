@@ -6,6 +6,10 @@ import type { CompletionMethod } from "@/shared/api/generated/models/completionM
 import type { CompletionResult } from "@/shared/api/generated/models/completionResult";
 import type { CurrentStep } from "@/shared/api/generated/models/currentStep";
 import type { DeletePathResult } from "@/shared/api/generated/models/deletePathResult";
+import type { HomeClosestBadgeView } from "@/shared/api/generated/models/homeClosestBadgeView";
+import type { HomeContinueStudyingView } from "@/shared/api/generated/models/homeContinueStudyingView";
+import type { HomePathSummaryView } from "@/shared/api/generated/models/homePathSummaryView";
+import type { HomeView } from "@/shared/api/generated/models/homeView";
 import type { PathListView } from "@/shared/api/generated/models/pathListView";
 import type { PathNotesView } from "@/shared/api/generated/models/pathNotesView";
 import type { PathProgressView } from "@/shared/api/generated/models/pathProgressView";
@@ -761,6 +765,207 @@ export function installFakeProgressServer(
     };
   }
 
+  function homeView(): HomeView {
+    const streak = deriveGlobalStreak();
+    const learnerTotals = computeLearnerTotals();
+    const thisWeek = streak.weeks[streak.weeks.length - 1];
+    const thisWeekStart = thisWeek ? `${thisWeek.weekStart}T00:00:00.000Z` : "";
+
+    const activeViews = initialPaths
+      .map((p) => viewFor(p.path.id))
+      .filter((v): v is PathProgressView => v !== null && v.path.status === "active");
+
+    let activeStepsDone = 0;
+    let activeStepsTotal = 0;
+    let activeBadgesEarned = 0;
+    let activeBadgesTotal = 0;
+    let stepsCompletedThisWeek = 0;
+
+    const maxTs = (current: number, iso: string | null | undefined) => {
+      if (!iso) return current;
+      const parsed = Date.parse(iso);
+      return Number.isNaN(parsed) ? current : Math.max(current, parsed);
+    };
+
+    const chapterActivityMs = (chapter: ChapterView): number | null => {
+      let best: number | null = null;
+      const consider = (iso: string | null | undefined) => {
+        if (!iso) return;
+        const parsed = Date.parse(iso);
+        if (!Number.isNaN(parsed) && (best === null || parsed > best)) {
+          best = parsed;
+        }
+      };
+      for (const step of chapter.steps) {
+        consider(step.completedAt);
+        consider(notesByStep.get(step.id)?.updatedAt);
+        consider(studyGuidesByStep.get(step.id)?.studyGuideGeneratedAt);
+        const tutorMsgs = tutorMessagesByStep.get(step.id) ?? [];
+        for (const msg of tutorMsgs) {
+          consider(msg.createdAt);
+        }
+      }
+      return best;
+    };
+
+    const derived = activeViews.map((v) => {
+      activeStepsDone += v.totals.done;
+      activeStepsTotal += v.totals.total;
+      activeBadgesTotal += v.badges.length;
+      activeBadgesEarned += v.badges.filter((badge) => badge.earnedAt !== null).length;
+
+      let lastActivityMs = Math.max(Date.parse(v.path.createdAt), Date.parse(v.path.updatedAt));
+      for (const chapter of v.chapters) {
+        lastActivityMs = maxTs(lastActivityMs, chapter.summaryGeneratedAt);
+        const chAct = chapterActivityMs(chapter);
+        if (chAct !== null && chAct > lastActivityMs) {
+          lastActivityMs = chAct;
+        }
+        for (const step of chapter.steps) {
+          if (
+            step.completedAt &&
+            thisWeekStart &&
+            step.completedAt >= thisWeekStart &&
+            step.completedAt < streak.weekClosesAt
+          ) {
+            stepsCompletedThisWeek += 1;
+          }
+        }
+      }
+
+      let preferredFrontier: CurrentStep | null = v.activeFrontiers[0] ?? null;
+      if (v.activeFrontiers.length >= 2) {
+        let bestMs: number | null = null;
+        for (const frontier of v.activeFrontiers) {
+          const ch = v.chapters.find((item) => item.id === frontier.chapterId);
+          const ms = ch ? chapterActivityMs(ch) : null;
+          if (ms !== null && (bestMs === null || ms > bestMs)) {
+            bestMs = ms;
+            preferredFrontier = frontier;
+          }
+        }
+      }
+
+      const preferredChapter = preferredFrontier
+        ? (v.chapters.find((c) => c.id === preferredFrontier.chapterId) ?? null)
+        : null;
+      const preferredStep = preferredFrontier
+        ? (preferredChapter?.steps.find((s) => s.id === preferredFrontier.stepId) ?? null)
+        : null;
+
+      const summary: HomePathSummaryView = {
+        ...v.path,
+        done: v.totals.done,
+        total: v.totals.total,
+        xp: v.totals.xp,
+        xpTotal: v.totals.xpTotal,
+        chapterCount: v.chapters.length,
+        currentStepTitle: preferredStep?.title ?? null,
+        openBranchCount: v.activeFrontiers.length,
+        lastActivityAt: new Date(lastActivityMs).toISOString(),
+      };
+
+      return {
+        view: v,
+        lastActivityMs,
+        preferredChapter,
+        preferredStep,
+        summary,
+      };
+    });
+
+    derived.sort((a, b) => {
+      if (b.lastActivityMs !== a.lastActivityMs) return b.lastActivityMs - a.lastActivityMs;
+      const updatedDiff = Date.parse(b.view.path.updatedAt) - Date.parse(a.view.path.updatedAt);
+      if (updatedDiff !== 0) return updatedDiff;
+      return a.view.path.id.localeCompare(b.view.path.id);
+    });
+
+    let continueStudying: HomeContinueStudyingView | null = null;
+    for (const entry of derived) {
+      if (entry.preferredChapter && entry.preferredStep) {
+        continueStudying = {
+          pathId: entry.view.path.id,
+          pathTitle: entry.view.path.title,
+          chapterId: entry.preferredChapter.id,
+          chapterTitle: entry.preferredChapter.title,
+          chapterDone: entry.preferredChapter.done,
+          chapterTotal: entry.preferredChapter.total,
+          stepId: entry.preferredStep.id,
+          stepNumber: entry.preferredStep.number,
+          stepTitle: entry.preferredStep.title,
+          studyBriefMarkdown: entry.preferredStep.studyBriefMarkdown,
+          xp: entry.preferredStep.xp,
+          completionMode: entry.preferredStep.completionMode,
+          openBranchCount: entry.view.activeFrontiers.length,
+        };
+        break;
+      }
+    }
+
+    const badgeCandidates: Array<
+      HomeClosestBadgeView & { done: number; total: number; pathRank: number; badgeIndex: number }
+    > = [];
+    for (const [pathRank, entry] of derived.entries()) {
+      const chapterNumberById = new Map(entry.view.chapters.map((c) => [c.id, c.number]));
+      for (const [badgeIndex, badge] of entry.view.badges.entries()) {
+        if (badge.earnedAt !== null) continue;
+        const done = badge.progress ? badge.progress.done : 0;
+        const total = badge.progress ? badge.progress.total : 1;
+        if (total <= 0) continue;
+        const chapterNumber =
+          badge.rule.kind === "chapterComplete"
+            ? (chapterNumberById.get(badge.rule.chapterId) ?? null)
+            : null;
+        badgeCandidates.push({
+          pathId: entry.view.path.id,
+          pathTitle: entry.view.path.title,
+          chapterNumber,
+          badge,
+          done,
+          total,
+          pathRank,
+          badgeIndex,
+        });
+      }
+    }
+
+    badgeCandidates.sort((a, b) => {
+      const ratioDiff = b.done * a.total - a.done * b.total;
+      if (ratioDiff !== 0) return ratioDiff;
+      const remainingDiff = a.total - a.done - (b.total - b.done);
+      if (remainingDiff !== 0) return remainingDiff;
+      if (a.pathRank !== b.pathRank) return a.pathRank - b.pathRank;
+      return a.badgeIndex - b.badgeIndex;
+    });
+
+    const winner = badgeCandidates[0];
+    const closestBadge: HomeClosestBadgeView | null = winner
+      ? {
+          pathId: winner.pathId,
+          pathTitle: winner.pathTitle,
+          chapterNumber: winner.chapterNumber,
+          badge: winner.badge,
+        }
+      : null;
+
+    return {
+      totals: {
+        ...learnerTotals,
+        activeStepsDone,
+        activeStepsTotal,
+        activeBadgesEarned,
+        activeBadgesTotal,
+        stepsCompletedThisWeek,
+      },
+      streak,
+      paths: derived.map((entry) => entry.summary),
+      continueStudying,
+      allActivePathsComplete: derived.length > 0 && continueStudying === null,
+      closestBadge,
+    };
+  }
+
   function newlyEarned(before: PathProgressView, after: PathProgressView): string[] {
     const had = new Set(before.badges.filter((badge) => badge.earnedAt).map((badge) => badge.id));
     return after.badges
@@ -929,6 +1134,9 @@ export function installFakeProgressServer(
 
   server.use(
     ...BASES.flatMap((base) => [
+      http.get(`${base}/api/v1/home`, () => {
+        return HttpResponse.json(homeView());
+      }),
       http.get(`${base}/api/v1/intakes`, () => {
         return HttpResponse.json({ intakes: [] });
       }),
@@ -1323,6 +1531,7 @@ export function installFakeProgressServer(
     },
     recordQuizCompletion,
     listView,
+    homeView,
     failNext(method: FakeCall["method"], stepId?: string) {
       failures.push({ method, stepId });
     },

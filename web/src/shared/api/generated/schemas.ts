@@ -131,6 +131,100 @@ export const PatchApiV1Me422Response = S.Struct({
 })
 
 
+export const GetApiV1Home200Response = S.Struct({
+  "totals": S.extend(S.Struct({
+  "xp": S.Number,
+  "activePathCount": S.Number,
+  "archivedPathCount": S.Number
+}), S.Struct({
+  "activeStepsDone": S.Number,
+  "activeStepsTotal": S.Number,
+  "activeBadgesEarned": S.Number,
+  "activeBadgesTotal": S.Number,
+  "stepsCompletedThisWeek": S.Number
+})),
+  "streak": S.Struct({
+  "current": S.Number,
+  "longest": S.Number,
+  "thisWeekCounted": S.Boolean,
+  "weekClosesAt": S.String,
+  "weeks": S.Array(S.Struct({
+  "weekStart": S.String,
+  "counted": S.Boolean
+}))
+}),
+  "paths": S.Array(S.extend(S.extend(S.Struct({
+  "id": S.String,
+  "intakeId": S.NullOr(S.String),
+  "title": S.String,
+  "description": S.String,
+  "status": S.Literal('active', 'archived'),
+  "createdAt": S.String.pipe(S.pattern(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:?\d{2})?$/)),
+  "updatedAt": S.String.pipe(S.pattern(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:?\d{2})?$/))
+}), S.Struct({
+  "done": S.Number,
+  "total": S.Number,
+  "xp": S.Number,
+  "xpTotal": S.Number,
+  "chapterCount": S.Number,
+  "currentStepTitle": S.NullOr(S.String),
+  "openBranchCount": S.Number
+})), S.Struct({
+  "lastActivityAt": S.String.pipe(S.pattern(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:?\d{2})?$/))
+}))),
+  "continueStudying": S.Union(S.Struct({
+  "pathId": S.String,
+  "pathTitle": S.String,
+  "chapterId": S.String,
+  "chapterTitle": S.String,
+  "chapterDone": S.Number,
+  "chapterTotal": S.Number,
+  "stepId": S.String,
+  "stepNumber": S.Number,
+  "stepTitle": S.String,
+  "studyBriefMarkdown": S.String,
+  "xp": S.Number,
+  "completionMode": S.Literal('quiz', 'manual'),
+  "openBranchCount": S.Number
+}), S.Null),
+  "allActivePathsComplete": S.Boolean,
+  "closestBadge": S.Union(S.Struct({
+  "pathId": S.String,
+  "pathTitle": S.String,
+  "chapterNumber": S.NullOr(S.Number),
+  "badge": S.Struct({
+  "id": S.String,
+  "name": S.String,
+  "description": S.String,
+  "glyph": S.Literal('numeral', 'flag', 'award'),
+  "rule": S.Union(S.Struct({
+  "kind": S.Literal('firstCompletion')
+}), S.Struct({
+  "kind": S.Literal('chapterComplete'),
+  "chapterId": S.String
+}), S.Struct({
+  "kind": S.Literal('pathComplete')
+})),
+  "ruleLabel": S.String,
+  "earnedAt": S.NullOr(S.String.pipe(S.pattern(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:?\d{2})?$/))),
+  "progress": S.Union(S.Struct({
+  "done": S.Number,
+  "total": S.Number
+}), S.Null)
+})
+}), S.Null)
+})
+
+export const GetApiV1Home401Response = S.Struct({
+  "error": S.Struct({
+  "code": S.String,
+  "message": S.String,
+  "requestId": S.String,
+  "details": S.optional(S.Unknown)
+})
+})
+
+
 export const GetApiV1PathsQueryParams = S.Struct({
   "status": S.optional(S.Literal('active', 'archived', 'all'))
 })

@@ -9,6 +9,7 @@ import {
   DeletedResourceSchema,
   DeletePathResultSchema,
   DeleteStepResourceParamsSchema,
+  HomeViewSchema,
   ListPathsQuerySchema,
   PatchPathBodySchema,
   PathIdParamsSchema,
@@ -20,6 +21,24 @@ import {
   StepDetailViewSchema,
   StepResourceParamsSchema,
 } from "./paths.schema";
+
+export const getHomeRoute = createRoute({
+  method: "get",
+  path: "/home",
+  tags: ["Home"],
+  security: AUTH_SECURITY,
+  responses: {
+    200: {
+      description: "Authenticated Learner cross-Path Home summary, Continue studying target, and closest Badge",
+      content: {
+        "application/json": {
+          schema: HomeViewSchema,
+        },
+      },
+    },
+    ...createErrorResponses(401),
+  },
+});
 
 export const listPathsRoute = createRoute({
   method: "get",

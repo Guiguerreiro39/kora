@@ -1,6 +1,7 @@
 import type { QueryClient } from "@tanstack/react-query";
 import {
   getGetApiV1AiQuotasQueryKey,
+  getGetApiV1HomeQueryKey,
   getGetApiV1PathsPathIdStepsStepIdQueryKey,
 } from "@/shared/api/generated/endpoints";
 import type { StepDetailView } from "@/shared/api/generated/models/stepDetailView";
@@ -48,6 +49,7 @@ export function applyStudyGuideToStepCache(
     },
   );
   void queryClient.invalidateQueries({ queryKey: getGetApiV1AiQuotasQueryKey() });
+  void queryClient.invalidateQueries({ queryKey: getGetApiV1HomeQueryKey() });
 }
 
 export async function streamStudyGuide(

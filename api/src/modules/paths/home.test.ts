@@ -1,0 +1,751 @@
+import type { HomeViewDto } from "@/modules/paths/paths.schema";
+import { eq } from "drizzle-orm";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  chapter as chapterTable,
+  path as pathTable,
+  quizAttempt as quizAttemptTable,
+  stepNote as stepNoteTable,
+  stepQuiz as stepQuizTable,
+  step as stepTable,
+  stepTutorMessage as stepTutorMessageTable,
+} from "@/infra/db/schema";
+import { createTestApp } from "../../../tests/helpers/test-app";
+
+describe("home API (GET /api/v1/home)", () => {
+  const cleanups: Array<() => Promise<void>> = [];
+
+  afterEach(async () => {
+    vi.useRealTimers();
+    while (cleanups.length > 0) {
+      await cleanups.pop()?.();
+    }
+  });
+
+  async function setup() {
+    const ctx = await createTestApp();
+    cleanups.push(ctx.cleanup);
+    return ctx;
+  }
+
+  it("rejects unauthenticated requests with 401", async () => {
+    const ctx = await setup();
+
+    const res = await ctx.app.request("/api/v1/home");
+    expect(res.status).toBe(401);
+  });
+
+  it("returns empty totals, zero streak, empty paths, and null continueStudying/closestBadge for a brand-new Learner", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-02T12:00:00.000Z"));
+
+    const ctx = await setup();
+    const learner = await ctx.seedUser({
+      email: "home-fresh@example.com",
+      name: "Ada Lovelace",
+      timezone: "America/New_York",
+    });
+
+    const res = await ctx.app.request("/api/v1/home", {
+      headers: learner.cookieHeaders,
+    });
+    expect(res.status).toBe(200);
+    const body = await res.json();
+
+    expect(body).toEqual({
+      totals: {
+        xp: 0,
+        activePathCount: 0,
+        archivedPathCount: 0,
+        activeStepsDone: 0,
+        activeStepsTotal: 0,
+        activeBadgesEarned: 0,
+        activeBadgesTotal: 0,
+        stepsCompletedThisWeek: 0,
+      },
+      streak: {
+        current: 0,
+        longest: 0,
+        thisWeekCounted: false,
+        weekClosesAt: "2026-12-07T05:00:00.000Z",
+        weeks: expect.any(Array),
+      },
+      paths: [],
+      continueStudying: null,
+      allActivePathsComplete: false,
+      closestBadge: null,
+    });
+    expect(body.streak.weeks).toHaveLength(12);
+  });
+
+  it("ranks active Paths by most recent Learner activity across Completions, Quiz Attempts, Notes, Tutor messages, Study Guides, Chapter Summaries, and Path updates", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-03T12:00:00.000Z"));
+
+    const ctx = await setup();
+    const learner = await ctx.seedUser({ email: "home-activity@example.com", timezone: "UTC" });
+    const otherLearner = await ctx.seedUser({ email: "home-other@example.com", timezone: "UTC" });
+
+    const makeSimplePath = (learnerId: string, title: string, stepTitle: string, xp: number) =>
+      ctx.container.pathRepository.create({
+        learnerId,
+        title,
+        description: `${title} description`,
+        chapters: [
+          {
+            orderIndex: 0,
+            title: `${title} Ch 1`,
+            description: "Chapter 1",
+            steps: [
+              {
+                orderIndex: 0,
+                title: `${stepTitle} 1`,
+                studyBriefMarkdown: `Brief for **${stepTitle} 1**.`,
+                xp,
+                completionMode: "quiz",
+                resources: [],
+              },
+              {
+                orderIndex: 1,
+                title: `${stepTitle} 2`,
+                studyBriefMarkdown: `Brief for ${stepTitle} 2.`,
+                xp,
+                completionMode: "manual",
+                resources: [],
+              },
+            ],
+          },
+        ],
+      });
+
+    const pathA = await makeSimplePath(learner.user.id, "Path Alpha", "Alpha Step", 50);
+    const pathB = await makeSimplePath(learner.user.id, "Path Beta", "Beta Step", 75);
+    const pathC = await makeSimplePath(learner.user.id, "Path Gamma", "Gamma Step", 100);
+    // Foreign learner's path must never leak
+    const otherPath = await makeSimplePath(otherLearner.user.id, "Other Path", "Other Step", 500);
+    await ctx.container.pathRepository.upsertCompletion(
+      otherLearner.user.id,
+      otherPath.chapters[0]!.steps[0]!.id,
+      new Date("2026-12-03T11:59:00.000Z"),
+      "manual",
+    );
+
+    // Normalize baseline timestamps to the past
+    const t0 = new Date("2026-11-01T10:00:00.000Z");
+    await ctx.container.db
+      .update(pathTable)
+      .set({ createdAt: t0, updatedAt: t0 });
+
+    const getHome = async () => {
+      const res = await ctx.client.api.v1.home.$get(undefined, { headers: learner.cookieHeaders });
+      expect(res.status).toBe(200);
+      return await res.json() as HomeViewDto;
+    };
+
+    // 1. Completion on Path A -> Path A becomes top
+    await ctx.container.pathRepository.upsertCompletion(
+      learner.user.id,
+      pathA.chapters[0]!.steps[0]!.id,
+      new Date("2026-12-01T10:00:00.000Z"),
+      "manual",
+    );
+    let home = await getHome();
+    expect(home.paths.map(p => p.id)[0]).toBe(pathA.id);
+    expect(home.continueStudying).toMatchObject({
+      pathId: pathA.id,
+      pathTitle: "Path Alpha",
+      chapterId: pathA.chapters[0]!.id,
+      chapterTitle: "Path Alpha Ch 1",
+      chapterDone: 1,
+      chapterTotal: 2,
+      stepId: pathA.chapters[0]!.steps[1]!.id,
+      stepNumber: 2,
+      stepTitle: "Alpha Step 2",
+      studyBriefMarkdown: "Brief for Alpha Step 2.",
+      xp: 50,
+      completionMode: "manual",
+      openBranchCount: 1,
+    });
+    expect(home.totals.xp).toBe(50);
+
+    // 2. Note update on Path B -> Path B overtakes Path A
+    await ctx.container.db.insert(stepNoteTable).values({
+      learnerId: learner.user.id,
+      stepId: pathB.chapters[0]!.steps[0]!.id,
+      contentMarkdown: "Key takeaways",
+      updatedAt: new Date("2026-12-02T08:00:00.000Z"),
+    });
+    home = await getHome();
+    expect(home.paths.map(p => p.id)).toEqual([pathB.id, pathA.id, pathC.id]);
+    expect(home.continueStudying?.pathId).toBe(pathB.id);
+    expect(home.paths[0]!.lastActivityAt).toBe("2026-12-02T08:00:00.000Z");
+
+    // 3. Quiz Attempt on Path C -> Path C overtakes Path B
+    const [quizRow] = await ctx.container.db.insert(stepQuizTable).values({
+      stepId: pathC.chapters[0]!.steps[0]!.id,
+      learnerId: learner.user.id,
+      version: 1,
+      questionsJson: "[]",
+      createdAt: new Date("2026-12-02T09:00:00.000Z"),
+    }).returning({ id: stepQuizTable.id });
+    await ctx.container.db.insert(quizAttemptTable).values({
+      quizId: quizRow!.id,
+      stepId: pathC.chapters[0]!.steps[0]!.id,
+      learnerId: learner.user.id,
+      answersJson: "[]",
+      scorePercent: 50,
+      passed: false,
+      createdAt: new Date("2026-12-02T09:30:00.000Z"),
+    });
+    home = await getHome();
+    expect(home.paths.map(p => p.id)).toEqual([pathC.id, pathB.id, pathA.id]);
+    expect(home.continueStudying?.pathId).toBe(pathC.id);
+
+    // 4. Tutor message on Path A -> Path A overtakes Path C
+    await ctx.container.db.insert(stepTutorMessageTable).values({
+      learnerId: learner.user.id,
+      stepId: pathA.chapters[0]!.steps[1]!.id,
+      role: "user",
+      content: "Explain this step",
+      orderIndex: 0,
+      createdAt: new Date("2026-12-02T11:00:00.000Z"),
+    });
+    home = await getHome();
+    expect(home.paths.map(p => p.id)).toEqual([pathA.id, pathC.id, pathB.id]);
+
+    // 5. Study Guide generation on Path B -> Path B overtakes Path A
+    await ctx.container.db
+      .update(stepTable)
+      .set({
+        studyGuideMarkdown: "# Guide",
+        studyGuideGeneratedAt: new Date("2026-12-02T14:00:00.000Z"),
+      })
+      .where(eq(stepTable.id, pathB.chapters[0]!.steps[0]!.id));
+    home = await getHome();
+    expect(home.paths.map(p => p.id)).toEqual([pathB.id, pathA.id, pathC.id]);
+
+    // 6. Chapter Summary generation on Path C -> Path C overtakes Path B
+    await ctx.container.db
+      .update(chapterTable)
+      .set({
+        summaryMarkdown: "# Summary",
+        summaryGeneratedAt: new Date("2026-12-02T18:00:00.000Z"),
+      })
+      .where(eq(chapterTable.id, pathC.chapters[0]!.id));
+    home = await getHome();
+    expect(home.paths.map(p => p.id)).toEqual([pathC.id, pathB.id, pathA.id]);
+    expect(home.paths[0]!.lastActivityAt).toBe("2026-12-02T18:00:00.000Z");
+
+    // 7. Path updatedAt on Path A -> Path A overtakes Path C
+    await ctx.container.db
+      .update(pathTable)
+      .set({ updatedAt: new Date("2026-12-03T09:00:00.000Z") })
+      .where(eq(pathTable.id, pathA.id));
+    home = await getHome();
+    expect(home.paths.map(p => p.id)).toEqual([pathA.id, pathC.id, pathB.id]);
+    expect(home.paths[0]!.lastActivityAt).toBe("2026-12-03T09:00:00.000Z");
+  });
+
+  it("picks the most recently active open Branch on a branching Path and falls back to the primary frontier", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-03T12:00:00.000Z"));
+
+    const ctx = await setup();
+    const learner = await ctx.seedUser({ email: "home-branch@example.com", timezone: "UTC" });
+
+    const branchingPath = await ctx.container.pathRepository.create({
+      learnerId: learner.user.id,
+      title: "Systems Engineering",
+      description: "Diamond branching path",
+      chapters: [
+        {
+          key: "foundations",
+          orderIndex: 0,
+          title: "Foundations",
+          description: "Base",
+          prerequisiteKeys: [],
+          steps: [
+            {
+              orderIndex: 0,
+              title: "Memory model",
+              studyBriefMarkdown: "Learn memory.",
+              xp: 50,
+              completionMode: "manual",
+              resources: [],
+            },
+          ],
+        },
+        {
+          key: "branch-a",
+          orderIndex: 1,
+          title: "Networking Branch",
+          description: "Sockets",
+          prerequisiteKeys: ["foundations"],
+          steps: [
+            {
+              orderIndex: 0,
+              title: "TCP handshake",
+              studyBriefMarkdown: "Learn TCP.",
+              xp: 50,
+              completionMode: "quiz",
+              resources: [],
+            },
+          ],
+        },
+        {
+          key: "branch-b",
+          orderIndex: 2,
+          title: "Storage Branch",
+          description: "LSM trees",
+          prerequisiteKeys: ["foundations"],
+          steps: [
+            {
+              orderIndex: 0,
+              title: "Write-ahead log",
+              studyBriefMarkdown: "Learn WAL.",
+              xp: 75,
+              completionMode: "quiz",
+              resources: [],
+            },
+          ],
+        },
+        {
+          key: "capstone",
+          orderIndex: 3,
+          title: "Capstone",
+          description: "Merge both branches",
+          prerequisiteKeys: ["branch-a", "branch-b"],
+          steps: [
+            {
+              orderIndex: 0,
+              title: "Build KV store",
+              studyBriefMarkdown: "Combine network and storage.",
+              xp: 100,
+              completionMode: "manual",
+              resources: [],
+            },
+          ],
+        },
+      ],
+    });
+
+    // Complete Foundations -> unlocks both Networking Branch (primary) and Storage Branch
+    await ctx.container.pathRepository.upsertCompletion(
+      learner.user.id,
+      branchingPath.chapters[0]!.steps[0]!.id,
+      new Date("2026-12-01T10:00:00.000Z"),
+      "manual",
+    );
+
+    const getHome = async () => {
+      const res = await ctx.client.api.v1.home.$get(undefined, { headers: learner.cookieHeaders });
+      expect(res.status).toBe(200);
+      return await res.json() as HomeViewDto;
+    };
+
+    // Without branch-specific activity, falls back to primary frontier (Networking Branch)
+    let home = await getHome();
+    expect(home.continueStudying).toMatchObject({
+      pathId: branchingPath.id,
+      chapterId: branchingPath.chapters[1]!.id,
+      chapterTitle: "Networking Branch",
+      stepId: branchingPath.chapters[1]!.steps[0]!.id,
+      stepTitle: "TCP handshake",
+      openBranchCount: 2,
+    });
+    expect(home.paths[0]!.currentStepTitle).toBe("TCP handshake");
+    expect(home.paths[0]!.openBranchCount).toBe(2);
+
+    // Save a Note in Storage Branch -> Continue studying switches to Storage Branch
+    await ctx.container.db.insert(stepNoteTable).values({
+      learnerId: learner.user.id,
+      stepId: branchingPath.chapters[2]!.steps[0]!.id,
+      contentMarkdown: "WAL guarantees durability.",
+      updatedAt: new Date("2026-12-02T15:00:00.000Z"),
+    });
+
+    home = await getHome();
+    expect(home.continueStudying).toMatchObject({
+      pathId: branchingPath.id,
+      chapterId: branchingPath.chapters[2]!.id,
+      chapterTitle: "Storage Branch",
+      stepId: branchingPath.chapters[2]!.steps[0]!.id,
+      stepTitle: "Write-ahead log",
+      xp: 75,
+      openBranchCount: 2,
+    });
+    expect(home.paths[0]!.currentStepTitle).toBe("Write-ahead log");
+  });
+
+  it("excludes archived Paths from active metrics, paths, continueStudying, and closestBadge while preserving global XP and Streak", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-02T12:00:00.000Z"));
+
+    const ctx = await setup();
+    const learner = await ctx.seedUser({ email: "home-archive@example.com", timezone: "UTC" });
+
+    const activePath = await ctx.container.pathRepository.create({
+      learnerId: learner.user.id,
+      title: "Active Track",
+      description: "Active",
+      status: "active",
+      chapters: [
+        {
+          orderIndex: 0,
+          title: "Ch 1",
+          description: "First",
+          steps: [
+            { orderIndex: 0, title: "S1", studyBriefMarkdown: "B1", xp: 50, completionMode: "manual", resources: [] },
+            { orderIndex: 1, title: "S2", studyBriefMarkdown: "B2", xp: 50, completionMode: "manual", resources: [] },
+          ],
+        },
+      ],
+    });
+
+    const archivedPath = await ctx.container.pathRepository.create({
+      learnerId: learner.user.id,
+      title: "Archived Track",
+      description: "Archived",
+      status: "archived",
+      chapters: [
+        {
+          orderIndex: 0,
+          title: "Old Ch",
+          description: "Old",
+          steps: [
+            { orderIndex: 0, title: "Old S1", studyBriefMarkdown: "B", xp: 100, completionMode: "manual", resources: [] },
+            { orderIndex: 1, title: "Old S2", studyBriefMarkdown: "B", xp: 100, completionMode: "manual", resources: [] },
+            { orderIndex: 2, title: "Old S3", studyBriefMarkdown: "B", xp: 100, completionMode: "manual", resources: [] },
+          ],
+        },
+      ],
+    });
+
+    // Archived path has 2/3 done (200 XP) — 1 completion last week, 1 this week
+    await ctx.container.pathRepository.upsertCompletion(
+      learner.user.id,
+      archivedPath.chapters[0]!.steps[0]!.id,
+      new Date("2026-11-25T10:00:00.000Z"),
+      "manual",
+    );
+    await ctx.container.pathRepository.upsertCompletion(
+      learner.user.id,
+      archivedPath.chapters[0]!.steps[1]!.id,
+      new Date("2026-12-01T10:00:00.000Z"),
+      "manual",
+    );
+    // Active path has 1/2 done (50 XP) this week
+    await ctx.container.pathRepository.upsertCompletion(
+      learner.user.id,
+      activePath.chapters[0]!.steps[0]!.id,
+      new Date("2026-12-01T09:00:00.000Z"),
+      "manual",
+    );
+
+    const res = await ctx.client.api.v1.home.$get(undefined, { headers: learner.cookieHeaders });
+    expect(res.status).toBe(200);
+    const home = await res.json() as HomeViewDto;
+
+    // Global totals include archived path
+    expect(home.totals.xp).toBe(250);
+    expect(home.totals.activePathCount).toBe(1);
+    expect(home.totals.archivedPathCount).toBe(1);
+    expect(home.streak.current).toBe(2);
+    expect(home.streak.thisWeekCounted).toBe(true);
+
+    // Active-Path-scoped totals exclude archived path
+    expect(home.totals.activeStepsDone).toBe(1);
+    expect(home.totals.activeStepsTotal).toBe(2);
+    // Active path has 3 badges (first-step earned, ch1 unearned, path-complete unearned)
+    expect(home.totals.activeBadgesEarned).toBe(1);
+    expect(home.totals.activeBadgesTotal).toBe(3);
+    // Only 1 completion this week on active paths (the archived completion this week is excluded)
+    expect(home.totals.stepsCompletedThisWeek).toBe(1);
+
+    expect(home.paths.map(p => p.id)).toEqual([activePath.id]);
+    expect(home.continueStudying?.pathId).toBe(activePath.id);
+    // Archived path had 2/3 (higher ratio), but must be excluded from closestBadge!
+    expect(home.closestBadge?.pathId).toBe(activePath.id);
+  });
+
+  it("handles allActivePathsComplete and skips completed Paths when picking continueStudying", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-02T12:00:00.000Z"));
+
+    const ctx = await setup();
+    const learner = await ctx.seedUser({ email: "home-complete@example.com", timezone: "UTC" });
+
+    const donePath = await ctx.container.pathRepository.create({
+      learnerId: learner.user.id,
+      title: "Finished Track",
+      description: "Done",
+      chapters: [
+        {
+          orderIndex: 0,
+          title: "Only Chapter",
+          description: "Done",
+          steps: [
+            { orderIndex: 0, title: "Only Step", studyBriefMarkdown: "Brief", xp: 50, completionMode: "manual", resources: [] },
+          ],
+        },
+      ],
+    });
+    const openPath = await ctx.container.pathRepository.create({
+      learnerId: learner.user.id,
+      title: "Open Track",
+      description: "Still open",
+      chapters: [
+        {
+          orderIndex: 0,
+          title: "Start Chapter",
+          description: "Open",
+          steps: [
+            { orderIndex: 0, title: "First Open Step", studyBriefMarkdown: "Brief", xp: 50, completionMode: "manual", resources: [] },
+          ],
+        },
+      ],
+    });
+
+    // Most recently active path is donePath, while openPath is older
+    await ctx.container.pathRepository.upsertCompletion(
+      learner.user.id,
+      donePath.chapters[0]!.steps[0]!.id,
+      new Date("2026-12-02T11:00:00.000Z"),
+      "manual",
+    );
+
+    let res = await ctx.client.api.v1.home.$get(undefined, { headers: learner.cookieHeaders });
+    let home = await res.json() as HomeViewDto;
+    expect(home.paths.map(p => p.id)).toEqual([donePath.id, openPath.id]);
+    expect(home.continueStudying?.pathId).toBe(openPath.id);
+    expect(home.allActivePathsComplete).toBe(false);
+
+    // Complete openPath too -> allActivePathsComplete becomes true
+    await ctx.container.pathRepository.upsertCompletion(
+      learner.user.id,
+      openPath.chapters[0]!.steps[0]!.id,
+      new Date("2026-12-02T11:30:00.000Z"),
+      "manual",
+    );
+
+    res = await ctx.client.api.v1.home.$get(undefined, { headers: learner.cookieHeaders });
+    home = await res.json() as HomeViewDto;
+    expect(home.continueStudying).toBeNull();
+    expect(home.allActivePathsComplete).toBe(true);
+    expect(home.closestBadge).toBeNull();
+    expect(home.totals.activeBadgesEarned).toBe(home.totals.activeBadgesTotal);
+  });
+
+  it("selects closestBadge by highest done/total ratio, tie-breaking by fewest remaining Steps then Path recency, with chapterNumber for numeral badges", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-02T12:00:00.000Z"));
+
+    const ctx = await setup();
+    const learner = await ctx.seedUser({ email: "home-badge@example.com", timezone: "UTC" });
+
+    // Path 1 (older): Ch 1 has 4 steps (2 done -> 2/4 = 50%, 2 remaining)
+    const pathOlder = await ctx.container.pathRepository.create({
+      learnerId: learner.user.id,
+      title: "Older Path",
+      description: "Older",
+      chapters: [
+        {
+          orderIndex: 0,
+          title: "Four Steps Chapter",
+          description: "4 steps",
+          steps: [
+            { orderIndex: 0, title: "S1", studyBriefMarkdown: "", xp: 50, completionMode: "manual", resources: [] },
+            { orderIndex: 1, title: "S2", studyBriefMarkdown: "", xp: 50, completionMode: "manual", resources: [] },
+            { orderIndex: 2, title: "S3", studyBriefMarkdown: "", xp: 50, completionMode: "manual", resources: [] },
+            { orderIndex: 3, title: "S4", studyBriefMarkdown: "", xp: 50, completionMode: "manual", resources: [] },
+          ],
+        },
+      ],
+    });
+
+    // Path 2 (newer): Ch 1 (1/1 done), Ch 2 has 2 steps (1 done -> 1/2 = 50%, 1 remaining)
+    const pathNewer = await ctx.container.pathRepository.create({
+      learnerId: learner.user.id,
+      title: "Newer Path",
+      description: "Newer",
+      chapters: [
+        {
+          orderIndex: 0,
+          title: "Warmup",
+          description: "1 step",
+          steps: [
+            { orderIndex: 0, title: "W1", studyBriefMarkdown: "", xp: 50, completionMode: "manual", resources: [] },
+          ],
+        },
+        {
+          orderIndex: 1,
+          title: "Deep Dive",
+          description: "2 steps",
+          steps: [
+            { orderIndex: 0, title: "D1", studyBriefMarkdown: "", xp: 50, completionMode: "manual", resources: [] },
+            { orderIndex: 1, title: "D2", studyBriefMarkdown: "", xp: 50, completionMode: "manual", resources: [] },
+          ],
+        },
+      ],
+    });
+
+    // Complete 2/4 on Older Path -> ratio 0.5, remaining 2
+    await ctx.container.pathRepository.upsertCompletion(
+      learner.user.id,
+      pathOlder.chapters[0]!.steps[0]!.id,
+      new Date("2026-12-01T10:00:00.000Z"),
+      "manual",
+    );
+    await ctx.container.pathRepository.upsertCompletion(
+      learner.user.id,
+      pathOlder.chapters[0]!.steps[1]!.id,
+      new Date("2026-12-01T11:00:00.000Z"),
+      "manual",
+    );
+
+    // Complete W1 on Newer Path -> Path Complete is 1/3 (33%), Deep Dive is 0/2 (0%)
+    // So Older Path Ch1 (2/4 = 50%) beats Newer Path (1/3 = 33%)
+    await ctx.container.pathRepository.upsertCompletion(
+      learner.user.id,
+      pathNewer.chapters[0]!.steps[0]!.id,
+      new Date("2026-12-02T09:00:00.000Z"),
+      "manual",
+    );
+
+    let res = await ctx.client.api.v1.home.$get(undefined, { headers: learner.cookieHeaders });
+    let home = await res.json() as HomeViewDto;
+    expect(home.closestBadge).toMatchObject({
+      pathId: pathOlder.id,
+      pathTitle: "Older Path",
+      chapterNumber: 1,
+      badge: {
+        id: `chapter-${pathOlder.chapters[0]!.id}`,
+        glyph: "numeral",
+        progress: { done: 2, total: 4 },
+      },
+    });
+
+    // Now complete D1 on Newer Path -> Path Complete is 2/3 (66.7%, remaining 1) which beats Deep Dive (1/2 = 50%, remaining 1)
+    await ctx.container.pathRepository.upsertCompletion(
+      learner.user.id,
+      pathNewer.chapters[1]!.steps[0]!.id,
+      new Date("2026-12-02T10:00:00.000Z"),
+      "manual",
+    );
+
+    res = await ctx.client.api.v1.home.$get(undefined, { headers: learner.cookieHeaders });
+    home = await res.json() as HomeViewDto;
+    expect(home.closestBadge).toMatchObject({
+      pathId: pathNewer.id,
+      pathTitle: "Newer Path",
+      chapterNumber: null,
+      badge: {
+        id: "path-complete",
+        glyph: "award",
+        progress: { done: 2, total: 3 },
+      },
+    });
+
+    // Also verify tie-breaking on equal ratio (50%): 1/2 (1 remaining) beats 2/4 (2 remaining)
+    // Add another chapter to pathNewer or test with two fresh paths of 2 steps vs 4 steps:
+    const pathTieTwo = await ctx.container.pathRepository.create({
+      learnerId: learner.user.id,
+      title: "Tie Two",
+      description: "Tie",
+      chapters: [
+        {
+          orderIndex: 0,
+          title: "Ch A",
+          description: "2 steps",
+          steps: [
+            { orderIndex: 0, title: "A1", studyBriefMarkdown: "", xp: 50, completionMode: "manual", resources: [] },
+            { orderIndex: 1, title: "A2", studyBriefMarkdown: "", xp: 50, completionMode: "manual", resources: [] },
+          ],
+        },
+        {
+          orderIndex: 1,
+          title: "Ch B",
+          description: "4 steps",
+          steps: [
+            { orderIndex: 0, title: "B1", studyBriefMarkdown: "", xp: 50, completionMode: "manual", resources: [] },
+            { orderIndex: 1, title: "B2", studyBriefMarkdown: "", xp: 50, completionMode: "manual", resources: [] },
+            { orderIndex: 2, title: "B3", studyBriefMarkdown: "", xp: 50, completionMode: "manual", resources: [] },
+            { orderIndex: 3, title: "B4", studyBriefMarkdown: "", xp: 50, completionMode: "manual", resources: [] },
+          ],
+        },
+      ],
+    });
+    // Finish pathNewer so its 2/3 badge is earned
+    await ctx.container.pathRepository.upsertCompletion(
+      learner.user.id,
+      pathNewer.chapters[1]!.steps[1]!.id,
+      new Date("2026-12-02T10:30:00.000Z"),
+      "manual",
+    );
+    // Complete 1/2 in Tie Two Ch A (ratio 50%, 1 remaining) vs Older Path Ch 1 (ratio 50%, 2 remaining)
+    await ctx.container.pathRepository.upsertCompletion(
+      learner.user.id,
+      pathTieTwo.chapters[0]!.steps[0]!.id,
+      new Date("2026-12-01T08:00:00.000Z"),
+      "manual",
+    );
+
+    res = await ctx.client.api.v1.home.$get(undefined, { headers: learner.cookieHeaders });
+    home = await res.json() as HomeViewDto;
+    expect(home.closestBadge).toMatchObject({
+      pathId: pathTieTwo.id,
+      chapterNumber: 1,
+      badge: {
+        id: `chapter-${pathTieTwo.chapters[0]!.id}`,
+        progress: { done: 1, total: 2 },
+      },
+    });
+  });
+
+  it("computes stepsCompletedThisWeek in the Learner timezone", async () => {
+    vi.useFakeTimers();
+    // Monday 2026-12-07 02:00 UTC:
+    // - In America/New_York (UTC-5): Sunday 2026-12-06 21:00 -> still week of 2026-11-30!
+    // - In Asia/Tokyo (UTC+9): Monday 2026-12-07 11:00 -> already week of 2026-12-07!
+    vi.setSystemTime(new Date("2026-12-07T02:00:00.000Z"));
+
+    const ctx = await setup();
+    const nyLearner = await ctx.seedUser({ email: "ny@example.com", timezone: "America/New_York" });
+    const tokyoLearner = await ctx.seedUser({ email: "tokyo@example.com", timezone: "Asia/Tokyo" });
+
+    for (const learner of [nyLearner, tokyoLearner]) {
+      const created = await ctx.container.pathRepository.create({
+        learnerId: learner.user.id,
+        title: "TZ Path",
+        description: "TZ",
+        chapters: [
+          {
+            orderIndex: 0,
+            title: "Ch 1",
+            description: "Ch 1",
+            steps: [
+              { orderIndex: 0, title: "S1", studyBriefMarkdown: "", xp: 50, completionMode: "manual", resources: [] },
+            ],
+          },
+        ],
+      });
+      // Completed on Sunday 2026-12-06 at 10:00 UTC:
+      // - In America/New_York: Sunday 05:00 -> week of 2026-11-30 (SAME week as now!)
+      // - In Asia/Tokyo: Sunday 19:00 -> week of 2026-11-30 (PREVIOUS week compared to now!)
+      await ctx.container.pathRepository.upsertCompletion(
+        learner.user.id,
+        created.chapters[0]!.steps[0]!.id,
+        new Date("2026-12-06T10:00:00.000Z"),
+        "manual",
+      );
+    }
+
+    const nyHome = await (await ctx.client.api.v1.home.$get(undefined, { headers: nyLearner.cookieHeaders })).json() as HomeViewDto;
+    const tokyoHome = await (await ctx.client.api.v1.home.$get(undefined, { headers: tokyoLearner.cookieHeaders })).json() as HomeViewDto;
+
+    expect(nyHome.totals.stepsCompletedThisWeek).toBe(1);
+    expect(nyHome.streak.thisWeekCounted).toBe(true);
+    expect(tokyoHome.totals.stepsCompletedThisWeek).toBe(0);
+    expect(tokyoHome.streak.thisWeekCounted).toBe(false);
+  });
+});

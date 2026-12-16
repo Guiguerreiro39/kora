@@ -2,6 +2,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { defineContract, useEffectMutation, useEffectQuery } from "@/shared/api/contracts";
 import {
   deleteApiV1PathsPathId,
+  getGetApiV1HomeQueryKey,
   getGetApiV1PathsPathIdQueryKey,
   getGetApiV1PathsQueryKey,
   getGetApiV1PathsQueryOptions,
@@ -46,7 +47,10 @@ export function useUnarchivePath() {
       mutationFn: (pathId: string) => patchApiV1PathsPathId(pathId, { status: "active" }),
       onSuccess: async (updated, pathId) => {
         queryClient.setQueryData(getGetApiV1PathsPathIdQueryKey(pathId), updated);
-        await queryClient.invalidateQueries({ queryKey: getGetApiV1PathsQueryKey() });
+        await Promise.all([
+          queryClient.invalidateQueries({ queryKey: getGetApiV1PathsQueryKey() }),
+          queryClient.invalidateQueries({ queryKey: getGetApiV1HomeQueryKey() }),
+        ]);
       },
     },
     unarchivePathContract,
@@ -76,6 +80,7 @@ export function useDeleteArchivedPath() {
         });
         await Promise.all([
           queryClient.invalidateQueries({ queryKey: getGetApiV1PathsQueryKey() }),
+          queryClient.invalidateQueries({ queryKey: getGetApiV1HomeQueryKey() }),
           queryClient.invalidateQueries({
             predicate: (query) =>
               typeof query.queryKey[0] === "string" &&

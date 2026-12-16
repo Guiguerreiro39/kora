@@ -1,6 +1,10 @@
 import { HttpResponse, http } from "msw";
 import { setupServer } from "msw/node";
-import { defaultPathListFixture, progressFixture } from "@/test/fixtures/progress.fixture";
+import {
+  defaultHomeFixture,
+  defaultPathListFixture,
+  progressFixture,
+} from "@/test/fixtures/progress.fixture";
 
 export interface TestAuthUser {
   id: string;
@@ -142,7 +146,15 @@ function defaultIntakesHandler() {
   return HttpResponse.json({ intakes: [] });
 }
 
+function defaultHomeHandler() {
+  return HttpResponse.json(defaultHomeFixture);
+}
+
 export const defaultHandlers = [
+  http.get(`${API_BASE}/api/v1/home`, defaultHomeHandler),
+  http.get("http://localhost:3000/api/v1/home", defaultHomeHandler),
+  http.get("http://localhost:3001/api/v1/home", defaultHomeHandler),
+  http.get("/api/v1/home", defaultHomeHandler),
   http.get(`${API_BASE}/api/v1/intakes`, defaultIntakesHandler),
   http.get("http://localhost:3000/api/v1/intakes", defaultIntakesHandler),
   http.get("http://localhost:3001/api/v1/intakes", defaultIntakesHandler),

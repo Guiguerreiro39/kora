@@ -242,3 +242,53 @@ export interface PathProgressView {
   streak: StreakView;
   badges: BadgeView[];
 }
+
+export interface LearnerActivityTimestamps {
+  noteUpdatedAtByStepId: ReadonlyMap<string, Date>;
+  quizAttemptCreatedAtByStepId: ReadonlyMap<string, Date>;
+  tutorMessageCreatedAtByStepId: ReadonlyMap<string, Date>;
+}
+
+export interface HomeTotals extends LearnerTotals {
+  activeStepsDone: number;
+  activeStepsTotal: number;
+  activeBadgesEarned: number;
+  activeBadgesTotal: number;
+  stepsCompletedThisWeek: number;
+}
+
+export interface HomePathSummaryView extends PathSummaryView {
+  lastActivityAt: string;
+}
+
+export interface HomeContinueStudyingView {
+  pathId: string;
+  pathTitle: string;
+  chapterId: string;
+  chapterTitle: string;
+  chapterDone: number;
+  chapterTotal: number;
+  stepId: string;
+  stepNumber: number;
+  stepTitle: string;
+  studyBriefMarkdown: string;
+  xp: number;
+  completionMode: StepCompletionMode;
+  openBranchCount: number;
+}
+
+export interface HomeClosestBadgeView {
+  pathId: string;
+  pathTitle: string;
+  chapterNumber: number | null;
+  badge: BadgeView;
+}
+
+export interface HomeView {
+  totals: HomeTotals;
+  streak: StreakView;
+  paths: HomePathSummaryView[];
+  continueStudying: HomeContinueStudyingView | null;
+  allActivePathsComplete: boolean;
+  closestBadge: HomeClosestBadgeView | null;
+}

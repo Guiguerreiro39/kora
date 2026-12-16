@@ -3,6 +3,7 @@ import { defineContract, useEffectMutation } from "@/shared/api/contracts";
 import {
   deleteApiV1PathsPathId,
   getApiV1Paths,
+  getGetApiV1HomeQueryKey,
   getGetApiV1PathsPathIdQueryKey,
   getGetApiV1PathsQueryKey,
   patchApiV1PathsPathId,
@@ -43,6 +44,7 @@ async function syncUpdatedPathCaches(
   queryClient.setQueryData(getGetApiV1PathsPathIdQueryKey(pathId), updated);
   await Promise.all([
     queryClient.invalidateQueries({ queryKey: getGetApiV1PathsQueryKey() }),
+    queryClient.invalidateQueries({ queryKey: getGetApiV1HomeQueryKey() }),
     queryClient.invalidateQueries({
       predicate: (query) =>
         typeof query.queryKey[0] === "string" &&
@@ -105,6 +107,7 @@ export function useDeletePath() {
         });
         await Promise.all([
           queryClient.invalidateQueries({ queryKey: getGetApiV1PathsQueryKey() }),
+          queryClient.invalidateQueries({ queryKey: getGetApiV1HomeQueryKey() }),
           queryClient.invalidateQueries({
             predicate: (query) =>
               typeof query.queryKey[0] === "string" &&

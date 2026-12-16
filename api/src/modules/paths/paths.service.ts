@@ -1,5 +1,6 @@
 import type { Logger } from "pino";
 import type {
+  HomeView,
   LearnerTotals,
   PathListView,
   PathProgressView,
@@ -14,6 +15,7 @@ import { ConflictError, NotFoundError, ValidationError } from "@/core/errors";
 import { isSafeHttpsUrl } from "@/core/ports/url-reachability.port";
 import { DEFAULT_TIME_ZONE } from "@/core/timezone";
 import { derivePathList, derivePathProgress, deriveProgressDelta, deriveStepDetail, extractDomain } from "./domain/derive";
+import { deriveHomeView } from "./domain/home";
 
 const MANUAL_RESOURCE_ENRICHMENT_TIMEOUT_MS = 3000;
 
@@ -77,6 +79,11 @@ export interface DeletePathResult {
 }
 
 export interface PathsService {
+  getHome: (
+    learnerId: string,
+    now: Date,
+    timeZone?: string,
+  ) => Promise<HomeView>;
   listPaths: (
     learnerId: string,
     now: Date,
@@ -137,6 +144,15 @@ export function createPathsService(deps: PathsServiceDeps): PathsService {
   const { pathRepository } = deps;
 
   return {
+    async getHome(learnerId, now, timeZone = DEFAULT_TIME_ZONE) {
+      const [allPaths, allCompletions, activity] = await Promise.all([
+        pathRepository.listByLearner(learnerId),
+        pathRepository.listCompletionsByLearner(learnerId),
+        pathRepository.listLearnerActivityTimestamps(learnerId),
+      ]);
+      return deriveHomeView(allPaths, allCompletions, activity, now, timeZone);
+    },
+
     async listPaths(learnerId, now, timeZone = DEFAULT_TIME_ZONE, statusFilter = "active") {
       const [allPaths, allCompletions] = await Promise.all([
         pathRepository.listByLearner(learnerId),

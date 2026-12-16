@@ -1,0 +1,322 @@
+import type {
+  BadgeView,
+  ChapterRecord,
+  ChapterView,
+  CompletionRecord,
+  CurrentStep,
+  HomeClosestBadgeView,
+  HomeContinueStudyingView,
+  HomePathSummaryView,
+  HomeView,
+  LearnerActivityTimestamps,
+  PathRecord,
+} from "./types";
+import { DEFAULT_TIME_ZONE } from "@/core/timezone";
+import { derivePathBadges } from "./badges";
+import { buildCompletionMap, deriveChaptersAndFrontiers, deriveLearnerTotals, toPathMetadata } from "./derive";
+import { deriveStreak } from "./streak";
+import { weekStartInTimeZone } from "./week";
+
+const EMPTY_ACTIVITY: LearnerActivityTimestamps = {
+  noteUpdatedAtByStepId: new Map(),
+  quizAttemptCreatedAtByStepId: new Map(),
+  tutorMessageCreatedAtByStepId: new Map(),
+};
+
+function maxDateMs(current: number | null, candidate: Date | null | undefined): number | null {
+  if (!candidate) {
+    return current;
+  }
+  const ts = candidate.getTime();
+  if (current === null || ts > current) {
+    return ts;
+  }
+  return current;
+}
+
+function computeChapterActivityMs(
+  chapter: ChapterRecord,
+  completionByStepId: ReadonlyMap<string, CompletionRecord>,
+  activity: LearnerActivityTimestamps,
+): number | null {
+  let maxMs: number | null = null;
+  for (const step of chapter.steps) {
+    maxMs = maxDateMs(maxMs, completionByStepId.get(step.id)?.completedAt);
+    maxMs = maxDateMs(maxMs, step.studyGuideGeneratedAt);
+    maxMs = maxDateMs(maxMs, activity.noteUpdatedAtByStepId.get(step.id));
+    maxMs = maxDateMs(maxMs, activity.quizAttemptCreatedAtByStepId.get(step.id));
+    maxMs = maxDateMs(maxMs, activity.tutorMessageCreatedAtByStepId.get(step.id));
+  }
+  return maxMs;
+}
+
+function computePathLastActivityMs(
+  path: PathRecord,
+  completionByStepId: ReadonlyMap<string, CompletionRecord>,
+  activity: LearnerActivityTimestamps,
+): number {
+  let maxMs = Math.max(path.createdAt.getTime(), path.updatedAt.getTime());
+  for (const chapter of path.chapters) {
+    maxMs = maxDateMs(maxMs, chapter.summaryGeneratedAt) ?? maxMs;
+    const chapterActivity = computeChapterActivityMs(chapter, completionByStepId, activity);
+    if (chapterActivity !== null && chapterActivity > maxMs) {
+      maxMs = chapterActivity;
+    }
+  }
+  return maxMs;
+}
+
+function selectPreferredFrontier(
+  activeFrontiers: readonly CurrentStep[],
+  rawChaptersById: ReadonlyMap<string, ChapterRecord>,
+  completionByStepId: ReadonlyMap<string, CompletionRecord>,
+  activity: LearnerActivityTimestamps,
+): CurrentStep | null {
+  if (activeFrontiers.length === 0) {
+    return null;
+  }
+  if (activeFrontiers.length === 1) {
+    return activeFrontiers[0]!;
+  }
+
+  let bestFrontier = activeFrontiers[0]!;
+  let bestActivityMs: number | null = null;
+
+  for (const frontier of activeFrontiers) {
+    const rawChapter = rawChaptersById.get(frontier.chapterId);
+    const chapterActivityMs = rawChapter
+      ? computeChapterActivityMs(rawChapter, completionByStepId, activity)
+      : null;
+
+    if (chapterActivityMs !== null && (bestActivityMs === null || chapterActivityMs > bestActivityMs)) {
+      bestActivityMs = chapterActivityMs;
+      bestFrontier = frontier;
+    }
+  }
+
+  return bestFrontier;
+}
+
+interface ClosestBadgeCandidate {
+  pathId: string;
+  pathTitle: string;
+  chapterNumber: number | null;
+  badge: BadgeView;
+  done: number;
+  total: number;
+  pathRank: number;
+  badgeIndex: number;
+}
+
+function selectClosestBadge(candidates: readonly ClosestBadgeCandidate[]): HomeClosestBadgeView | null {
+  if (candidates.length === 0) {
+    return null;
+  }
+
+  const sorted = [...candidates].sort((a, b) => {
+    // Highest done/total ratio first (exact integer cross-multiplication)
+    const ratioDiff = b.done * a.total - a.done * b.total;
+    if (ratioDiff !== 0) {
+      return ratioDiff;
+    }
+    // Tie-break 1: fewest remaining Steps
+    const remainingDiff = (a.total - a.done) - (b.total - b.done);
+    if (remainingDiff !== 0) {
+      return remainingDiff;
+    }
+    // Tie-break 2: Path recency (lower pathRank = more recently active)
+    if (a.pathRank !== b.pathRank) {
+      return a.pathRank - b.pathRank;
+    }
+    return a.badgeIndex - b.badgeIndex;
+  });
+
+  const winner = sorted[0]!;
+  return {
+    pathId: winner.pathId,
+    pathTitle: winner.pathTitle,
+    chapterNumber: winner.chapterNumber,
+    badge: winner.badge,
+  };
+}
+
+export function deriveHomeView(
+  allPaths: readonly PathRecord[],
+  allCompletions: readonly CompletionRecord[],
+  activity: LearnerActivityTimestamps = EMPTY_ACTIVITY,
+  now: Date = new Date(),
+  timeZone: string = DEFAULT_TIME_ZONE,
+): HomeView {
+  const completionByStepId = buildCompletionMap(allCompletions);
+  const { totals: learnerTotals, globalCompletedAts } = deriveLearnerTotals(allPaths, completionByStepId);
+  const streak = deriveStreak(globalCompletedAts, now, timeZone);
+  const currentWeekStart = weekStartInTimeZone(now, timeZone);
+
+  const activePaths = allPaths.filter(path => path.status === "active");
+
+  let activeStepsDone = 0;
+  let activeStepsTotal = 0;
+  let activeBadgesEarned = 0;
+  let activeBadgesTotal = 0;
+  let stepsCompletedThisWeek = 0;
+
+  interface DerivedActivePath {
+    path: PathRecord;
+    lastActivityMs: number;
+    chapters: ChapterView[];
+    activeFrontiers: CurrentStep[];
+    preferredFrontier: CurrentStep | null;
+    summary: HomePathSummaryView;
+    badges: BadgeView[];
+    chapterNumberById: Map<string, number>;
+  }
+
+  const derivedActivePaths: DerivedActivePath[] = activePaths.map((path) => {
+    const derived = deriveChaptersAndFrontiers(path, completionByStepId);
+    const rawChaptersById = new Map(path.chapters.map(chapter => [chapter.id, chapter]));
+    const preferredFrontier = selectPreferredFrontier(
+      derived.activeFrontiers,
+      rawChaptersById,
+      completionByStepId,
+      activity,
+    );
+
+    const lastActivityMs = computePathLastActivityMs(path, completionByStepId, activity);
+    const badges = derivePathBadges(path, completionByStepId);
+
+    activeStepsDone += derived.pathDone;
+    activeStepsTotal += derived.pathTotal;
+    activeBadgesTotal += badges.length;
+    for (const badge of badges) {
+      if (badge.earnedAt !== null) {
+        activeBadgesEarned += 1;
+      }
+    }
+
+    for (const chapter of path.chapters) {
+      for (const step of chapter.steps) {
+        const completion = completionByStepId.get(step.id);
+        if (completion && weekStartInTimeZone(completion.completedAt, timeZone) === currentWeekStart) {
+          stepsCompletedThisWeek += 1;
+        }
+      }
+    }
+
+    let currentStepTitle: string | null = null;
+    if (preferredFrontier) {
+      const targetChapter = derived.chapters.find(chapter => chapter.id === preferredFrontier.chapterId);
+      const targetStep = targetChapter?.steps.find(step => step.id === preferredFrontier.stepId);
+      currentStepTitle = targetStep?.title ?? null;
+    }
+
+    const summary: HomePathSummaryView = {
+      ...toPathMetadata(path),
+      done: derived.pathDone,
+      total: derived.pathTotal,
+      xp: derived.pathXp,
+      xpTotal: derived.pathXpTotal,
+      chapterCount: derived.chapters.length,
+      currentStepTitle,
+      openBranchCount: derived.activeFrontiers.length,
+      lastActivityAt: new Date(lastActivityMs).toISOString(),
+    };
+
+    const chapterNumberById = new Map(derived.chapters.map(chapter => [chapter.id, chapter.number]));
+
+    return {
+      path,
+      lastActivityMs,
+      chapters: derived.chapters,
+      activeFrontiers: derived.activeFrontiers,
+      preferredFrontier,
+      summary,
+      badges,
+      chapterNumberById,
+    };
+  });
+
+  derivedActivePaths.sort((a, b) => {
+    if (b.lastActivityMs !== a.lastActivityMs) {
+      return b.lastActivityMs - a.lastActivityMs;
+    }
+    const updatedDiff = b.path.updatedAt.getTime() - a.path.updatedAt.getTime();
+    if (updatedDiff !== 0) {
+      return updatedDiff;
+    }
+    return a.path.id.localeCompare(b.path.id);
+  });
+
+  let continueStudying: HomeContinueStudyingView | null = null;
+  for (const entry of derivedActivePaths) {
+    if (!entry.preferredFrontier) {
+      continue;
+    }
+    const chapter = entry.chapters.find(item => item.id === entry.preferredFrontier!.chapterId);
+    const step = chapter?.steps.find(item => item.id === entry.preferredFrontier!.stepId);
+    if (!chapter || !step) {
+      continue;
+    }
+    continueStudying = {
+      pathId: entry.path.id,
+      pathTitle: entry.path.title,
+      chapterId: chapter.id,
+      chapterTitle: chapter.title,
+      chapterDone: chapter.done,
+      chapterTotal: chapter.total,
+      stepId: step.id,
+      stepNumber: step.number,
+      stepTitle: step.title,
+      studyBriefMarkdown: step.studyBriefMarkdown,
+      xp: step.xp,
+      completionMode: step.completionMode,
+      openBranchCount: entry.activeFrontiers.length,
+    };
+    break;
+  }
+
+  const allActivePathsComplete = derivedActivePaths.length > 0 && continueStudying === null;
+
+  const badgeCandidates: ClosestBadgeCandidate[] = [];
+  for (const [pathRank, entry] of derivedActivePaths.entries()) {
+    for (const [badgeIndex, badge] of entry.badges.entries()) {
+      if (badge.earnedAt !== null) {
+        continue;
+      }
+      const done = badge.progress ? badge.progress.done : 0;
+      const total = badge.progress ? badge.progress.total : 1;
+      if (total <= 0) {
+        continue;
+      }
+      const chapterNumber = badge.rule.kind === "chapterComplete"
+        ? (entry.chapterNumberById.get(badge.rule.chapterId) ?? null)
+        : null;
+
+      badgeCandidates.push({
+        pathId: entry.path.id,
+        pathTitle: entry.path.title,
+        chapterNumber,
+        badge,
+        done,
+        total,
+        pathRank,
+        badgeIndex,
+      });
+    }
+  }
+
+  return {
+    totals: {
+      ...learnerTotals,
+      activeStepsDone,
+      activeStepsTotal,
+      activeBadgesEarned,
+      activeBadgesTotal,
+      stepsCompletedThisWeek,
+    },
+    streak,
+    paths: derivedActivePaths.map(entry => entry.summary),
+    continueStudying,
+    allActivePathsComplete,
+    closestBadge: selectClosestBadge(badgeCandidates),
+  };
+}

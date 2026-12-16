@@ -1,8 +1,11 @@
 import type { StreakView } from "@/shared/api/generated/models/streakView";
+import type { StreakWeek } from "@/shared/api/generated/models/streakWeek";
 import { cn } from "@/shared/lib/utils";
 
 export interface WeekStripProps {
-  streak: StreakView;
+  streak: Pick<StreakView, "current" | "thisWeekCounted"> & {
+    readonly weeks: readonly StreakWeek[];
+  };
   growThisWeek?: boolean;
   className?: string;
 }

@@ -218,6 +218,18 @@ export function QuickSwitcher({ open, onOpenChange, draftPaths = [] }: QuickSwit
     }
 
     list.push({
+      id: "dest:home",
+      group: "Destinations",
+      label: "Home",
+      meta: "Cross-Path overview and Continue studying",
+      keywords: "home dashboard overview start",
+      onSelect: () => {
+        close();
+        void navigate({ to: "/" });
+      },
+    });
+
+    list.push({
       id: "dest:new-path",
       group: "Destinations",
       label: "New Path",

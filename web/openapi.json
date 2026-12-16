@@ -13,114 +13,86 @@
       }
     },
     "schemas": {
-      "PathListView": {
+      "HomeView": {
         "type": "object",
         "properties": {
-          "paths": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/PathSummaryView"
-            }
-          },
           "totals": {
-            "$ref": "#/components/schemas/LearnerTotals"
+            "$ref": "#/components/schemas/HomeTotals"
           },
           "streak": {
             "$ref": "#/components/schemas/StreakView"
+          },
+          "paths": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/HomePathSummaryView"
+            }
+          },
+          "continueStudying": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HomeContinueStudyingView"
+              },
+              {
+                "nullable": true
+              }
+            ]
+          },
+          "allActivePathsComplete": {
+            "type": "boolean"
+          },
+          "closestBadge": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HomeClosestBadgeView"
+              },
+              {
+                "nullable": true
+              }
+            ]
           }
         },
         "required": [
-          "paths",
           "totals",
-          "streak"
+          "streak",
+          "paths",
+          "continueStudying",
+          "allActivePathsComplete",
+          "closestBadge"
         ]
       },
-      "PathSummaryView": {
+      "HomeTotals": {
         "allOf": [
           {
-            "$ref": "#/components/schemas/PathMetadataView"
+            "$ref": "#/components/schemas/LearnerTotals"
           },
           {
             "type": "object",
             "properties": {
-              "done": {
+              "activeStepsDone": {
                 "type": "integer"
               },
-              "total": {
+              "activeStepsTotal": {
                 "type": "integer"
               },
-              "xp": {
+              "activeBadgesEarned": {
                 "type": "integer"
               },
-              "xpTotal": {
+              "activeBadgesTotal": {
                 "type": "integer"
               },
-              "chapterCount": {
-                "type": "integer"
-              },
-              "currentStepTitle": {
-                "type": "string",
-                "nullable": true
-              },
-              "openBranchCount": {
+              "stepsCompletedThisWeek": {
                 "type": "integer"
               }
             },
             "required": [
-              "done",
-              "total",
-              "xp",
-              "xpTotal",
-              "chapterCount",
-              "currentStepTitle",
-              "openBranchCount"
+              "activeStepsDone",
+              "activeStepsTotal",
+              "activeBadgesEarned",
+              "activeBadgesTotal",
+              "stepsCompletedThisWeek"
             ]
           }
-        ]
-      },
-      "PathStatus": {
-        "type": "string",
-        "enum": [
-          "active",
-          "archived"
-        ]
-      },
-      "PathMetadataView": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string"
-          },
-          "intakeId": {
-            "type": "string",
-            "nullable": true
-          },
-          "title": {
-            "type": "string"
-          },
-          "description": {
-            "type": "string"
-          },
-          "status": {
-            "$ref": "#/components/schemas/PathStatus"
-          },
-          "createdAt": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "updatedAt": {
-            "type": "string",
-            "format": "date-time"
-          }
-        },
-        "required": [
-          "id",
-          "intakeId",
-          "title",
-          "description",
-          "status",
-          "createdAt",
-          "updatedAt"
         ]
       },
       "LearnerTotals": {
@@ -185,6 +157,343 @@
         "required": [
           "weekStart",
           "counted"
+        ]
+      },
+      "HomePathSummaryView": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/PathSummaryView"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "lastActivityAt": {
+                "type": "string",
+                "format": "date-time"
+              }
+            },
+            "required": [
+              "lastActivityAt"
+            ]
+          }
+        ]
+      },
+      "PathStatus": {
+        "type": "string",
+        "enum": [
+          "active",
+          "archived"
+        ]
+      },
+      "PathSummaryView": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/PathMetadataView"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "done": {
+                "type": "integer"
+              },
+              "total": {
+                "type": "integer"
+              },
+              "xp": {
+                "type": "integer"
+              },
+              "xpTotal": {
+                "type": "integer"
+              },
+              "chapterCount": {
+                "type": "integer"
+              },
+              "currentStepTitle": {
+                "type": "string",
+                "nullable": true
+              },
+              "openBranchCount": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "done",
+              "total",
+              "xp",
+              "xpTotal",
+              "chapterCount",
+              "currentStepTitle",
+              "openBranchCount"
+            ]
+          }
+        ]
+      },
+      "PathMetadataView": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "intakeId": {
+            "type": "string",
+            "nullable": true
+          },
+          "title": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/PathStatus"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "intakeId",
+          "title",
+          "description",
+          "status",
+          "createdAt",
+          "updatedAt"
+        ]
+      },
+      "HomeContinueStudyingView": {
+        "type": "object",
+        "properties": {
+          "pathId": {
+            "type": "string"
+          },
+          "pathTitle": {
+            "type": "string"
+          },
+          "chapterId": {
+            "type": "string"
+          },
+          "chapterTitle": {
+            "type": "string"
+          },
+          "chapterDone": {
+            "type": "integer"
+          },
+          "chapterTotal": {
+            "type": "integer"
+          },
+          "stepId": {
+            "type": "string"
+          },
+          "stepNumber": {
+            "type": "integer"
+          },
+          "stepTitle": {
+            "type": "string"
+          },
+          "studyBriefMarkdown": {
+            "type": "string"
+          },
+          "xp": {
+            "type": "integer"
+          },
+          "completionMode": {
+            "$ref": "#/components/schemas/StepCompletionMode"
+          },
+          "openBranchCount": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "pathId",
+          "pathTitle",
+          "chapterId",
+          "chapterTitle",
+          "chapterDone",
+          "chapterTotal",
+          "stepId",
+          "stepNumber",
+          "stepTitle",
+          "studyBriefMarkdown",
+          "xp",
+          "completionMode",
+          "openBranchCount"
+        ]
+      },
+      "StepCompletionMode": {
+        "type": "string",
+        "enum": [
+          "quiz",
+          "manual"
+        ]
+      },
+      "HomeClosestBadgeView": {
+        "type": "object",
+        "properties": {
+          "pathId": {
+            "type": "string"
+          },
+          "pathTitle": {
+            "type": "string"
+          },
+          "chapterNumber": {
+            "type": "integer",
+            "nullable": true
+          },
+          "badge": {
+            "$ref": "#/components/schemas/BadgeView"
+          }
+        },
+        "required": [
+          "pathId",
+          "pathTitle",
+          "chapterNumber",
+          "badge"
+        ]
+      },
+      "BadgeView": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "glyph": {
+            "type": "string",
+            "enum": [
+              "numeral",
+              "flag",
+              "award"
+            ]
+          },
+          "rule": {
+            "$ref": "#/components/schemas/BadgeRule"
+          },
+          "ruleLabel": {
+            "type": "string"
+          },
+          "earnedAt": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time"
+          },
+          "progress": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BadgeProgress"
+              },
+              {
+                "nullable": true
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "description",
+          "glyph",
+          "rule",
+          "ruleLabel",
+          "earnedAt",
+          "progress"
+        ]
+      },
+      "BadgeRule": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "firstCompletion"
+                ]
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "chapterComplete"
+                ]
+              },
+              "chapterId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "chapterId"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "pathComplete"
+                ]
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          }
+        ]
+      },
+      "BadgeProgress": {
+        "type": "object",
+        "properties": {
+          "done": {
+            "type": "integer"
+          },
+          "total": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "done",
+          "total"
+        ]
+      },
+      "PathListView": {
+        "type": "object",
+        "properties": {
+          "paths": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PathSummaryView"
+            }
+          },
+          "totals": {
+            "$ref": "#/components/schemas/LearnerTotals"
+          },
+          "streak": {
+            "$ref": "#/components/schemas/StreakView"
+          }
+        },
+        "required": [
+          "paths",
+          "totals",
+          "streak"
         ]
       },
       "PathProgressView": {
@@ -372,13 +681,6 @@
           "completionMethod"
         ]
       },
-      "StepCompletionMode": {
-        "type": "string",
-        "enum": [
-          "quiz",
-          "manual"
-        ]
-      },
       "StepLockState": {
         "type": "string",
         "enum": [
@@ -468,124 +770,6 @@
         "required": [
           "chapterId",
           "stepId"
-        ]
-      },
-      "BadgeView": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string"
-          },
-          "name": {
-            "type": "string"
-          },
-          "description": {
-            "type": "string"
-          },
-          "glyph": {
-            "type": "string",
-            "enum": [
-              "numeral",
-              "flag",
-              "award"
-            ]
-          },
-          "rule": {
-            "$ref": "#/components/schemas/BadgeRule"
-          },
-          "ruleLabel": {
-            "type": "string"
-          },
-          "earnedAt": {
-            "type": "string",
-            "nullable": true,
-            "format": "date-time"
-          },
-          "progress": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/BadgeProgress"
-              },
-              {
-                "nullable": true
-              }
-            ]
-          }
-        },
-        "required": [
-          "id",
-          "name",
-          "description",
-          "glyph",
-          "rule",
-          "ruleLabel",
-          "earnedAt",
-          "progress"
-        ]
-      },
-      "BadgeRule": {
-        "oneOf": [
-          {
-            "type": "object",
-            "properties": {
-              "kind": {
-                "type": "string",
-                "enum": [
-                  "firstCompletion"
-                ]
-              }
-            },
-            "required": [
-              "kind"
-            ]
-          },
-          {
-            "type": "object",
-            "properties": {
-              "kind": {
-                "type": "string",
-                "enum": [
-                  "chapterComplete"
-                ]
-              },
-              "chapterId": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "kind",
-              "chapterId"
-            ]
-          },
-          {
-            "type": "object",
-            "properties": {
-              "kind": {
-                "type": "string",
-                "enum": [
-                  "pathComplete"
-                ]
-              }
-            },
-            "required": [
-              "kind"
-            ]
-          }
-        ]
-      },
-      "BadgeProgress": {
-        "type": "object",
-        "properties": {
-          "done": {
-            "type": "integer"
-          },
-          "total": {
-            "type": "integer"
-          }
-        },
-        "required": [
-          "done",
-          "total"
         ]
       },
       "DeletePathResult": {
@@ -2639,6 +2823,67 @@
           },
           "422": {
             "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "nullable": true
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "requestId"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/home": {
+      "get": {
+        "tags": [
+          "Home"
+        ],
+        "security": [
+          {
+            "cookieAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Authenticated Learner cross-Path Home summary, Continue studying target, and closest Badge",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HomeView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
             "content": {
               "application/json": {
                 "schema": {

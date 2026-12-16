@@ -1,10 +1,12 @@
-import { createFileRoute, Navigate } from "@tanstack/react-router";
+import { createFileRoute } from "@tanstack/react-router";
 import { authSessionQueryOptions } from "@/features/auth/api/session";
 import { LANDING_DESCRIPTION, LANDING_TITLE } from "@/features/landing/model/landing-content";
 import { LandingPage } from "@/features/landing/ui/landing-page";
-import { EmptyPaths } from "@/features/progress/ui/empty-paths";
-import { LoadError } from "@/features/progress/ui/load-error";
-import { getGetApiV1PathsQueryOptions, useGetApiV1Paths } from "@/shared/api/generated/endpoints";
+import { LearnerHomePage } from "@/features/progress/ui/learner-home-page";
+import {
+  getGetApiV1HomeQueryOptions,
+  getGetApiV1PathsQueryOptions,
+} from "@/shared/api/generated/endpoints";
 
 export const Route = createFileRoute("/")({
   beforeLoad: async ({ context }) => {
@@ -18,6 +20,7 @@ export const Route = createFileRoute("/")({
   loader: ({ context }) => {
     if (context.isAuthenticated && typeof window !== "undefined") {
       void context.queryClient.prefetchQuery(getGetApiV1PathsQueryOptions());
+      void context.queryClient.prefetchQuery(getGetApiV1HomeQueryOptions());
     }
   },
   head: () => ({
@@ -35,33 +38,6 @@ export const Route = createFileRoute("/")({
   component: RootIndexRoute,
 });
 
-function PathsHomeRoute() {
-  const { data, isError, isPending, refetch } = useGetApiV1Paths();
-
-  if (isError) {
-    return (
-      <main className="max-w-[var(--column)] min-w-0 flex-1">
-        <LoadError
-          onReload={() => {
-            void refetch();
-          }}
-        />
-      </main>
-    );
-  }
-
-  if (isPending || !data) {
-    return null;
-  }
-
-  const firstPath = data.paths[0];
-  if (firstPath) {
-    return <Navigate params={{ pathId: firstPath.id }} replace to="/paths/$pathId" />;
-  }
-
-  return <EmptyPaths archivedPathCount={data.totals.archivedPathCount} />;
-}
-
 function RootIndexRoute() {
   const { isAuthenticated } = Route.useRouteContext();
 
@@ -69,5 +45,5 @@ function RootIndexRoute() {
     return <LandingPage />;
   }
 
-  return <PathsHomeRoute />;
+  return <LearnerHomePage />;
 }

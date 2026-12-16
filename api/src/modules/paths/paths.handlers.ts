@@ -3,6 +3,7 @@ import type {
   deleteCompletionRoute,
   deletePathRoute,
   deleteStepResourceRoute,
+  getHomeRoute,
   getPathRoute,
   getStepRoute,
   listPathsRoute,
@@ -25,6 +26,12 @@ export function createPathsHandlers(deps: PathsModuleDeps) {
     urlReachability: deps.urlReachability,
     logger: deps.logger,
   });
+
+  const getHome: AppRouteHandler<typeof getHomeRoute> = async (c) => {
+    const user = c.get("user");
+    const home = await service.getHome(user.id, new Date(), user.timezone);
+    return c.json(home, 200);
+  };
 
   const listPaths: AppRouteHandler<typeof listPathsRoute> = async (c) => {
     const user = c.get("user");
@@ -110,6 +117,7 @@ export function createPathsHandlers(deps: PathsModuleDeps) {
   };
 
   return {
+    getHome,
     listPaths,
     getPath,
     getStep,

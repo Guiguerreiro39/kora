@@ -82,7 +82,13 @@ describe("Quick Switcher (⌘K / Ctrl+K) and keyboard shortcut guards", () => {
     await user.keyboard("{ArrowUp}");
     expect(initialOptions[0]).toHaveAttribute("aria-selected", "true");
 
-    // Lists global destinations including Original Intake when intakeId exists
+    // Lists global destinations with Home first, including Original Intake when intakeId exists
+    const destinationsGroup = within(listbox).getByText("Destinations").parentElement;
+    expect(destinationsGroup).not.toBeNull();
+    const destinationOptions = within(destinationsGroup as HTMLElement).getAllByRole("option");
+    expect(destinationOptions[0]).toHaveTextContent(/Home/i);
+    expect(destinationOptions[1]).toHaveTextContent(/New Path/i);
+    expect(within(listbox).getByRole("option", { name: /Home/i })).toBeInTheDocument();
     expect(within(listbox).getByRole("option", { name: /New Path/i })).toBeInTheDocument();
     expect(within(listbox).getByRole("option", { name: /Settings/i })).toBeInTheDocument();
     expect(within(listbox).getByRole("option", { name: /Path Notes/i })).toBeInTheDocument();
@@ -132,6 +138,18 @@ describe("Quick Switcher (⌘K / Ctrl+K) and keyboard shortcut guards", () => {
     await waitFor(() => {
       expect(router.state.location.pathname).toBe("/paths/path-rust/plan");
       expect(router.state.location.search).toEqual({ open: "ch-rust-ownership" });
+    });
+
+    // Open Quick Switcher and jump to Home destination
+    fireEvent.keyDown(window, { key: "k", metaKey: true });
+    const homeDialog = await screen.findByRole("dialog", { name: /quick switcher/i });
+    const homeInput = within(homeDialog).getByRole("combobox", { name: /jump to/i });
+    await user.type(homeInput, "Home");
+    await user.click(within(homeDialog).getByRole("option", { name: /^Home/i }));
+
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe("/");
+      expect(screen.queryByRole("dialog", { name: /quick switcher/i })).not.toBeInTheDocument();
     });
   });
 
