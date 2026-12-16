@@ -242,3 +242,129 @@ export interface PathProgressView {
   streak: StreakView;
   badges: BadgeView[];
 }
+
+export interface LearnerFailedQuizAttempt {
+  id: string;
+  stepId: string;
+  scorePercent: number;
+  createdAt: Date;
+}
+
+export interface LatestQuizAttemptRecord {
+  scorePercent: number;
+  passed: boolean;
+  createdAt: Date;
+}
+
+export interface LearnerActivityTimestamps {
+  noteUpdatedAtByStepId: ReadonlyMap<string, Date>;
+  quizAttemptCreatedAtByStepId: ReadonlyMap<string, Date>;
+  latestQuizAttemptByStepId: ReadonlyMap<string, LatestQuizAttemptRecord>;
+  tutorMessageCreatedAtByStepId: ReadonlyMap<string, Date>;
+  failedQuizAttempts: readonly LearnerFailedQuizAttempt[];
+}
+
+export interface HomeTotals extends LearnerTotals {
+  activeStepsDone: number;
+  activeStepsTotal: number;
+  activeBadgesEarned: number;
+  activeBadgesTotal: number;
+  stepsCompletedThisWeek: number;
+}
+
+export interface HomePathSummaryView extends PathSummaryView {
+  lastActivityAt: string;
+}
+
+export interface HomeContinueStudyingView {
+  pathId: string;
+  pathTitle: string;
+  chapterId: string;
+  chapterTitle: string;
+  chapterDone: number;
+  chapterTotal: number;
+  stepId: string;
+  stepNumber: number;
+  stepTitle: string;
+  studyBriefMarkdown: string;
+  xp: number;
+  completionMode: StepCompletionMode;
+  openBranchCount: number;
+}
+
+export interface HomeClosestBadgeView {
+  pathId: string;
+  pathTitle: string;
+  chapterNumber: number | null;
+  badge: BadgeView;
+}
+
+export type HomeRecentActivityItem
+  = | {
+    kind: "completed_step";
+    pathId: string;
+    pathTitle: string;
+    stepId: string;
+    stepTitle: string;
+    method: CompletionMethod;
+    xp: number;
+    occurredAt: string;
+  }
+  | {
+    kind: "earned_badge";
+    pathId: string;
+    pathTitle: string;
+    badgeId: string;
+    badgeTitle: string;
+    occurredAt: string;
+  }
+  | {
+    kind: "updated_note";
+    pathId: string;
+    pathTitle: string;
+    stepId: string;
+    stepTitle: string;
+    occurredAt: string;
+  }
+  | {
+    kind: "failed_quiz";
+    pathId: string;
+    pathTitle: string;
+    stepId: string;
+    stepTitle: string;
+    scorePercent: number;
+    occurredAt: string;
+  };
+
+export interface HomeFailedQuizAttentionItem {
+  pathId: string;
+  pathTitle: string;
+  stepId: string;
+  stepTitle: string;
+  lastScorePercent: number;
+  attemptedAt: string;
+}
+
+export interface HomePendingChapterSummaryAttentionItem {
+  pathId: string;
+  pathTitle: string;
+  chapterId: string;
+  chapterTitle: string;
+  completedAt: string;
+}
+
+export interface HomeAttentionView {
+  failedQuizzes: HomeFailedQuizAttentionItem[];
+  pendingChapterSummaries: HomePendingChapterSummaryAttentionItem[];
+}
+
+export interface HomeView {
+  totals: HomeTotals;
+  streak: StreakView;
+  paths: HomePathSummaryView[];
+  continueStudying: HomeContinueStudyingView | null;
+  allActivePathsComplete: boolean;
+  closestBadge: HomeClosestBadgeView | null;
+  attention: HomeAttentionView;
+  recentActivity: HomeRecentActivityItem[];
+}

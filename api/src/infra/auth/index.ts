@@ -8,7 +8,7 @@ import { APIError, createAuthMiddleware } from "better-auth/api";
 import { openAPI } from "better-auth/plugins";
 
 import { UnauthorizedError } from "@/core/errors";
-import { DEFAULT_TIME_ZONE, isValidIanaTimeZone } from "@/core/timezone";
+import { DEFAULT_TIME_ZONE, isValidIanaTimeZone, normalizeTimeZone } from "@/core/timezone";
 import * as schema from "@/infra/db/schema";
 
 const SESSION_EXPIRES_IN_SECONDS = 60 * 60 * 24 * 90;
@@ -174,7 +174,7 @@ function mapUser(u: InferredAuthSession["user"]): AuthUser {
     email: u.email,
     emailVerified: u.emailVerified,
     image: u.image ?? null,
-    timezone: u.timezone || DEFAULT_TIME_ZONE,
+    timezone: normalizeTimeZone(u.timezone),
     createdAt: u.createdAt,
     updatedAt: u.updatedAt,
   };

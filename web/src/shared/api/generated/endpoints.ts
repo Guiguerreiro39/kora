@@ -44,6 +44,7 @@ import type {
   GetApiV1AiQuotas401,
   GetApiV1ChaptersChapterIdSummary401,
   GetApiV1ChaptersChapterIdSummary404,
+  GetApiV1Home401,
   GetApiV1Intakes401,
   GetApiV1Intakes422,
   GetApiV1IntakesIntakeId401,
@@ -73,6 +74,7 @@ import type {
   GetHealth200,
   GetReady200,
   GetReady503,
+  HomeView,
   IntakeListView,
   IntakeView,
   PatchApiV1Me200,
@@ -751,6 +753,100 @@ export function usePatchApiV1Me<TData = Awaited<ReturnType<typeof patchApiV1Me>>
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
   const queryOptions = getPatchApiV1MeQueryOptions(patchApiV1MeBody,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getGetApiV1HomeUrl = () => {
+
+
+
+
+  return `/api/v1/home`
+}
+
+export const getApiV1Home = async ( options?: RequestInit): Promise<HomeView> => {
+
+  return customFetch<HomeView>(getGetApiV1HomeUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetApiV1HomeQueryKey = () => {
+    return [
+    `/api/v1/home`
+    ] as const;
+    }
+
+
+export const getGetApiV1HomeQueryOptions = <TData = Awaited<ReturnType<typeof getApiV1Home>>, TError = GetApiV1Home401>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getApiV1Home>>, TError, TData>>, }
+) => {
+
+const {query: queryOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetApiV1HomeQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getApiV1Home>>> = ({ signal }) => getApiV1Home({ signal });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getApiV1Home>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetApiV1HomeQueryResult = NonNullable<Awaited<ReturnType<typeof getApiV1Home>>>
+export type GetApiV1HomeQueryError = GetApiV1Home401
+
+
+export function useGetApiV1Home<TData = Awaited<ReturnType<typeof getApiV1Home>>, TError = GetApiV1Home401>(
+  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getApiV1Home>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getApiV1Home>>,
+          TError,
+          Awaited<ReturnType<typeof getApiV1Home>>
+        > , 'initialData'
+      >, }
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetApiV1Home<TData = Awaited<ReturnType<typeof getApiV1Home>>, TError = GetApiV1Home401>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getApiV1Home>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getApiV1Home>>,
+          TError,
+          Awaited<ReturnType<typeof getApiV1Home>>
+        > , 'initialData'
+      >, }
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetApiV1Home<TData = Awaited<ReturnType<typeof getApiV1Home>>, TError = GetApiV1Home401>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getApiV1Home>>, TError, TData>>, }
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetApiV1Home<TData = Awaited<ReturnType<typeof getApiV1Home>>, TError = GetApiV1Home401>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getApiV1Home>>, TError, TData>>, }
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetApiV1HomeQueryOptions(options)
 
   const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 

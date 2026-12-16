@@ -1,6 +1,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import * as React from "react";
 import {
+  getGetApiV1HomeQueryKey,
   getGetApiV1PathsPathIdNotesQueryKey,
   getGetApiV1StepsStepIdNoteQueryKey,
   putApiV1StepsStepIdNote,
@@ -51,6 +52,9 @@ export function useStepNoteAutosave({
       queryClient.setQueryData(noteQueryKey, response);
       void queryClient.invalidateQueries({
         queryKey: getGetApiV1PathsPathIdNotesQueryKey(pathId),
+      });
+      void queryClient.invalidateQueries({
+        queryKey: getGetApiV1HomeQueryKey(),
       });
     },
     [noteQueryKey, pathId, queryClient],

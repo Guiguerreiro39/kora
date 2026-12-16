@@ -10,6 +10,7 @@ import { isChapterReached } from "@/features/progress/model/selectors";
 import {
   getGetApiV1AiQuotasQueryKey,
   getGetApiV1ChaptersChapterIdSummaryQueryKey,
+  getGetApiV1HomeQueryKey,
   getGetApiV1PathsPathIdQueryKey,
 } from "@/shared/api/generated/endpoints";
 import type { ChapterView } from "@/shared/api/generated/models/chapterView";
@@ -133,6 +134,9 @@ function ChapterSummaryPanelInner({
             );
             void queryClient.invalidateQueries({
               queryKey: getGetApiV1PathsPathIdQueryKey(pathId),
+            });
+            void queryClient.invalidateQueries({
+              queryKey: getGetApiV1HomeQueryKey(),
             });
             void queryClient.invalidateQueries({
               queryKey: getGetApiV1AiQuotasQueryKey(),

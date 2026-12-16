@@ -1,4 +1,4 @@
-import { DEFAULT_TIME_ZONE } from "@/core/timezone";
+import { DEFAULT_TIME_ZONE, normalizeTimeZone } from "@/core/timezone";
 
 interface TimeZoneFormatters {
   date: Intl.DateTimeFormat;
@@ -12,6 +12,11 @@ function getFormatters(timeZone: string): TimeZoneFormatters {
   const cached = formatterCache.get(timeZone);
   if (cached) {
     return cached;
+  }
+
+  const safeTimeZone = normalizeTimeZone(timeZone);
+  if (safeTimeZone !== timeZone) {
+    return getFormatters(safeTimeZone);
   }
 
   const created: TimeZoneFormatters = {

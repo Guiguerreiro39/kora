@@ -41,7 +41,7 @@ Commands:
   launch            Migrate, seed, and start api (:9999) and web (:3001) with AI_MODE=fake
   doctor            Read-only check of api/web pids and endpoints
   drive <feature>   Run feature check:
-                      landing-page | login-page | session-redirect |
+                      landing-page | login-page | session-redirect | home |
                       auth-and-settings | intake-and-start | study-loop |
                       chapter-summary | path-lifecycle | branching-paths
   cleanup           Stop recorded api/web process groups and remove state DB/pids
@@ -552,28 +552,64 @@ drive_session_redirect() {
     fi
   done
 
-  # 3. Authenticated GET / routes into the app shell directly (not Landing)
+  # 3. Authenticated GET / serves permanent Home directly (not Landing, no redirect to /paths/<id>)
   ensure_founder_session
   curl -sS -b "$FOUNDER_COOKIE_JAR" -o "${run_dir}/root-auth.html" -w '%{http_code} %{redirect_url}\n' "${WEB_URL}/" > "${run_dir}/root-auth.txt" || return 1
   local auth_code="" auth_redirect=""
   read -r auth_code auth_redirect < "${run_dir}/root-auth.txt" || true
-  [[ "$auth_code" == "200" ]] || { echo "FAIL: authenticated GET / returned code=${auth_code}" >&2; return 1; }
+  [[ "$auth_code" == "200" && -z "$auth_redirect" ]] || { echo "FAIL: authenticated GET / returned code=${auth_code} redirect=${auth_redirect} (expected 200 permanent Home)" >&2; return 1; }
   if grep -q 'data-slot="landing-page"' "${run_dir}/root-auth.html"; then
-    echo "FAIL: authenticated GET / rendered Landing page instead of authenticated app" >&2
+    echo "FAIL: authenticated GET / rendered Landing page instead of authenticated Home" >&2
     return 1
   fi
+
+  local founder_home_code=""
+  founder_home_code="$(curl -sS -b "$FOUNDER_COOKIE_JAR" -o "${run_dir}/home-founder.json" -w '%{http_code}' "${API_URL}/api/v1/home")" || return 1
+  [[ "$founder_home_code" == "200" ]] || { echo "FAIL: founder GET /api/v1/home returned ${founder_home_code}" >&2; return 1; }
+  node -e '
+    const fs = require("node:fs");
+    const home = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+    if (!home.totals || home.totals.activePathCount < 1) {
+      throw new Error("Expected founding Learner Home activePathCount >= 1");
+    }
+    if (!home.continueStudying || home.continueStudying.pathTitle !== "Application Security") {
+      throw new Error(`Expected continueStudying Application Security, got ${JSON.stringify(home.continueStudying)}`);
+    }
+  ' "${run_dir}/home-founder.json"
 
   local browser=""
   browser="$(find_browser)"
   if [[ -n "$browser" ]]; then
     ensure_deps "$E2E_DIR"
-    NODE_PATH="${E2E_DIR}/node_modules" node - "$browser" "$WEB_URL" "$LEARNER_EMAIL" "$LEARNER_PASSWORD" "$run_dir" <<'NODE'
+    NODE_PATH="${E2E_DIR}/node_modules" node - "$browser" "$WEB_URL" "$FOUNDER_COOKIE_JAR" "$run_dir" <<'NODE'
 const path = require("node:path");
 const fs = require("node:fs");
 const { chromium } = require("@playwright/test");
 
+function loadCookiesFromJar(jarPath, webUrl) {
+  const host = new URL(webUrl).hostname;
+  return fs
+    .readFileSync(jarPath, "utf8")
+    .split(/\r?\n/)
+    .filter((line) => line && (!line.startsWith("#") || line.startsWith("#HttpOnly_")))
+    .map((line) => {
+      const clean = line.replace(/^#HttpOnly_/, "");
+      const parts = clean.split("\t");
+      if (parts.length < 7) return null;
+      return {
+        name: parts[5],
+        value: parts[6],
+        domain: host,
+        path: parts[2] || "/",
+        httpOnly: line.startsWith("#HttpOnly_"),
+        secure: parts[3] === "TRUE",
+      };
+    })
+    .filter(Boolean);
+}
+
 (async () => {
-  const [executablePath, webUrl, email, password, runDir] = process.argv.slice(2);
+  const [executablePath, webUrl, jarPath, runDir] = process.argv.slice(2);
   const browser = await chromium.launch({ executablePath, headless: true });
 
   // Unauthenticated protected route redirects to /login?redirect=...
@@ -587,23 +623,36 @@ const { chromium } = require("@playwright/test");
   await unauthPage.getByRole("heading", { level: 1, name: "Sign in" }).waitFor({ state: "visible" });
   await unauthCtx.close();
 
-  // Authenticated / routes directly into active Path /paths/<id>
+  // Authenticated / stays on permanent Home (does not redirect to /paths/<id>), and /login redirects to /
   const authCtx = await browser.newContext();
-  const signInRes = await authCtx.request.post(`${webUrl}/api/auth/sign-in/email`, {
-    headers: { Origin: webUrl, "Content-Type": "application/json" },
-    data: { email, password },
-  });
-  if (signInRes.status() !== 200) {
-    throw new Error(`Browser sign-in failed with ${signInRes.status()}`);
-  }
+  await authCtx.addCookies(loadCookiesFromJar(jarPath, webUrl));
   const authPage = await authCtx.newPage();
   await authPage.goto(`${webUrl}/`, { waitUntil: "networkidle" });
-  await authPage.waitForURL(/\/paths\/[^/]+$/);
-  await authPage.getByRole("heading", { level: 1, name: "Learn the attacks" }).waitFor({ state: "visible" });
+  const homeUrl = new URL(authPage.url());
+  if (homeUrl.pathname !== "/") {
+    throw new Error(`Expected authenticated / to stay on permanent Home (/), got ${authPage.url()}`);
+  }
+  await authPage.getByRole("heading", { level: 1, name: "Welcome back, Learner" }).waitFor({ state: "visible" });
+  await authPage.getByRole("heading", { level: 2, name: "Continue studying" }).waitFor({ state: "visible" });
+  await authPage.getByRole("heading", { level: 2, name: "Your Paths" }).waitFor({ state: "visible" });
+
+  await authPage.goto(`${webUrl}/login`, { waitUntil: "networkidle" });
+  const postLoginRedirectUrl = new URL(authPage.url());
+  if (postLoginRedirectUrl.pathname !== "/") {
+    throw new Error(`Expected authenticated /login to redirect to /, got ${authPage.url()}`);
+  }
 
   fs.writeFileSync(
     path.join(runDir, "browser-redirect.json"),
-    JSON.stringify({ ok: true, authenticatedRootRedirectedTo: authPage.url() }, null, 2),
+    JSON.stringify(
+      {
+        ok: true,
+        authenticatedRootPath: homeUrl.pathname,
+        authenticatedLoginRedirectedTo: postLoginRedirectUrl.pathname,
+      },
+      null,
+      2,
+    ),
   );
   await authCtx.close();
   await browser.close();
@@ -612,8 +661,384 @@ const { chromium } = require("@playwright/test");
   process.exit(1);
 });
 NODE
+    local node_rc=$?
+    if (( node_rc != 0 )); then
+      return "$node_rc"
+    fi
   else
     echo "Note: Chrome/Chromium not found; skipped browser session-redirect verification."
+  fi
+}
+
+drive_home() {
+  local run_dir="$1"
+  mkdir -p "$STATE_DIR"
+
+  # 1. Unauthenticated GET /api/v1/home returns 401
+  local unauth_code=""
+  unauth_code="$(curl -sS -o "${run_dir}/home-unauth.json" -w '%{http_code}' "${API_URL}/api/v1/home")" || return 1
+  printf '%s\n' "$unauth_code" > "${run_dir}/home-unauth.txt"
+  [[ "$unauth_code" == "401" ]] || { echo "FAIL: unauthenticated GET /api/v1/home returned ${unauth_code} (expected 401)" >&2; return 1; }
+
+  # 2. Sign up a disposable Learner for isolated 0-Path -> multi-Path Home verification
+  local home_cookie_jar="${STATE_DIR}/cookies-home.txt"
+  rm -f "$home_cookie_jar"
+  local ts=""
+  ts="$(date -u +%s)"
+  local home_email="verify-home-${ts}@example.com"
+  local home_password="verify-home-password-123"
+  local signup_payload=""
+  if [[ -n "$INVITE_CODE" ]]; then
+    signup_payload="$(node -e 'console.log(JSON.stringify({ name: "Home Verifier", email: process.argv[1], password: process.argv[2], timezone: "UTC", inviteCode: process.argv[3] }))' "$home_email" "$home_password" "$INVITE_CODE")"
+  else
+    signup_payload="$(node -e 'console.log(JSON.stringify({ name: "Home Verifier", email: process.argv[1], password: process.argv[2], timezone: "UTC" }))' "$home_email" "$home_password")"
+  fi
+  local signup_code=""
+  signup_code="$(curl -sS -c "$home_cookie_jar" -o "${run_dir}/home-signup.json" -w '%{http_code}' \
+    -X POST "${API_URL}/api/auth/sign-up/email" \
+    -H "Content-Type: application/json" \
+    -H "Origin: ${WEB_URL}" \
+    -d "$signup_payload")" || return 1
+  [[ "$signup_code" == "200" ]] || { echo "FAIL: home verifier sign-up returned ${signup_code}" >&2; return 1; }
+
+  # 3. Verify 0-Path GET /api/v1/home payload
+  local zero_code=""
+  zero_code="$(curl -sS -b "$home_cookie_jar" -o "${run_dir}/home-zero-paths.json" -w '%{http_code}' "${API_URL}/api/v1/home")" || return 1
+  [[ "$zero_code" == "200" ]] || { echo "FAIL: 0-Path GET /api/v1/home returned ${zero_code}" >&2; return 1; }
+  node -e '
+    const fs = require("node:fs");
+    const home = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+    if (home.totals?.activePathCount !== 0 || home.totals?.archivedPathCount !== 0) {
+      throw new Error(`Expected 0 active & archived paths, got ${JSON.stringify(home.totals)}`);
+    }
+    if (home.continueStudying !== null || !Array.isArray(home.paths) || home.paths.length !== 0) {
+      throw new Error(`Expected empty 0-Path Home, got ${JSON.stringify(home)}`);
+    }
+  ' "${run_dir}/home-zero-paths.json"
+
+  local path1_topic="Go Concurrency Patterns"
+  local path2_topic="Macroeconomics Basics"
+  local draft_topic="Watercolor Landscapes"
+  local intake1_id=""
+
+  local browser=""
+  browser="$(find_browser)"
+  if [[ -n "$browser" ]]; then
+    ensure_deps "$E2E_DIR"
+    # 4a. Browser 0-Path Home check: greeting, starter-topic removal on / and /new, direct inline Intake start on /
+    # Reuse the session cookie from home_cookie_jar to avoid extra sign-in calls against auth rate limits.
+    intake1_id="$(NODE_PATH="${E2E_DIR}/node_modules" node - "$browser" "$WEB_URL" "$home_cookie_jar" "$path1_topic" <<'NODE'
+const fs = require("node:fs");
+const { chromium } = require("@playwright/test");
+
+function loadCookiesFromJar(jarPath, webUrl) {
+  const host = new URL(webUrl).hostname;
+  return fs
+    .readFileSync(jarPath, "utf8")
+    .split(/\r?\n/)
+    .filter((line) => line && (!line.startsWith("#") || line.startsWith("#HttpOnly_")))
+    .map((line) => {
+      const clean = line.replace(/^#HttpOnly_/, "");
+      const parts = clean.split("\t");
+      if (parts.length < 7) return null;
+      return {
+        name: parts[5],
+        value: parts[6],
+        domain: host,
+        path: parts[2] || "/",
+        httpOnly: line.startsWith("#HttpOnly_"),
+        secure: parts[3] === "TRUE",
+      };
+    })
+    .filter(Boolean);
+}
+
+(async () => {
+  const [executablePath, webUrl, jarPath, topic] = process.argv.slice(2);
+  const browser = await chromium.launch({ executablePath, headless: true });
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  await ctx.addCookies(loadCookiesFromJar(jarPath, webUrl));
+  const page = await ctx.newPage();
+  await page.goto(`${webUrl}/`, { waitUntil: "networkidle" });
+  if (new URL(page.url()).pathname !== "/") {
+    throw new Error(`Expected 0-Path Home on /, got ${page.url()}`);
+  }
+  await page.getByRole("heading", { level: 1, name: "Welcome, Home" }).waitFor({ state: "visible" });
+  await page.getByRole("heading", { level: 2, name: "How Kora works" }).waitFor({ state: "visible" });
+  if ((await page.getByText("Or start from a topic").count()) !== 0) {
+    throw new Error("Hardcoded starter topic label still present on 0-Path Home");
+  }
+  if ((await page.getByRole("link", { name: "SQL & Database Internals" }).count()) !== 0) {
+    throw new Error("Hardcoded starter topic link still present on 0-Path Home");
+  }
+
+  // Confirm /new Stage 1 also has no hardcoded starter topic chips
+  await page.getByRole("link", { name: "Customize pace & level first" }).click();
+  await page.getByRole("heading", { level: 1, name: "New Path" }).waitFor({ state: "visible" });
+  if ((await page.getByText("Or start from a topic").count()) !== 0) {
+    throw new Error("Hardcoded starter topic label still present on /new Stage 1");
+  }
+  if ((await page.getByRole("button", { name: "PostgreSQL query tuning" }).count()) !== 0) {
+    throw new Error("Hardcoded starter topic chip still present on /new Stage 1");
+  }
+
+  // Return to / and create Intake directly via inline Home composer
+  await page.getByRole("navigation", { name: "Paths" }).getByRole("link", { name: "Home", exact: true }).click();
+  await page.getByRole("heading", { level: 1, name: "Welcome, Home" }).waitFor({ state: "visible" });
+  await page.getByLabel("What do you want to learn?").fill(topic);
+  await page.getByRole("button", { name: "Start Intake" }).click();
+  await page.waitForURL(/\/new\?intakeId=/);
+  await page.getByRole("heading", { level: 1, name: `Intake: ${topic}` }).waitFor({ state: "visible" });
+  await page.getByRole("textbox", { name: "Your reply" }).waitFor({ state: "visible" });
+  const createdId = new URL(page.url()).searchParams.get("intakeId");
+  if (!createdId) {
+    throw new Error(`Missing intakeId query param after inline Home start: ${page.url()}`);
+  }
+  process.stdout.write(createdId);
+  await ctx.close();
+  await browser.close();
+})().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});
+NODE
+    )" || { rm -f "$home_cookie_jar"; return 1; }
+  else
+    local i1_code=""
+    i1_code="$(curl -sS -b "$home_cookie_jar" -o "${run_dir}/home-intake1.json" -w '%{http_code}' \
+      -X POST "${API_URL}/api/v1/intakes" \
+      -H "Content-Type: application/json" \
+      -H "Origin: ${WEB_URL}" \
+      -d "$(node -e 'console.log(JSON.stringify({ topic: process.argv[1] }))' "$path1_topic")")" || return 1
+    [[ "$i1_code" == "201" ]] || { echo "FAIL: create intake 1 returned ${i1_code}" >&2; return 1; }
+    intake1_id="$(node -e 'console.log(JSON.parse(require("node:fs").readFileSync(process.argv[1],"utf8")).id)' "${run_dir}/home-intake1.json")"
+  fi
+
+  # 5. Generate & Start Path 1 and Path 2, complete Step 1 + save Note on Path 1, and create a clarifying Draft for Needs attention
+  gen_and_start_home_path() {
+    local intake_id="$1"
+    local label="$2"
+    local g_code=""
+    g_code="$(curl -sS -b "$home_cookie_jar" -o "${run_dir}/home-gen-${label}.json" -w '%{http_code}' \
+      -X POST "${API_URL}/api/v1/intakes/${intake_id}/generate" \
+      -H "Content-Type: application/json" \
+      -H "Origin: ${WEB_URL}" \
+      -d '{}')" || return 1
+    [[ "$g_code" == "202" || "$g_code" == "200" ]] || { echo "FAIL: generate ${label} returned ${g_code}" >&2; return 1; }
+    local deadline=$((SECONDS + 30))
+    while (( SECONDS < deadline )); do
+      curl -sS -b "$home_cookie_jar" -o "${run_dir}/home-poll-${label}.json" "${API_URL}/api/v1/intakes/${intake_id}" || return 1
+      local ready=""
+      ready="$(node -e '
+        const d = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8"));
+        if (d.generationStatus === "failed") { console.log("FAILED:" + (d.generationError || "")); }
+        else if (d.generationStatus === "idle" && d.draftPath) { console.log("READY"); }
+        else { console.log("PENDING"); }
+      ' "${run_dir}/home-poll-${label}.json")"
+      if [[ "$ready" == "READY" ]]; then
+        break
+      elif [[ "$ready" == FAILED:* ]]; then
+        echo "FAIL: generate ${label} failed (${ready})" >&2
+        return 1
+      fi
+      sleep 0.5
+    done
+    local s_code=""
+    s_code="$(curl -sS -b "$home_cookie_jar" -o "${run_dir}/home-start-${label}.json" -w '%{http_code}' \
+      -X POST "${API_URL}/api/v1/intakes/${intake_id}/start" \
+      -H "Origin: ${WEB_URL}")" || return 1
+    [[ "$s_code" == "201" || "$s_code" == "200" ]] || { echo "FAIL: start ${label} returned ${s_code}" >&2; return 1; }
+    node -e 'const d = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8")); console.log(d.path?.id ?? d.pathId ?? d.id);' "${run_dir}/home-start-${label}.json"
+  }
+
+  local path1_id=""
+  path1_id="$(gen_and_start_home_path "$intake1_id" "path1")" || return 1
+
+  local i2_code=""
+  i2_code="$(curl -sS -b "$home_cookie_jar" -o "${run_dir}/home-intake2.json" -w '%{http_code}' \
+    -X POST "${API_URL}/api/v1/intakes" \
+    -H "Content-Type: application/json" \
+    -H "Origin: ${WEB_URL}" \
+    -d "$(node -e 'console.log(JSON.stringify({ topic: process.argv[1] }))' "$path2_topic")")" || return 1
+  [[ "$i2_code" == "201" ]] || { echo "FAIL: create intake 2 returned ${i2_code}" >&2; return 1; }
+  local intake2_id=""
+  intake2_id="$(node -e 'console.log(JSON.parse(require("node:fs").readFileSync(process.argv[1],"utf8")).id)' "${run_dir}/home-intake2.json")"
+  local path2_id=""
+  path2_id="$(gen_and_start_home_path "$intake2_id" "path2")" || return 1
+
+  # Touch Path 1 last (complete Step 1 via override + save Note) so Path 1 outranks newer Path 2 by activity recency!
+  curl -sS -b "$home_cookie_jar" -o "${run_dir}/home-path1.json" "${API_URL}/api/v1/paths/${path1_id}" || return 1
+  local path1_step1_id=""
+  path1_step1_id="$(node -e 'const p = JSON.parse(require("node:fs").readFileSync(process.argv[1],"utf8")); console.log(p.chapters[0].steps[0].id);' "${run_dir}/home-path1.json")"
+
+  local comp_code=""
+  comp_code="$(curl -sS -b "$home_cookie_jar" -o "${run_dir}/home-path1-complete.json" -w '%{http_code}' \
+    -X PUT "${API_URL}/api/v1/completions/${path1_step1_id}" \
+    -H "Content-Type: application/json" \
+    -H "Origin: ${WEB_URL}" \
+    -d '{"override":true}')" || return 1
+  [[ "$comp_code" == "200" ]] || { echo "FAIL: complete Path 1 Step 1 returned ${comp_code}" >&2; return 1; }
+
+  local note_code=""
+  note_code="$(curl -sS -b "$home_cookie_jar" -o "${run_dir}/home-path1-note.json" -w '%{http_code}' \
+    -X PUT "${API_URL}/api/v1/steps/${path1_step1_id}/note" \
+    -H "Content-Type: application/json" \
+    -H "Origin: ${WEB_URL}" \
+    -d '{"contentMarkdown":"Channels synchronize goroutines cleanly."}')" || return 1
+  [[ "$note_code" == "200" ]] || { echo "FAIL: save Path 1 Step 1 Note returned ${note_code}" >&2; return 1; }
+
+  # Create a clarifying Draft so Needs attention renders on Home
+  local i3_code=""
+  i3_code="$(curl -sS -b "$home_cookie_jar" -o "${run_dir}/home-draft3.json" -w '%{http_code}' \
+    -X POST "${API_URL}/api/v1/intakes" \
+    -H "Content-Type: application/json" \
+    -H "Origin: ${WEB_URL}" \
+    -d "$(node -e 'console.log(JSON.stringify({ topic: process.argv[1] }))' "$draft_topic")")" || return 1
+  [[ "$i3_code" == "201" ]] || { echo "FAIL: create clarifying draft returned ${i3_code}" >&2; return 1; }
+
+  # 6. Verify multi-Path GET /api/v1/home JSON payload
+  local multi_code=""
+  multi_code="$(curl -sS -b "$home_cookie_jar" -o "${run_dir}/home-multi-path.json" -w '%{http_code}' "${API_URL}/api/v1/home")" || return 1
+  [[ "$multi_code" == "200" ]] || { echo "FAIL: multi-Path GET /api/v1/home returned ${multi_code}" >&2; return 1; }
+  node -e '
+    const fs = require("node:fs");
+    const home = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+    const expectedTop = process.argv[2];
+    if (home.totals?.activePathCount !== 2) {
+      throw new Error(`Expected activePathCount === 2, got ${home.totals?.activePathCount}`);
+    }
+    if (!Array.isArray(home.paths) || home.paths.length !== 2) {
+      throw new Error(`Expected 2 paths, got ${home.paths?.length}`);
+    }
+    if (home.paths[0].title !== expectedTop) {
+      throw new Error(`Expected most recently studied Path "${expectedTop}" first, got "${home.paths[0].title}"`);
+    }
+    if (!home.continueStudying || home.continueStudying.pathTitle !== expectedTop) {
+      throw new Error(`Expected continueStudying "${expectedTop}", got ${JSON.stringify(home.continueStudying)}`);
+    }
+    if (home.totals.xp < 50 || home.totals.stepsCompletedThisWeek < 1) {
+      throw new Error(`Expected xp >= 50 and stepsCompletedThisWeek >= 1, got ${JSON.stringify(home.totals)}`);
+    }
+    if (!Array.isArray(home.recentActivity) || home.recentActivity.length < 2) {
+      throw new Error(`Expected >= 2 recentActivity items, got ${JSON.stringify(home.recentActivity)}`);
+    }
+    if (!home.closestBadge) {
+      throw new Error("Expected closestBadge to be populated");
+    }
+  ' "${run_dir}/home-multi-path.json" "$path1_topic"
+
+  # 7. Browser verification across desktop (1280x800) and mobile (390x844) viewports
+  if [[ -n "$browser" ]]; then
+    NODE_PATH="${E2E_DIR}/node_modules" node - "$browser" "$WEB_URL" "$home_cookie_jar" "$path1_topic" "$path2_topic" "$draft_topic" "$run_dir" <<'NODE'
+const path = require("node:path");
+const fs = require("node:fs");
+const { chromium } = require("@playwright/test");
+
+function loadCookiesFromJar(jarPath, webUrl) {
+  const host = new URL(webUrl).hostname;
+  return fs
+    .readFileSync(jarPath, "utf8")
+    .split(/\r?\n/)
+    .filter((line) => line && (!line.startsWith("#") || line.startsWith("#HttpOnly_")))
+    .map((line) => {
+      const clean = line.replace(/^#HttpOnly_/, "");
+      const parts = clean.split("\t");
+      if (parts.length < 7) return null;
+      return {
+        name: parts[5],
+        value: parts[6],
+        domain: host,
+        path: parts[2] || "/",
+        httpOnly: line.startsWith("#HttpOnly_"),
+        secure: parts[3] === "TRUE",
+      };
+    })
+    .filter(Boolean);
+}
+
+(async () => {
+  const [executablePath, webUrl, jarPath, path1Title, path2Title, draftTitle, runDir] = process.argv.slice(2);
+  const cookies = loadCookiesFromJar(jarPath, webUrl);
+  const browser = await chromium.launch({ executablePath, headless: true });
+
+  // Desktop 1280x800 check
+  const desktopCtx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  await desktopCtx.addCookies(cookies);
+  const dPage = await desktopCtx.newPage();
+  await dPage.goto(`${webUrl}/`, { waitUntil: "networkidle" });
+  if (new URL(dPage.url()).pathname !== "/") {
+    throw new Error(`Expected desktop Home on /, got ${dPage.url()}`);
+  }
+  await dPage.getByRole("heading", { level: 1, name: "Welcome back, Home" }).waitFor({ state: "visible" });
+  await dPage.getByRole("heading", { level: 2, name: "Continue studying" }).waitFor({ state: "visible" });
+  await dPage.getByRole("heading", { level: 2, name: "Needs attention" }).waitFor({ state: "visible" });
+  await dPage.getByRole("heading", { level: 2, name: "Your Paths" }).waitFor({ state: "visible" });
+  await dPage.getByRole("heading", { level: 2, name: "Recent activity" }).waitFor({ state: "visible" });
+  await dPage.getByRole("complementary", { name: "Ledger" }).waitFor({ state: "visible" });
+  await dPage.getByText(draftTitle).first().waitFor({ state: "visible" });
+  await dPage.getByText(path1Title).first().waitFor({ state: "visible" });
+  await dPage.getByText(path2Title).first().waitFor({ state: "visible" });
+
+  const desktopHomeLink = dPage.getByRole("navigation", { name: "Paths" }).getByRole("link", { name: "Home", exact: true });
+  const desktopHomeCurrent = await desktopHomeLink.getAttribute("aria-current");
+  if (desktopHomeCurrent !== "page") {
+    throw new Error(`Expected desktop sidebar Home link aria-current="page", got ${desktopHomeCurrent}`);
+  }
+  await dPage.screenshot({ path: path.join(runDir, "home-desktop.png"), fullPage: true });
+  await desktopCtx.close();
+
+  // Mobile 390x844 check
+  const mobileCtx = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  await mobileCtx.addCookies(cookies);
+  const mPage = await mobileCtx.newPage();
+  await mPage.goto(`${webUrl}/`, { waitUntil: "networkidle" });
+  if (new URL(mPage.url()).pathname !== "/") {
+    throw new Error(`Expected mobile Home on /, got ${mPage.url()}`);
+  }
+  await mPage.getByRole("heading", { level: 1, name: "Welcome back, Home" }).waitFor({ state: "visible" });
+  await mPage.getByRole("region", { name: "Progress summary" }).waitFor({ state: "visible" });
+
+  const outsideTabs = await mPage.getByRole("navigation", { name: "Primary" }).getByRole("link").allInnerTexts();
+  if (JSON.stringify(outsideTabs) !== JSON.stringify(["Home", "New Path", "Settings"])) {
+    throw new Error(`Expected mobile bottom tabs on / to be ["Home","New Path","Settings"], got ${JSON.stringify(outsideTabs)}`);
+  }
+  const hasHorizontalOverflow = await mPage.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
+  if (hasHorizontalOverflow) {
+    throw new Error("Mobile Home has horizontal overflow");
+  }
+  await mPage.screenshot({ path: path.join(runDir, "home-mobile.png"), fullPage: true });
+
+  // Open Path -> verify mobile bottom tabs switch to Home | Today | Path | Settings, then tap Home back to /
+  await mPage.getByRole("link", { name: "Open Path" }).click();
+  await mPage.waitForURL(/\/paths\/[^/]+$/);
+  await mPage.getByRole("navigation", { name: "Primary" }).getByRole("link", { name: "Today", exact: true }).waitFor({ state: "visible" });
+  const insideTabs = await mPage.getByRole("navigation", { name: "Primary" }).getByRole("link").allInnerTexts();
+  if (JSON.stringify(insideTabs) !== JSON.stringify(["Home", "Today", "Path", "Settings"])) {
+    throw new Error(`Expected mobile bottom tabs inside Path to be ["Home","Today","Path","Settings"], got ${JSON.stringify(insideTabs)}`);
+  }
+  await mPage.getByRole("navigation", { name: "Primary" }).getByRole("link", { name: "Home", exact: true }).click();
+  await mPage.waitForURL(/\/$/);
+  await mPage.getByRole("heading", { level: 1, name: "Welcome back, Home" }).waitFor({ state: "visible" });
+
+  fs.writeFileSync(
+    path.join(runDir, "home-browser.json"),
+    JSON.stringify({ ok: true, outsideTabs, insideTabs, hasHorizontalOverflow }, null, 2),
+  );
+  await mobileCtx.close();
+  await browser.close();
+})().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});
+NODE
+    local browser_rc=$?
+    rm -f "$home_cookie_jar"
+    if (( browser_rc != 0 )); then
+      return "$browser_rc"
+    fi
+  else
+    echo "Note: Chrome/Chromium not found; skipped browser multi-Path Home verification."
+    rm -f "$home_cookie_jar"
   fi
 }
 
@@ -1625,7 +2050,7 @@ PY
 cmd_drive() {
   local feature="${1:-}"
   case "$feature" in
-    landing-page|login-page|session-redirect|auth-and-settings|intake-and-start|study-loop|chapter-summary|path-lifecycle|branching-paths)
+    landing-page|login-page|session-redirect|home|auth-and-settings|intake-and-start|study-loop|chapter-summary|path-lifecycle|branching-paths)
       ;;
     *)
       echo "ERROR: Unknown feature '${feature}'." >&2
@@ -1644,6 +2069,7 @@ cmd_drive() {
     landing-page) drive_landing_page "$run_dir" || rc=$? ;;
     login-page) drive_login_page "$run_dir" || rc=$? ;;
     session-redirect) drive_session_redirect "$run_dir" || rc=$? ;;
+    home) drive_home "$run_dir" || rc=$? ;;
     auth-and-settings) drive_auth_and_settings "$run_dir" || rc=$? ;;
     intake-and-start) drive_intake_and_start "$run_dir" || rc=$? ;;
     study-loop) drive_study_loop "$run_dir" || rc=$? ;;

@@ -186,27 +186,43 @@ test("the Learner completes guided 3-stage Intake, async Draft Path background g
 
   await page.getByRole("button", { name: "Create account" }).click();
 
-  // Clean empty state with guided starter topic chips
+  // Zero-active-Path Home: personalized greeting, 3-step overview, inline Intake composer, zero hardcoded starter topic chips
+  await expect(page).toHaveURL(/\/$/);
   await expect(
-    page.getByRole("heading", { level: 1, name: "Start your first Path" }),
+    page.getByRole("heading", { level: 1, name: "Welcome, Kora" }),
   ).toBeVisible();
+  await expect(
+    page.getByRole("heading", { level: 2, name: "How Kora works" }),
+  ).toBeVisible();
+  await expect(page.getByText("Or start from a topic")).toHaveCount(0);
+  await expect(
+    page.getByRole("link", { name: "SQL & Database Internals" }),
+  ).toHaveCount(0);
+  await expect(
+    page.getByRole("link", { name: "Web Application Security" }),
+  ).toHaveCount(0);
 
-  // 2. Guided 3-stage New Path Intake (URL topic prefill, context chips, Turn 1 auto-opener, live Intake Brief, no turn-4 auto-trigger, explicit convergence, Stage 3 Q&A & revision, Start Path)
+  // 2. Guided 3-stage New Path Intake (secondary Customize link -> Stage 1 starter-topic-free composer, context chips, Turn 1 auto-opener, live Intake Brief, no turn-4 auto-trigger, explicit convergence, Stage 3 Q&A & revision, Start Path)
   await page
-    .getByRole("link", { name: "SQL & Database Internals" })
+    .getByRole("link", { name: "Customize pace & level first" })
     .click();
   await expect(
     page.getByRole("heading", { level: 1, name: "New Path" }),
   ).toBeVisible();
-  await expect(page).toHaveURL(/\/new\?topic=/);
+  await expect(page).toHaveURL(/\/new$/);
 
   const stepper = page.getByRole("navigation", { name: "Intake progress" });
   await expect(
     stepper.locator('li[aria-current="step"]'),
   ).toContainText("Topic & goals");
 
+  // Confirm hardcoded starter topic chips are also removed on /new Stage 1
+  await expect(page.getByText("Or start from a topic")).toHaveCount(0);
+  await expect(
+    page.getByRole("button", { name: "PostgreSQL query tuning" }),
+  ).toHaveCount(0);
+
   const topicInput = page.getByLabel("What do you want to learn?");
-  await expect(topicInput).toHaveValue("SQL & Database Internals");
   await topicInput.fill(topic);
 
   // Select Stage 1 optional context chips (sent on Intake creation so Kora tailors its Turn 1 opener)
@@ -1861,6 +1877,96 @@ test("the Learner completes guided 3-stage Intake, async Draft Path background g
   expect(await originalRawLearnerPara.locator("strong, code").count()).toBe(0);
   await page.unroute(originalOverflowRoute);
 
+  // 9. Navigate back to permanent Home (/) via desktop sidebar or mobile bottom tab bar and verify returning-Learner Home
+  const homeNavLink = isMobile
+    ? page
+        .getByRole("navigation", { name: "Primary" })
+        .getByRole("link", { name: "Home", exact: true })
+    : page
+        .getByRole("navigation", { name: "Paths" })
+        .getByRole("link", { name: "Home", exact: true });
+  await homeNavLink.click();
+
+  await expect(page).toHaveURL(/\/$/);
+  await expect(homeNavLink).toHaveAttribute("aria-current", "page");
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Welcome back, Kora" }),
+  ).toBeVisible();
+  await expect(page.getByText(/1 Step completed this week/)).toBeVisible();
+
+  // Continue studying focal band
+  const continueSection = page.locator("section", {
+    has: page.getByRole("heading", { level: 2, name: "Continue studying" }),
+  });
+  await expect(continueSection).toBeVisible();
+  await expect(continueSection.getByText(topic)).toBeVisible();
+  await expect(
+    continueSection.getByRole("link", { name: step2Title }),
+  ).toBeVisible();
+  await expect(
+    continueSection.getByRole("link", { name: "Continue Step" }),
+  ).toBeVisible();
+  await expect(
+    continueSection.getByRole("link", { name: "Open Path" }),
+  ).toBeVisible();
+
+  // Your Paths list
+  const yourPathsSection = page.locator("section", {
+    has: page.getByRole("heading", { level: 2, name: "Your Paths" }),
+  });
+  await expect(yourPathsSection).toBeVisible();
+  await expect(yourPathsSection.getByText(topic)).toBeVisible();
+  await expect(yourPathsSection.getByText("1/5")).toBeVisible();
+  await expect(yourPathsSection.getByText("50 XP")).toBeVisible();
+
+  // Recent activity timeline (passed Quiz deduplicated with Completion, plus Earned Badge & Updated Note)
+  const recentActivitySection = page.locator("section", {
+    has: page.getByRole("heading", { level: 2, name: "Recent activity" }),
+  });
+  await expect(recentActivitySection).toBeVisible();
+  await expect(recentActivitySection.getByText("Passed Quiz")).toHaveCount(1);
+  await expect(recentActivitySection.getByText("Earned Badge")).toBeVisible();
+  await expect(recentActivitySection.getByText("Updated Note")).toBeVisible();
+
+  // Ledger (sticky right rail on wide desktop, inline Progress summary on mobile)
+  const homeLedger = isMobile
+    ? page.getByRole("region", { name: "Progress summary" })
+    : page.getByRole("complementary", { name: "Ledger" });
+  await expect(homeLedger).toBeVisible();
+  await expect(homeLedger.getByText("Steps completed")).toBeVisible();
+  await expect(homeLedger.getByText("1/5")).toBeVisible();
+  await expect(
+    homeLedger.getByRole("heading", { level: 2, name: "Closest Badge" }),
+  ).toBeVisible();
+
+  // Needs attention stays hidden when nothing is pending, then surfaces a live clarifying Draft
+  await expect(
+    page.getByRole("heading", { level: 2, name: "Needs attention" }),
+  ).toHaveCount(0);
+
+  await yourPathsSection.getByRole("link", { name: "+ New Path" }).click();
+  await expect(
+    page.getByRole("heading", { level: 1, name: "New Path" }),
+  ).toBeVisible();
+  const draftTopic = "Watercolor Landscapes";
+  await page.getByLabel("What do you want to learn?").fill(draftTopic);
+  await page.getByRole("button", { name: "Start Intake" }).click();
+  await expect(
+    page.getByRole("heading", { level: 1, name: `Intake: ${draftTopic}` }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("textbox", { name: "Your reply" }),
+  ).toBeEnabled({ timeout: 10_000 });
+
+  await homeNavLink.click();
+  await expect(page).toHaveURL(/\/$/);
+  const attentionSection = page.locator("section", {
+    has: page.getByRole("heading", { level: 2, name: "Needs attention" }),
+  });
+  await expect(attentionSection).toBeVisible();
+  await expect(attentionSection.getByText(draftTopic)).toBeVisible();
+  await expect(attentionSection.getByText("Continue Intake")).toBeVisible();
+
   expect(failedApiResponses).toEqual([]);
   expect(consoleErrors).toEqual([]);
   expect(pageErrors).toEqual([]);
@@ -1890,19 +1996,22 @@ test("Quick Switcher, Settings Timezone combobox, Appearance zero-FOUC dark relo
     pageErrors.push(err.message);
   });
 
-  // 1. Sign up & quickly create a Path
+  // 1. Sign up -> zero-Path Home inline Intake composer -> quickly create a Path
   await page.goto("/signup");
   await page.getByLabel("Name").fill("UX Learner");
   await page.getByLabel("Email").fill(freshEmail);
   await page.getByLabel("Password", { exact: true }).fill(seededLearnerPassword);
   await page.getByRole("button", { name: "Create account" }).click();
+  await expect(page).toHaveURL(/\/$/);
   await expect(
-    page.getByRole("heading", { level: 1, name: "Start your first Path" }),
+    page.getByRole("heading", { level: 1, name: "Welcome, UX" }),
   ).toBeVisible();
+  await expect(page.getByText("Or start from a topic")).toHaveCount(0);
 
-  await page.getByRole("link", { name: "+ New Path" }).click();
+  // Create Intake directly from zero-Path Home's inline composer (no navigation to /new Stage 1 required)
   await page.getByLabel("What do you want to learn?").fill(pathTopic);
   await page.getByRole("button", { name: "Start Intake" }).click();
+  await expect(page).toHaveURL(/\/new\?intakeId=/);
   await expect(
     page.getByRole("heading", { level: 1, name: `Intake: ${pathTopic}` }),
   ).toBeVisible();
@@ -1926,8 +2035,16 @@ test("Quick Switcher, Settings Timezone combobox, Appearance zero-FOUC dark relo
     page.getByRole("heading", { level: 2, name: `Foundations of ${pathTopic}` }),
   ).toBeVisible();
 
-  // 2. Mobile Switch Path sheet (44px target) on mobile viewport
+  // 2. Mobile bottom tab bar (Home first inside a Path) & Switch Path sheet (44px target) on mobile viewport
   if (isMobile) {
+    const mobileTabBar = page.getByRole("navigation", { name: "Primary" });
+    await expect(mobileTabBar.getByRole("link")).toHaveText([
+      "Home",
+      "Today",
+      "Path",
+      "Settings",
+    ]);
+
     const switchPathTrigger = page.getByRole("button", { name: "Switch Path" });
     await expect(switchPathTrigger).toBeVisible();
     const triggerBox = await switchPathTrigger.boundingBox();
@@ -1939,7 +2056,7 @@ test("Quick Switcher, Settings Timezone combobox, Appearance zero-FOUC dark relo
     await expect(mobileSheet).toBeHidden();
   }
 
-  // 3. Global Quick Switcher (Cmd/Ctrl+K on desktop, search button on mobile) -> navigate to Settings
+  // 3. Global Quick Switcher (Cmd/Ctrl+K on desktop, search button on mobile) -> Home first in Destinations, then Settings
   if (isMobile) {
     await page.getByRole("button", { name: "Open Quick Switcher" }).click();
   } else {
@@ -1952,6 +2069,24 @@ test("Quick Switcher, Settings Timezone combobox, Appearance zero-FOUC dark relo
   await expect(quickSwitcherDialog).toBeVisible();
   const switcherInput = quickSwitcherDialog.getByRole("combobox");
   await expect(switcherInput).toBeFocused();
+  await quickSwitcherDialog
+    .getByRole("option", { name: /^Home\b/ })
+    .first()
+    .click();
+  await expect(page).toHaveURL(/\/$/);
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Welcome back, UX" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("heading", { level: 2, name: "Continue studying" }),
+  ).toBeVisible();
+
+  if (isMobile) {
+    await page.getByRole("button", { name: "Open Quick Switcher" }).click();
+  } else {
+    await page.keyboard.press("ControlOrMeta+k");
+  }
+  await expect(quickSwitcherDialog).toBeVisible();
   await switcherInput.fill("Settings");
   await quickSwitcherDialog
     .getByRole("option", { name: /Settings/ })
@@ -1960,6 +2095,14 @@ test("Quick Switcher, Settings Timezone combobox, Appearance zero-FOUC dark relo
   await expect(
     page.getByRole("heading", { level: 1, name: "Settings" }),
   ).toBeVisible();
+  if (isMobile) {
+    const mobileTabBar = page.getByRole("navigation", { name: "Primary" });
+    await expect(mobileTabBar.getByRole("link")).toHaveText([
+      "Home",
+      "New Path",
+      "Settings",
+    ]);
+  }
   await expect(page.getByText("Study Guides")).toBeVisible();
   await expect(page.getByText(/\d+\/30/).first()).toBeVisible();
   await expect(page.getByText("Tutor messages")).toBeVisible();
@@ -2078,12 +2221,16 @@ test("Quick Switcher, Settings Timezone combobox, Appearance zero-FOUC dark relo
     page.getByRole("heading", { level: 2, name: `Foundations of ${pathTopic}` }),
   ).toBeVisible();
 
-  // 6. "..." Path actions menu: Archive executes immediately + 5s Undo HUD restores Path
+  // 6. "..." Path actions menu: Archive executes immediately (zero-active-Path Home with archived Ledger) + 5s Undo HUD restores Path
   await page.getByRole("button", { name: "Path actions" }).click();
   await page.getByRole("menuitem", { name: "Archive Path" }).click();
 
+  await expect(page).toHaveURL(/\/$/);
   await expect(
-    page.getByRole("heading", { level: 1, name: "Start your first Path" }),
+    page.getByRole("heading", { level: 1, name: "Welcome back, UX" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: "View archived Paths" }),
   ).toBeVisible();
   await expect(hud).toContainText("Path archived");
   await hud.getByRole("button", { name: "Undo" }).click();
@@ -2113,18 +2260,19 @@ test("Quick Switcher, Settings Timezone combobox, Appearance zero-FOUC dark relo
     .getByRole("button", { name: "Delete permanently" })
     .click();
 
+  await expect(page).toHaveURL(/\/$/);
   await expect(
-    page.getByRole("heading", { level: 1, name: "Start your first Path" }),
+    page.getByRole("heading", { level: 1, name: "Welcome, UX" }),
   ).toBeVisible();
 
   // 7. prefers-reduced-motion: reduce disables CSS transitions without errors
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.reload();
-  const starterLink = page.getByRole("link", {
-    name: "SQL & Database Internals",
+  const customizeLink = page.getByRole("link", {
+    name: "Customize pace & level first",
   });
-  await expect(starterLink).toBeVisible();
-  const reducedMotionCheck = await starterLink.evaluate((el) => ({
+  await expect(customizeLink).toBeVisible();
+  const reducedMotionCheck = await customizeLink.evaluate((el) => ({
     matches: window.matchMedia("(prefers-reduced-motion: reduce)").matches,
     transitionProperty: getComputedStyle(el).transitionProperty,
   }));
@@ -2138,7 +2286,7 @@ test("Quick Switcher, Settings Timezone combobox, Appearance zero-FOUC dark relo
   expect(pageErrors).toEqual([]);
 });
 
-test("the seeded founding Learner signs in and sees only their seeded AppSec Path", async ({
+test("the seeded founding Learner signs in, lands on permanent Home, and sees only their seeded AppSec Path", async ({
   page,
 }) => {
   await page.goto("/login");
@@ -2150,6 +2298,31 @@ test("the seeded founding Learner signs in and sees only their seeded AppSec Pat
   await page.getByLabel("Password", { exact: true }).fill(seededLearnerPassword);
   await page.getByRole("button", { name: "Sign in" }).click();
 
+  // Authenticated / stays on permanent Home instead of redirecting to /paths/$pathId
+  await expect(page).toHaveURL(/\/$/);
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Welcome back, Learner" }),
+  ).toBeVisible();
+
+  const continueSection = page.locator("section", {
+    has: page.getByRole("heading", { level: 2, name: "Continue studying" }),
+  });
+  await expect(continueSection).toBeVisible();
+  await expect(continueSection.getByText("Application Security")).toBeVisible();
+  await expect(continueSection.getByText("Learn the attacks")).toBeVisible();
+  await expect(
+    continueSection.getByRole("link", {
+      name: "Apprentice labs: SQL injection",
+    }),
+  ).toBeVisible();
+
+  const yourPathsSection = page.locator("section", {
+    has: page.getByRole("heading", { level: 2, name: "Your Paths" }),
+  });
+  await expect(yourPathsSection.getByText("Application Security")).toBeVisible();
+  await expect(page.getByText(topic)).toHaveCount(0);
+
+  await continueSection.getByRole("link", { name: "Open Path" }).click();
   await expect(
     page.getByRole("heading", { level: 1, name: "Learn the attacks" }),
   ).toBeVisible();
@@ -2193,19 +2366,20 @@ test("the Learner creates, refines, navigates, and completes a Branching Path (S
     pageErrors.push(err.message);
   });
 
-  // 1. Sign up fresh Learner & start Intake for a topic that triggers FakeAiAdapter's 4-Chapter diamond DAG
+  // 1. Sign up fresh Learner & start Intake directly from zero-Path Home for a topic that triggers FakeAiAdapter's 4-Chapter diamond DAG
   await page.goto("/signup");
   await page.getByLabel("Name").fill("Branching Learner");
   await page.getByLabel("Email").fill(branchEmail);
   await page.getByLabel("Password", { exact: true }).fill(seededLearnerPassword);
   await page.getByRole("button", { name: "Create account" }).click();
+  await expect(page).toHaveURL(/\/$/);
   await expect(
-    page.getByRole("heading", { level: 1, name: "Start your first Path" }),
+    page.getByRole("heading", { level: 1, name: "Welcome, Branching" }),
   ).toBeVisible();
 
-  await page.getByRole("link", { name: "+ New Path" }).click();
   await page.getByLabel("What do you want to learn?").fill(branchTopic);
   await page.getByRole("button", { name: "Start Intake" }).click();
+  await expect(page).toHaveURL(/\/new\?intakeId=/);
   await expect(
     page.getByRole("heading", { level: 1, name: `Intake: ${branchTopic}` }),
   ).toBeVisible();

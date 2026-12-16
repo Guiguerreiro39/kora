@@ -3,6 +3,8 @@ import type {
   ChapterRecord,
   CompletionMethod,
   CompletionRecord,
+  LatestQuizAttemptRecord,
+  LearnerActivityTimestamps,
   PathRecord,
   PathStatus,
   ResourceRecord,
@@ -14,7 +16,7 @@ import type {
   PathRepository,
   StepOwnership,
 } from "@/modules/paths/paths.repository";
-import { and, asc, desc, eq, inArray } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, max } from "drizzle-orm";
 
 import { ValidationError } from "@/core/errors";
 import { validatePathChapterGraph } from "@/core/path-graph";
@@ -23,8 +25,11 @@ import {
   chapter as chapterTable,
   completion as completionTable,
   path as pathTable,
+  quizAttempt as quizAttemptTable,
   resource as resourceTable,
+  stepNote as stepNoteTable,
   step as stepTable,
+  stepTutorMessage as stepTutorMessageTable,
 } from "@/infra/db/schema";
 
 async function hydratePaths(
@@ -462,6 +467,119 @@ export function createDrizzlePathRepository(db: AppDatabase): PathRepository {
 
       await db.delete(resourceTable).where(eq(resourceTable.id, resourceId));
       return true;
+    },
+
+    async listLearnerActivityTimestamps(learnerId: string): Promise<LearnerActivityTimestamps> {
+      const [noteRows, quizRows, tutorRows, failedQuizRows] = await Promise.all([
+        db
+          .select({
+            stepId: stepNoteTable.stepId,
+            updatedAt: stepNoteTable.updatedAt,
+          })
+          .from(stepNoteTable)
+          .where(eq(stepNoteTable.learnerId, learnerId)),
+        db
+          .select({
+            id: quizAttemptTable.id,
+            stepId: quizAttemptTable.stepId,
+            scorePercent: quizAttemptTable.scorePercent,
+            passed: quizAttemptTable.passed,
+            createdAt: quizAttemptTable.createdAt,
+          })
+          .from(quizAttemptTable)
+          .where(eq(quizAttemptTable.learnerId, learnerId))
+          .orderBy(desc(quizAttemptTable.createdAt), desc(quizAttemptTable.id)),
+        db
+          .select({
+            stepId: stepTutorMessageTable.stepId,
+            latestAt: max(stepTutorMessageTable.createdAt),
+          })
+          .from(stepTutorMessageTable)
+          .where(eq(stepTutorMessageTable.learnerId, learnerId))
+          .groupBy(stepTutorMessageTable.stepId),
+        db
+          .select({
+            id: quizAttemptTable.id,
+            stepId: quizAttemptTable.stepId,
+            scorePercent: quizAttemptTable.scorePercent,
+            createdAt: quizAttemptTable.createdAt,
+          })
+          .from(quizAttemptTable)
+          .innerJoin(stepTable, eq(quizAttemptTable.stepId, stepTable.id))
+          .innerJoin(chapterTable, eq(stepTable.chapterId, chapterTable.id))
+          .innerJoin(pathTable, eq(chapterTable.pathId, pathTable.id))
+          .where(
+            and(
+              eq(quizAttemptTable.learnerId, learnerId),
+              eq(quizAttemptTable.passed, false),
+              eq(pathTable.learnerId, learnerId),
+              eq(pathTable.status, "active"),
+            ),
+          )
+          .orderBy(desc(quizAttemptTable.createdAt), desc(quizAttemptTable.id))
+          .limit(20),
+      ]);
+
+      const toDate = (value: Date | string | null | undefined): Date | null => {
+        if (!value) {
+          return null;
+        }
+        return value instanceof Date ? value : new Date(value);
+      };
+
+      const noteUpdatedAtByStepId = new Map<string, Date>();
+      for (const row of noteRows) {
+        const dt = toDate(row.updatedAt);
+        if (dt) {
+          noteUpdatedAtByStepId.set(row.stepId, dt);
+        }
+      }
+
+      const quizAttemptCreatedAtByStepId = new Map<string, Date>();
+      const latestQuizAttemptByStepId = new Map<string, LatestQuizAttemptRecord>();
+      for (const row of quizRows) {
+        if (latestQuizAttemptByStepId.has(row.stepId)) {
+          continue;
+        }
+        const dt = toDate(row.createdAt);
+        if (dt) {
+          quizAttemptCreatedAtByStepId.set(row.stepId, dt);
+          latestQuizAttemptByStepId.set(row.stepId, {
+            scorePercent: row.scorePercent,
+            passed: row.passed,
+            createdAt: dt,
+          });
+        }
+      }
+
+      const tutorMessageCreatedAtByStepId = new Map<string, Date>();
+      for (const row of tutorRows) {
+        const dt = toDate(row.latestAt);
+        if (dt) {
+          tutorMessageCreatedAtByStepId.set(row.stepId, dt);
+        }
+      }
+
+      const failedQuizAttempts = failedQuizRows.flatMap((row) => {
+        const createdAt = toDate(row.createdAt);
+        if (!createdAt) {
+          return [];
+        }
+        return [{
+          id: row.id,
+          stepId: row.stepId,
+          scorePercent: row.scorePercent,
+          createdAt,
+        }];
+      });
+
+      return {
+        noteUpdatedAtByStepId,
+        quizAttemptCreatedAtByStepId,
+        latestQuizAttemptByStepId,
+        tutorMessageCreatedAtByStepId,
+        failedQuizAttempts,
+      };
     },
   };
 }

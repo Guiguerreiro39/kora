@@ -39,7 +39,7 @@ interface IconProps {
   className?: string;
 }
 
-function TodayIcon({ className }: IconProps) {
+function HomeIcon({ className }: IconProps) {
   return (
     <svg
       aria-hidden="true"
@@ -52,6 +52,24 @@ function TodayIcon({ className }: IconProps) {
       viewBox="0 0 24 24"
     >
       <path d="M4 11 12 4l8 7v9h-5v-5H9v5H4z" />
+    </svg>
+  );
+}
+
+function TodayIcon({ className }: IconProps) {
+  return (
+    <svg
+      aria-hidden="true"
+      className={className}
+      fill="none"
+      stroke="currentColor"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      strokeWidth={1.6}
+      viewBox="0 0 24 24"
+    >
+      <circle cx="12" cy="12" r="8.5" />
+      <path d="m14.8 9.2-1.8 4.6-4.6 1.8 1.8-4.6 4.6-1.8Z" />
     </svg>
   );
 }
@@ -70,24 +88,6 @@ function PathIcon({ className }: IconProps) {
     >
       <path d="M5 5h14M5 12h14M5 19h9" />
       <circle cx="19" cy="19" r="1.2" />
-    </svg>
-  );
-}
-
-function BadgesIcon({ className }: IconProps) {
-  return (
-    <svg
-      aria-hidden="true"
-      className={className}
-      fill="none"
-      stroke="currentColor"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      strokeWidth={1.6}
-      viewBox="0 0 24 24"
-    >
-      <circle cx="12" cy="12" r="8" />
-      <path d="M12 4a8 8 0 0 1 8 8" />
     </svg>
   );
 }
@@ -238,7 +238,6 @@ export function AppShell({ children, draftPaths = [], className }: AppShellProps
 
   const activePaths = pathList?.paths ?? [];
   const routePathId = params.pathId;
-  const resolvedPathId = routePathId ?? activePaths[0]?.id;
   const totalXp = pathList?.totals.xp;
   const streakCurrent = pathList?.streak.current;
   const xpLabel = totalXp !== undefined ? `${totalXp} XP` : undefined;
@@ -293,7 +292,7 @@ export function AppShell({ children, draftPaths = [], className }: AppShellProps
               type="button"
             >
               <span className="max-w-[140px] truncate">
-                {activePaths.find((item) => item.id === resolvedPathId)?.title ??
+                {activePaths.find((item) => item.id === routePathId)?.title ??
                   (activePaths.length > 0 ? "Paths" : "Drafts")}
               </span>
               <svg
@@ -351,6 +350,20 @@ export function AppShell({ children, draftPaths = [], className }: AppShellProps
           </button>
 
           <nav aria-label="Paths" className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto">
+            <Link
+              activeOptions={{ exact: true, includeSearch: false }}
+              activeProps={{ "aria-current": "page" }}
+              className="text-graphite hover:bg-rule hover:text-ink aria-[current=page]:bg-rule aria-[current=page]:text-ink mb-1 flex h-[34px] shrink-0 items-center gap-2 rounded-md px-2 text-sm font-medium no-underline transition-colors duration-[var(--t-press)]"
+              to="/"
+            >
+              {({ isActive }) => (
+                <>
+                  <HomeIcon className={cn("size-4 shrink-0", isActive && "text-accent")} />
+                  <span>Home</span>
+                </>
+              )}
+            </Link>
+
             {activePaths.length > 0 ? (
               activePaths.map((item) => {
                 const isSelected = item.id === routePathId;
@@ -471,16 +484,29 @@ export function AppShell({ children, draftPaths = [], className }: AppShellProps
           aria-label="Primary"
           className={cn(
             "bg-paper border-rule fixed inset-x-0 bottom-0 z-20 grid h-[var(--tabbar)] border-t pb-[env(safe-area-inset-bottom)] md:hidden",
-            resolvedPathId ? "grid-cols-4" : "grid-cols-3",
+            routePathId ? "grid-cols-4" : "grid-cols-3",
           )}
         >
-          {resolvedPathId ? (
+          <Link
+            activeOptions={{ exact: true, includeSearch: false }}
+            activeProps={{ "aria-current": "page" }}
+            className="text-pencil aria-[current=page]:text-ink flex min-h-[var(--hit)] flex-col items-center justify-center gap-[3px] text-xs font-medium no-underline"
+            to="/"
+          >
+            {({ isActive }) => (
+              <>
+                <HomeIcon className={cn("size-5 shrink-0", isActive && "text-accent")} />
+                <span>Home</span>
+              </>
+            )}
+          </Link>
+          {routePathId ? (
             <>
               <Link
                 activeOptions={{ exact: true, includeSearch: false }}
                 activeProps={{ "aria-current": "page" }}
                 className="text-pencil aria-[current=page]:text-ink flex min-h-[var(--hit)] flex-col items-center justify-center gap-[3px] text-xs font-medium no-underline"
-                params={{ pathId: resolvedPathId }}
+                params={{ pathId: routePathId }}
                 to="/paths/$pathId"
               >
                 {({ isActive }) => (
@@ -494,7 +520,7 @@ export function AppShell({ children, draftPaths = [], className }: AppShellProps
                 activeOptions={{ exact: true, includeSearch: false }}
                 activeProps={{ "aria-current": "page" }}
                 className="text-pencil aria-[current=page]:text-ink flex min-h-[var(--hit)] flex-col items-center justify-center gap-[3px] text-xs font-medium no-underline"
-                params={{ pathId: resolvedPathId }}
+                params={{ pathId: routePathId }}
                 to="/paths/$pathId/plan"
               >
                 {({ isActive }) => (
@@ -504,50 +530,21 @@ export function AppShell({ children, draftPaths = [], className }: AppShellProps
                   </>
                 )}
               </Link>
-              <Link
-                activeOptions={{ exact: true, includeSearch: false }}
-                activeProps={{ "aria-current": "page" }}
-                className="text-pencil aria-[current=page]:text-ink flex min-h-[var(--hit)] flex-col items-center justify-center gap-[3px] text-xs font-medium no-underline"
-                params={{ pathId: resolvedPathId }}
-                to="/paths/$pathId/badges"
-              >
-                {({ isActive }) => (
-                  <>
-                    <BadgesIcon className={cn("size-5 shrink-0", isActive && "text-accent")} />
-                    <span>Badges</span>
-                  </>
-                )}
-              </Link>
             </>
           ) : (
-            <>
-              <Link
-                activeOptions={{ exact: true, includeSearch: false }}
-                activeProps={{ "aria-current": "page" }}
-                className="text-pencil aria-[current=page]:text-ink flex min-h-[var(--hit)] flex-col items-center justify-center gap-[3px] text-xs font-medium no-underline"
-                to="/"
-              >
-                {({ isActive }) => (
-                  <>
-                    <PathIcon className={cn("size-5 shrink-0", isActive && "text-accent")} />
-                    <span>Paths</span>
-                  </>
-                )}
-              </Link>
-              <Link
-                activeOptions={{ exact: true, includeSearch: false }}
-                activeProps={{ "aria-current": "page" }}
-                className="text-pencil aria-[current=page]:text-ink flex min-h-[var(--hit)] flex-col items-center justify-center gap-[3px] text-xs font-medium no-underline"
-                to="/new"
-              >
-                {({ isActive }) => (
-                  <>
-                    <PlusIcon className={cn("size-5 shrink-0", isActive && "text-accent")} />
-                    <span>New Path</span>
-                  </>
-                )}
-              </Link>
-            </>
+            <Link
+              activeOptions={{ exact: true, includeSearch: false }}
+              activeProps={{ "aria-current": "page" }}
+              className="text-pencil aria-[current=page]:text-ink flex min-h-[var(--hit)] flex-col items-center justify-center gap-[3px] text-xs font-medium no-underline"
+              to="/new"
+            >
+              {({ isActive }) => (
+                <>
+                  <PlusIcon className={cn("size-5 shrink-0", isActive && "text-accent")} />
+                  <span>New Path</span>
+                </>
+              )}
+            </Link>
           )}
           <Link
             activeOptions={{ exact: true, includeSearch: false }}

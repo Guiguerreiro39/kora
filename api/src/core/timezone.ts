@@ -19,3 +19,11 @@ export function isValidIanaTimeZone(value: string): boolean {
     return false;
   }
 }
+
+export function normalizeTimeZone(value: string | null | undefined): string {
+  if (typeof value !== "string") {
+    return DEFAULT_TIME_ZONE;
+  }
+  const trimmed = value.trim();
+  return isValidIanaTimeZone(trimmed) ? trimmed : DEFAULT_TIME_ZONE;
+}

@@ -2,6 +2,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { invalidateAuthSession } from "@/features/auth/api/session";
 import { defineContract, useEffectMutation, useEffectQuery } from "@/shared/api/contracts";
 import {
+  getGetApiV1HomeQueryKey,
   getGetApiV1MeQueryKey,
   getGetApiV1MeQueryOptions,
   getGetApiV1PathsQueryKey,
@@ -36,6 +37,7 @@ export function useUpdateLearnerTimezone() {
         await Promise.all([
           invalidateAuthSession(queryClient),
           queryClient.invalidateQueries({ queryKey: getGetApiV1PathsQueryKey() }),
+          queryClient.invalidateQueries({ queryKey: getGetApiV1HomeQueryKey() }),
           queryClient.invalidateQueries({
             predicate: (query) =>
               typeof query.queryKey[0] === "string" &&

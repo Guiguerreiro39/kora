@@ -27,7 +27,7 @@ export const StepViewSchema = z.object({
   lockState: StepLockStateSchema,
   resources: z.array(ResourceViewSchema),
   completedAt: z.iso.datetime().nullable(),
-  completionMethod: CompletionMethodSchema.nullable(),
+  completionMethod: z.union([CompletionMethodSchema, z.null()]),
 }).openapi("StepView");
 
 export const ChapterReferenceSchema = z.object({
@@ -280,6 +280,112 @@ export const CompletionResultSchema = z.object({
   streakChanged: z.boolean(),
 }).openapi("CompletionResult");
 
+export const HomeTotalsSchema = LearnerTotalsSchema.extend({
+  activeStepsDone: z.number().int(),
+  activeStepsTotal: z.number().int(),
+  activeBadgesEarned: z.number().int(),
+  activeBadgesTotal: z.number().int(),
+  stepsCompletedThisWeek: z.number().int(),
+}).openapi("HomeTotals");
+
+export const HomePathSummaryViewSchema = PathSummaryViewSchema.extend({
+  lastActivityAt: z.iso.datetime(),
+}).openapi("HomePathSummaryView");
+
+export const HomeContinueStudyingViewSchema = z.object({
+  pathId: z.string(),
+  pathTitle: z.string(),
+  chapterId: z.string(),
+  chapterTitle: z.string(),
+  chapterDone: z.number().int(),
+  chapterTotal: z.number().int(),
+  stepId: z.string(),
+  stepNumber: z.number().int(),
+  stepTitle: z.string(),
+  studyBriefMarkdown: z.string(),
+  xp: z.number().int(),
+  completionMode: StepCompletionModeSchema,
+  openBranchCount: z.number().int(),
+}).openapi("HomeContinueStudyingView");
+
+export const HomeClosestBadgeViewSchema = z.object({
+  pathId: z.string(),
+  pathTitle: z.string(),
+  chapterNumber: z.number().int().nullable(),
+  badge: BadgeViewSchema,
+}).openapi("HomeClosestBadgeView");
+
+export const HomeRecentActivityItemSchema = z.discriminatedUnion("kind", [
+  z.object({
+    kind: z.literal("completed_step"),
+    pathId: z.string(),
+    pathTitle: z.string(),
+    stepId: z.string(),
+    stepTitle: z.string(),
+    method: CompletionMethodSchema,
+    xp: z.number().int(),
+    occurredAt: z.iso.datetime(),
+  }),
+  z.object({
+    kind: z.literal("earned_badge"),
+    pathId: z.string(),
+    pathTitle: z.string(),
+    badgeId: z.string(),
+    badgeTitle: z.string(),
+    occurredAt: z.iso.datetime(),
+  }),
+  z.object({
+    kind: z.literal("updated_note"),
+    pathId: z.string(),
+    pathTitle: z.string(),
+    stepId: z.string(),
+    stepTitle: z.string(),
+    occurredAt: z.iso.datetime(),
+  }),
+  z.object({
+    kind: z.literal("failed_quiz"),
+    pathId: z.string(),
+    pathTitle: z.string(),
+    stepId: z.string(),
+    stepTitle: z.string(),
+    scorePercent: z.number().int(),
+    occurredAt: z.iso.datetime(),
+  }),
+]).openapi("HomeRecentActivityItem");
+
+export const HomeFailedQuizAttentionItemSchema = z.object({
+  pathId: z.string(),
+  pathTitle: z.string(),
+  stepId: z.string(),
+  stepTitle: z.string(),
+  lastScorePercent: z.number().int(),
+  attemptedAt: z.iso.datetime(),
+}).openapi("HomeFailedQuizAttentionItem");
+
+export const HomePendingChapterSummaryAttentionItemSchema = z.object({
+  pathId: z.string(),
+  pathTitle: z.string(),
+  chapterId: z.string(),
+  chapterTitle: z.string(),
+  completedAt: z.iso.datetime(),
+}).openapi("HomePendingChapterSummaryAttentionItem");
+
+export const HomeAttentionViewSchema = z.object({
+  failedQuizzes: z.array(HomeFailedQuizAttentionItemSchema),
+  pendingChapterSummaries: z.array(HomePendingChapterSummaryAttentionItemSchema),
+}).openapi("HomeAttentionView");
+
+export const HomeViewSchema = z.object({
+  totals: HomeTotalsSchema,
+  streak: StreakViewSchema,
+  paths: z.array(HomePathSummaryViewSchema),
+  continueStudying: z.union([HomeContinueStudyingViewSchema, z.null()]),
+  allActivePathsComplete: z.boolean(),
+  closestBadge: z.union([HomeClosestBadgeViewSchema, z.null()]),
+  attention: HomeAttentionViewSchema,
+  recentActivity: z.array(HomeRecentActivityItemSchema),
+}).openapi("HomeView");
+
 export type PathListViewDto = z.infer<typeof PathListViewSchema>;
 export type PathProgressViewDto = z.infer<typeof PathProgressViewSchema>;
 export type StepDetailViewDto = z.infer<typeof StepDetailViewSchema>;
@@ -287,3 +393,4 @@ export type PatchPathBodyDto = z.infer<typeof PatchPathBodySchema>;
 export type DeletePathResultDto = z.infer<typeof DeletePathResultSchema>;
 export type PutCompletionBodyDto = z.infer<typeof PutCompletionBodySchema>;
 export type CompletionResultDto = z.infer<typeof CompletionResultSchema>;
+export type HomeViewDto = z.infer<typeof HomeViewSchema>;

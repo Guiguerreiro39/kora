@@ -17,27 +17,66 @@ describe("app shell multi-Path navigation and switcher", () => {
       user: learner,
     });
 
-    // Landing on / redirects to the first active Path's Today view
-    await waitFor(() => {
-      expect(router.state.location.pathname).toBe("/paths/path-appsec");
-    });
+    // Landing on / stays on permanent Home (no redirect) with Home active in desktop & mobile nav
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Welcome back, Learner" }),
+    ).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe("/");
 
-    // Desktop sidebar Path switcher shows both active Paths with compact counts
+    // Desktop sidebar Path switcher shows Home first + both active Paths with compact counts
     const pathsNav = screen.getByRole("navigation", { name: "Paths" });
+    const sidebarHomeLink = within(pathsNav).getByRole("link", { name: /^Home$/i });
     const appSecLink = within(pathsNav).getByRole("link", { name: /Application Security/i });
     const rustLink = within(pathsNav).getByRole("link", { name: /Rust Systems/i });
+    expect(sidebarHomeLink).toHaveAttribute("href", "/");
+    expect(sidebarHomeLink).toHaveAttribute("aria-current", "page");
     expect(appSecLink).toHaveTextContent("2/7");
-    expect(appSecLink).toHaveAttribute("aria-current", "page");
+    expect(appSecLink).not.toHaveAttribute("aria-current", "page");
     expect(rustLink).toHaveTextContent("1/2");
     expect(within(pathsNav).getByRole("link", { name: /New Path/i })).toHaveAttribute(
       "href",
       "/new",
     );
 
+    // Outside a Path (/), mobile bottom tab bar renders 3 tabs: Home | New Path | Settings
+    const mobileNav = screen.getByRole("navigation", { name: "Primary" });
+    expect(
+      within(mobileNav)
+        .getAllByRole("link")
+        .map((link) => link.textContent?.trim()),
+    ).toEqual(["Home", "New Path", "Settings"]);
+    expect(within(mobileNav).getByRole("link", { name: /^Home$/i })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+
     // Sidebar displays global XP (100 + 50 = 150 XP) and global Streak (4 weeks)
     const globalTotals = screen.getByLabelText("Global totals");
     expect(within(globalTotals).getByText("150 XP")).toBeInTheDocument();
     expect(within(globalTotals).getByText("4")).toBeInTheDocument();
+
+    // Navigate into Application Security from sidebar
+    await user.click(appSecLink);
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe("/paths/path-appsec");
+    });
+    expect(appSecLink).toHaveAttribute("aria-current", "page");
+    expect(sidebarHomeLink).not.toHaveAttribute("aria-current", "page");
+
+    // Inside a Path, mobile bottom tab bar switches to 4 tabs: Home | Today | Path | Settings
+    expect(
+      within(mobileNav)
+        .getAllByRole("link")
+        .map((link) => link.textContent?.trim()),
+    ).toEqual(["Home", "Today", "Path", "Settings"]);
+    expect(within(mobileNav).getByRole("link", { name: /^Today$/i })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+    expect(within(mobileNav).getByRole("link", { name: /^Home$/i })).not.toHaveAttribute(
+      "aria-current",
+      "page",
+    );
 
     // Active Path shows Path-scoped tabs (Today, Path, Badges)
     const tabsNav = screen.getByRole("navigation", { name: "Path views" });
@@ -78,7 +117,7 @@ describe("app shell multi-Path navigation and switcher", () => {
     expect(await screen.findByText("1 of 3 earned in Rust Systems.")).toBeInTheDocument();
   });
 
-  it("renders a clean empty state prompting newly registered Learners with zero Paths to create their first Path", async () => {
+  it("renders a clean zero-Path Home prompting newly registered Learners with zero Paths to start their first Path", async () => {
     installFakeProgressServer([]);
 
     const { user, router } = await renderAppRoutes({
@@ -87,7 +126,7 @@ describe("app shell multi-Path navigation and switcher", () => {
     });
 
     expect(
-      await screen.findByRole("heading", { level: 1, name: "Start your first Path" }),
+      await screen.findByRole("heading", { level: 1, name: "Welcome, Learner" }),
     ).toBeInTheDocument();
     expect(router.state.location.pathname).toBe("/");
 
@@ -97,7 +136,7 @@ describe("app shell multi-Path navigation and switcher", () => {
     const globalTotals = screen.getByLabelText("Global totals");
     expect(within(globalTotals).getByText("0 XP")).toBeInTheDocument();
 
-    await user.click(screen.getByRole("link", { name: "+ New Path" }));
+    await user.click(screen.getByRole("link", { name: "Customize pace & level first" }));
     await waitFor(() => {
       expect(router.state.location.pathname).toBe("/new");
     });

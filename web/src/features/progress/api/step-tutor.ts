@@ -6,6 +6,7 @@ import {
   deleteApiV1PathsPathIdStepsStepIdTutorMessages,
   getApiV1PathsPathIdStepsStepIdTutorMessages,
   getGetApiV1AiQuotasQueryKey,
+  getGetApiV1HomeQueryKey,
   getGetApiV1PathsPathIdStepsStepIdTutorMessagesQueryKey,
 } from "@/shared/api/generated/endpoints";
 import type { StepTutorMessageView } from "@/shared/api/generated/models/stepTutorMessageView";
@@ -54,6 +55,7 @@ export function useResetStepTutor(pathId: string, stepId: string) {
           messages: [],
         },
       );
+      void queryClient.invalidateQueries({ queryKey: getGetApiV1HomeQueryKey() });
     },
   });
 }
@@ -92,6 +94,7 @@ export function applyStepTutorTurnToCache(
     },
   );
   void queryClient.invalidateQueries({ queryKey: getGetApiV1AiQuotasQueryKey() });
+  void queryClient.invalidateQueries({ queryKey: getGetApiV1HomeQueryKey() });
 }
 
 export async function streamStepTutorMessage(

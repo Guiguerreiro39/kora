@@ -30,7 +30,6 @@ import {
   LINEAR_QUICK_REVISION_CHIPS,
   PACE_OPTIONS,
   type QuickRevisionChip,
-  STARTER_TOPICS,
 } from "@/features/intakes/model/intake-presets";
 import { DraftPathPreview } from "@/features/intakes/ui/draft-path-preview";
 import { IntakeBriefPanel } from "@/features/intakes/ui/intake-brief-panel";
@@ -45,6 +44,7 @@ import { IntakeStepper } from "@/features/intakes/ui/intake-stepper";
 import { decodeApiError } from "@/shared/api/contracts";
 import {
   getGetApiV1AiQuotasQueryKey,
+  getGetApiV1HomeQueryKey,
   getGetApiV1IntakesIntakeIdQueryKey,
   getGetApiV1IntakesQueryKey,
 } from "@/shared/api/generated/endpoints";
@@ -461,6 +461,9 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
       }
       void queryClient.invalidateQueries({
         queryKey: getGetApiV1IntakesQueryKey({ status: "in_progress" }),
+      });
+      void queryClient.invalidateQueries({
+        queryKey: getGetApiV1HomeQueryKey(),
       });
     } else if (fetched.generationStatus === "failed") {
       pendingRevisionSnapshotRef.current = null;
@@ -1045,37 +1048,9 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
               onChange={(e) => {
                 setTopicInput(e.target.value);
               }}
-              placeholder="e.g. PostgreSQL query tuning, I want to improve my Japanese, Rust async…"
+              placeholder="e.g. Conversational Spanish, macroeconomics, watercolor, PostgreSQL…"
               value={topicInput}
             />
-          </div>
-
-          <div className="space-y-2">
-            <p className="text-graphite text-xs">Or start from a topic:</p>
-            <div className="flex flex-wrap gap-2">
-              {STARTER_TOPICS.map((starter) => {
-                const isSelected = topicInput.trim() === starter;
-                return (
-                  <button
-                    aria-pressed={isSelected}
-                    className={cn(
-                      "min-h-[var(--hit)] cursor-pointer rounded-md border px-3 text-sm transition-[color,background-color,border-color,transform] duration-[var(--t-press)] ease-out active:scale-[0.985] disabled:cursor-not-allowed disabled:opacity-45 motion-reduce:transition-none motion-reduce:active:scale-100 md:min-h-[36px]",
-                      isSelected
-                        ? "border-accent bg-accent-wash text-ink font-medium"
-                        : "border-rule bg-paper text-graphite hover:border-rule-strong hover:bg-paper-2 hover:text-ink",
-                    )}
-                    disabled={createIntake.isPending}
-                    key={starter}
-                    onClick={() => {
-                      setTopicInput(starter);
-                    }}
-                    type="button"
-                  >
-                    {starter}
-                  </button>
-                );
-              })}
-            </div>
           </div>
 
           <div className="border-rule space-y-4 border-t pt-5">

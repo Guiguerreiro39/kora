@@ -5,6 +5,7 @@ import { FetchError } from "@/shared/api/fetch";
 import {
   getApiV1PathsPathIdStepsStepIdQuiz,
   getGetApiV1AiQuotasQueryKey,
+  getGetApiV1HomeQueryKey,
   getGetApiV1PathsPathIdQueryKey,
   getGetApiV1PathsPathIdStepsStepIdQueryKey,
   getGetApiV1PathsQueryKey,
@@ -161,6 +162,7 @@ export function useStepQuiz(pathId: string, step: StepView): StepQuizState {
     onSuccess: (graded) => {
       setResult(graded);
       setError(null);
+      void queryClient.invalidateQueries({ queryKey: getGetApiV1HomeQueryKey() });
 
       const { completion } = graded;
       if (!completion) {

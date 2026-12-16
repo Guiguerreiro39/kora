@@ -5,10 +5,7 @@
  * OpenAPI spec version: 1.0.0
  */
 
-/**
- * @nullable
- */
-export type CompletionMethod = typeof CompletionMethod[keyof typeof CompletionMethod] | null;
+export type CompletionMethod = typeof CompletionMethod[keyof typeof CompletionMethod];
 
 
 export const CompletionMethod = {

@@ -32,7 +32,7 @@ export function extractDomain(url: string): string {
   }
 }
 
-function toPathMetadata(path: PathRecord): PathMetadataView {
+export function toPathMetadata(path: PathRecord): PathMetadataView {
   return {
     id: path.id,
     intakeId: path.intakeId ?? null,
@@ -44,7 +44,7 @@ function toPathMetadata(path: PathRecord): PathMetadataView {
   };
 }
 
-function buildCompletionMap(completions: readonly CompletionRecord[]): Map<string, CompletionRecord> {
+export function buildCompletionMap(completions: readonly CompletionRecord[]): Map<string, CompletionRecord> {
   const map = new Map<string, CompletionRecord>();
   for (const entry of completions) {
     map.set(entry.stepId, entry);
@@ -90,7 +90,7 @@ export function deriveLearnerTotals(
   };
 }
 
-function deriveChaptersAndFrontiers(
+export function deriveChaptersAndFrontiers(
   targetPath: PathRecord,
   completionByStepId: ReadonlyMap<string, CompletionRecord>,
 ): {

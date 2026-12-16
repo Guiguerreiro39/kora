@@ -1,6 +1,7 @@
 import type {
   CompletionMethod,
   CompletionRecord,
+  LearnerActivityTimestamps,
   PathRecord,
   PathStatus,
   ResourceRecord,
@@ -91,4 +92,5 @@ export interface PathRepository {
     stepId: string,
     resourceId: string,
   ) => Promise<boolean>;
+  listLearnerActivityTimestamps: (learnerId: string) => Promise<LearnerActivityTimestamps>;
 }

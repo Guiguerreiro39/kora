@@ -1,5 +1,6 @@
 import type { BadgeView } from "@/shared/api/generated/models/badgeView";
 import type { ChapterView } from "@/shared/api/generated/models/chapterView";
+import type { HomeView } from "@/shared/api/generated/models/homeView";
 import type { PathListView } from "@/shared/api/generated/models/pathListView";
 import type { PathProgressView } from "@/shared/api/generated/models/pathProgressView";
 import type { StepLockState } from "@/shared/api/generated/models/stepLockState";
@@ -827,4 +828,88 @@ export const branchingProgressFixture: PathProgressView = {
   ],
   streak: defaultStreakFixture,
   badges: badgesForChapters(branchingChaptersRaw),
+};
+
+export const defaultHomeFixture: HomeView = {
+  totals: {
+    xp: progressFixture.learnerTotals.xp,
+    activePathCount: 1,
+    archivedPathCount: 0,
+    activeStepsDone: progressFixture.totals.done,
+    activeStepsTotal: progressFixture.totals.total,
+    activeBadgesEarned: badgesFixture.filter((badge) => badge.earnedAt !== null).length,
+    activeBadgesTotal: badgesFixture.length,
+    stepsCompletedThisWeek: 0,
+  },
+  streak: defaultStreakFixture,
+  paths: [
+    {
+      ...progressFixture.path,
+      done: progressFixture.totals.done,
+      total: progressFixture.totals.total,
+      xp: progressFixture.totals.xp,
+      xpTotal: progressFixture.totals.xpTotal,
+      chapterCount: progressFixture.chapters.length,
+      currentStepTitle: "Apprentice labs: SSRF",
+      openBranchCount: 1,
+      lastActivityAt: progressFixture.path.updatedAt,
+    },
+  ],
+  continueStudying: {
+    pathId: progressFixture.path.id,
+    pathTitle: progressFixture.path.title,
+    chapterId: "ch-learn-attacks",
+    chapterTitle: "Learn the attacks",
+    chapterDone: 2,
+    chapterTotal: 5,
+    stepId: "apprentice-ssrf",
+    stepNumber: 3,
+    stepTitle: "Apprentice labs: SSRF",
+    studyBriefMarkdown:
+      "Learn how server-side request forgery coerces backends into calling internal services and metadata endpoints.",
+    xp: 50,
+    completionMode: "quiz",
+    openBranchCount: 1,
+  },
+  allActivePathsComplete: false,
+  closestBadge: {
+    pathId: progressFixture.path.id,
+    pathTitle: progressFixture.path.title,
+    chapterNumber: 1,
+    badge: badgesFixture[1] as BadgeView,
+  },
+  attention: {
+    failedQuizzes: [],
+    pendingChapterSummaries: [],
+  },
+  recentActivity: [
+    {
+      kind: "completed_step",
+      pathId: progressFixture.path.id,
+      pathTitle: progressFixture.path.title,
+      stepId: "apprentice-authentication",
+      stepTitle: "Apprentice labs: Authentication",
+      method: "override",
+      xp: 50,
+      occurredAt: "2026-11-19T12:00:00.000Z",
+    },
+    {
+      kind: "completed_step",
+      pathId: progressFixture.path.id,
+      pathTitle: progressFixture.path.title,
+      stepId: "apprentice-sql-injection",
+      stepTitle: "Apprentice labs: SQL injection",
+      method: "quiz",
+      xp: 50,
+      occurredAt: "2026-11-02T12:00:00.000Z",
+    },
+    {
+      kind: "earned_badge",
+      pathId: progressFixture.path.id,
+      pathTitle: progressFixture.path.title,
+      badgeId: "first-step",
+      badgeTitle: "First Step",
+      occurredAt: "2026-11-02T12:00:00.000Z",
+    },
+  ],
 };
