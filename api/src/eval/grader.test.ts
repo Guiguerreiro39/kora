@@ -338,13 +338,22 @@ describe("eval grader", () => {
     expect(existsSync(outputPath)).toBe(true);
     expect(path.basename(outputPath)).toBe("intake-2026-12-09T01-00-00-000Z.json");
 
+    const markdownPath = outputPath.replace(/\.json$/, ".md");
+    expect(existsSync(markdownPath)).toBe(true);
+    const markdownContent = readFileSync(markdownPath, "utf8");
+    expect(markdownContent).toContain("# Eval Artifacts: intake");
+    expect(markdownContent).toContain("## 1. Vague topic (PASS)");
+    expect(markdownContent).toContain("Assistant: Clear response.");
+
     const parsed = JSON.parse(readFileSync(outputPath, "utf8")) as {
       suite: string;
       summary: { totalScenarios: number; passedScenarios: number };
+      scenarios: Array<{ runResults: Array<{ evidence?: string }> }>;
     };
     expect(parsed.suite).toBe("intake");
     expect(parsed.summary.totalScenarios).toBe(1);
     expect(parsed.summary.passedScenarios).toBe(1);
+    expect(parsed.scenarios[0]?.runResults[0]?.evidence).toContain("Assistant: Clear response.");
   });
 
   it("throws actionable setup guidance when GOOGLE_GENERATIVE_AI_API_KEY is missing and resolves Spec #139 model defaults", () => {

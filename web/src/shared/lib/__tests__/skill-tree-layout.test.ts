@@ -38,12 +38,18 @@ describe("skill-tree-layout", () => {
       height: SKILL_TREE_NODE_HEIGHT,
       y: SKILL_TREE_PADDING,
     });
-    expect(first.nodes["branch-a"]!.x).toBeLessThan(first.nodes["branch-b"]!.x);
-    expect(first.nodes["branch-b"]!.x - first.nodes["branch-a"]!.x).toBe(
-      SKILL_TREE_NODE_WIDTH + SKILL_TREE_SIBLING_GAP,
-    );
-    expect(first.nodes.root!.x).toBe(first.nodes.capstone!.x);
-    expect(first.nodes.capstone!.y).toBe(
+    const rootNode = first.nodes.root;
+    const branchANode = first.nodes["branch-a"];
+    const branchBNode = first.nodes["branch-b"];
+    const capstoneNode = first.nodes.capstone;
+    if (!rootNode || !branchANode || !branchBNode || !capstoneNode) {
+      throw new Error("Expected layout nodes for diamond DAG");
+    }
+
+    expect(branchANode.x).toBeLessThan(branchBNode.x);
+    expect(branchBNode.x - branchANode.x).toBe(SKILL_TREE_NODE_WIDTH + SKILL_TREE_SIBLING_GAP);
+    expect(rootNode.x).toBe(capstoneNode.x);
+    expect(capstoneNode.y).toBe(
       SKILL_TREE_PADDING + 2 * (SKILL_TREE_NODE_HEIGHT + SKILL_TREE_LAYER_GAP),
     );
     expect(first.edges.map((e) => e.id)).toEqual([
@@ -52,7 +58,7 @@ describe("skill-tree-layout", () => {
       "branch-a->capstone",
       "branch-b->capstone",
     ]);
-    expect(first.edges[0]!.path).toMatch(/^M .+ C .+/);
+    expect(first.edges[0]?.path).toMatch(/^M .+ C .+/);
   });
 
   it("minimizes edge crossings via barycenter sweeps for crossed wide DAGs", () => {
@@ -64,7 +70,12 @@ describe("skill-tree-layout", () => {
       { id: "c1", orderIndex: 3, prerequisiteIds: ["r0"] },
     ];
     const layout = computeSugiyamaLayout({ nodes: crossed });
-    expect(layout.nodes.c1!.x).toBeLessThan(layout.nodes.c0!.x);
+    const c0Node = layout.nodes.c0;
+    const c1Node = layout.nodes.c1;
+    if (!c0Node || !c1Node) {
+      throw new Error("Expected crossed layout nodes");
+    }
+    expect(c1Node.x).toBeLessThan(c0Node.x);
   });
 
   it("computes full upstream and downstream lineage sets without self-inclusion", () => {

@@ -43,8 +43,9 @@ export function withSequentialLockState(chapters: readonly ChapterViewInput[]): 
   let foundFirstUncompleted = false;
   let allPriorDone = true;
   return chapters.map((chapter, index) => {
+    const prevChapter = index > 0 ? chapters[index - 1] : undefined;
     const prerequisiteChapterIds =
-      chapter.prerequisiteChapterIds ?? (index === 0 ? [] : [chapters[index - 1]!.id]);
+      chapter.prerequisiteChapterIds ?? (prevChapter ? [prevChapter.id] : []);
     const lockState = allPriorDone ? ("unlocked" as const) : ("locked" as const);
     const steps = chapter.steps.map((step) => {
       let stepLockState: StepLockState;

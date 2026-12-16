@@ -28,7 +28,8 @@ Configured at the repo root. See [../AGENTS.md](../AGENTS.md).
 
 ## Context pointers
 
+- `CODING_STANDARDS.md`: consult during code review or `/interrogate` for persisted-JSON evolution, bounded concurrency, quota/lock lifecycle, optimistic run-identity DB writes, and metric reconciliation rules.
 - `GLOSSARY.md`: consult when naming modules, ports, adapters, repositories, or test suites.
 - `docs/architecture.md`: consult when editing middlewares, `Container` lifecycle drains, `Port` to `Adapter` bindings, or observability.
 - `docs/development.md`: consult when adding environment variables, running Drizzle or Compose workflows, scaffolding a `Feature Module`, or cutting a Release.
-- `docs/adr/`: consult before changing architectural boundaries, HTTP conventions, DB portability, auth, Redis, queues, observability, SSE, storage, shutdown, testing, CI/Docker, or the Release pipeline (`ADR-0001` through `ADR-0013`).
+- `docs/adr/` and `../docs/adr/`: consult before changing architectural boundaries, HTTP conventions, DB portability, auth, Redis, queues, observability, SSE, storage, shutdown, testing, CI/Docker, release pipeline, or async Draft Path generation (`ADR-0001` through `ADR-0014`).

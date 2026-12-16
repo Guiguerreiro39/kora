@@ -424,13 +424,18 @@ export function groupChaptersByTier<T extends TopologyNodeLike>(
   const nodes = toLayoutNodes(items);
   const depthMemo = computeDepthMap(nodes);
 
-  const indexed = items.map((item, index) => {
-    const node = nodes[index]!;
-    return {
-      item,
-      node,
-      depth: depthMemo.get(node.id) ?? 0,
-    };
+  const indexed = items.flatMap((item, index) => {
+    const node = nodes[index];
+    if (!node) {
+      return [];
+    }
+    return [
+      {
+        item,
+        node,
+        depth: depthMemo.get(node.id) ?? 0,
+      },
+    ];
   });
 
   const buckets = new Map<number, typeof indexed>();

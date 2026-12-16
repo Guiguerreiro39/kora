@@ -40,6 +40,30 @@ export function RevealBlock({ children, className, delay = 0, y = 24 }: RevealBl
     }
   }, [isInView]);
 
+  React.useEffect(() => {
+    if (!armed || revealed || shouldReduceMotion) {
+      return;
+    }
+
+    const checkPosition = () => {
+      const element = ref.current;
+      if (!element) {
+        return;
+      }
+      if (element.getBoundingClientRect().top <= window.innerHeight * 0.95) {
+        setRevealed(true);
+      }
+    };
+
+    checkPosition();
+    window.addEventListener("scroll", checkPosition, { passive: true });
+    window.addEventListener("resize", checkPosition, { passive: true });
+    return () => {
+      window.removeEventListener("scroll", checkPosition);
+      window.removeEventListener("resize", checkPosition);
+    };
+  }, [armed, revealed, shouldReduceMotion]);
+
   const hidden = armed && !revealed && !shouldReduceMotion;
 
   return (

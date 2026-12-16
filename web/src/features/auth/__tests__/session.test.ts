@@ -3,10 +3,12 @@ import { renderHook, waitFor } from "@testing-library/react";
 import { HttpResponse, http } from "msw";
 import React from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { customFetch } from "@/shared/api/fetch";
 import { mockAuthSession, server } from "@/test/msw-server";
 import { createSpyObservability } from "@/test/spy-observability";
 import { authClient } from "../api/client";
 import {
+  type AuthEnvelope,
   authSessionQueryOptions,
   invalidateAuthSession,
   registerAuthObservability,
@@ -145,5 +147,34 @@ describe("authSessionQueryOptions & useAuthSession", () => {
     expect(invalidateSpy).toHaveBeenCalledWith({
       queryKey: authSessionQueryOptions.queryKey,
     });
+  });
+
+  it("resets cached auth session to null when customFetch receives a 401", async () => {
+    const testSession = {
+      user: {
+        id: "u-1",
+        name: "User",
+        email: "user@example.com",
+        emailVerified: true,
+      },
+      session: { id: "s-1", userId: "u-1" },
+    };
+
+    queryClient.setQueryData(
+      authSessionQueryOptions.queryKey,
+      testSession as unknown as AuthEnvelope,
+    );
+
+    server.use(
+      http.get("*/api/v1/me", () =>
+        HttpResponse.json(
+          { error: { code: "UNAUTHORIZED", message: "Token expired" } },
+          { status: 401 },
+        ),
+      ),
+    );
+
+    await expect(customFetch("/api/v1/me")).rejects.toThrow();
+    expect(queryClient.getQueryData(authSessionQueryOptions.queryKey)).toBeNull();
   });
 });

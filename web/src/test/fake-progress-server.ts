@@ -337,7 +337,10 @@ export function installFakeProgressServer(
     }> = [];
 
     const draftChapters = template.chapters.map((chapter) => {
-      const stats = chapterStats.get(chapter.id)!;
+      const stats = chapterStats.get(chapter.id);
+      if (!stats) {
+        throw new Error(`Missing chapter stats for ${chapter.id}`);
+      }
       const chapterLockState: ChapterLockState = chapter.prerequisiteChapterIds.every((pid) =>
         completedChapterIds.has(pid),
       )
@@ -474,9 +477,10 @@ export function installFakeProgressServer(
 
     for (const chapter of pathView.chapters) {
       const idx = chapter.steps.findIndex((step) => step.id === stepId);
-      if (idx >= 0) {
+      const foundStep = idx >= 0 ? chapter.steps[idx] : undefined;
+      if (foundStep) {
         matchedChapter = chapter;
-        matchedStep = chapter.steps[idx]!;
+        matchedStep = foundStep;
         matchedStepIndex = idx;
         break;
       }
@@ -494,12 +498,16 @@ export function installFakeProgressServer(
     });
 
     let previousStep: StepNavigationLink | null = null;
-    if (matchedStepIndex > 0) {
-      previousStep = toNav(matchedChapter, matchedChapter.steps[matchedStepIndex - 1]!);
+    const prevInChapter =
+      matchedStepIndex > 0 ? matchedChapter.steps[matchedStepIndex - 1] : undefined;
+    if (prevInChapter) {
+      previousStep = toNav(matchedChapter, prevInChapter);
     } else if (matchedChapter.prerequisiteChapterIds.length === 1) {
-      const solePrereq = chapterViewById.get(matchedChapter.prerequisiteChapterIds[0]!);
-      if (solePrereq && solePrereq.steps.length > 0) {
-        previousStep = toNav(solePrereq, solePrereq.steps[solePrereq.steps.length - 1]!);
+      const solePrereqId = matchedChapter.prerequisiteChapterIds[0];
+      const solePrereq = solePrereqId ? chapterViewById.get(solePrereqId) : undefined;
+      const lastPrereqStep = solePrereq?.steps.at(-1);
+      if (solePrereq && lastPrereqStep) {
+        previousStep = toNav(solePrereq, lastPrereqStep);
       }
     }
 
@@ -511,15 +519,16 @@ export function installFakeProgressServer(
       );
 
     let nextStep: StepNavigationLink | null = null;
-    if (!isLastStepInChapter) {
-      nextStep = toNav(matchedChapter, matchedChapter.steps[matchedStepIndex + 1]!);
-    } else if (dependents.length === 1) {
-      const soleDependent = dependents[0]!;
-      if (
-        otherPrereqsComplete(soleDependent, matchedChapter.id) &&
-        soleDependent.steps.length > 0
-      ) {
-        nextStep = toNav(soleDependent, soleDependent.steps[0]!);
+    const nextInChapter = !isLastStepInChapter
+      ? matchedChapter.steps[matchedStepIndex + 1]
+      : undefined;
+    const soleDependent = dependents.length === 1 ? dependents[0] : undefined;
+    if (nextInChapter) {
+      nextStep = toNav(matchedChapter, nextInChapter);
+    } else if (soleDependent) {
+      const firstDependentStep = soleDependent.steps[0];
+      if (otherPrereqsComplete(soleDependent, matchedChapter.id) && firstDependentStep) {
+        nextStep = toNav(soleDependent, firstDependentStep);
       }
     }
 
@@ -564,8 +573,7 @@ export function installFakeProgressServer(
             targetChapters: dependents.map((dep) => ({ id: dep.id, title: dep.title })),
           };
         }
-      } else if (dependents.length === 1) {
-        const soleDependent = dependents[0]!;
+      } else if (soleDependent) {
         chapterTransition = {
           kind: "waiting_on_prerequisites",
           chapters: collectMissingPrereqs([soleDependent]),

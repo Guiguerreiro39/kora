@@ -9,8 +9,12 @@ pre-commit:
     biome:
       root: "web/"
       glob: "*.{js,ts,jsx,tsx,json,jsonc,css}"
-      run: pnpm exec biome check --write --no-errors-on-unmatched --files-ignore-unknown=true {staged_files}
+      run: pnpm exec biome check --write --error-on-warnings --no-errors-on-unmatched --files-ignore-unknown=true {staged_files}
       stage_fixed: true
+    e2e-typecheck:
+      root: "e2e/"
+      glob: "*.{ts,tsx}"
+      run: pnpm typecheck
 
 commit-msg:
   commands:

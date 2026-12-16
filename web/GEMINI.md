@@ -31,3 +31,8 @@
 
 - **Issue**: Google Release-Please automatically generates and updates `CHANGELOG.md` using its built-in Markdown list syntax (`* **scope:**`). Biome's default Markdown formatter flags these lines with `File content differs from formatting output`, causing the `verify` job in CI to fail on every release PR opened by Release-Please.
 - **Remedy**: Add `"!!CHANGELOG.md"` to `files.includes` in `biome.json` so Biome skips formatting and linting `CHANGELOG.md`.
+
+### 7. Regenerating `src/routeTree.gen.ts` with TanStack Start
+
+- **Issue**: Running `./node_modules/.bin/tsr generate` directly strips the trailing `declare module '@tanstack/react-start'` block from `src/routeTree.gen.ts`, causing CI's `git diff --exit-code src/routeTree.gen.ts` check after `vite build` to fail.
+- **Remedy**: Always regenerate `src/routeTree.gen.ts` through `pnpm build` (the Vite TanStack Start plugin), never standalone `tsr generate`.

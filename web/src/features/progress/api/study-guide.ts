@@ -109,43 +109,47 @@ export async function streamStudyGuide(
     return;
   }
 
-  let sawTerminalEvent = false;
-
-  await consumeSseStream(reader, (parsed) => {
-    if (parsed.event === "chunk" && parsed.data && typeof parsed.data === "object") {
-      const delta = (parsed.data as { delta?: unknown }).delta;
-      if (typeof delta === "string" && delta.length > 0) {
-        callbacks.onChunk(delta);
-      }
-    } else if (parsed.event === "done" && parsed.data && typeof parsed.data === "object") {
-      const payload = parsed.data as Partial<StudyGuideDonePayload>;
-      if (
-        typeof payload.stepId === "string" &&
-        typeof payload.studyGuideMarkdown === "string" &&
-        typeof payload.studyGuideGeneratedAt === "string"
-      ) {
-        sawTerminalEvent = true;
-        callbacks.onDone?.({
-          stepId: payload.stepId,
-          studyGuideMarkdown: payload.studyGuideMarkdown,
-          studyGuideGeneratedAt: payload.studyGuideGeneratedAt,
+  await consumeSseStream(
+    reader,
+    (parsed) => {
+      if (parsed.event === "chunk" && parsed.data && typeof parsed.data === "object") {
+        const delta = (parsed.data as { delta?: unknown }).delta;
+        if (typeof delta === "string" && delta.length > 0) {
+          callbacks.onChunk(delta);
+        }
+      } else if (parsed.event === "done" && parsed.data && typeof parsed.data === "object") {
+        const payload = parsed.data as Partial<StudyGuideDonePayload>;
+        if (
+          typeof payload.stepId === "string" &&
+          typeof payload.studyGuideMarkdown === "string" &&
+          typeof payload.studyGuideGeneratedAt === "string"
+        ) {
+          callbacks.onDone?.({
+            stepId: payload.stepId,
+            studyGuideMarkdown: payload.studyGuideMarkdown,
+            studyGuideGeneratedAt: payload.studyGuideGeneratedAt,
+          });
+          return true;
+        }
+      } else if (parsed.event === "error" && parsed.data && typeof parsed.data === "object") {
+        const payload = parsed.data as { code?: string; message?: string; details?: unknown };
+        callbacks.onStreamError?.({
+          code: payload.code ?? "STREAM_ERROR",
+          message: payload.message ?? "Generating Study Guide failed. Please try again.",
+          details: payload.details,
         });
+        return true;
       }
-    } else if (parsed.event === "error" && parsed.data && typeof parsed.data === "object") {
-      sawTerminalEvent = true;
-      const payload = parsed.data as { code?: string; message?: string; details?: unknown };
-      callbacks.onStreamError?.({
-        code: payload.code ?? "STREAM_ERROR",
-        message: payload.message ?? "Generating Study Guide failed. Please try again.",
-        details: payload.details,
-      });
-    }
-  });
-
-  if (!sawTerminalEvent && !callbacks.signal?.aborted) {
-    callbacks.onStreamError?.({
-      code: "STREAM_INTERRUPTED",
-      message: "Study Guide stream ended unexpectedly. Please try again.",
-    });
-  }
+      return undefined;
+    },
+    {
+      signal: callbacks.signal,
+      onUnexpectedEof: () => {
+        callbacks.onStreamError?.({
+          code: "STREAM_INTERRUPTED",
+          message: "Study Guide stream ended unexpectedly. Please try again.",
+        });
+      },
+    },
+  );
 }

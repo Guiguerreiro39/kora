@@ -12,17 +12,17 @@ Canonical 1:1 triage labels (`needs-triage`, `needs-info`, `ready-for-agent`, `r
 
 ### Domain docs
 
-Single-context layout (`GLOSSARY.md` at repo root; ADRs per project in `api/docs/adr/` and `web/docs/adr/`). See `docs/agents/domain.md`.
+Single-context layout (`GLOSSARY.md` at repo root; cross-cutting ADRs in `docs/adr/` and project ADRs in `api/docs/adr/` and `web/docs/adr/`). See `docs/agents/domain.md`.
 
 ## Repo layout
 
 - `api/`, `web/`, and `e2e/` are independent pnpm projects, each with its own lockfile (no pnpm workspace). `api/` and `web/` also have their own linter and `Dockerfile`. `e2e/` holds the Playwright core-loop check.
-- Run `pnpm` inside a project folder (`api/`, `web/`, or `e2e/`), not at the repo root.
-- `api/` owns the OpenAPI contract at `/doc`. When the API changes, resync `web/openapi.json` and generated hooks in the same PR with `pnpm sync:api` in `web/` while `api/` is running on `:9999`.
+- Run `pnpm` inside a project folder (`api/`, `web/`, or `e2e/`), not at the repo root. In offline/sandboxed shells where Corepack blocks `pnpm`, invoke `npm run <script>` or `./node_modules/.bin/<tool>` inside the project folder.
+- `api/` owns the OpenAPI contract at `/doc`. When the API changes, resync `web/openapi.json` and generated hooks in the same PR either port-free (`(cd api && pnpm --silent openapi:dump) > web/openapi.json && (cd web && pnpm generate:api)`) or via `pnpm sync:api` in `web/` while `api/` runs on `:9999`.
 - Each project's own `AGENTS.md` (`api/AGENTS.md`, `web/AGENTS.md`) holds its engineering guardrails.
 
 ## Verification gates
 
-- `api/`: `pnpm typecheck && pnpm lint && pnpm test && pnpm build`
-- `web/`: `pnpm typecheck && pnpm biome ci . && pnpm test && pnpm build`
-- `e2e/`: `docker compose -f docker-compose.e2e.yml up -d --build --wait` then `pnpm --dir e2e exec playwright test`, with `E2E_LEARNER_EMAIL` and `E2E_LEARNER_PASSWORD` set (any password of 12+ characters) and `docker compose -f docker-compose.e2e.yml down -v` afterwards
+- `api/`: `pnpm typecheck && pnpm lint && pnpm test && pnpm build` (use `--maxWorkers=3` when running parallel worktrees; prepend `DATABASE_URL=:memory:` for `drizzle-kit generate` if local `api/.env` has a stale DB URL)
+- `web/`: `pnpm typecheck && pnpm biome ci --error-on-warnings . && pnpm test && pnpm build` (inside a sandbox without loopback sockets, run `pnpm test:unit` sandboxed and `pnpm test:server` unsandboxed)
+- `e2e/`: `pnpm --dir e2e typecheck`; full run via `docker compose -f docker-compose.e2e.yml up -d --build --wait` then `pnpm --dir e2e exec playwright test` (or `./e2e/node_modules/.bin/playwright test -c e2e/playwright.config.ts` from repo root to avoid scanning `.worktrees/`), with `E2E_LEARNER_EMAIL` and `E2E_LEARNER_PASSWORD` (12+ chars) set and `docker compose -f docker-compose.e2e.yml down -v` afterwards

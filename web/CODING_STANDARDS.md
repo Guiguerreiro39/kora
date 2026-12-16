@@ -6,6 +6,7 @@ Reference for code review and `/interrogate` passes on `web/`. Mechanical rules 
 
 - When a route or search param identifies an entity (e.g., `?intakeId=A` → `?intakeId=B`, `$stepId`, `$pathId`), reset component-local state and abort any in-flight requests or streams whenever the param ID changes.
 - Gate loading and error states on `data?.id !== paramId` rather than `!data`, so transitioning directly from entity `A` to `B` never leaves `A`'s UI rendered or targets `A` with mutations.
+- Coerce primitives in TanStack Router `validateSearch`: its default JSON search parser turns `?topic=123` or `?topic=true` into `number` / `boolean`, so checking `typeof search.topic === "string"` silently drops valid string query values.
 
 ## 2. Optimistic & Deferred Mutations Across Remounts and Failures
 
@@ -17,6 +18,7 @@ Reference for code review and `/interrogate` passes on `web/`. Mechanical rules 
 
 - Overlay-opening global shortcuts (e.g., `⌘K` / `Ctrl+K`) must toggle closed when the overlay is already open—even when focus is inside that overlay's own input—and must ignore presses when another `[role="dialog"]` or `[role="alertdialog"]` is open.
 - Dialog-scoped `keydown` listeners must ignore editable targets outside their own interactive controls and verify the dialog is the topmost open modal before handling shortcuts.
+- When opening a controlled Dialog/Sheet from an unmounting trigger inside another modal (e.g., a Study Guide modal handing off to a Quiz Sheet), pass an explicit live workspace fallback element for close-focus restoration so dismissing the second modal never drops focus to `document.body`.
 
 ## 4. Custom Listbox & Popover Pointer Focus
 

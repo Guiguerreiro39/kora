@@ -45,6 +45,7 @@ export function HomePage({ pathId, focusedChapterId, onFocusChapterChange }: Hom
   );
 
   React.useEffect(() => {
+    void pathId;
     setLocalChapterId(focusedChapterId ?? null);
   }, [focusedChapterId, pathId]);
 

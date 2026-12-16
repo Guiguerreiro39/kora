@@ -97,6 +97,27 @@ function HelperForm({ onReady }: { onReady: (form: TestFormState) => void }) {
   return null;
 }
 
+function DoubleSubmitForm({ onSubmitAction }: { onSubmitAction: () => Promise<void> }) {
+  const form = useAppForm({
+    defaultValues: { name: "test" },
+    onSubmit: async () => {
+      await onSubmitAction();
+    },
+  });
+
+  return (
+    <button
+      onClick={() => {
+        form.handleSubmit();
+        form.handleSubmit();
+      }}
+      type="button"
+    >
+      Double Submit
+    </button>
+  );
+}
+
 describe("Form Integration with TanStack Form + Effect Schema (src/shared/ui/form.tsx)", () => {
   it("renders form controls with accessibility attributes and descriptions", () => {
     render(<TestLoginForm />);
@@ -162,5 +183,28 @@ describe("Form Integration with TanStack Form + Effect Schema (src/shared/ui/for
 
     const emailMeta = form.getFieldMeta("email");
     expect(emailMeta.errorMap?.onSubmit).toBe("Email already registered in system");
+  });
+
+  it("drops concurrent reentrant handleSubmit calls while a submission is in flight", async () => {
+    let inFlightCount = 0;
+    let maxConcurrent = 0;
+    let totalSubmits = 0;
+
+    render(
+      <DoubleSubmitForm
+        onSubmitAction={async () => {
+          totalSubmits++;
+          inFlightCount++;
+          maxConcurrent = Math.max(maxConcurrent, inFlightCount);
+          await new Promise((r) => setTimeout(r, 50));
+          inFlightCount--;
+        }}
+      />,
+    );
+    screen.getByRole("button", { name: "Double Submit" }).click();
+    await new Promise((r) => setTimeout(r, 150));
+
+    expect(maxConcurrent).toBe(1);
+    expect(totalSubmits).toBe(1);
   });
 });

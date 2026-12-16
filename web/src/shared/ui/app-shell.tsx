@@ -272,7 +272,7 @@ export function AppShell({ children, draftPaths = [], className }: AppShellProps
       data-slot="app-shell"
     >
       <a
-        className="bg-paper text-ink border-rule-strong sr-only fixed top-3 left-3 z-50 rounded-md border px-4 py-2 text-sm font-medium no-underline focus:not-sr-only"
+        className="focus:border-rule-strong focus:bg-paper focus:text-ink sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:inline-flex focus:min-h-[var(--hit)] focus:items-center focus:rounded-md focus:border focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:no-underline"
         href="#main-content"
       >
         Skip to main content
