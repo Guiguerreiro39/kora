@@ -7,6 +7,7 @@ export type HomeData = Schema.Schema.Type<typeof GetApiV1Home200Response>;
 export type HomeContinueStudyingData = NonNullable<HomeData["continueStudying"]>;
 export type HomeClosestBadgeData = NonNullable<HomeData["closestBadge"]>;
 export type HomePathSummaryData = HomeData["paths"][number];
+export type HomeRecentActivityItemData = HomeData["recentActivity"][number];
 
 export const getHomeContract = defineContract({
   operation: "GetApiV1Home",

@@ -39,6 +39,7 @@ const stubPathRepository: PathRepository = {
     noteUpdatedAtByStepId: new Map(),
     quizAttemptCreatedAtByStepId: new Map(),
     tutorMessageCreatedAtByStepId: new Map(),
+    failedQuizAttempts: [],
   }),
 };
 

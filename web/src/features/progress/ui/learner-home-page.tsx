@@ -7,6 +7,7 @@ import {
   useLearnerHome,
 } from "@/features/progress/api/home";
 import { EmptyPaths } from "@/features/progress/ui/empty-paths";
+import { LearnerHomeActivity } from "@/features/progress/ui/learner-home-activity";
 import {
   LearnerHomeInlineLedger,
   LearnerHomeLedger,
@@ -327,6 +328,8 @@ export function LearnerHomePage() {
             ))}
           </ul>
         </section>
+
+        <LearnerHomeActivity items={home.recentActivity} timeZone={timeZone} />
 
         <LearnerHomeInlineLedger home={home} timeZone={timeZone} />
       </main>

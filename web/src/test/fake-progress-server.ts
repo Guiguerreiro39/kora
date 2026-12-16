@@ -9,6 +9,7 @@ import type { DeletePathResult } from "@/shared/api/generated/models/deletePathR
 import type { HomeClosestBadgeView } from "@/shared/api/generated/models/homeClosestBadgeView";
 import type { HomeContinueStudyingView } from "@/shared/api/generated/models/homeContinueStudyingView";
 import type { HomePathSummaryView } from "@/shared/api/generated/models/homePathSummaryView";
+import type { HomeRecentActivityItem } from "@/shared/api/generated/models/homeRecentActivityItem";
 import type { HomeView } from "@/shared/api/generated/models/homeView";
 import type { PathListView } from "@/shared/api/generated/models/pathListView";
 import type { PathNotesView } from "@/shared/api/generated/models/pathNotesView";
@@ -121,6 +122,13 @@ export function installFakeProgressServer(
   const studyGuideCalls: FakeStudyGuideCall[] = [];
   const tutorMessagesByStep = new Map<string, StepTutorMessageView[]>();
   const tutorCalls: FakeTutorCall[] = [];
+  const failedQuizAttempts: Array<{
+    id: string;
+    stepId: string;
+    scorePercent: number;
+    createdAt: string;
+  }> = [];
+  let failedQuizCounter = 1;
   let summaryQuotaLimit: number | null = null;
   let summaryQuotaUsed = 0;
   let summaryCounter = 1;
@@ -949,6 +957,120 @@ export function installFakeProgressServer(
         }
       : null;
 
+    const activityPriority: Record<HomeRecentActivityItem["kind"], number> = {
+      completed_step: 0,
+      earned_badge: 1,
+      failed_quiz: 2,
+      updated_note: 3,
+    };
+    const activityCandidates: Array<{
+      occurredAtMs: number;
+      tieKey: string;
+      item: HomeRecentActivityItem;
+    }> = [];
+    const activeStepMeta = new Map<
+      string,
+      { pathId: string; pathTitle: string; stepTitle: string }
+    >();
+
+    for (const entry of derived) {
+      const pathId = entry.view.path.id;
+      const pathTitle = entry.view.path.title;
+      for (const chapter of entry.view.chapters) {
+        for (const step of chapter.steps) {
+          activeStepMeta.set(step.id, { pathId, pathTitle, stepTitle: step.title });
+
+          if (step.completedAt) {
+            const ms = Date.parse(step.completedAt);
+            if (!Number.isNaN(ms)) {
+              activityCandidates.push({
+                occurredAtMs: ms,
+                tieKey: `${pathId}:${step.id}`,
+                item: {
+                  kind: "completed_step",
+                  pathId,
+                  pathTitle,
+                  stepId: step.id,
+                  stepTitle: step.title,
+                  method:
+                    step.completionMethod ??
+                    (step.completionMode === "quiz" ? "override" : "manual"),
+                  xp: step.xp,
+                  occurredAt: step.completedAt,
+                },
+              });
+            }
+          }
+
+          const note = notesByStep.get(step.id);
+          if (note) {
+            const ms = Date.parse(note.updatedAt);
+            if (!Number.isNaN(ms)) {
+              activityCandidates.push({
+                occurredAtMs: ms,
+                tieKey: `${pathId}:${step.id}`,
+                item: {
+                  kind: "updated_note",
+                  pathId,
+                  pathTitle,
+                  stepId: step.id,
+                  stepTitle: step.title,
+                  occurredAt: note.updatedAt,
+                },
+              });
+            }
+          }
+        }
+      }
+
+      for (const badge of entry.view.badges) {
+        if (!badge.earnedAt) continue;
+        const ms = Date.parse(badge.earnedAt);
+        if (!Number.isNaN(ms)) {
+          activityCandidates.push({
+            occurredAtMs: ms,
+            tieKey: `${pathId}:${badge.id}`,
+            item: {
+              kind: "earned_badge",
+              pathId,
+              pathTitle,
+              badgeId: badge.id,
+              badgeTitle: badge.name,
+              occurredAt: badge.earnedAt,
+            },
+          });
+        }
+      }
+    }
+
+    for (const attempt of failedQuizAttempts) {
+      const meta = activeStepMeta.get(attempt.stepId);
+      if (!meta) continue;
+      const ms = Date.parse(attempt.createdAt);
+      if (!Number.isNaN(ms)) {
+        activityCandidates.push({
+          occurredAtMs: ms,
+          tieKey: `${meta.pathId}:${attempt.stepId}:${attempt.id}`,
+          item: {
+            kind: "failed_quiz",
+            pathId: meta.pathId,
+            pathTitle: meta.pathTitle,
+            stepId: attempt.stepId,
+            stepTitle: meta.stepTitle,
+            scorePercent: attempt.scorePercent,
+            occurredAt: attempt.createdAt,
+          },
+        });
+      }
+    }
+
+    activityCandidates.sort((a, b) => {
+      if (b.occurredAtMs !== a.occurredAtMs) return b.occurredAtMs - a.occurredAtMs;
+      const kindDiff = activityPriority[a.item.kind] - activityPriority[b.item.kind];
+      if (kindDiff !== 0) return kindDiff;
+      return a.tieKey.localeCompare(b.tieKey);
+    });
+
     return {
       totals: {
         ...learnerTotals,
@@ -963,6 +1085,7 @@ export function installFakeProgressServer(
       continueStudying,
       allActivePathsComplete: derived.length > 0 && continueStudying === null,
       closestBadge,
+      recentActivity: activityCandidates.slice(0, 5).map((entry) => entry.item),
     };
   }
 
@@ -1510,8 +1633,20 @@ export function installFakeProgressServer(
     setSummaryQuotaLimit(limit: number | null) {
       summaryQuotaLimit = limit;
     },
-    seedNote(stepId: string, contentMarkdown: string) {
-      notesByStep.set(stepId, { contentMarkdown, updatedAt: new Date().toISOString() });
+    seedNote(stepId: string, contentMarkdown: string, updatedAt = new Date().toISOString()) {
+      notesByStep.set(stepId, { contentMarkdown, updatedAt });
+    },
+    recordFailedQuizAttempt(
+      stepId: string,
+      scorePercent: number,
+      createdAt = new Date().toISOString(),
+    ) {
+      failedQuizAttempts.push({
+        id: `failed-quiz-${failedQuizCounter++}`,
+        stepId,
+        scorePercent,
+        createdAt,
+      });
     },
     noteFor(stepId: string) {
       return notesByStep.get(stepId) ?? null;

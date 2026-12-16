@@ -50,6 +50,12 @@
                 "nullable": true
               }
             ]
+          },
+          "recentActivity": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/HomeRecentActivityItem"
+            }
           }
         },
         "required": [
@@ -58,7 +64,8 @@
           "paths",
           "continueStudying",
           "allActivePathsComplete",
-          "closestBadge"
+          "closestBadge",
+          "recentActivity"
         ]
       },
       "HomeTotals": {
@@ -474,6 +481,170 @@
           "total"
         ]
       },
+      "HomeRecentActivityItem": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "completed_step"
+                ]
+              },
+              "pathId": {
+                "type": "string"
+              },
+              "pathTitle": {
+                "type": "string"
+              },
+              "stepId": {
+                "type": "string"
+              },
+              "stepTitle": {
+                "type": "string"
+              },
+              "method": {
+                "$ref": "#/components/schemas/CompletionMethod"
+              },
+              "xp": {
+                "type": "integer"
+              },
+              "occurredAt": {
+                "type": "string",
+                "format": "date-time"
+              }
+            },
+            "required": [
+              "kind",
+              "pathId",
+              "pathTitle",
+              "stepId",
+              "stepTitle",
+              "method",
+              "xp",
+              "occurredAt"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "earned_badge"
+                ]
+              },
+              "pathId": {
+                "type": "string"
+              },
+              "pathTitle": {
+                "type": "string"
+              },
+              "badgeId": {
+                "type": "string"
+              },
+              "badgeTitle": {
+                "type": "string"
+              },
+              "occurredAt": {
+                "type": "string",
+                "format": "date-time"
+              }
+            },
+            "required": [
+              "kind",
+              "pathId",
+              "pathTitle",
+              "badgeId",
+              "badgeTitle",
+              "occurredAt"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "updated_note"
+                ]
+              },
+              "pathId": {
+                "type": "string"
+              },
+              "pathTitle": {
+                "type": "string"
+              },
+              "stepId": {
+                "type": "string"
+              },
+              "stepTitle": {
+                "type": "string"
+              },
+              "occurredAt": {
+                "type": "string",
+                "format": "date-time"
+              }
+            },
+            "required": [
+              "kind",
+              "pathId",
+              "pathTitle",
+              "stepId",
+              "stepTitle",
+              "occurredAt"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "failed_quiz"
+                ]
+              },
+              "pathId": {
+                "type": "string"
+              },
+              "pathTitle": {
+                "type": "string"
+              },
+              "stepId": {
+                "type": "string"
+              },
+              "stepTitle": {
+                "type": "string"
+              },
+              "scorePercent": {
+                "type": "integer"
+              },
+              "occurredAt": {
+                "type": "string",
+                "format": "date-time"
+              }
+            },
+            "required": [
+              "kind",
+              "pathId",
+              "pathTitle",
+              "stepId",
+              "stepTitle",
+              "scorePercent",
+              "occurredAt"
+            ]
+          }
+        ]
+      },
+      "CompletionMethod": {
+        "type": "string",
+        "enum": [
+          "quiz",
+          "manual",
+          "override"
+        ]
+      },
       "PathListView": {
         "type": "object",
         "properties": {
@@ -664,7 +835,14 @@
             "format": "date-time"
           },
           "completionMethod": {
-            "$ref": "#/components/schemas/CompletionMethod"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CompletionMethod"
+              },
+              {
+                "nullable": true
+              }
+            ]
           }
         },
         "required": [
@@ -722,16 +900,6 @@
           "kind",
           "domain",
           "ogImageUrl"
-        ]
-      },
-      "CompletionMethod": {
-        "type": "string",
-        "nullable": true,
-        "enum": [
-          "quiz",
-          "manual",
-          "override",
-          null
         ]
       },
       "PathTotals": {

@@ -469,7 +469,7 @@ export function createDrizzlePathRepository(db: AppDatabase): PathRepository {
     },
 
     async listLearnerActivityTimestamps(learnerId: string): Promise<LearnerActivityTimestamps> {
-      const [noteRows, quizRows, tutorRows] = await Promise.all([
+      const [noteRows, quizRows, tutorRows, failedQuizRows] = await Promise.all([
         db
           .select({
             stepId: stepNoteTable.stepId,
@@ -493,6 +493,27 @@ export function createDrizzlePathRepository(db: AppDatabase): PathRepository {
           .from(stepTutorMessageTable)
           .where(eq(stepTutorMessageTable.learnerId, learnerId))
           .groupBy(stepTutorMessageTable.stepId),
+        db
+          .select({
+            id: quizAttemptTable.id,
+            stepId: quizAttemptTable.stepId,
+            scorePercent: quizAttemptTable.scorePercent,
+            createdAt: quizAttemptTable.createdAt,
+          })
+          .from(quizAttemptTable)
+          .innerJoin(stepTable, eq(quizAttemptTable.stepId, stepTable.id))
+          .innerJoin(chapterTable, eq(stepTable.chapterId, chapterTable.id))
+          .innerJoin(pathTable, eq(chapterTable.pathId, pathTable.id))
+          .where(
+            and(
+              eq(quizAttemptTable.learnerId, learnerId),
+              eq(quizAttemptTable.passed, false),
+              eq(pathTable.learnerId, learnerId),
+              eq(pathTable.status, "active"),
+            ),
+          )
+          .orderBy(desc(quizAttemptTable.createdAt), desc(quizAttemptTable.id))
+          .limit(20),
       ]);
 
       const toDate = (value: Date | string | null | undefined): Date | null => {
@@ -526,10 +547,24 @@ export function createDrizzlePathRepository(db: AppDatabase): PathRepository {
         }
       }
 
+      const failedQuizAttempts = failedQuizRows.flatMap((row) => {
+        const createdAt = toDate(row.createdAt);
+        if (!createdAt) {
+          return [];
+        }
+        return [{
+          id: row.id,
+          stepId: row.stepId,
+          scorePercent: row.scorePercent,
+          createdAt,
+        }];
+      });
+
       return {
         noteUpdatedAtByStepId,
         quizAttemptCreatedAtByStepId,
         tutorMessageCreatedAtByStepId,
+        failedQuizAttempts,
       };
     },
   };

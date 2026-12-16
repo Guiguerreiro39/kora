@@ -132,6 +132,7 @@ export * from './getReady503Status.ts';
 export * from './homeClosestBadgeView.ts';
 export * from './homeContinueStudyingView.ts';
 export * from './homePathSummaryView.ts';
+export * from './homeRecentActivityItem.ts';
 export * from './homeTotals.ts';
 export * from './homeView.ts';
 export * from './intakeBrief.ts';

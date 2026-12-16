@@ -27,7 +27,7 @@ export const StepViewSchema = z.object({
   lockState: StepLockStateSchema,
   resources: z.array(ResourceViewSchema),
   completedAt: z.iso.datetime().nullable(),
-  completionMethod: CompletionMethodSchema.nullable(),
+  completionMethod: z.union([CompletionMethodSchema, z.null()]),
 }).openapi("StepView");
 
 export const ChapterReferenceSchema = z.object({
@@ -315,6 +315,44 @@ export const HomeClosestBadgeViewSchema = z.object({
   badge: BadgeViewSchema,
 }).openapi("HomeClosestBadgeView");
 
+export const HomeRecentActivityItemSchema = z.discriminatedUnion("kind", [
+  z.object({
+    kind: z.literal("completed_step"),
+    pathId: z.string(),
+    pathTitle: z.string(),
+    stepId: z.string(),
+    stepTitle: z.string(),
+    method: CompletionMethodSchema,
+    xp: z.number().int(),
+    occurredAt: z.iso.datetime(),
+  }),
+  z.object({
+    kind: z.literal("earned_badge"),
+    pathId: z.string(),
+    pathTitle: z.string(),
+    badgeId: z.string(),
+    badgeTitle: z.string(),
+    occurredAt: z.iso.datetime(),
+  }),
+  z.object({
+    kind: z.literal("updated_note"),
+    pathId: z.string(),
+    pathTitle: z.string(),
+    stepId: z.string(),
+    stepTitle: z.string(),
+    occurredAt: z.iso.datetime(),
+  }),
+  z.object({
+    kind: z.literal("failed_quiz"),
+    pathId: z.string(),
+    pathTitle: z.string(),
+    stepId: z.string(),
+    stepTitle: z.string(),
+    scorePercent: z.number().int(),
+    occurredAt: z.iso.datetime(),
+  }),
+]).openapi("HomeRecentActivityItem");
+
 export const HomeViewSchema = z.object({
   totals: HomeTotalsSchema,
   streak: StreakViewSchema,
@@ -322,6 +360,7 @@ export const HomeViewSchema = z.object({
   continueStudying: z.union([HomeContinueStudyingViewSchema, z.null()]),
   allActivePathsComplete: z.boolean(),
   closestBadge: z.union([HomeClosestBadgeViewSchema, z.null()]),
+  recentActivity: z.array(HomeRecentActivityItemSchema),
 }).openapi("HomeView");
 
 export type PathListViewDto = z.infer<typeof PathListViewSchema>;

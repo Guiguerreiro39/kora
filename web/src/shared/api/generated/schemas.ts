@@ -212,7 +212,39 @@ export const GetApiV1Home200Response = S.Struct({
   "total": S.Number
 }), S.Null)
 })
-}), S.Null)
+}), S.Null),
+  "recentActivity": S.Array(S.Union(S.Struct({
+  "kind": S.Literal('completed_step'),
+  "pathId": S.String,
+  "pathTitle": S.String,
+  "stepId": S.String,
+  "stepTitle": S.String,
+  "method": S.Literal('quiz', 'manual', 'override'),
+  "xp": S.Number,
+  "occurredAt": S.String.pipe(S.pattern(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:?\d{2})?$/))
+}), S.Struct({
+  "kind": S.Literal('earned_badge'),
+  "pathId": S.String,
+  "pathTitle": S.String,
+  "badgeId": S.String,
+  "badgeTitle": S.String,
+  "occurredAt": S.String.pipe(S.pattern(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:?\d{2})?$/))
+}), S.Struct({
+  "kind": S.Literal('updated_note'),
+  "pathId": S.String,
+  "pathTitle": S.String,
+  "stepId": S.String,
+  "stepTitle": S.String,
+  "occurredAt": S.String.pipe(S.pattern(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:?\d{2})?$/))
+}), S.Struct({
+  "kind": S.Literal('failed_quiz'),
+  "pathId": S.String,
+  "pathTitle": S.String,
+  "stepId": S.String,
+  "stepTitle": S.String,
+  "scorePercent": S.Number,
+  "occurredAt": S.String.pipe(S.pattern(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:?\d{2})?$/))
+})))
 })
 
 export const GetApiV1Home401Response = S.Struct({
@@ -332,7 +364,7 @@ export const GetApiV1PathsPathId200Response = S.Struct({
   "ogImageUrl": S.NullOr(S.String)
 })),
   "completedAt": S.NullOr(S.String.pipe(S.pattern(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:?\d{2})?$/))),
-  "completionMethod": S.NullOr(S.Union(S.Literal('quiz'), S.Literal('manual'), S.Literal('override'), S.Literal(null)))
+  "completionMethod": S.Union(S.Literal('quiz', 'manual', 'override'), S.Null)
 }))
 })),
   "totals": S.Struct({
@@ -458,7 +490,7 @@ export const PatchApiV1PathsPathId200Response = S.Struct({
   "ogImageUrl": S.NullOr(S.String)
 })),
   "completedAt": S.NullOr(S.String.pipe(S.pattern(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:?\d{2})?$/))),
-  "completionMethod": S.NullOr(S.Union(S.Literal('quiz'), S.Literal('manual'), S.Literal('override'), S.Literal(null)))
+  "completionMethod": S.Union(S.Literal('quiz', 'manual', 'override'), S.Null)
 }))
 })),
   "totals": S.Struct({
@@ -639,7 +671,7 @@ export const GetApiV1PathsPathIdStepsStepId200Response = S.Struct({
   "ogImageUrl": S.NullOr(S.String)
 })),
   "completedAt": S.NullOr(S.String.pipe(S.pattern(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:?\d{2})?$/))),
-  "completionMethod": S.NullOr(S.Union(S.Literal('quiz'), S.Literal('manual'), S.Literal('override'), S.Literal(null)))
+  "completionMethod": S.Union(S.Literal('quiz', 'manual', 'override'), S.Null)
 }),
   "studyGuideMarkdown": S.NullOr(S.String),
   "studyGuideGeneratedAt": S.NullOr(S.String.pipe(S.pattern(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:?\d{2})?$/))),
@@ -838,7 +870,7 @@ export const PutApiV1CompletionsStepId200Response = S.Struct({
   "ogImageUrl": S.NullOr(S.String)
 })),
   "completedAt": S.NullOr(S.String.pipe(S.pattern(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:?\d{2})?$/))),
-  "completionMethod": S.NullOr(S.Union(S.Literal('quiz'), S.Literal('manual'), S.Literal('override'), S.Literal(null)))
+  "completionMethod": S.Union(S.Literal('quiz', 'manual', 'override'), S.Null)
 }))
 })),
   "totals": S.Struct({
@@ -983,7 +1015,7 @@ export const DeleteApiV1CompletionsStepId200Response = S.Struct({
   "ogImageUrl": S.NullOr(S.String)
 })),
   "completedAt": S.NullOr(S.String.pipe(S.pattern(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:?\d{2})?$/))),
-  "completionMethod": S.NullOr(S.Union(S.Literal('quiz'), S.Literal('manual'), S.Literal('override'), S.Literal(null)))
+  "completionMethod": S.Union(S.Literal('quiz', 'manual', 'override'), S.Null)
 }))
 })),
   "totals": S.Struct({
@@ -2635,7 +2667,7 @@ export const PostApiV1PathsPathIdStepsStepIdQuizAttempts200Response = S.Struct({
   "ogImageUrl": S.NullOr(S.String)
 })),
   "completedAt": S.NullOr(S.String.pipe(S.pattern(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:?\d{2})?$/))),
-  "completionMethod": S.NullOr(S.Union(S.Literal('quiz'), S.Literal('manual'), S.Literal('override'), S.Literal(null)))
+  "completionMethod": S.Union(S.Literal('quiz', 'manual', 'override'), S.Null)
 }))
 })),
   "totals": S.Struct({

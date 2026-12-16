@@ -6,6 +6,7 @@ export const DEFAULT_TIME_ZONE = "UTC";
 interface Formatters {
   doneDate: Intl.DateTimeFormat;
   badgeDate: Intl.DateTimeFormat;
+  activityTimestamp: Intl.DateTimeFormat;
   weekCloseWeekday: Intl.DateTimeFormat;
   weekCloseTime: Intl.DateTimeFormat;
 }
@@ -38,6 +39,14 @@ function getFormatters(timeZone: string): Formatters {
       year: "numeric",
       timeZone: resolvedZone,
     }),
+    activityTimestamp: new Intl.DateTimeFormat("en-GB", {
+      day: "numeric",
+      month: "short",
+      hour: "2-digit",
+      minute: "2-digit",
+      hourCycle: "h23",
+      timeZone: resolvedZone,
+    }),
     weekCloseWeekday: new Intl.DateTimeFormat("en-GB", {
       weekday: "long",
       timeZone: resolvedZone,
@@ -64,6 +73,10 @@ export function formatDoneDate(iso: string, timeZone: string = DEFAULT_TIME_ZONE
 
 export function formatBadgeDate(iso: string, timeZone: string = DEFAULT_TIME_ZONE): string {
   return getFormatters(timeZone).badgeDate.format(new Date(iso));
+}
+
+export function formatActivityTimestamp(iso: string, timeZone: string = DEFAULT_TIME_ZONE): string {
+  return getFormatters(timeZone).activityTimestamp.format(new Date(iso));
 }
 
 export function formatBadgeCount(badges: readonly Pick<BadgeView, "earnedAt">[]): string {

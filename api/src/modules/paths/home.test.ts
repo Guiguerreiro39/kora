@@ -74,6 +74,7 @@ describe("home API (GET /api/v1/home)", () => {
       continueStudying: null,
       allActivePathsComplete: false,
       closestBadge: null,
+      recentActivity: [],
     });
     expect(body.streak.weeks).toHaveLength(12);
   });
@@ -506,6 +507,12 @@ describe("home API (GET /api/v1/home)", () => {
       ],
     });
 
+    // Normalize path baseline timestamps so completion on donePath makes it most recently active
+    const baseline = new Date("2026-11-01T10:00:00.000Z");
+    await ctx.container.db
+      .update(pathTable)
+      .set({ createdAt: baseline, updatedAt: baseline });
+
     // Most recently active path is donePath, while openPath is older
     await ctx.container.pathRepository.upsertCompletion(
       learner.user.id,
@@ -747,5 +754,442 @@ describe("home API (GET /api/v1/home)", () => {
     expect(nyHome.streak.thisWeekCounted).toBe(true);
     expect(tokyoHome.totals.stepsCompletedThisWeek).toBe(0);
     expect(tokyoHome.streak.thisWeekCounted).toBe(false);
+  });
+
+  it("merges completions, earned badges, updated notes, and failed quiz attempts into recentActivity sorted newest-first and capped at 5", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-05T12:00:00.000Z"));
+
+    const ctx = await setup();
+    const learner = await ctx.seedUser({ email: "home-recent@example.com", timezone: "UTC" });
+
+    const pathA = await ctx.container.pathRepository.create({
+      learnerId: learner.user.id,
+      title: "Systems Design",
+      description: "Distributed systems",
+      chapters: [
+        {
+          orderIndex: 0,
+          title: "Replication",
+          description: "Leaders and followers",
+          steps: [
+            { orderIndex: 0, title: "Leader election", studyBriefMarkdown: "Brief", xp: 50, completionMode: "quiz", resources: [] },
+            { orderIndex: 1, title: "Quorum reads", studyBriefMarkdown: "Brief", xp: 75, completionMode: "manual", resources: [] },
+          ],
+        },
+        {
+          orderIndex: 1,
+          title: "Partitioning",
+          description: "Sharding",
+          steps: [
+            { orderIndex: 0, title: "Consistent hashing", studyBriefMarkdown: "Brief", xp: 100, completionMode: "quiz", resources: [] },
+          ],
+        },
+      ],
+    });
+
+    const pathB = await ctx.container.pathRepository.create({
+      learnerId: learner.user.id,
+      title: "SQL Tuning",
+      description: "Query plans",
+      chapters: [
+        {
+          orderIndex: 0,
+          title: "Indexes",
+          description: "B-Trees",
+          steps: [
+            { orderIndex: 0, title: "Composite indexes", studyBriefMarkdown: "Brief", xp: 60, completionMode: "quiz", resources: [] },
+          ],
+        },
+      ],
+    });
+
+    const stepA1 = pathA.chapters[0]!.steps[0]!;
+    const stepA2 = pathA.chapters[0]!.steps[1]!;
+    const stepA3 = pathA.chapters[1]!.steps[0]!;
+    const stepB1 = pathB.chapters[0]!.steps[0]!;
+
+    // Event 1 (oldest, dropped by 5-item cap): Completion (quiz) on A1 at 10:00 -> also earns "First Step" at 10:00
+    await ctx.container.pathRepository.upsertCompletion(
+      learner.user.id,
+      stepA1.id,
+      new Date("2026-12-01T10:00:00.000Z"),
+      "quiz",
+    );
+
+    // Event 2 (11:00): Updated Note on B1
+    await ctx.container.db.insert(stepNoteTable).values({
+      learnerId: learner.user.id,
+      stepId: stepB1.id,
+      contentMarkdown: "Left-prefix index rule",
+      updatedAt: new Date("2026-12-02T11:00:00.000Z"),
+    });
+
+    // Event 3 (12:00): Failed Quiz attempt (40%) on A3
+    const [quizA3] = await ctx.container.db.insert(stepQuizTable).values({
+      stepId: stepA3.id,
+      learnerId: learner.user.id,
+      version: 1,
+      questionsJson: "[]",
+      createdAt: new Date("2026-12-03T11:55:00.000Z"),
+    }).returning({ id: stepQuizTable.id });
+    await ctx.container.db.insert(quizAttemptTable).values({
+      quizId: quizA3!.id,
+      stepId: stepA3.id,
+      learnerId: learner.user.id,
+      answersJson: "[]",
+      scorePercent: 40,
+      passed: false,
+      createdAt: new Date("2026-12-03T12:00:00.000Z"),
+    });
+
+    // Event 4 & 5 (13:00): Completion (manual) on A2 -> finishes Chapter 1 ("Replication") earning badge at 13:00
+    await ctx.container.pathRepository.upsertCompletion(
+      learner.user.id,
+      stepA2.id,
+      new Date("2026-12-04T13:00:00.000Z"),
+      "manual",
+    );
+
+    // Event 6 (newest, 14:00): Override completion on A3 -> also finishes Path A ("Path Complete") at 14:00
+    await ctx.container.pathRepository.upsertCompletion(
+      learner.user.id,
+      stepA3.id,
+      new Date("2026-12-05T10:00:00.000Z"),
+      "override",
+    );
+
+    const res = await ctx.client.api.v1.home.$get(undefined, { headers: learner.cookieHeaders });
+    expect(res.status).toBe(200);
+    const home = await res.json() as HomeViewDto;
+
+    // 2026-12-05T10:00: completed_step (A3, override), earned_badge (Partitioning), earned_badge (Path Complete)
+    // 2026-12-04T13:00: completed_step (A2, manual), earned_badge (Replication)
+    // Total >= 5, so capped strictly at 5 newest items!
+    expect(home.recentActivity).toHaveLength(5);
+    expect(home.recentActivity[0]).toEqual({
+      kind: "completed_step",
+      pathId: pathA.id,
+      pathTitle: "Systems Design",
+      stepId: stepA3.id,
+      stepTitle: "Consistent hashing",
+      method: "override",
+      xp: 100,
+      occurredAt: "2026-12-05T10:00:00.000Z",
+    });
+
+    // Check timestamps are monotonically non-increasing
+    const timestamps = home.recentActivity.map(item => Date.parse(item.occurredAt));
+    for (let i = 1; i < timestamps.length; i += 1) {
+      expect(timestamps[i]!).toBeLessThanOrEqual(timestamps[i - 1]!);
+    }
+
+    // Now test with exactly 4 distinct-timestamp events (1 of each kind) so all 4 kinds are visible
+    const learnerFour = await ctx.seedUser({ email: "home-four-kinds@example.com", timezone: "UTC" });
+    const fourPath = await ctx.container.pathRepository.create({
+      learnerId: learnerFour.user.id,
+      title: "Compiler Basics",
+      description: "Lexing and parsing",
+      chapters: [
+        {
+          orderIndex: 0,
+          title: "Frontend",
+          description: "Tokens",
+          steps: [
+            { orderIndex: 0, title: "Build a lexer", studyBriefMarkdown: "Brief", xp: 50, completionMode: "quiz", resources: [] },
+            { orderIndex: 1, title: "Recursive descent", studyBriefMarkdown: "Brief", xp: 75, completionMode: "quiz", resources: [] },
+          ],
+        },
+      ],
+    });
+    const fStep1 = fourPath.chapters[0]!.steps[0]!;
+    const fStep2 = fourPath.chapters[0]!.steps[1]!;
+
+    // 10:00: Completion (quiz) on Step 1 -> also earns "First Step" badge at 10:00
+    await ctx.container.pathRepository.upsertCompletion(
+      learnerFour.user.id,
+      fStep1.id,
+      new Date("2026-12-04T10:00:00.000Z"),
+      "quiz",
+    );
+    // 11:00: Failed quiz (60%) on Step 2
+    const [fQuiz] = await ctx.container.db.insert(stepQuizTable).values({
+      stepId: fStep2.id,
+      learnerId: learnerFour.user.id,
+      version: 1,
+      questionsJson: "[]",
+      createdAt: new Date("2026-12-04T10:55:00.000Z"),
+    }).returning({ id: stepQuizTable.id });
+    await ctx.container.db.insert(quizAttemptTable).values({
+      quizId: fQuiz!.id,
+      stepId: fStep2.id,
+      learnerId: learnerFour.user.id,
+      answersJson: "[]",
+      scorePercent: 60,
+      passed: false,
+      createdAt: new Date("2026-12-04T11:00:00.000Z"),
+    });
+    // 12:00: Updated Note on Step 2
+    await ctx.container.db.insert(stepNoteTable).values({
+      learnerId: learnerFour.user.id,
+      stepId: fStep2.id,
+      contentMarkdown: "Watch out for left recursion",
+      updatedAt: new Date("2026-12-04T12:00:00.000Z"),
+    });
+
+    const fourRes = await ctx.client.api.v1.home.$get(undefined, { headers: learnerFour.cookieHeaders });
+    expect(fourRes.status).toBe(200);
+    const fourHome = await fourRes.json() as HomeViewDto;
+
+    expect(fourHome.recentActivity).toEqual([
+      {
+        kind: "updated_note",
+        pathId: fourPath.id,
+        pathTitle: "Compiler Basics",
+        stepId: fStep2.id,
+        stepTitle: "Recursive descent",
+        occurredAt: "2026-12-04T12:00:00.000Z",
+      },
+      {
+        kind: "failed_quiz",
+        pathId: fourPath.id,
+        pathTitle: "Compiler Basics",
+        stepId: fStep2.id,
+        stepTitle: "Recursive descent",
+        scorePercent: 60,
+        occurredAt: "2026-12-04T11:00:00.000Z",
+      },
+      {
+        kind: "completed_step",
+        pathId: fourPath.id,
+        pathTitle: "Compiler Basics",
+        stepId: fStep1.id,
+        stepTitle: "Build a lexer",
+        method: "quiz",
+        xp: 50,
+        occurredAt: "2026-12-04T10:00:00.000Z",
+      },
+      {
+        kind: "earned_badge",
+        pathId: fourPath.id,
+        pathTitle: "Compiler Basics",
+        badgeId: "first-step",
+        badgeTitle: "First Step",
+        occurredAt: "2026-12-04T10:00:00.000Z",
+      },
+    ]);
+  });
+
+  it("deduplicates passed Quiz Attempts into a single completed_step (method: 'quiz') item while keeping failed attempts", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-05T12:00:00.000Z"));
+
+    const ctx = await setup();
+    const learner = await ctx.seedUser({ email: "home-quiz-dedup@example.com", timezone: "UTC" });
+
+    const createdPath = await ctx.container.pathRepository.create({
+      learnerId: learner.user.id,
+      title: "AppSec Labs",
+      description: "Web security",
+      chapters: [
+        {
+          orderIndex: 0,
+          title: "Injection",
+          description: "SQLi",
+          steps: [
+            { orderIndex: 0, title: "SQL injection", studyBriefMarkdown: "Brief", xp: 50, completionMode: "quiz", resources: [] },
+            { orderIndex: 1, title: "SSRF", studyBriefMarkdown: "Brief", xp: 50, completionMode: "quiz", resources: [] },
+          ],
+        },
+      ],
+    });
+    const step1 = createdPath.chapters[0]!.steps[0]!;
+
+    // Generate a real Quiz via HTTP, fail once, then pass once
+    const quizRes = await ctx.app.request(`/api/v1/paths/${createdPath.id}/steps/${step1.id}/quiz`, {
+      method: "GET",
+      headers: learner.cookieHeaders,
+    });
+    expect(quizRes.status).toBe(200);
+    const quiz = await quizRes.json() as { id: string; questions: Array<{ options: string[] }> };
+
+    // Submit a real failing attempt (4/6 = 67%) via HTTP at 10:00
+    vi.setSystemTime(new Date("2026-12-05T10:00:00.000Z"));
+    const failAnswers = [[0], [0, 2], [1], [0], [3], [1, 2]];
+    const failRes = await ctx.app.request(
+      `/api/v1/paths/${createdPath.id}/steps/${step1.id}/quiz/attempts`,
+      {
+        method: "POST",
+        headers: { ...learner.cookieHeaders, "Content-Type": "application/json" },
+        body: JSON.stringify({ quizId: quiz.id, answers: failAnswers }),
+      },
+    );
+    expect(failRes.status).toBe(200);
+    const failBody = await failRes.json() as { passed: boolean; scorePercent: number };
+    expect(failBody.passed).toBe(false);
+    expect(failBody.scorePercent).toBe(67);
+
+    // Submit a real passing quiz attempt (6/6 = 100%) via HTTP at 11:00
+    vi.setSystemTime(new Date("2026-12-05T11:00:00.000Z"));
+    const passingAnswers = [[0], [0, 2], [1], [1, 3], [0], [1, 2]];
+    const passRes = await ctx.app.request(
+      `/api/v1/paths/${createdPath.id}/steps/${step1.id}/quiz/attempts`,
+      {
+        method: "POST",
+        headers: { ...learner.cookieHeaders, "Content-Type": "application/json" },
+        body: JSON.stringify({ quizId: quiz.id, answers: passingAnswers }),
+      },
+    );
+    expect(passRes.status).toBe(200);
+    const passBody = await passRes.json() as { passed: boolean };
+    expect(passBody.passed).toBe(true);
+
+    // Also submit a second passed practice attempt later — must STILL not emit any standalone passed-quiz entry
+    vi.setSystemTime(new Date("2026-12-05T11:30:00.000Z"));
+    const practiceRes = await ctx.app.request(
+      `/api/v1/paths/${createdPath.id}/steps/${step1.id}/quiz/attempts`,
+      {
+        method: "POST",
+        headers: { ...learner.cookieHeaders, "Content-Type": "application/json" },
+        body: JSON.stringify({ quizId: quiz.id, answers: passingAnswers }),
+      },
+    );
+    expect(practiceRes.status).toBe(200);
+
+    const homeRes = await ctx.client.api.v1.home.$get(undefined, { headers: learner.cookieHeaders });
+    expect(homeRes.status).toBe(200);
+    const home = await homeRes.json() as HomeViewDto;
+
+    // Should contain: completed_step (method: "quiz"), earned_badge ("First Step"), and failed_quiz (67%) — NO passed_quiz duplicate!
+    expect(home.recentActivity).toEqual([
+      {
+        kind: "completed_step",
+        pathId: createdPath.id,
+        pathTitle: "AppSec Labs",
+        stepId: step1.id,
+        stepTitle: "SQL injection",
+        method: "quiz",
+        xp: 50,
+        occurredAt: "2026-12-05T11:00:00.000Z",
+      },
+      {
+        kind: "earned_badge",
+        pathId: createdPath.id,
+        pathTitle: "AppSec Labs",
+        badgeId: "first-step",
+        badgeTitle: "First Step",
+        occurredAt: "2026-12-05T11:00:00.000Z",
+      },
+      {
+        kind: "failed_quiz",
+        pathId: createdPath.id,
+        pathTitle: "AppSec Labs",
+        stepId: step1.id,
+        stepTitle: "SQL injection",
+        scorePercent: 67,
+        occurredAt: "2026-12-05T10:00:00.000Z",
+      },
+    ]);
+  });
+
+  it("excludes all Completions, Badges, Notes, and Quiz Attempts from archived Paths and foreign Learners in recentActivity", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-05T12:00:00.000Z"));
+
+    const ctx = await setup();
+    const learner = await ctx.seedUser({ email: "home-recent-archive@example.com", timezone: "UTC" });
+    const otherLearner = await ctx.seedUser({ email: "home-recent-foreign@example.com", timezone: "UTC" });
+
+    const activePath = await ctx.container.pathRepository.create({
+      learnerId: learner.user.id,
+      title: "Active Course",
+      description: "Active",
+      chapters: [
+        {
+          orderIndex: 0,
+          title: "Ch 1",
+          description: "First",
+          steps: [
+            { orderIndex: 0, title: "Active Step 1", studyBriefMarkdown: "Brief", xp: 50, completionMode: "quiz", resources: [] },
+            { orderIndex: 1, title: "Active Step 2", studyBriefMarkdown: "Brief", xp: 50, completionMode: "manual", resources: [] },
+          ],
+        },
+      ],
+    });
+
+    const otherPath = await ctx.container.pathRepository.create({
+      learnerId: otherLearner.user.id,
+      title: "Other Learner Course",
+      description: "Foreign",
+      chapters: [
+        {
+          orderIndex: 0,
+          title: "Ch 1",
+          description: "First",
+          steps: [
+            { orderIndex: 0, title: "Foreign Step", studyBriefMarkdown: "Brief", xp: 100, completionMode: "manual", resources: [] },
+          ],
+        },
+      ],
+    });
+
+    const s1 = activePath.chapters[0]!.steps[0]!;
+    const s2 = activePath.chapters[0]!.steps[1]!;
+
+    // Seed all 4 event types on activePath
+    await ctx.container.pathRepository.upsertCompletion(
+      learner.user.id,
+      s1.id,
+      new Date("2026-12-05T09:00:00.000Z"),
+      "manual",
+    );
+    await ctx.container.db.insert(stepNoteTable).values({
+      learnerId: learner.user.id,
+      stepId: s2.id,
+      contentMarkdown: "Active note",
+      updatedAt: new Date("2026-12-05T10:00:00.000Z"),
+    });
+    const [quizRow] = await ctx.container.db.insert(stepQuizTable).values({
+      stepId: s1.id,
+      learnerId: learner.user.id,
+      version: 1,
+      questionsJson: "[]",
+      createdAt: new Date("2026-12-05T08:50:00.000Z"),
+    }).returning({ id: stepQuizTable.id });
+    await ctx.container.db.insert(quizAttemptTable).values({
+      quizId: quizRow!.id,
+      stepId: s1.id,
+      learnerId: learner.user.id,
+      answersJson: "[]",
+      scorePercent: 25,
+      passed: false,
+      createdAt: new Date("2026-12-05T08:55:00.000Z"),
+    });
+
+    // Seed foreign learner activity (must never leak)
+    await ctx.container.pathRepository.upsertCompletion(
+      otherLearner.user.id,
+      otherPath.chapters[0]!.steps[0]!.id,
+      new Date("2026-12-05T11:50:00.000Z"),
+      "manual",
+    );
+
+    // Before archiving: all 4 activePath events appear, zero foreign events
+    let res = await ctx.client.api.v1.home.$get(undefined, { headers: learner.cookieHeaders });
+    let home = await res.json() as HomeViewDto;
+    expect(home.recentActivity).toHaveLength(4);
+    expect(home.recentActivity.every(item => item.pathId === activePath.id)).toBe(true);
+
+    // Archive activePath via HTTP PATCH -> all its events immediately disappear from recentActivity
+    const archiveRes = await ctx.app.request(`/api/v1/paths/${activePath.id}`, {
+      method: "PATCH",
+      headers: { ...learner.cookieHeaders, "Content-Type": "application/json" },
+      body: JSON.stringify({ status: "archived" }),
+    });
+    expect(archiveRes.status).toBe(200);
+
+    res = await ctx.client.api.v1.home.$get(undefined, { headers: learner.cookieHeaders });
+    home = await res.json() as HomeViewDto;
+    expect(home.recentActivity).toEqual([]);
   });
 });

@@ -7,6 +7,7 @@ import type {
   HomeClosestBadgeView,
   HomeContinueStudyingView,
   HomePathSummaryView,
+  HomeRecentActivityItem,
   HomeView,
   LearnerActivityTimestamps,
   PathRecord,
@@ -17,10 +18,20 @@ import { buildCompletionMap, deriveChaptersAndFrontiers, deriveLearnerTotals, to
 import { deriveStreak } from "./streak";
 import { weekStartInTimeZone } from "./week";
 
+const MAX_RECENT_ACTIVITY_ITEMS = 5;
+
+const ACTIVITY_KIND_PRIORITY: Record<HomeRecentActivityItem["kind"], number> = {
+  completed_step: 0,
+  earned_badge: 1,
+  failed_quiz: 2,
+  updated_note: 3,
+};
+
 const EMPTY_ACTIVITY: LearnerActivityTimestamps = {
   noteUpdatedAtByStepId: new Map(),
   quizAttemptCreatedAtByStepId: new Map(),
   tutorMessageCreatedAtByStepId: new Map(),
+  failedQuizAttempts: [],
 };
 
 function maxDateMs(current: number | null, candidate: Date | null | undefined): number | null {
@@ -138,6 +149,122 @@ function selectClosestBadge(candidates: readonly ClosestBadgeCandidate[]): HomeC
     chapterNumber: winner.chapterNumber,
     badge: winner.badge,
   };
+}
+
+interface RecentActivityCandidate {
+  occurredAtMs: number;
+  tieKey: string;
+  item: HomeRecentActivityItem;
+}
+
+function deriveRecentActivity(
+  activeEntries: ReadonlyArray<{ path: PathRecord; badges: readonly BadgeView[] }>,
+  completionByStepId: ReadonlyMap<string, CompletionRecord>,
+  activity: LearnerActivityTimestamps,
+): HomeRecentActivityItem[] {
+  const candidates: RecentActivityCandidate[] = [];
+  const activeStepMetaById = new Map<string, { pathId: string; pathTitle: string; stepTitle: string }>();
+
+  for (const { path, badges } of activeEntries) {
+    for (const chapter of path.chapters) {
+      for (const step of chapter.steps) {
+        activeStepMetaById.set(step.id, {
+          pathId: path.id,
+          pathTitle: path.title,
+          stepTitle: step.title,
+        });
+
+        const completion = completionByStepId.get(step.id);
+        if (completion) {
+          candidates.push({
+            occurredAtMs: completion.completedAt.getTime(),
+            tieKey: `${path.id}:${step.id}`,
+            item: {
+              kind: "completed_step",
+              pathId: path.id,
+              pathTitle: path.title,
+              stepId: step.id,
+              stepTitle: step.title,
+              method: completion.method,
+              xp: step.xp,
+              occurredAt: completion.completedAt.toISOString(),
+            },
+          });
+        }
+
+        const noteUpdatedAt = activity.noteUpdatedAtByStepId.get(step.id);
+        if (noteUpdatedAt) {
+          candidates.push({
+            occurredAtMs: noteUpdatedAt.getTime(),
+            tieKey: `${path.id}:${step.id}`,
+            item: {
+              kind: "updated_note",
+              pathId: path.id,
+              pathTitle: path.title,
+              stepId: step.id,
+              stepTitle: step.title,
+              occurredAt: noteUpdatedAt.toISOString(),
+            },
+          });
+        }
+      }
+    }
+
+    for (const badge of badges) {
+      if (badge.earnedAt === null) {
+        continue;
+      }
+      const earnedAtMs = Date.parse(badge.earnedAt);
+      if (Number.isNaN(earnedAtMs)) {
+        continue;
+      }
+      candidates.push({
+        occurredAtMs: earnedAtMs,
+        tieKey: `${path.id}:${badge.id}`,
+        item: {
+          kind: "earned_badge",
+          pathId: path.id,
+          pathTitle: path.title,
+          badgeId: badge.id,
+          badgeTitle: badge.name,
+          occurredAt: badge.earnedAt,
+        },
+      });
+    }
+  }
+
+  for (const attempt of activity.failedQuizAttempts) {
+    const stepMeta = activeStepMetaById.get(attempt.stepId);
+    if (!stepMeta) {
+      continue;
+    }
+    candidates.push({
+      occurredAtMs: attempt.createdAt.getTime(),
+      tieKey: `${stepMeta.pathId}:${attempt.stepId}:${attempt.id}`,
+      item: {
+        kind: "failed_quiz",
+        pathId: stepMeta.pathId,
+        pathTitle: stepMeta.pathTitle,
+        stepId: attempt.stepId,
+        stepTitle: stepMeta.stepTitle,
+        scorePercent: attempt.scorePercent,
+        occurredAt: attempt.createdAt.toISOString(),
+      },
+    });
+  }
+
+  candidates.sort((a, b) => {
+    if (b.occurredAtMs !== a.occurredAtMs) {
+      return b.occurredAtMs - a.occurredAtMs;
+    }
+    const kindDiff = ACTIVITY_KIND_PRIORITY[a.item.kind] - ACTIVITY_KIND_PRIORITY[b.item.kind];
+    if (kindDiff !== 0) {
+      return kindDiff;
+    }
+    return a.tieKey.localeCompare(b.tieKey);
+  });
+
+  return candidates.slice(0, MAX_RECENT_ACTIVITY_ITEMS).map(entry => entry.item);
 }
 
 export function deriveHomeView(
@@ -304,6 +431,8 @@ export function deriveHomeView(
     }
   }
 
+  const recentActivity = deriveRecentActivity(derivedActivePaths, completionByStepId, activity);
+
   return {
     totals: {
       ...learnerTotals,
@@ -318,5 +447,6 @@ export function deriveHomeView(
     continueStudying,
     allActivePathsComplete,
     closestBadge: selectClosestBadge(badgeCandidates),
+    recentActivity,
   };
 }
