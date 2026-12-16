@@ -591,50 +591,87 @@ describe("Settings route & Learner preferences", () => {
     expect(screen.queryByRole("link", { name: /Application Security/i })).not.toBeInTheDocument();
   });
 
-  it("switches Appearance between System, Light, and Dark in Settings and persists across reloads", async () => {
+  it("defaults Appearance to Dark, persists Dark/Light/System explicitly across reloads, and shows accurate helper copy", async () => {
     const { user, unmount } = await renderAppRoutes({
       initialEntries: ["/settings"],
       user: learner,
     });
 
-    expect(await screen.findByRole("heading", { name: "Appearance" })).toBeInTheDocument();
+    const pageHeading = await screen.findByRole("heading", { level: 1, name: "Settings" });
+    expect(pageHeading).toHaveClass("tracking-[-0.025em]", "md:tracking-[-0.03em]");
 
-    const systemRadio = screen.getByRole("radio", { name: /^system/i });
+    const appearanceHeading = screen.getByRole("heading", { name: "Appearance" });
+    const appearanceSection = appearanceHeading.closest("section");
+    expect(appearanceSection).not.toBeNull();
+
+    const radios = within(appearanceSection as HTMLElement).getAllByRole("radio");
+    expect(radios.map((radio) => radio.getAttribute("value"))).toEqual(["dark", "light", "system"]);
+
     const darkRadio = screen.getByRole("radio", { name: /^dark$/i });
+    const lightRadio = screen.getByRole("radio", { name: /^light$/i });
+    const systemRadio = screen.getByRole("radio", { name: /^system$/i });
 
-    expect(systemRadio).toBeChecked();
-    expect(screen.getByRole("radio", { name: /^light$/i })).not.toBeChecked();
-
-    await user.click(darkRadio);
     expect(darkRadio).toBeChecked();
-    expect(localStorage.getItem("kora:appearance")).toBe("dark");
+    expect(lightRadio).not.toBeChecked();
+    expect(systemRadio).not.toBeChecked();
     expect(document.documentElement.dataset.theme).toBe("dark");
     expect(document.querySelector('meta[name="theme-color"]')?.getAttribute("content")).toBe(
       "#0a0a0a",
     );
+    expect(document.querySelector('meta[name="color-scheme"]')?.getAttribute("content")).toBe(
+      "dark",
+    );
+    expect(appearanceSection).toHaveTextContent(/dark is the default/i);
+    expect(appearanceSection).toHaveTextContent(/currently using dark mode/i);
 
-    // Simulate reload by unmounting and remounting the full route tree
-    unmount();
-    const remounted = await renderAppRoutes({
-      initialEntries: ["/settings"],
-      user: learner,
-    });
-
-    expect(await screen.findByRole("radio", { name: /^dark$/i })).toBeChecked();
-    expect(document.documentElement.dataset.theme).toBe("dark");
-
-    await remounted.user.click(screen.getByRole("radio", { name: /^light$/i }));
+    await user.click(lightRadio);
+    expect(lightRadio).toBeChecked();
     expect(localStorage.getItem("kora:appearance")).toBe("light");
     expect(document.documentElement.dataset.theme).toBe("light");
     expect(document.querySelector('meta[name="theme-color"]')?.getAttribute("content")).toBe(
       "#ffffff",
     );
+    expect(document.querySelector('meta[name="color-scheme"]')?.getAttribute("content")).toBe(
+      "light",
+    );
+    expect(appearanceSection).toHaveTextContent(/currently using light mode/i);
 
-    await remounted.user.click(screen.getByRole("radio", { name: /^system/i }));
-    expect(localStorage.getItem("kora:appearance")).toBeNull();
+    // Simulate reload with saved "light" preference
+    unmount();
+    const afterLightReload = await renderAppRoutes({
+      initialEntries: ["/settings"],
+      user: learner,
+    });
+
+    expect(await screen.findByRole("radio", { name: /^light$/i })).toBeChecked();
+    expect(localStorage.getItem("kora:appearance")).toBe("light");
+    expect(document.documentElement.dataset.theme).toBe("light");
+
+    await afterLightReload.user.click(screen.getByRole("radio", { name: /^system$/i }));
+    expect(localStorage.getItem("kora:appearance")).toBe("system");
     expect(document.documentElement.dataset.theme).toBeUndefined();
     expect(document.querySelector('meta[name="color-scheme"]')?.getAttribute("content")).toBe(
       "light dark",
+    );
+    const systemSection = screen.getByRole("heading", { name: "Appearance" }).closest("section");
+    expect(systemSection).toHaveTextContent(/currently following your device/i);
+
+    // Simulate reload with saved "system" preference — must not revert to dark default
+    afterLightReload.unmount();
+    const afterSystemReload = await renderAppRoutes({
+      initialEntries: ["/settings"],
+      user: learner,
+    });
+
+    expect(await screen.findByRole("radio", { name: /^system$/i })).toBeChecked();
+    expect(localStorage.getItem("kora:appearance")).toBe("system");
+    expect(document.documentElement.dataset.theme).toBeUndefined();
+
+    await afterSystemReload.user.click(screen.getByRole("radio", { name: /^dark$/i }));
+    expect(localStorage.getItem("kora:appearance")).toBe("dark");
+    expect(document.documentElement.dataset.theme).toBe("dark");
+    expect(document.querySelector('meta[name="theme-color"]')?.getAttribute("content")).toBe(
+      "#0a0a0a",
     );
   });
 

@@ -13,7 +13,7 @@ const DARK_MEDIA_QUERY = "(prefers-color-scheme: dark)";
  * Synchronous inline script executed in <head> before first paint to prevent FOUC.
  * Keeps data-theme, meta[name="color-scheme"], and meta[name="theme-color"] in sync.
  */
-export const APPEARANCE_INIT_SCRIPT = `(function(){try{var k="${APPEARANCE_STORAGE_KEY}",s=localStorage.getItem(k),m=s==="light"||s==="dark"?s:"system",d=document,r=d.documentElement,p=window.matchMedia&&window.matchMedia("${DARK_MEDIA_QUERY}").matches,t=m==="system"?(p?"dark":"light"):m;if(m==="system"){delete r.dataset.theme;}else{r.dataset.theme=m;}var c=d.querySelector('meta[name="color-scheme"]');if(c){c.setAttribute("content",m==="system"?"light dark":m);}var tc=d.querySelector('meta[name="theme-color"]');if(!tc){tc=d.createElement("meta");tc.setAttribute("name","theme-color");d.head.appendChild(tc);}tc.setAttribute("content",t==="dark"?"${THEME_COLOR_DARK}":"${THEME_COLOR_LIGHT}");}catch(_){}})();`;
+export const APPEARANCE_INIT_SCRIPT = `(function(){try{var k="${APPEARANCE_STORAGE_KEY}",s=localStorage.getItem(k),m=s==="light"||s==="dark"||s==="system"?s:"dark",d=document,r=d.documentElement,p=window.matchMedia&&window.matchMedia("${DARK_MEDIA_QUERY}").matches,t=m==="system"?(p?"dark":"light"):m;if(m==="system"){delete r.dataset.theme;}else{r.dataset.theme=m;}var c=d.querySelector('meta[name="color-scheme"]');if(!c){c=d.createElement("meta");c.setAttribute("name","color-scheme");d.head.appendChild(c);}c.setAttribute("content",m==="system"?"light dark":m);var tc=d.querySelector('meta[name="theme-color"]');if(!tc){tc=d.createElement("meta");tc.setAttribute("name","theme-color");d.head.appendChild(tc);}tc.setAttribute("content",t==="dark"?"${THEME_COLOR_DARK}":"${THEME_COLOR_LIGHT}");}catch(_){}})();`;
 
 const listeners = new Set<() => void>();
 let inMemoryOverride: Appearance | null = null;
@@ -24,22 +24,25 @@ function notifyListeners() {
   }
 }
 
-function isAppearance(value: string | null): value is "light" | "dark" {
-  return value === "light" || value === "dark";
+function isAppearance(value: string | null): value is Appearance {
+  return value === "dark" || value === "light" || value === "system";
 }
 
 export function getStoredAppearance(): Appearance {
   if (typeof window === "undefined") {
-    return "system";
+    return "dark";
+  }
+  if (inMemoryOverride !== null) {
+    return inMemoryOverride;
   }
   try {
     const raw = window.localStorage.getItem(APPEARANCE_STORAGE_KEY);
     if (isAppearance(raw)) {
       return raw;
     }
-    return inMemoryOverride ?? "system";
+    return "dark";
   } catch {
-    return inMemoryOverride ?? "system";
+    return "dark";
   }
 }
 
@@ -101,17 +104,16 @@ export function applyAppearance(appearance: Appearance): ResolvedTheme {
 }
 
 export function setAppearance(appearance: Appearance): ResolvedTheme {
-  inMemoryOverride = appearance === "system" ? null : appearance;
   if (typeof window !== "undefined") {
     try {
-      if (appearance === "system") {
-        window.localStorage.removeItem(APPEARANCE_STORAGE_KEY);
-      } else {
-        window.localStorage.setItem(APPEARANCE_STORAGE_KEY, appearance);
-      }
+      window.localStorage.setItem(APPEARANCE_STORAGE_KEY, appearance);
+      inMemoryOverride = null;
     } catch {
-      // Storage blocked or quota exceeded; still apply to DOM for this session.
+      // Storage blocked or quota exceeded; fall back to in-memory state for this session.
+      inMemoryOverride = appearance;
     }
+  } else {
+    inMemoryOverride = appearance;
   }
   const resolved = applyAppearance(appearance);
   notifyListeners();
@@ -145,7 +147,10 @@ function subscribeAppearance(callback: () => void): () => void {
   const mediaQuery =
     typeof window.matchMedia === "function" ? window.matchMedia(DARK_MEDIA_QUERY) : null;
   const handleMediaChange = () => {
-    applyAppearance(getStoredAppearance());
+    const current = getStoredAppearance();
+    if (current === "system") {
+      applyAppearance(current);
+    }
     callback();
   };
 
@@ -165,7 +170,7 @@ function getClientSnapshot(): string {
 }
 
 function getServerSnapshot(): string {
-  return "system:light";
+  return "dark:dark";
 }
 
 export interface UseAppearanceResult {
