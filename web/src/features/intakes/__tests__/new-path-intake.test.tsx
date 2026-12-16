@@ -996,7 +996,7 @@ describe("New Path Intake flow", () => {
     );
   });
 
-  it("prefills Stage 1 from ?topic=, avoids forced autofocus, and lets starter topic chips fill the topic input", async () => {
+  it("prefills Stage 1 from ?topic=, avoids forced autofocus, removes hardcoded starter topic buttons, and preserves optional context chips", async () => {
     registerAllOrigins("get", "/api/v1/intakes", async () => HttpResponse.json({ intakes: [] }));
 
     // 1. Navigating with ?topic= prefills the input without forcing autofocus
@@ -1010,7 +1010,8 @@ describe("New Path Intake flow", () => {
     expect(prefilledInput).not.toHaveFocus();
     prefilled.unmount();
 
-    // 2. On clean /new, topic input is not autofocused and clicking a starter topic chip populates it
+    // 2. On clean /new, topic input is not autofocused, has broad cross-domain placeholder,
+    // has no hardcoded starter topic buttons, and preserves optional Experience/Pace/Focus chips
     const fresh = await renderAppRoutes({
       initialEntries: ["/new"],
       user: learner,
@@ -1019,11 +1020,30 @@ describe("New Path Intake flow", () => {
     const topicInput = await screen.findByLabelText(/what do you want to learn/i);
     expect(topicInput).toHaveValue("");
     expect(topicInput).not.toHaveFocus();
+    const placeholder = topicInput.getAttribute("placeholder") ?? "";
+    expect(placeholder).toMatch(/spanish|watercolor|macroeconomics|guitar|cooking|history/i);
+    expect(placeholder).toMatch(/postgresql|python|rust|sql/i);
 
-    const starterChip = screen.getByRole("button", { name: "PostgreSQL query tuning" });
-    await fresh.user.click(starterChip);
-    expect(topicInput).toHaveValue("PostgreSQL query tuning");
-    expect(starterChip).toHaveAttribute("aria-pressed", "true");
+    expect(screen.queryByText(/or start from a topic/i)).not.toBeInTheDocument();
+    for (const legacyStarter of [
+      "PostgreSQL query tuning",
+      "Kubernetes security",
+      "Distributed consensus",
+      "TypeScript type systems",
+      "Web application security",
+    ]) {
+      expect(screen.queryByRole("button", { name: legacyStarter })).not.toBeInTheDocument();
+    }
+
+    const intermediateChip = screen.getByRole("button", { name: "Intermediate" });
+    const paceChip = screen.getByRole("button", { name: "5–8h" });
+    const focusChip = screen.getByRole("button", { name: "Hands-on" });
+    await fresh.user.click(intermediateChip);
+    await fresh.user.click(paceChip);
+    await fresh.user.click(focusChip);
+    expect(intermediateChip).toHaveAttribute("aria-pressed", "true");
+    expect(paceChip).toHaveAttribute("aria-pressed", "true");
+    expect(focusChip).toHaveAttribute("aria-pressed", "true");
   });
 
   it("seeds Intake Brief on creation, automatically triggers idempotent Turn 1 opener SSE, and renders live brief updates", async () => {
@@ -1153,7 +1173,10 @@ describe("New Path Intake flow", () => {
     );
     expect(createBodies).toEqual([]);
 
-    await user.click(await screen.findByRole("button", { name: "Kubernetes security" }));
+    await user.type(
+      await screen.findByLabelText(/what do you want to learn/i),
+      "Kubernetes security",
+    );
 
     const experienceGroup = screen.getByRole("group", { name: /experience/i });
     const paceGroup = screen.getByRole("group", { name: /weekly pace/i });
@@ -1241,7 +1264,10 @@ describe("New Path Intake flow", () => {
       user: learner,
     });
 
-    await user.click(await screen.findByRole("button", { name: "Distributed consensus" }));
+    await user.type(
+      await screen.findByLabelText(/what do you want to learn/i),
+      "Distributed consensus",
+    );
     await user.click(screen.getByRole("button", { name: /start intake/i }));
 
     expect(

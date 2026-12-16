@@ -97,7 +97,7 @@ describe("Path lifecycle actions menu (Archive with Undo HUD and Delete AlertDia
       expect(router.state.location.pathname).toBe("/");
     });
     expect(
-      await screen.findByRole("heading", { name: /start your first path/i }),
+      await screen.findByRole("heading", { level: 1, name: "Welcome back, Alice" }),
     ).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /view archived paths/i })).toHaveAttribute(
       "href",
@@ -189,7 +189,7 @@ describe("Path lifecycle actions menu (Archive with Undo HUD and Delete AlertDia
       expect(router.state.location.pathname).toBe("/");
     });
     expect(
-      await screen.findByRole("heading", { name: /start your first path/i }),
+      await screen.findByRole("heading", { level: 1, name: "Welcome, Alice" }),
     ).toBeInTheDocument();
 
     await waitFor(() => {
@@ -267,7 +267,7 @@ describe("Path lifecycle actions menu (Archive with Undo HUD and Delete AlertDia
         expect(router.state.location.pathname).toBe("/");
       });
       expect(
-        await screen.findByRole("heading", { name: /start your first path/i }),
+        await screen.findByRole("heading", { level: 1, name: "Welcome, Alice" }),
       ).toBeInTheDocument();
 
       expect(postDeletePathRequests).toEqual([]);

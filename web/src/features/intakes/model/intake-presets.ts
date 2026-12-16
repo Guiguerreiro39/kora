@@ -1,11 +1,3 @@
-export const STARTER_TOPICS = [
-  "PostgreSQL query tuning",
-  "Kubernetes security",
-  "Distributed consensus",
-  "TypeScript type systems",
-  "Web application security",
-] as const;
-
 export const EXPERIENCE_OPTIONS = ["Beginner", "Intermediate", "Advanced"] as const;
 export const PACE_OPTIONS = ["2–4h", "5–8h", "10h+"] as const;
 export const FOCUS_OPTIONS = ["Hands-on", "Conceptual", "Balanced"] as const;
