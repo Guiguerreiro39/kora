@@ -283,13 +283,21 @@ export interface LearnerHomeZeroPathsProps {
 export function LearnerHomeZeroPaths({ home, firstName, timeZone }: LearnerHomeZeroPathsProps) {
   const navigate = useNavigate();
   const createIntake = useCreateIntake();
-  const activeIntakesQuery = useActiveIntakes({ refetchOnMount: false });
+  const activeIntakesQuery = useActiveIntakes();
   const draftsHeadingId = React.useId();
   const overviewHeadingId = React.useId();
   const topicInputRef = React.useRef<HTMLInputElement | null>(null);
+  const isMountedRef = React.useRef(true);
   const [submitError, setSubmitError] = React.useState<string | null>(null);
   const hasArchivedPaths = home.totals.archivedPathCount > 0;
   const archivedWord = home.totals.archivedPathCount === 1 ? "Path" : "Paths";
+
+  React.useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
 
   const sortedDrafts = React.useMemo(() => {
     const items = (activeIntakesQuery.data?.intakes ?? []).filter(
@@ -327,8 +335,14 @@ export function LearnerHomeZeroPaths({ home, firstName, timeZone }: LearnerHomeZ
       setSubmitError(null);
       try {
         const created = await createIntake.mutateAsync(value.topic.trim());
+        if (!isMountedRef.current) {
+          return;
+        }
         await navigate({ to: "/new", search: { intakeId: created.id } });
       } catch (err) {
+        if (!isMountedRef.current) {
+          return;
+        }
         const decoded = decodeApiError(err);
         setSubmitError(decoded.message || "Couldn’t start Intake. Please try again.");
       }

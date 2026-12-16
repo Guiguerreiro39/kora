@@ -1,3 +1,4 @@
+import { QueryClient } from "@tanstack/react-query";
 import { screen, waitFor, within } from "@testing-library/react";
 import { HttpResponse, http } from "msw";
 import { describe, expect, it } from "vitest";
@@ -304,5 +305,204 @@ describe("Permanent authenticated Home (/)", () => {
     const ledger = screen.getByRole("complementary", { name: "Ledger" });
     expect(within(ledger).getByText("150")).toBeInTheDocument();
     expect(within(ledger).getByText("2/2")).toBeInTheDocument();
+  });
+
+  it("invalidates Home cache after resetting a Step Tutor thread so returning to / reflects updated Path ranking", async () => {
+    installFakeProgressServer([progressFixture, rustPathFixture]);
+    let tutorReset = false;
+
+    const BASES = [
+      "http://localhost:9999",
+      "http://localhost:3000",
+      "http://localhost:3001",
+      "",
+    ] as const;
+
+    server.use(
+      ...BASES.flatMap((base) => [
+        http.get(`${base}/api/v1/home`, () => {
+          const topPath = tutorReset
+            ? {
+                pathId: "path-appsec",
+                pathTitle: "Application Security",
+                chapterId: "ch-learn-attacks",
+                chapterTitle: "Learn the attacks",
+                chapterDone: 2,
+                chapterTotal: 5,
+                stepId: "apprentice-ssrf",
+                stepNumber: 3,
+                stepTitle: "Apprentice labs: SSRF",
+                studyBriefMarkdown: "Study SSRF.",
+                xp: 50,
+                completionMode: "quiz" as const,
+                openBranchCount: 1,
+              }
+            : {
+                pathId: "path-rust",
+                pathTitle: "Rust Systems",
+                chapterId: "ch-rust-ownership",
+                chapterTitle: "Ownership & Borrowing",
+                chapterDone: 1,
+                chapterTotal: 2,
+                stepId: "rust-echo-server",
+                stepNumber: 2,
+                stepTitle: "Build an Async TCP Echo Server",
+                studyBriefMarkdown: "Build an echo server.",
+                xp: 100,
+                completionMode: "manual" as const,
+                openBranchCount: 1,
+              };
+          return HttpResponse.json({
+            ...defaultHomeFixture,
+            continueStudying: topPath,
+          });
+        }),
+        http.get(`${base}/api/v1/paths/path-rust/steps/rust-echo-server/tutor/messages`, () =>
+          HttpResponse.json({
+            stepId: "rust-echo-server",
+            messages: tutorReset
+              ? []
+              : [
+                  {
+                    id: "t-1",
+                    role: "user",
+                    content: "Explain borrow checker",
+                    orderIndex: 0,
+                    createdAt: "2026-12-05T12:00:00.000Z",
+                  },
+                ],
+          }),
+        ),
+        http.delete(`${base}/api/v1/paths/path-rust/steps/rust-echo-server/tutor/messages`, () => {
+          tutorReset = true;
+          return HttpResponse.json({ cleared: true });
+        }),
+      ]),
+    );
+
+    const queryClient = new QueryClient({
+      defaultOptions: {
+        queries: { retry: false, staleTime: 60_000, gcTime: 60_000 },
+        mutations: { retry: false },
+      },
+    });
+
+    const { user, router } = await renderAppRoutes({
+      initialEntries: ["/"],
+      user: ada,
+      queryClient,
+    });
+
+    const continueRegion = await screen.findByRole("region", { name: "Continue studying" });
+    expect(within(continueRegion).getByText("Rust Systems")).toBeInTheDocument();
+
+    await user.click(within(continueRegion).getByRole("link", { name: "Continue Step" }));
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe("/paths/path-rust/steps/rust-echo-server");
+    });
+
+    await user.click(await screen.findByRole("button", { name: /^Reset/i }));
+    await waitFor(() => {
+      expect(tutorReset).toBe(true);
+    });
+
+    const [homeLink] = screen.getAllByRole("link", { name: /^Home$/i });
+    expect(homeLink).toBeDefined();
+    if (!homeLink) {
+      throw new Error("Expected Home link");
+    }
+    await user.click(homeLink);
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe("/");
+    });
+
+    const updatedContinue = await screen.findByRole("region", { name: "Continue studying" });
+    await waitFor(() => {
+      expect(within(updatedContinue).getByText("Application Security")).toBeInTheDocument();
+    });
+  });
+
+  it("recovers from 401 session expiry on / to the signed-out Landing page instead of trapping the user behind LoadError", async () => {
+    installFakeProgressServer([progressFixture]);
+    let homeRequests = 0;
+
+    const BASES = [
+      "http://localhost:9999",
+      "http://localhost:3000",
+      "http://localhost:3001",
+      "",
+    ] as const;
+
+    server.use(
+      ...BASES.flatMap((base) => [
+        http.get(`${base}/api/v1/home`, () => {
+          homeRequests += 1;
+          return honoErrorResponse(401, "UNAUTHORIZED", "Authentication required");
+        }),
+        http.get(`${base}/api/auth/get-session`, () => HttpResponse.json(null, { status: 200 })),
+      ]),
+    );
+
+    const queryClient = new QueryClient({
+      defaultOptions: {
+        queries: { retry: false, staleTime: 60_000 },
+        mutations: { retry: false },
+      },
+    });
+    queryClient.setQueryData(["auth", "session"], {
+      user: ada,
+      session: { id: "s-expired", userId: ada.id },
+    });
+
+    await renderAppRoutes({
+      initialEntries: ["/"],
+      user: ada,
+      queryClient,
+    });
+
+    await waitFor(() => {
+      expect(queryClient.getQueryData(["auth", "session"])).toBeNull();
+    });
+
+    expect(
+      await screen.findByRole("heading", {
+        level: 1,
+        name: /Turn any topic into a Path you actually finish/i,
+      }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: /couldn’t load home/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("navigation", { name: "Paths" })).not.toBeInTheDocument();
+    expect(homeRequests).toBeLessThanOrEqual(2);
+  });
+
+  it("preserves snake_case and dunder identifiers while stripping Markdown emphasis in the Continue studying Study Brief excerpt", async () => {
+    const briefWithIdentifiers =
+      "**Inspect** pg_stat_statements, *compare* user_id with path_id, _verify_ __key metrics__, and implement __init__ or `__main__` before tuning.";
+    const baseContinueStudying = defaultHomeFixture.continueStudying;
+    if (!baseContinueStudying) {
+      throw new Error("Expected defaultHomeFixture.continueStudying to be defined");
+    }
+    const homeWithIdentifiers: HomeView = {
+      ...defaultHomeFixture,
+      continueStudying: {
+        ...baseContinueStudying,
+        studyBriefMarkdown: briefWithIdentifiers,
+      },
+    };
+
+    installFakeProgressServer([progressFixture, rustPathFixture]);
+    stubHome(() => HttpResponse.json(homeWithIdentifiers));
+
+    await renderAppRoutes({
+      initialEntries: ["/"],
+      user: ada,
+    });
+
+    const continueRegion = await screen.findByRole("region", { name: "Continue studying" });
+    expect(
+      within(continueRegion).getByText(
+        "Inspect pg_stat_statements, compare user_id with path_id, verify key metrics, and implement __init__ or __main__ before tuning.",
+      ),
+    ).toBeInTheDocument();
   });
 });

@@ -6,6 +6,7 @@ import {
   useIsStepSaving,
 } from "@/features/progress/model/progress-mutations";
 import { useSessionFeedback } from "@/features/progress/model/session-feedback";
+import { summarizeStudyBrief } from "@/features/progress/model/study-brief";
 import { CompletionError } from "@/features/progress/ui/completion-error";
 import { ResourceLine } from "@/features/progress/ui/resource-line";
 import type { StepView } from "@/shared/api/generated/models/stepView";
@@ -19,22 +20,6 @@ export interface NextStepProps {
   chapterTitle: string;
   chapterTotal: number;
   isFirstStep?: boolean;
-}
-
-function summarizeStudyBrief(markdown: string): string {
-  return markdown
-    .replace(/```[\s\S]*?```/g, " ")
-    .replace(/`([^`]+)`/g, "$1")
-    .replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1")
-    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
-    .replace(/^\s{0,3}#{1,6}\s+/gm, "")
-    .replace(/^\s*[-*+]\s+/gm, "")
-    .replace(/^\s*\d+\.\s+/gm, "")
-    .replace(/^\s*>\s?/gm, "")
-    .replace(/(\*\*|__)(.*?)\1/g, "$2")
-    .replace(/(\*|_)(.*?)\1/g, "$2")
-    .replace(/\s+/g, " ")
-    .trim();
 }
 
 export function NextStep({

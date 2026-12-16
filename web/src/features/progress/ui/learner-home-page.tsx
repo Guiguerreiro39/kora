@@ -6,6 +6,7 @@ import {
   type HomePathSummaryData,
   useLearnerHome,
 } from "@/features/progress/api/home";
+import { summarizeStudyBrief } from "@/features/progress/model/study-brief";
 import { LearnerHomeActivity } from "@/features/progress/ui/learner-home-activity";
 import { LearnerHomeAttention } from "@/features/progress/ui/learner-home-attention";
 import {
@@ -16,6 +17,7 @@ import { LearnerHomeSkeleton } from "@/features/progress/ui/learner-home-skeleto
 import { LearnerHomeZeroPaths } from "@/features/progress/ui/learner-home-zero-paths";
 import { LoadError } from "@/features/progress/ui/load-error";
 import { SegmentedProgress } from "@/features/progress/ui/segmented-progress";
+import { decodeApiError } from "@/shared/api/contracts";
 import { DEFAULT_TIME_ZONE, formatWeekClose } from "@/shared/lib/format";
 import { Button } from "@/shared/ui/button";
 import { DEFAULT_SKELETON_DELAY_MS, useDelayedPending } from "@/shared/ui/skeleton";
@@ -28,22 +30,6 @@ function extractFirstName(name: string | null | undefined): string | null {
     return null;
   }
   return trimmed.split(/\s+/)[0] ?? null;
-}
-
-function summarizeStudyBrief(markdown: string): string {
-  return markdown
-    .replace(/```[\s\S]*?```/g, " ")
-    .replace(/`([^`]+)`/g, "$1")
-    .replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1")
-    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
-    .replace(/^\s{0,3}#{1,6}\s+/gm, "")
-    .replace(/^\s*[-*+]\s+/gm, "")
-    .replace(/^\s*\d+\.\s+/gm, "")
-    .replace(/^\s*>\s?/gm, "")
-    .replace(/(\*\*|__)(.*?)\1/g, "$2")
-    .replace(/(\*|_)(.*?)\1/g, "$2")
-    .replace(/\s+/g, " ")
-    .trim();
 }
 
 function ContinueStudyingBand({ target }: { target: HomeContinueStudyingData }) {
@@ -236,11 +222,14 @@ function PathListRow({ path }: { path: HomePathSummaryData }) {
 export function LearnerHomePage() {
   const { user } = useAuthSession();
   const timeZone = user?.timezone ?? DEFAULT_TIME_ZONE;
-  const { data: home, isError, isPending, refetch } = useLearnerHome();
+  const { data: home, error, isError, isPending, refetch } = useLearnerHome();
   const showSkeleton = useDelayedPending(isPending, DEFAULT_SKELETON_DELAY_MS);
   const pathsHeadingId = React.useId();
 
   if (isError) {
+    if (decodeApiError(error)._tag === "UnauthorizedError") {
+      return <main className={MAIN_COLUMN_CLASS} />;
+    }
     return (
       <main className={MAIN_COLUMN_CLASS}>
         <LoadError

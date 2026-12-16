@@ -55,6 +55,7 @@ export function useResetStepTutor(pathId: string, stepId: string) {
           messages: [],
         },
       );
+      void queryClient.invalidateQueries({ queryKey: getGetApiV1HomeQueryKey() });
     },
   });
 }

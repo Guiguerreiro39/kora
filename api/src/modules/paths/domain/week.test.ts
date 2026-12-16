@@ -96,4 +96,11 @@ describe("weekClosesAt", () => {
       expect(weekStartInTimeZone(new Date(closes.getTime() - 1), timeZone), `${timeZone} ${weekStart} -1ms`).toBe(weekStart);
     }
   });
+
+  it("falls back to UTC when given an invalid timezone", () => {
+    expect(weekStartInTimeZone(new Date("2026-12-06T23:59:59.999Z"), "Mars/Olympus")).toBe("2026-11-30");
+    expect(weekClosesAt("2026-11-30", "Mars/Olympus")).toBe("2026-12-07T00:00:00.000Z");
+    expect(weekStartInTimeZone(new Date("2026-12-07T00:00:00.000Z"), "")).toBe("2026-12-07");
+    expect(weekClosesAt("2026-12-07", "UTC+1")).toBe("2026-12-14T00:00:00.000Z");
+  });
 });

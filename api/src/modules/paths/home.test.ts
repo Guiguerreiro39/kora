@@ -9,6 +9,7 @@ import {
   stepQuiz as stepQuizTable,
   step as stepTable,
   stepTutorMessage as stepTutorMessageTable,
+  user as userTable,
 } from "@/infra/db/schema";
 import { createTestApp } from "../../../tests/helpers/test-app";
 
@@ -1543,5 +1544,37 @@ describe("home API (GET /api/v1/home)", () => {
         completedAt: "2026-12-01T15:00:00.000Z",
       },
     ]);
+  });
+
+  it("falls back to UTC instead of crashing with 500 when the stored user timezone is invalid", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-02T12:00:00.000Z"));
+
+    const ctx = await setup();
+    const email = "invalid-tz@example.com";
+    const password = "password-123456";
+    const learner = await ctx.seedUser({ email, password, timezone: "UTC" });
+    await ctx.container.db
+      .update(userTable)
+      .set({ timezone: "Mars/Olympus" })
+      .where(eq(userTable.id, learner.user.id));
+
+    const signInRes = await ctx.app.request("/api/auth/sign-in/email", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ email, password }),
+    });
+    expect(signInRes.status).toBe(200);
+    const cookieHeader = signInRes.headers
+      .getSetCookie()
+      .map(cookie => cookie.split(";")[0])
+      .join("; ");
+
+    const res = await ctx.app.request("/api/v1/home", {
+      headers: { cookie: cookieHeader },
+    });
+    expect(res.status).toBe(200);
+    const body = await res.json() as HomeViewDto;
+    expect(body.streak.weekClosesAt).toBe("2026-12-07T00:00:00.000Z");
   });
 });

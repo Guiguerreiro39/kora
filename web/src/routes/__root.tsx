@@ -1,4 +1,4 @@
-import type { QueryClient } from "@tanstack/react-query";
+import { type QueryClient, useQuery } from "@tanstack/react-query";
 import {
   createRootRouteWithContext,
   HeadContent,
@@ -9,6 +9,7 @@ import {
 import { domMax, LazyMotion, MotionConfig } from "motion/react";
 import { AuthenticatedLayout } from "@/app/authenticated-layout";
 import type { AppRuntime } from "@/app/runtime";
+import { authSessionQueryOptions } from "@/features/auth/api/session";
 import {
   APPEARANCE_INIT_SCRIPT,
   THEME_COLOR_LIGHT,
@@ -132,12 +133,22 @@ export const Route = createRootRouteWithContext<RouterAppContext>()({
 function RootDocument() {
   useSyncAppearance();
   const matches = useMatches();
-  const shouldUseAuthenticatedLayout = matches.some(
-    (match) =>
-      match.routeId === "/_app" ||
-      (match.routeId === "/" &&
-        Boolean((match.context as { isAuthenticated?: boolean } | undefined)?.isAuthenticated)),
-  );
+  const { data: sessionData } = useQuery({
+    ...authSessionQueryOptions,
+    enabled: false,
+  });
+  const shouldUseAuthenticatedLayout = matches.some((match) => {
+    if (match.routeId === "/_app") {
+      return true;
+    }
+    if (match.routeId === "/") {
+      const routeAuthenticated = Boolean(
+        (match.context as { isAuthenticated?: boolean } | undefined)?.isAuthenticated,
+      );
+      return sessionData !== undefined ? Boolean(sessionData?.user) : routeAuthenticated;
+    }
+    return false;
+  });
 
   return (
     <html lang="en" suppressHydrationWarning>

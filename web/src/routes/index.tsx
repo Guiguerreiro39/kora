@@ -1,3 +1,4 @@
+import { useQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import { authSessionQueryOptions } from "@/features/auth/api/session";
 import { LANDING_DESCRIPTION, LANDING_TITLE } from "@/features/landing/model/landing-content";
@@ -39,7 +40,13 @@ export const Route = createFileRoute("/")({
 });
 
 function RootIndexRoute() {
-  const { isAuthenticated } = Route.useRouteContext();
+  const { isAuthenticated: routeIsAuthenticated } = Route.useRouteContext();
+  const { data: sessionData } = useQuery({
+    ...authSessionQueryOptions,
+    enabled: false,
+  });
+  const isAuthenticated =
+    sessionData !== undefined ? Boolean(sessionData?.user) : routeIsAuthenticated;
 
   if (!isAuthenticated) {
     return <LandingPage />;

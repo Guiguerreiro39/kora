@@ -1,3 +1,4 @@
+import { QueryClient } from "@tanstack/react-query";
 import { act, screen, waitFor, within } from "@testing-library/react";
 import { HttpResponse, http } from "msw";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -342,9 +343,17 @@ describe("Zero-active-Path Home (/)", () => {
 
     server.use(...BASES.map((base) => http.get(`${base}/api/v1/intakes`, handler)));
 
+    const queryClient = new QueryClient({
+      defaultOptions: {
+        queries: { retry: false, staleTime: 60_000, gcTime: 60_000 },
+        mutations: { retry: false },
+      },
+    });
+
     await renderAppRoutes({
       initialEntries: ["/"],
       user: ada,
+      queryClient,
     });
 
     await screen.findByRole("heading", { level: 1, name: "Welcome, Ada" });
@@ -481,5 +490,155 @@ describe("Zero-active-Path Home (/)", () => {
       "href",
       "/settings",
     );
+  });
+
+  it("does not hijack navigation if the Learner navigates away before inline Start Intake resolves", async () => {
+    installFakeProgressServer([]);
+
+    let resolveCreate!: (value: Response) => void;
+    const createPromise = new Promise<Response>((resolve) => {
+      resolveCreate = resolve;
+    });
+
+    const createdIntake = {
+      id: "intake-unmounted-1",
+      topic: "Conversational Spanish",
+      status: "in_progress" as const,
+      brief: null,
+      draftPath: null,
+      generationStatus: "idle" as const,
+      generationAttempts: 0,
+      generationError: null,
+      generationStartedAt: null,
+      startedPathId: null,
+      messages: [
+        {
+          id: "msg-1",
+          role: "assistant" as const,
+          content: "What is your goal?",
+          orderIndex: 0,
+          createdAt: "2026-12-05T12:00:00.000Z",
+        },
+      ],
+      createdAt: "2026-12-05T12:00:00.000Z",
+      updatedAt: "2026-12-05T12:00:00.000Z",
+    };
+
+    server.use(
+      ...BASES.flatMap((base) => [
+        http.post(`${base}/api/v1/intakes`, () => createPromise),
+        http.get(`${base}/api/v1/intakes/intake-unmounted-1`, () =>
+          HttpResponse.json(createdIntake),
+        ),
+      ]),
+    );
+
+    const { user, router } = await renderAppRoutes({
+      initialEntries: ["/"],
+      user: ada,
+    });
+
+    await screen.findByRole("heading", { level: 1, name: "Welcome, Ada" });
+    const main = screen.getByRole("main");
+    await user.type(
+      within(main).getByLabelText("What do you want to learn?"),
+      "Conversational Spanish",
+    );
+    await user.click(within(main).getByRole("button", { name: "Start Intake" }));
+
+    // Navigate away while POST /api/v1/intakes is still in flight
+    const [settingsLink] = screen.getAllByRole("link", { name: /^Settings$/i });
+    expect(settingsLink).toBeDefined();
+    if (!settingsLink) {
+      throw new Error("Expected Settings link");
+    }
+    await user.click(settingsLink);
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe("/settings");
+    });
+
+    // Resolve the in-flight mutation after LearnerHomeZeroPaths has unmounted
+    await act(async () => {
+      resolveCreate(HttpResponse.json(createdIntake, { status: 201 }));
+      await new Promise((r) => setTimeout(r, 50));
+    });
+
+    expect(router.state.location.pathname).toBe("/settings");
+  });
+
+  it("refetches stale Drafts when navigating from /settings back to zero-Path Home after staleTime expires", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    installFakeProgressServer([]);
+    let intakeCalls = 0;
+
+    server.use(
+      ...BASES.map((base) =>
+        http.get(`${base}/api/v1/intakes`, () => {
+          intakeCalls += 1;
+          if (intakeCalls === 1) {
+            return HttpResponse.json({ intakes: [] });
+          }
+          return HttpResponse.json({
+            intakes: [
+              {
+                id: "draft-stale-1",
+                topic: "Watercolor Landscapes",
+                status: "in_progress",
+                messageCount: 2,
+                hasDraftPath: true,
+                draftPathTitle: "Watercolor Landscapes",
+                generationStatus: "idle",
+                generationStage: null,
+                generationChaptersCompleted: null,
+                generationChaptersTotal: null,
+                generationAttempts: 1,
+                generationError: null,
+                generationStartedAt: null,
+                createdAt: "2026-12-05T10:00:00.000Z",
+                updatedAt: "2026-12-05T10:05:00.000Z",
+              },
+            ],
+          });
+        }),
+      ),
+    );
+
+    const queryClient = new QueryClient({
+      defaultOptions: {
+        queries: { retry: false, staleTime: 60_000 },
+        mutations: { retry: false },
+      },
+    });
+
+    const { user, router } = await renderAppRoutes({
+      initialEntries: ["/settings"],
+      user: ada,
+      queryClient,
+    });
+
+    await screen.findByRole("heading", { level: 1, name: "Settings" });
+    await waitFor(() => {
+      expect(intakeCalls).toBe(1);
+    });
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(65_000);
+    });
+
+    const [homeLink] = screen.getAllByRole("link", { name: /^Home$/i });
+    expect(homeLink).toBeDefined();
+    if (!homeLink) {
+      throw new Error("Expected Home link");
+    }
+    await user.click(homeLink);
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe("/");
+    });
+    await screen.findByRole("heading", { level: 1, name: "Welcome, Ada" });
+
+    const main = screen.getByRole("main");
+    expect(
+      await within(main).findByRole("link", { name: /Watercolor Landscapes/i }),
+    ).toBeInTheDocument();
   });
 });
