@@ -3,6 +3,7 @@ import type {
   ChapterRecord,
   CompletionMethod,
   CompletionRecord,
+  LatestQuizAttemptRecord,
   LearnerActivityTimestamps,
   PathRecord,
   PathStatus,
@@ -479,12 +480,15 @@ export function createDrizzlePathRepository(db: AppDatabase): PathRepository {
           .where(eq(stepNoteTable.learnerId, learnerId)),
         db
           .select({
+            id: quizAttemptTable.id,
             stepId: quizAttemptTable.stepId,
-            latestAt: max(quizAttemptTable.createdAt),
+            scorePercent: quizAttemptTable.scorePercent,
+            passed: quizAttemptTable.passed,
+            createdAt: quizAttemptTable.createdAt,
           })
           .from(quizAttemptTable)
           .where(eq(quizAttemptTable.learnerId, learnerId))
-          .groupBy(quizAttemptTable.stepId),
+          .orderBy(desc(quizAttemptTable.createdAt), desc(quizAttemptTable.id)),
         db
           .select({
             stepId: stepTutorMessageTable.stepId,
@@ -511,10 +515,19 @@ export function createDrizzlePathRepository(db: AppDatabase): PathRepository {
       }
 
       const quizAttemptCreatedAtByStepId = new Map<string, Date>();
+      const latestQuizAttemptByStepId = new Map<string, LatestQuizAttemptRecord>();
       for (const row of quizRows) {
-        const dt = toDate(row.latestAt);
+        if (latestQuizAttemptByStepId.has(row.stepId)) {
+          continue;
+        }
+        const dt = toDate(row.createdAt);
         if (dt) {
           quizAttemptCreatedAtByStepId.set(row.stepId, dt);
+          latestQuizAttemptByStepId.set(row.stepId, {
+            scorePercent: row.scorePercent,
+            passed: row.passed,
+            createdAt: dt,
+          });
         }
       }
 
@@ -529,6 +542,7 @@ export function createDrizzlePathRepository(db: AppDatabase): PathRepository {
       return {
         noteUpdatedAtByStepId,
         quizAttemptCreatedAtByStepId,
+        latestQuizAttemptByStepId,
         tutorMessageCreatedAtByStepId,
       };
     },

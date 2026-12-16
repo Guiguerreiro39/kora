@@ -74,6 +74,10 @@ describe("home API (GET /api/v1/home)", () => {
       continueStudying: null,
       allActivePathsComplete: false,
       closestBadge: null,
+      attention: {
+        failedQuizzes: [],
+        pendingChapterSummaries: [],
+      },
     });
     expect(body.streak.weeks).toHaveLength(12);
   });
@@ -506,6 +510,12 @@ describe("home API (GET /api/v1/home)", () => {
       ],
     });
 
+    // Normalize baseline timestamps to the past so completion recency deterministically ranks donePath first
+    const baseline = new Date("2026-11-01T10:00:00.000Z");
+    await ctx.container.db
+      .update(pathTable)
+      .set({ createdAt: baseline, updatedAt: baseline });
+
     // Most recently active path is donePath, while openPath is older
     await ctx.container.pathRepository.upsertCompletion(
       learner.user.id,
@@ -747,5 +757,353 @@ describe("home API (GET /api/v1/home)", () => {
     expect(nyHome.streak.thisWeekCounted).toBe(true);
     expect(tokyoHome.totals.stepsCompletedThisWeek).toBe(0);
     expect(tokyoHome.streak.thisWeekCounted).toBe(false);
+  });
+
+  it("returns attention.failedQuizzes only for unlocked incomplete Steps on active Paths whose latest Quiz Attempt failed, sorted most recent first", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-03T12:00:00.000Z"));
+
+    const ctx = await setup();
+    const learner = await ctx.seedUser({ email: "home-failed-quiz@example.com", timezone: "UTC" });
+    const otherLearner = await ctx.seedUser({ email: "home-failed-quiz-other@example.com", timezone: "UTC" });
+
+    const pathA = await ctx.container.pathRepository.create({
+      learnerId: learner.user.id,
+      title: "AppSec Fundamentals",
+      description: "Active path A",
+      chapters: [
+        {
+          orderIndex: 0,
+          title: "Core Attacks",
+          description: "Ch 1",
+          steps: [
+            { orderIndex: 0, title: "SQL Injection", studyBriefMarkdown: "", xp: 50, completionMode: "quiz", resources: [] },
+            { orderIndex: 1, title: "SSRF Defense", studyBriefMarkdown: "", xp: 50, completionMode: "quiz", resources: [] },
+          ],
+        },
+        {
+          orderIndex: 1,
+          title: "Locked Chapter",
+          description: "Ch 2",
+          steps: [
+            { orderIndex: 0, title: "Advanced Exploit", studyBriefMarkdown: "", xp: 75, completionMode: "quiz", resources: [] },
+          ],
+        },
+      ],
+    });
+
+    const pathB = await ctx.container.pathRepository.create({
+      learnerId: learner.user.id,
+      title: "Distributed Systems",
+      description: "Active path B",
+      chapters: [
+        {
+          orderIndex: 0,
+          title: "Consensus",
+          description: "Ch 1",
+          steps: [
+            { orderIndex: 0, title: "Raft Leader Election", studyBriefMarkdown: "", xp: 50, completionMode: "quiz", resources: [] },
+          ],
+        },
+      ],
+    });
+
+    const archivedPath = await ctx.container.pathRepository.create({
+      learnerId: learner.user.id,
+      title: "Archived Security",
+      description: "Archived",
+      status: "archived",
+      chapters: [
+        {
+          orderIndex: 0,
+          title: "Old Ch",
+          description: "Old",
+          steps: [
+            { orderIndex: 0, title: "Old Quiz Step", studyBriefMarkdown: "", xp: 50, completionMode: "quiz", resources: [] },
+          ],
+        },
+      ],
+    });
+
+    const insertQuizAttempt = async (
+      learnerId: string,
+      stepId: string,
+      version: number,
+      scorePercent: number,
+      passed: boolean,
+      createdAt: Date,
+    ) => {
+      const [quiz] = await ctx.container.db
+        .insert(stepQuizTable)
+        .values({
+          stepId,
+          learnerId,
+          version,
+          questionsJson: "[]",
+          createdAt,
+        })
+        .returning({ id: stepQuizTable.id });
+      await ctx.container.db.insert(quizAttemptTable).values({
+        quizId: quiz!.id,
+        stepId,
+        learnerId,
+        answersJson: "[]",
+        scorePercent,
+        passed,
+        createdAt,
+      });
+    };
+
+    const stepA1 = pathA.chapters[0]!.steps[0]!; // unlocked, incomplete
+    const stepA2 = pathA.chapters[0]!.steps[1]!; // locked (stepA1 incomplete)
+    const stepALockedCh = pathA.chapters[1]!.steps[0]!; // locked chapter
+    const stepB1 = pathB.chapters[0]!.steps[0]!; // unlocked, incomplete
+    const stepArchived = archivedPath.chapters[0]!.steps[0]!; // archived path
+
+    // stepA1 has two failed attempts — latest (60% at 10:00) should win over older (25% at 08:00)
+    await insertQuizAttempt(learner.user.id, stepA1.id, 1, 25, false, new Date("2026-12-02T08:00:00.000Z"));
+    await insertQuizAttempt(learner.user.id, stepA1.id, 2, 60, false, new Date("2026-12-02T10:00:00.000Z"));
+    // stepB1 failed more recently (40% at 11:30) -> should sort before stepA1
+    await insertQuizAttempt(learner.user.id, stepB1.id, 1, 40, false, new Date("2026-12-02T11:30:00.000Z"));
+    // Locked steps & archived path & foreign learner attempts must be excluded
+    await insertQuizAttempt(learner.user.id, stepA2.id, 1, 20, false, new Date("2026-12-02T11:45:00.000Z"));
+    await insertQuizAttempt(learner.user.id, stepALockedCh.id, 1, 10, false, new Date("2026-12-02T11:50:00.000Z"));
+    await insertQuizAttempt(learner.user.id, stepArchived.id, 1, 30, false, new Date("2026-12-02T11:55:00.000Z"));
+    await insertQuizAttempt(otherLearner.user.id, stepA1.id, 1, 15, false, new Date("2026-12-02T11:59:00.000Z"));
+
+    const getHome = async () => {
+      const res = await ctx.client.api.v1.home.$get(undefined, { headers: learner.cookieHeaders });
+      expect(res.status).toBe(200);
+      return await res.json() as HomeViewDto;
+    };
+
+    let home = await getHome();
+    expect(home.attention.failedQuizzes).toEqual([
+      {
+        pathId: pathB.id,
+        pathTitle: "Distributed Systems",
+        stepId: stepB1.id,
+        stepTitle: "Raft Leader Election",
+        lastScorePercent: 40,
+        attemptedAt: "2026-12-02T11:30:00.000Z",
+      },
+      {
+        pathId: pathA.id,
+        pathTitle: "AppSec Fundamentals",
+        stepId: stepA1.id,
+        stepTitle: "SQL Injection",
+        lastScorePercent: 60,
+        attemptedAt: "2026-12-02T10:00:00.000Z",
+      },
+    ]);
+
+    // Completing stepA1 via passing Quiz removes stepA1 AND unlocks stepA2 (which had a failed attempt!)
+    await insertQuizAttempt(learner.user.id, stepA1.id, 3, 100, true, new Date("2026-12-03T09:00:00.000Z"));
+    await ctx.container.pathRepository.upsertCompletion(
+      learner.user.id,
+      stepA1.id,
+      new Date("2026-12-03T09:00:00.000Z"),
+      "quiz",
+    );
+    home = await getHome();
+    expect(home.attention.failedQuizzes.map(item => item.stepId)).toEqual([stepA2.id, stepB1.id]);
+
+    // Completing stepA2 via override removes stepA2 (and finishes Ch 1, unlocking stepALockedCh!)
+    await ctx.container.pathRepository.upsertCompletion(
+      learner.user.id,
+      stepA2.id,
+      new Date("2026-12-03T09:30:00.000Z"),
+      "override",
+    );
+    home = await getHome();
+    expect(home.attention.failedQuizzes.map(item => item.stepId)).toEqual([stepALockedCh.id, stepB1.id]);
+
+    // Completing stepALockedCh manually removes it from failedQuizzes
+    await ctx.container.pathRepository.upsertCompletion(
+      learner.user.id,
+      stepALockedCh.id,
+      new Date("2026-12-03T09:45:00.000Z"),
+      "manual",
+    );
+    home = await getHome();
+    expect(home.attention.failedQuizzes.map(item => item.stepId)).toEqual([stepB1.id]);
+
+    // Archiving pathB removes stepB1 from failedQuizzes
+    await ctx.container.pathRepository.updateStatusForLearner(learner.user.id, pathB.id, "archived");
+    home = await getHome();
+    expect(home.attention.failedQuizzes).toEqual([]);
+  });
+
+  it("returns attention.pendingChapterSummaries for 100%-complete active Chapters lacking a summary, sorted most recent first and capped to 2", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-03T12:00:00.000Z"));
+
+    const ctx = await setup();
+    const learner = await ctx.seedUser({ email: "home-summaries@example.com", timezone: "UTC" });
+
+    const pathA = await ctx.container.pathRepository.create({
+      learnerId: learner.user.id,
+      title: "Compilers",
+      description: "Active path A",
+      chapters: [
+        {
+          orderIndex: 0,
+          title: "Lexing & Scanning",
+          description: "Ch 1",
+          steps: [
+            { orderIndex: 0, title: "Tokenization", studyBriefMarkdown: "", xp: 50, completionMode: "manual", resources: [] },
+            { orderIndex: 1, title: "Regex DFAs", studyBriefMarkdown: "", xp: 50, completionMode: "manual", resources: [] },
+          ],
+        },
+        {
+          orderIndex: 1,
+          title: "Parsing",
+          description: "Ch 2",
+          steps: [
+            { orderIndex: 0, title: "Recursive Descent", studyBriefMarkdown: "", xp: 50, completionMode: "manual", resources: [] },
+          ],
+        },
+        {
+          orderIndex: 2,
+          title: "Type Checking",
+          description: "Ch 3",
+          steps: [
+            { orderIndex: 0, title: "Unification", studyBriefMarkdown: "", xp: 50, completionMode: "manual", resources: [] },
+            { orderIndex: 1, title: "Hindley-Milner", studyBriefMarkdown: "", xp: 50, completionMode: "manual", resources: [] },
+          ],
+        },
+      ],
+    });
+
+    const pathB = await ctx.container.pathRepository.create({
+      learnerId: learner.user.id,
+      title: "Graphics",
+      description: "Active path B",
+      chapters: [
+        {
+          orderIndex: 0,
+          title: "Rasterization",
+          description: "Ch 1",
+          steps: [
+            { orderIndex: 0, title: "Triangle Fill", studyBriefMarkdown: "", xp: 50, completionMode: "manual", resources: [] },
+          ],
+        },
+      ],
+    });
+
+    const archivedPath = await ctx.container.pathRepository.create({
+      learnerId: learner.user.id,
+      title: "Old Archived Path",
+      description: "Archived",
+      status: "archived",
+      chapters: [
+        {
+          orderIndex: 0,
+          title: "Archived Done Chapter",
+          description: "Done",
+          steps: [
+            { orderIndex: 0, title: "Old Step", studyBriefMarkdown: "", xp: 50, completionMode: "manual", resources: [] },
+          ],
+        },
+      ],
+    });
+
+    // Complete pathA Ch 1 (2 steps: max completedAt = 2026-12-01T15:00:00.000Z)
+    await ctx.container.pathRepository.upsertCompletion(
+      learner.user.id,
+      pathA.chapters[0]!.steps[0]!.id,
+      new Date("2026-12-01T10:00:00.000Z"),
+      "manual",
+    );
+    await ctx.container.pathRepository.upsertCompletion(
+      learner.user.id,
+      pathA.chapters[0]!.steps[1]!.id,
+      new Date("2026-12-01T15:00:00.000Z"),
+      "manual",
+    );
+
+    // Complete pathA Ch 2 (completedAt = 2026-12-02T12:00:00.000Z)
+    await ctx.container.pathRepository.upsertCompletion(
+      learner.user.id,
+      pathA.chapters[1]!.steps[0]!.id,
+      new Date("2026-12-02T12:00:00.000Z"),
+      "manual",
+    );
+
+    // Partially complete pathA Ch 3 (1/2 done -> must NOT appear)
+    await ctx.container.pathRepository.upsertCompletion(
+      learner.user.id,
+      pathA.chapters[2]!.steps[0]!.id,
+      new Date("2026-12-03T11:00:00.000Z"),
+      "manual",
+    );
+
+    // Complete pathB Ch 1 (most recent: 2026-12-03T08:00:00.000Z)
+    await ctx.container.pathRepository.upsertCompletion(
+      learner.user.id,
+      pathB.chapters[0]!.steps[0]!.id,
+      new Date("2026-12-03T08:00:00.000Z"),
+      "manual",
+    );
+
+    // Complete archived path Ch 1 (even more recent: 2026-12-03T11:30:00.000Z -> must be excluded)
+    await ctx.container.pathRepository.upsertCompletion(
+      learner.user.id,
+      archivedPath.chapters[0]!.steps[0]!.id,
+      new Date("2026-12-03T11:30:00.000Z"),
+      "manual",
+    );
+
+    const getHome = async () => {
+      const res = await ctx.client.api.v1.home.$get(undefined, { headers: learner.cookieHeaders });
+      expect(res.status).toBe(200);
+      return await res.json() as HomeViewDto;
+    };
+
+    // 3 eligible completed chapters without summaries -> top 2 returned (pathB Ch 1, pathA Ch 2)
+    let home = await getHome();
+    expect(home.attention.pendingChapterSummaries).toEqual([
+      {
+        pathId: pathB.id,
+        pathTitle: "Graphics",
+        chapterId: pathB.chapters[0]!.id,
+        chapterTitle: "Rasterization",
+        completedAt: "2026-12-03T08:00:00.000Z",
+      },
+      {
+        pathId: pathA.id,
+        pathTitle: "Compilers",
+        chapterId: pathA.chapters[1]!.id,
+        chapterTitle: "Parsing",
+        completedAt: "2026-12-02T12:00:00.000Z",
+      },
+    ]);
+
+    // Generate summary for pathB Ch 1 -> pathB Ch 1 disappears, pathA Ch 1 surfaces behind pathA Ch 2
+    await ctx.container.db
+      .update(chapterTable)
+      .set({
+        summaryMarkdown: "# Rasterization Summary",
+        summaryGeneratedAt: new Date("2026-12-03T11:45:00.000Z"),
+      })
+      .where(eq(chapterTable.id, pathB.chapters[0]!.id));
+
+    home = await getHome();
+    expect(home.attention.pendingChapterSummaries).toEqual([
+      {
+        pathId: pathA.id,
+        pathTitle: "Compilers",
+        chapterId: pathA.chapters[1]!.id,
+        chapterTitle: "Parsing",
+        completedAt: "2026-12-02T12:00:00.000Z",
+      },
+      {
+        pathId: pathA.id,
+        pathTitle: "Compilers",
+        chapterId: pathA.chapters[0]!.id,
+        chapterTitle: "Lexing & Scanning",
+        completedAt: "2026-12-01T15:00:00.000Z",
+      },
+    ]);
   });
 });

@@ -198,13 +198,15 @@ export function installFakeQuizServer(progress: FakeProgressServer) {
     const scorePercent = Math.round((correctCount / results.length) * 100);
     const passed = scorePercent >= 80;
     const practice = step.completedAt !== null || step.completionMode === "manual";
+    const attemptedAt = "2026-12-04T10:05:00.000Z";
+    progress.seedQuizAttempt(stepId, { scorePercent, passed, attemptedAt });
     const completion = passed && !practice ? progress.recordQuizCompletion(pathId, stepId) : null;
 
     quiz.latestAttempt = {
       id: `attempt-${counter++}`,
       scorePercent,
       passed,
-      createdAt: "2026-12-04T10:05:00.000Z",
+      createdAt: attemptedAt,
     };
     const result: QuizAttemptResult = {
       attemptId: quiz.latestAttempt.id,

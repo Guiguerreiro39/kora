@@ -50,6 +50,9 @@
                 "nullable": true
               }
             ]
+          },
+          "attention": {
+            "$ref": "#/components/schemas/HomeAttentionView"
           }
         },
         "required": [
@@ -58,7 +61,8 @@
           "paths",
           "continueStudying",
           "allActivePathsComplete",
-          "closestBadge"
+          "closestBadge",
+          "attention"
         ]
       },
       "HomeTotals": {
@@ -472,6 +476,87 @@
         "required": [
           "done",
           "total"
+        ]
+      },
+      "HomeAttentionView": {
+        "type": "object",
+        "properties": {
+          "failedQuizzes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/HomeFailedQuizAttentionItem"
+            }
+          },
+          "pendingChapterSummaries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/HomePendingChapterSummaryAttentionItem"
+            }
+          }
+        },
+        "required": [
+          "failedQuizzes",
+          "pendingChapterSummaries"
+        ]
+      },
+      "HomeFailedQuizAttentionItem": {
+        "type": "object",
+        "properties": {
+          "pathId": {
+            "type": "string"
+          },
+          "pathTitle": {
+            "type": "string"
+          },
+          "stepId": {
+            "type": "string"
+          },
+          "stepTitle": {
+            "type": "string"
+          },
+          "lastScorePercent": {
+            "type": "integer"
+          },
+          "attemptedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "pathId",
+          "pathTitle",
+          "stepId",
+          "stepTitle",
+          "lastScorePercent",
+          "attemptedAt"
+        ]
+      },
+      "HomePendingChapterSummaryAttentionItem": {
+        "type": "object",
+        "properties": {
+          "pathId": {
+            "type": "string"
+          },
+          "pathTitle": {
+            "type": "string"
+          },
+          "chapterId": {
+            "type": "string"
+          },
+          "chapterTitle": {
+            "type": "string"
+          },
+          "completedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "pathId",
+          "pathTitle",
+          "chapterId",
+          "chapterTitle",
+          "completedAt"
         ]
       },
       "PathListView": {

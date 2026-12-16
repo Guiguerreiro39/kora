@@ -30,6 +30,7 @@ const stubPathRepository: PathRepository = {
   listLearnerActivityTimestamps: async () => ({
     noteUpdatedAtByStepId: new Map(),
     quizAttemptCreatedAtByStepId: new Map(),
+    latestQuizAttemptByStepId: new Map(),
     tutorMessageCreatedAtByStepId: new Map(),
   }),
 };

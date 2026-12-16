@@ -243,9 +243,16 @@ export interface PathProgressView {
   badges: BadgeView[];
 }
 
+export interface LatestQuizAttemptRecord {
+  scorePercent: number;
+  passed: boolean;
+  createdAt: Date;
+}
+
 export interface LearnerActivityTimestamps {
   noteUpdatedAtByStepId: ReadonlyMap<string, Date>;
   quizAttemptCreatedAtByStepId: ReadonlyMap<string, Date>;
+  latestQuizAttemptByStepId: ReadonlyMap<string, LatestQuizAttemptRecord>;
   tutorMessageCreatedAtByStepId: ReadonlyMap<string, Date>;
 }
 
@@ -284,6 +291,28 @@ export interface HomeClosestBadgeView {
   badge: BadgeView;
 }
 
+export interface HomeFailedQuizAttentionItem {
+  pathId: string;
+  pathTitle: string;
+  stepId: string;
+  stepTitle: string;
+  lastScorePercent: number;
+  attemptedAt: string;
+}
+
+export interface HomePendingChapterSummaryAttentionItem {
+  pathId: string;
+  pathTitle: string;
+  chapterId: string;
+  chapterTitle: string;
+  completedAt: string;
+}
+
+export interface HomeAttentionView {
+  failedQuizzes: HomeFailedQuizAttentionItem[];
+  pendingChapterSummaries: HomePendingChapterSummaryAttentionItem[];
+}
+
 export interface HomeView {
   totals: HomeTotals;
   streak: StreakView;
@@ -291,4 +320,5 @@ export interface HomeView {
   continueStudying: HomeContinueStudyingView | null;
   allActivePathsComplete: boolean;
   closestBadge: HomeClosestBadgeView | null;
+  attention: HomeAttentionView;
 }

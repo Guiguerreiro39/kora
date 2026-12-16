@@ -315,6 +315,28 @@ export const HomeClosestBadgeViewSchema = z.object({
   badge: BadgeViewSchema,
 }).openapi("HomeClosestBadgeView");
 
+export const HomeFailedQuizAttentionItemSchema = z.object({
+  pathId: z.string(),
+  pathTitle: z.string(),
+  stepId: z.string(),
+  stepTitle: z.string(),
+  lastScorePercent: z.number().int(),
+  attemptedAt: z.iso.datetime(),
+}).openapi("HomeFailedQuizAttentionItem");
+
+export const HomePendingChapterSummaryAttentionItemSchema = z.object({
+  pathId: z.string(),
+  pathTitle: z.string(),
+  chapterId: z.string(),
+  chapterTitle: z.string(),
+  completedAt: z.iso.datetime(),
+}).openapi("HomePendingChapterSummaryAttentionItem");
+
+export const HomeAttentionViewSchema = z.object({
+  failedQuizzes: z.array(HomeFailedQuizAttentionItemSchema),
+  pendingChapterSummaries: z.array(HomePendingChapterSummaryAttentionItemSchema),
+}).openapi("HomeAttentionView");
+
 export const HomeViewSchema = z.object({
   totals: HomeTotalsSchema,
   streak: StreakViewSchema,
@@ -322,6 +344,7 @@ export const HomeViewSchema = z.object({
   continueStudying: z.union([HomeContinueStudyingViewSchema, z.null()]),
   allActivePathsComplete: z.boolean(),
   closestBadge: z.union([HomeClosestBadgeViewSchema, z.null()]),
+  attention: HomeAttentionViewSchema,
 }).openapi("HomeView");
 
 export type PathListViewDto = z.infer<typeof PathListViewSchema>;

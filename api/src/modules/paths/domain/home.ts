@@ -6,7 +6,9 @@ import type {
   CurrentStep,
   HomeClosestBadgeView,
   HomeContinueStudyingView,
+  HomeFailedQuizAttentionItem,
   HomePathSummaryView,
+  HomePendingChapterSummaryAttentionItem,
   HomeView,
   LearnerActivityTimestamps,
   PathRecord,
@@ -20,6 +22,7 @@ import { weekStartInTimeZone } from "./week";
 const EMPTY_ACTIVITY: LearnerActivityTimestamps = {
   noteUpdatedAtByStepId: new Map(),
   quizAttemptCreatedAtByStepId: new Map(),
+  latestQuizAttemptByStepId: new Map(),
   tutorMessageCreatedAtByStepId: new Map(),
 };
 
@@ -304,6 +307,75 @@ export function deriveHomeView(
     }
   }
 
+  const failedQuizzes: HomeFailedQuizAttentionItem[] = [];
+  for (const entry of derivedActivePaths) {
+    for (const chapter of entry.chapters) {
+      for (const step of chapter.steps) {
+        if (step.lockState !== "unlocked" || step.completedAt !== null) {
+          continue;
+        }
+        const latestAttempt = activity.latestQuizAttemptByStepId.get(step.id);
+        if (!latestAttempt || latestAttempt.passed) {
+          continue;
+        }
+        failedQuizzes.push({
+          pathId: entry.path.id,
+          pathTitle: entry.path.title,
+          stepId: step.id,
+          stepTitle: step.title,
+          lastScorePercent: latestAttempt.scorePercent,
+          attemptedAt: latestAttempt.createdAt.toISOString(),
+        });
+      }
+    }
+  }
+  failedQuizzes.sort((a, b) => {
+    const timeDiff = Date.parse(b.attemptedAt) - Date.parse(a.attemptedAt);
+    if (timeDiff !== 0) {
+      return timeDiff;
+    }
+    const pathDiff = a.pathId.localeCompare(b.pathId);
+    if (pathDiff !== 0) {
+      return pathDiff;
+    }
+    return a.stepId.localeCompare(b.stepId);
+  });
+
+  const MAX_PENDING_CHAPTER_SUMMARIES = 2;
+  const pendingChapterSummaries: HomePendingChapterSummaryAttentionItem[] = [];
+  for (const entry of derivedActivePaths) {
+    for (const chapter of entry.chapters) {
+      if (chapter.total <= 0 || chapter.done !== chapter.total || chapter.summaryGeneratedAt !== null) {
+        continue;
+      }
+      let completedAtMs: number | null = null;
+      for (const step of chapter.steps) {
+        completedAtMs = maxDateMs(completedAtMs, completionByStepId.get(step.id)?.completedAt);
+      }
+      if (completedAtMs === null) {
+        continue;
+      }
+      pendingChapterSummaries.push({
+        pathId: entry.path.id,
+        pathTitle: entry.path.title,
+        chapterId: chapter.id,
+        chapterTitle: chapter.title,
+        completedAt: new Date(completedAtMs).toISOString(),
+      });
+    }
+  }
+  pendingChapterSummaries.sort((a, b) => {
+    const timeDiff = Date.parse(b.completedAt) - Date.parse(a.completedAt);
+    if (timeDiff !== 0) {
+      return timeDiff;
+    }
+    const pathDiff = a.pathId.localeCompare(b.pathId);
+    if (pathDiff !== 0) {
+      return pathDiff;
+    }
+    return a.chapterId.localeCompare(b.chapterId);
+  });
+
   return {
     totals: {
       ...learnerTotals,
@@ -318,5 +390,9 @@ export function deriveHomeView(
     continueStudying,
     allActivePathsComplete,
     closestBadge: selectClosestBadge(badgeCandidates),
+    attention: {
+      failedQuizzes,
+      pendingChapterSummaries: pendingChapterSummaries.slice(0, MAX_PENDING_CHAPTER_SUMMARIES),
+    },
   };
 }

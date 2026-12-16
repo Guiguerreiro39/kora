@@ -212,7 +212,24 @@ export const GetApiV1Home200Response = S.Struct({
   "total": S.Number
 }), S.Null)
 })
-}), S.Null)
+}), S.Null),
+  "attention": S.Struct({
+  "failedQuizzes": S.Array(S.Struct({
+  "pathId": S.String,
+  "pathTitle": S.String,
+  "stepId": S.String,
+  "stepTitle": S.String,
+  "lastScorePercent": S.Number,
+  "attemptedAt": S.String.pipe(S.pattern(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:?\d{2})?$/))
+})),
+  "pendingChapterSummaries": S.Array(S.Struct({
+  "pathId": S.String,
+  "pathTitle": S.String,
+  "chapterId": S.String,
+  "chapterTitle": S.String,
+  "completedAt": S.String.pipe(S.pattern(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:?\d{2})?$/))
+}))
+})
 })
 
 export const GetApiV1Home401Response = S.Struct({

@@ -45,6 +45,7 @@ import { IntakeStepper } from "@/features/intakes/ui/intake-stepper";
 import { decodeApiError } from "@/shared/api/contracts";
 import {
   getGetApiV1AiQuotasQueryKey,
+  getGetApiV1HomeQueryKey,
   getGetApiV1IntakesIntakeIdQueryKey,
   getGetApiV1IntakesQueryKey,
 } from "@/shared/api/generated/endpoints";
@@ -461,6 +462,9 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
       }
       void queryClient.invalidateQueries({
         queryKey: getGetApiV1IntakesQueryKey({ status: "in_progress" }),
+      });
+      void queryClient.invalidateQueries({
+        queryKey: getGetApiV1HomeQueryKey(),
       });
     } else if (fetched.generationStatus === "failed") {
       pendingRevisionSnapshotRef.current = null;

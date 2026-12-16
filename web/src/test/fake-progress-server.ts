@@ -8,7 +8,9 @@ import type { CurrentStep } from "@/shared/api/generated/models/currentStep";
 import type { DeletePathResult } from "@/shared/api/generated/models/deletePathResult";
 import type { HomeClosestBadgeView } from "@/shared/api/generated/models/homeClosestBadgeView";
 import type { HomeContinueStudyingView } from "@/shared/api/generated/models/homeContinueStudyingView";
+import type { HomeFailedQuizAttentionItem } from "@/shared/api/generated/models/homeFailedQuizAttentionItem";
 import type { HomePathSummaryView } from "@/shared/api/generated/models/homePathSummaryView";
+import type { HomePendingChapterSummaryAttentionItem } from "@/shared/api/generated/models/homePendingChapterSummaryAttentionItem";
 import type { HomeView } from "@/shared/api/generated/models/homeView";
 import type { PathListView } from "@/shared/api/generated/models/pathListView";
 import type { PathNotesView } from "@/shared/api/generated/models/pathNotesView";
@@ -121,6 +123,10 @@ export function installFakeProgressServer(
   const studyGuideCalls: FakeStudyGuideCall[] = [];
   const tutorMessagesByStep = new Map<string, StepTutorMessageView[]>();
   const tutorCalls: FakeTutorCall[] = [];
+  const latestQuizAttemptByStep = new Map<
+    string,
+    { scorePercent: number; passed: boolean; attemptedAt: string }
+  >();
   let summaryQuotaLimit: number | null = null;
   let summaryQuotaUsed = 0;
   let summaryCounter = 1;
@@ -949,6 +955,59 @@ export function installFakeProgressServer(
         }
       : null;
 
+    const failedQuizzes: HomeFailedQuizAttentionItem[] = [];
+    const pendingChapterSummaries: HomePendingChapterSummaryAttentionItem[] = [];
+
+    for (const entry of derived) {
+      for (const chapter of entry.view.chapters) {
+        if (
+          chapter.total > 0 &&
+          chapter.done === chapter.total &&
+          chapter.summaryGeneratedAt === null
+        ) {
+          let maxCompletedMs: number | null = null;
+          for (const step of chapter.steps) {
+            if (step.completedAt) {
+              const parsed = Date.parse(step.completedAt);
+              if (!Number.isNaN(parsed) && (maxCompletedMs === null || parsed > maxCompletedMs)) {
+                maxCompletedMs = parsed;
+              }
+            }
+          }
+          if (maxCompletedMs !== null) {
+            pendingChapterSummaries.push({
+              pathId: entry.view.path.id,
+              pathTitle: entry.view.path.title,
+              chapterId: chapter.id,
+              chapterTitle: chapter.title,
+              completedAt: new Date(maxCompletedMs).toISOString(),
+            });
+          }
+        }
+
+        for (const step of chapter.steps) {
+          if (step.lockState !== "unlocked" || step.completedAt !== null) {
+            continue;
+          }
+          const latestAttempt = latestQuizAttemptByStep.get(step.id);
+          if (!latestAttempt || latestAttempt.passed) {
+            continue;
+          }
+          failedQuizzes.push({
+            pathId: entry.view.path.id,
+            pathTitle: entry.view.path.title,
+            stepId: step.id,
+            stepTitle: step.title,
+            lastScorePercent: latestAttempt.scorePercent,
+            attemptedAt: latestAttempt.attemptedAt,
+          });
+        }
+      }
+    }
+
+    failedQuizzes.sort((a, b) => Date.parse(b.attemptedAt) - Date.parse(a.attemptedAt));
+    pendingChapterSummaries.sort((a, b) => Date.parse(b.completedAt) - Date.parse(a.completedAt));
+
     return {
       totals: {
         ...learnerTotals,
@@ -963,6 +1022,10 @@ export function installFakeProgressServer(
       continueStudying,
       allActivePathsComplete: derived.length > 0 && continueStudying === null,
       closestBadge,
+      attention: {
+        failedQuizzes,
+        pendingChapterSummaries: pendingChapterSummaries.slice(0, 2),
+      },
     };
   }
 
@@ -1119,7 +1182,9 @@ export function installFakeProgressServer(
   function recordQuizCompletion(pathId: string, stepId: string): CompletionResult | null {
     const before = viewFor(pathId);
     if (!before || completed.has(stepId)) return null;
-    completed.set(stepId, { completedAt: new Date().toISOString(), method: "quiz" });
+    const now = new Date().toISOString();
+    completed.set(stepId, { completedAt: now, method: "quiz" });
+    latestQuizAttemptByStep.set(stepId, { scorePercent: 100, passed: true, attemptedAt: now });
     const after = viewFor(pathId);
     if (!after) return null;
     return {
@@ -1499,6 +1564,16 @@ export function installFakeProgressServer(
     },
     seedTutorMessages(stepId: string, messages: StepTutorMessageView[]) {
       tutorMessagesByStep.set(stepId, [...messages]);
+    },
+    seedQuizAttempt(
+      stepId: string,
+      attempt: { scorePercent: number; passed: boolean; attemptedAt?: string },
+    ) {
+      latestQuizAttemptByStep.set(stepId, {
+        scorePercent: attempt.scorePercent,
+        passed: attempt.passed,
+        attemptedAt: attempt.attemptedAt ?? new Date().toISOString(),
+      });
     },
     seedChapterSummary(
       chapterId: string,
