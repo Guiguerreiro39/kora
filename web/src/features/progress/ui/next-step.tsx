@@ -11,6 +11,7 @@ import { CompletionError } from "@/features/progress/ui/completion-error";
 import { ResourceLine } from "@/features/progress/ui/resource-line";
 import type { StepView } from "@/shared/api/generated/models/stepView";
 import { Button } from "@/shared/ui/button";
+import { DraftingFrame } from "@/shared/ui/drafting-frame";
 
 const DOUBLE_CLICK_GUARD_MS = 500;
 
@@ -74,7 +75,7 @@ export function NextStep({
 
   return (
     <section aria-labelledby={headingId} className="mt-6">
-      <div className="bg-accent-wash border-rule rounded-md border px-4 py-4 md:px-5 md:py-5">
+      <DraftingFrame className="px-4 py-4 md:px-5 md:py-5" tone="accent-wash">
         <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-sm">
           <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5">
             <span className="text-accent font-medium">{chapterTitle}</span>
@@ -180,7 +181,7 @@ export function NextStep({
             </span>
           ) : null}
         </div>
-      </div>
+      </DraftingFrame>
 
       {stepFailure ? (
         <CompletionError action={stepFailure.action} className="mt-3" onRetry={retry} />

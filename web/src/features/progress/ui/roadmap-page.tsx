@@ -131,7 +131,7 @@ export function RoadmapPage({ pathId, openChapterIds, onToggleChapter }: Roadmap
     <div className="content-reveal max-w-[var(--column)]">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="text-ink text-xl font-semibold tracking-[-0.02em] text-balance md:text-2xl">
+          <h1 className="text-ink text-xl font-semibold tracking-[-0.025em] text-balance md:text-2xl md:tracking-[-0.03em]">
             {progress.path.title}
           </h1>
           <p className="text-graphite mt-1 text-pretty">

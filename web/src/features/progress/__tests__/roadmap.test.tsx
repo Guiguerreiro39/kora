@@ -238,14 +238,16 @@ describe("Path outline view", () => {
     expect(screen.queryByText("Loading Path plan")).not.toBeInTheDocument();
   });
 
-  it("keeps linear Paths on the vertical accordion outline with no Skill Tree", async () => {
-    await renderPathOutline();
+  it("keeps linear Paths on the vertical accordion outline with no Skill Tree, no DraftingFrame, and unified h1 tracking", async () => {
+    const view = await renderPathOutline();
 
-    expect(
-      await screen.findByRole("heading", { level: 1, name: "Application Security" }),
-    ).toBeInTheDocument();
+    const heading = await screen.findByRole("heading", { level: 1, name: "Application Security" });
+    expect(heading).toBeInTheDocument();
+    expect(heading).toHaveClass("tracking-[-0.025em]", "md:tracking-[-0.03em]");
     expect(screen.queryByRole("region", { name: "Path skill tree" })).not.toBeInTheDocument();
     expect(screen.queryByRole("complementary", { name: "Chapter inspector" })).toBeNull();
+    expect(view.container.querySelector('[data-slot="drafting-frame"]')).toBeNull();
+    expect(view.container.querySelector('[data-slot="registration-mark"]')).toBeNull();
   });
 
   it("renders Variant A Skill-Tree for branching Paths with inspector selection, dependency jumps, arrow navigation, mobile tiers, and upstream-untick preservation", async () => {
@@ -255,12 +257,14 @@ describe("Path outline view", () => {
       user: learner,
     });
 
-    expect(
-      await screen.findByRole("heading", { level: 1, name: "AppSec Architecture" }),
-    ).toBeInTheDocument();
+    const heading = await screen.findByRole("heading", { level: 1, name: "AppSec Architecture" });
+    expect(heading).toBeInTheDocument();
+    expect(heading).toHaveClass("tracking-[-0.025em]", "md:tracking-[-0.03em]");
 
     const tree = screen.getByRole("region", { name: "Path skill tree" });
     const inspector = screen.getByRole("complementary", { name: "Chapter inspector" });
+    expect(inspector.closest('[data-slot="drafting-frame"]')).toBeNull();
+    expect(inspector.querySelector('[data-slot="registration-mark"]')).toBeNull();
 
     // Default selection focuses active frontier Chapter in single inspector
     expect(
@@ -302,6 +306,13 @@ describe("Path outline view", () => {
     await view.user.keyboard("{Home}");
     const rootNode = within(tree).getByRole("button", { name: /HTTP Security Foundations/i });
     expect(rootNode).toHaveFocus();
+
+    // Lineage dimming highlights ancestors/direct unlocks and dims unrelated sibling branches on hover
+    await view.user.hover(xssNode);
+    expect(sqliNode).toHaveClass("opacity-45");
+    expect(rootNode).not.toHaveClass("opacity-45");
+    await view.user.unhover(xssNode);
+    expect(sqliNode).not.toHaveClass("opacity-45");
 
     // Unticking upstream manual Step re-locks dependents while preserving prior Completions
     await view.user.click(rootNode);
@@ -360,7 +371,35 @@ describe("Path outline view", () => {
       "wide:overscroll-contain",
     );
 
-    const graphColumn = treeScroller?.parentElement;
+    const dagFrame = treeScroller?.parentElement;
+    expect(dagFrame).toHaveAttribute("data-slot", "drafting-frame");
+    expect(dagFrame).toHaveClass(
+      "bg-paper",
+      "border-rule",
+      "rounded-md",
+      "border",
+      "wide:flex",
+      "wide:min-h-0",
+      "wide:flex-1",
+      "wide:flex-col",
+    );
+    expect(dagFrame).not.toHaveClass("overflow-hidden", "overflow-auto");
+    const dagMarks = dagFrame?.querySelectorAll('svg[data-slot="registration-mark"]') ?? [];
+    expect(dagMarks).toHaveLength(4);
+    for (const mark of dagMarks) {
+      expect(mark).toHaveAttribute("aria-hidden", "true");
+      expect(mark).toHaveClass("pointer-events-none");
+    }
+    expect(dagFrame?.querySelector('[data-slot="accent-rule-bar"]')).toBeNull();
+    const dagGrid = dagFrame?.querySelector('[data-slot="drafting-frame-grid"]');
+    expect(dagGrid).not.toBeNull();
+    expect(dagGrid).toHaveAttribute("aria-hidden", "true");
+    expect(dagGrid?.querySelector(".kora-drafting-grid-soft")).not.toBeNull();
+    expect(branchingView.container.querySelectorAll('[data-slot="drafting-frame"]')).toHaveLength(
+      1,
+    );
+
+    const graphColumn = dagFrame?.parentElement;
     expect(graphColumn).toHaveClass("wide:flex", "wide:min-h-0", "wide:flex-col");
 
     const splitContainer = graphColumn?.parentElement;
