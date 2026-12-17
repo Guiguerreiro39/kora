@@ -18,6 +18,7 @@ import {
 } from "@/shared/lib/skill-tree-layout";
 import { cn } from "@/shared/lib/utils";
 import { DisclosurePanel } from "@/shared/ui/disclosure";
+import { DraftingFrame } from "@/shared/ui/drafting-frame";
 
 export type DerivedChapterStatus = "completed" | "in-progress" | "available" | "locked";
 
@@ -702,7 +703,7 @@ export function SkillTreePathView({
     >
       <div className="flex shrink-0 flex-wrap items-end justify-between gap-4">
         <div className="min-w-0 flex-1">
-          <h1 className="text-ink text-xl font-semibold tracking-[-0.02em] text-balance md:text-2xl">
+          <h1 className="text-ink text-xl font-semibold tracking-[-0.025em] text-balance md:text-2xl md:tracking-[-0.03em]">
             {progress.path.title}
           </h1>
           <p className="text-graphite mt-1 max-w-[65ch] text-pretty">
@@ -766,96 +767,102 @@ export function SkillTreePathView({
             </div>
           </div>
 
-          <div className="scroll-fade-x wide:min-h-0 wide:flex-1 wide:overflow-auto wide:overscroll-contain overflow-x-auto pb-2">
-            <section
-              aria-label="Path skill tree"
-              className="relative mx-auto"
-              style={{
-                width: `${layout.width}px`,
-                height: `${layout.height}px`,
-              }}
-            >
-              <svg
-                aria-hidden="true"
-                className="pointer-events-none absolute inset-0"
-                height={layout.height}
-                viewBox={`0 0 ${layout.width} ${layout.height}`}
-                width={layout.width}
+          <DraftingFrame
+            className="wide:flex wide:min-h-0 wide:flex-1 wide:flex-col"
+            draftingGrid
+            tone="paper"
+          >
+            <div className="scroll-fade-x wide:min-h-0 wide:flex-1 wide:overflow-auto wide:overscroll-contain overflow-x-auto pb-2">
+              <section
+                aria-label="Path skill tree"
+                className="relative mx-auto"
+                style={{
+                  width: `${layout.width}px`,
+                  height: `${layout.height}px`,
+                }}
               >
-                {layout.edges.map((edge) => {
-                  const fromNode = byId[edge.fromId];
-                  const satisfied = fromNode?.status === "completed";
-                  const inLineage =
-                    edge.fromId === focusId ||
-                    edge.toId === focusId ||
-                    (lineage.ancestorIds.has(edge.fromId) &&
-                      (lineage.ancestorIds.has(edge.toId) || edge.toId === focusId));
-                  const strokeColor = satisfied ? "var(--accent)" : "var(--rule-strong)";
+                <svg
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-0"
+                  height={layout.height}
+                  viewBox={`0 0 ${layout.width} ${layout.height}`}
+                  width={layout.width}
+                >
+                  {layout.edges.map((edge) => {
+                    const fromNode = byId[edge.fromId];
+                    const satisfied = fromNode?.status === "completed";
+                    const inLineage =
+                      edge.fromId === focusId ||
+                      edge.toId === focusId ||
+                      (lineage.ancestorIds.has(edge.fromId) &&
+                        (lineage.ancestorIds.has(edge.toId) || edge.toId === focusId));
+                    const strokeColor = satisfied ? "var(--accent)" : "var(--rule-strong)";
+
+                    return (
+                      <g key={edge.id} style={{ opacity: inLineage ? 1 : 0.28 }}>
+                        <path
+                          d={edge.path}
+                          fill="none"
+                          stroke={strokeColor}
+                          strokeDasharray={satisfied ? undefined : "4 4"}
+                          strokeWidth={inLineage ? 1.8 : 1.3}
+                        />
+                        <circle
+                          cx={edge.toPoint.x}
+                          cy={edge.toPoint.y - 1}
+                          fill={strokeColor}
+                          r={2.5}
+                        />
+                      </g>
+                    );
+                  })}
+                </svg>
+
+                {nodes.map((node) => {
+                  const pos = layout.nodes[node.chapter.id];
+                  if (!pos) {
+                    return null;
+                  }
+                  const isSelected = node.chapter.id === selectedNode.chapter.id;
+                  const isFocusedByLineage =
+                    lineage.directPrereqIds.has(node.chapter.id) ||
+                    lineage.directUnlockIds.has(node.chapter.id);
+                  const isDimmed =
+                    Boolean(hoveredChapterId) &&
+                    node.chapter.id !== hoveredChapterId &&
+                    !lineage.ancestorIds.has(node.chapter.id) &&
+                    !lineage.directUnlockIds.has(node.chapter.id);
 
                   return (
-                    <g key={edge.id} style={{ opacity: inLineage ? 1 : 0.28 }}>
-                      <path
-                        d={edge.path}
-                        fill="none"
-                        stroke={strokeColor}
-                        strokeDasharray={satisfied ? undefined : "4 4"}
-                        strokeWidth={inLineage ? 1.8 : 1.3}
-                      />
-                      <circle
-                        cx={edge.toPoint.x}
-                        cy={edge.toPoint.y - 1}
-                        fill={strokeColor}
-                        r={2.5}
-                      />
-                    </g>
+                    <TreeNodeButton
+                      key={node.chapter.id}
+                      buttonRef={(el) => {
+                        nodeRefs.current[node.chapter.id] = el;
+                      }}
+                      height={pos.height}
+                      isDimmed={isDimmed}
+                      isFocusedByLineage={isFocusedByLineage}
+                      isSelected={isSelected}
+                      node={node}
+                      onHover={(hovering) => {
+                        setHoveredChapterId(hovering ? node.chapter.id : null);
+                      }}
+                      onKeyDown={(event) => {
+                        handleNodeKeyDown(node.chapter.id, event);
+                      }}
+                      onSelect={() => {
+                        handleSelectChapter(node.chapter.id);
+                      }}
+                      tabIndex={isSelected ? 0 : -1}
+                      width={pos.width}
+                      x={pos.x}
+                      y={pos.y}
+                    />
                   );
                 })}
-              </svg>
-
-              {nodes.map((node) => {
-                const pos = layout.nodes[node.chapter.id];
-                if (!pos) {
-                  return null;
-                }
-                const isSelected = node.chapter.id === selectedNode.chapter.id;
-                const isFocusedByLineage =
-                  lineage.directPrereqIds.has(node.chapter.id) ||
-                  lineage.directUnlockIds.has(node.chapter.id);
-                const isDimmed =
-                  Boolean(hoveredChapterId) &&
-                  node.chapter.id !== hoveredChapterId &&
-                  !lineage.ancestorIds.has(node.chapter.id) &&
-                  !lineage.directUnlockIds.has(node.chapter.id);
-
-                return (
-                  <TreeNodeButton
-                    key={node.chapter.id}
-                    buttonRef={(el) => {
-                      nodeRefs.current[node.chapter.id] = el;
-                    }}
-                    height={pos.height}
-                    isDimmed={isDimmed}
-                    isFocusedByLineage={isFocusedByLineage}
-                    isSelected={isSelected}
-                    node={node}
-                    onHover={(hovering) => {
-                      setHoveredChapterId(hovering ? node.chapter.id : null);
-                    }}
-                    onKeyDown={(event) => {
-                      handleNodeKeyDown(node.chapter.id, event);
-                    }}
-                    onSelect={() => {
-                      handleSelectChapter(node.chapter.id);
-                    }}
-                    tabIndex={isSelected ? 0 : -1}
-                    width={pos.width}
-                    x={pos.x}
-                    y={pos.y}
-                  />
-                );
-              })}
-            </section>
-          </div>
+              </section>
+            </div>
+          </DraftingFrame>
         </div>
 
         <aside
