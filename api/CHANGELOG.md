@@ -1,5 +1,22 @@
 # Changelog
 
+## [1.10.0](https://github.com/Guiguerreiro39/kora/compare/api-v1.9.0...api-v1.10.0) (2026-12-17)
+
+
+### Features
+
+* **api,web:** add Home Needs attention queue for Drafts, Quizzes, and Summaries ([e7330c9](https://github.com/Guiguerreiro39/kora/commit/e7330c91dffb9ee12ed952ae17c03d17354fa82e))
+* **api,web:** add Home recent activity timeline with passed-quiz deduplication ([98cafd5](https://github.com/Guiguerreiro39/kora/commit/98cafd5b4ff03a213cad67f64185fc20cc518f69))
+* **api,web:** add permanent authenticated Home foundation and navigation ([4f5a932](https://github.com/Guiguerreiro39/kora/commit/4f5a932a74facd26a0db324c2c0849407f5e6d8d))
+* **api,web:** learner Home dashboard and starter topic removal ([d6484ad](https://github.com/Guiguerreiro39/kora/commit/d6484ad563fad43016ae821236a82c164ef999ee))
+
+
+### Bug Fixes
+
+* **api,web:** resolve spec [#170](https://github.com/Guiguerreiro39/kora/issues/170) interrogate audit findings ([1f77867](https://github.com/Guiguerreiro39/kora/commit/1f77867fd8e3605bff41f3a494279f07e4d5c7f8))
+* **web,api:** harden retro guardrails, SSE EOF handling, and agent docs ([7a5d0f1](https://github.com/Guiguerreiro39/kora/commit/7a5d0f189605dc156a92d20dc57cddd4137920b3))
+* **web,api:** harden retro guardrails, SSE EOF handling, and agent docs ([f1d68a5](https://github.com/Guiguerreiro39/kora/commit/f1d68a5adcd4e77059991550700880d7bcbd1d25))
+
 ## [1.9.0](https://github.com/Guiguerreiro39/kora/compare/api-v1.8.0...api-v1.9.0) (2026-12-15)
 
 
