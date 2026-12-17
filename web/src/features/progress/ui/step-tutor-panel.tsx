@@ -285,7 +285,7 @@ function StepTutorPanelInner({
         </div>
       ) : (
         <div className="flex min-h-0 flex-1 flex-col justify-between gap-3">
-          <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain pr-1">
+          <div className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain pr-1">
             {isLocked ? (
               <p className="text-graphite text-sm text-pretty">
                 Complete earlier Steps in sequence to unlock the Tutor for “{stepTitle}”.
@@ -316,17 +316,29 @@ function StepTutorPanelInner({
 
             {messages.map((message) =>
               message.role === "user" ? (
-                <div className="flex justify-end" key={message.id}>
-                  <div className="border-rule bg-paper-2 text-ink max-w-[92%] rounded-md border px-3 py-2 text-sm leading-6 text-pretty">
+                <article
+                  className="border-rule bg-paper rounded-md border px-3.5 py-2.5"
+                  data-role="user"
+                  data-slot="tutor-turn"
+                  key={message.id}
+                >
+                  <p className="text-pencil text-xs font-medium">You</p>
+                  <p className="text-ink mt-1 text-sm leading-6 break-words whitespace-pre-wrap text-pretty">
                     {message.content}
-                  </div>
-                </div>
+                  </p>
+                </article>
               ) : (
-                <div className="space-y-2" key={message.id}>
-                  <div className="text-ink text-sm leading-6">
+                <article
+                  className="border-rule bg-paper-2 rounded-md border px-3.5 py-2.5"
+                  data-role="assistant"
+                  data-slot="tutor-turn"
+                  key={message.id}
+                >
+                  <p className="text-accent text-xs font-medium">Tutor</p>
+                  <div className="text-ink [&_code]:bg-paper [&_pre]:bg-paper mt-1.5 text-sm leading-6">
                     <MarkdownContent content={message.content} />
                   </div>
-                  <div className="flex items-center gap-3">
+                  <div className="border-rule mt-2.5 flex items-center gap-3 border-t pt-2">
                     <Button
                       className="h-7 px-1 text-xs"
                       onClick={() => {
@@ -343,26 +355,38 @@ function StepTutorPanelInner({
                       </span>
                     ) : null}
                   </div>
-                </div>
+                </article>
               ),
             )}
 
             {streamingUserText ? (
-              <div className="flex justify-end">
-                <div className="border-rule bg-paper-2 text-ink max-w-[92%] rounded-md border px-3 py-2 text-sm leading-6 text-pretty">
+              <article
+                className="border-rule bg-paper rounded-md border px-3.5 py-2.5"
+                data-role="user"
+                data-slot="tutor-turn"
+              >
+                <p className="text-pencil text-xs font-medium">You</p>
+                <p className="text-ink mt-1 text-sm leading-6 break-words whitespace-pre-wrap text-pretty">
                   {streamingUserText}
-                </div>
-              </div>
+                </p>
+              </article>
             ) : null}
 
             {isStreaming ? (
-              <div className="space-y-2">
-                {streamingAssistantText.length > 0 ? (
-                  <MarkdownContent content={streamingAssistantText} />
-                ) : (
-                  <ThinkingDots label="Thinking…" size="sm" tone="graphite" />
-                )}
-              </div>
+              <article
+                className="border-rule bg-paper-2 rounded-md border px-3.5 py-2.5"
+                data-role="assistant"
+                data-slot="tutor-turn"
+              >
+                <p className="text-accent text-xs font-medium">Tutor</p>
+                <div className="text-ink [&_code]:bg-paper [&_pre]:bg-paper mt-1.5 text-sm leading-6">
+                  {streamingAssistantText.length > 0 ? (
+                    <MarkdownContent content={streamingAssistantText} />
+                  ) : (
+                    <ThinkingDots label="Thinking…" size="sm" tone="graphite" />
+                  )}
+                </div>
+              </article>
             ) : null}
           </div>
 

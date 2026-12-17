@@ -1871,4 +1871,163 @@ describe("Step workspace", () => {
     });
     expect(document.activeElement).toBe(quickActionBtn);
   });
+
+  it("frames the desktop Step companion rail with a crisp header bar while keeping the 640px reading spine and compact tabs unboxed", async () => {
+    installFakeProgressServer([progressFixture]);
+    const view = await renderAppRoutes({
+      initialEntries: [`/paths/${PATH_ID}/steps/apprentice-ssrf`],
+      user: learner,
+    });
+
+    const heading = await screen.findByRole("heading", {
+      level: 1,
+      name: "Apprentice labs: SSRF",
+    });
+    expect(heading).toHaveClass("tracking-[-0.025em]", "md:tracking-[-0.03em]");
+
+    const companionRail = screen.getByRole("complementary", { name: "Step companion" });
+    expect(companionRail).toHaveClass(
+      "wide:border-rule",
+      "wide:bg-paper",
+      "wide:rounded-md",
+      "wide:border",
+      "wide:overflow-hidden",
+    );
+    // Compact (< 1120px) stays full-width and unboxed (no unprefixed box border or radius)
+    expect(companionRail).not.toHaveClass("border", "rounded-md", "bg-paper");
+
+    const railTablist = within(companionRail).getByRole("tablist", { name: "Companion rail" });
+    const railHeaderBar = railTablist.parentElement as HTMLElement;
+    expect(railHeaderBar).toHaveClass("bg-paper-2", "border-b", "border-rule", "shrink-0");
+
+    // Keyboard arrow navigation works across Companion rail tabs
+    const tutorRailTab = within(railTablist).getByRole("tab", { name: "Tutor" });
+    const notesRailTab = within(railTablist).getByRole("tab", { name: "Notes" });
+    expect(tutorRailTab).toHaveAttribute("aria-selected", "true");
+    tutorRailTab.focus();
+    await view.user.keyboard("{ArrowRight}");
+    expect(notesRailTab).toHaveAttribute("aria-selected", "true");
+    expect(document.activeElement).toBe(notesRailTab);
+    await view.user.keyboard("{ArrowLeft}");
+    expect(tutorRailTab).toHaveAttribute("aria-selected", "true");
+    expect(document.activeElement).toBe(tutorRailTab);
+
+    // 640px reading spine stays Tier 3 open and unboxed (no DraftingFrame or registration marks)
+    const studyPanel = document.querySelector('[data-tab-panel="study"]') as HTMLElement;
+    expect(studyPanel.querySelector('[data-slot="drafting-frame"]')).toBeNull();
+    expect(studyPanel.querySelector('[data-slot="registration-mark"]')).toBeNull();
+  });
+
+  it("styles Step Tutor Learner and Tutor turns with architectural borders and You / Tutor speaker labels across streaming and persisted states", async () => {
+    installFakeProgressServer([progressFixture]);
+    let releaseStream!: () => void;
+    const streamGate = new Promise<void>((resolve) => {
+      releaseStream = resolve;
+    });
+
+    mswServer.use(
+      http.post("*/api/v1/paths/:pathId/steps/:stepId/tutor/messages", async () => {
+        const encoder = new TextEncoder();
+        const stream = new ReadableStream<Uint8Array>({
+          async start(controller) {
+            controller.enqueue(
+              encoder.encode(
+                `event: chunk\ndata: ${JSON.stringify({ delta: "Checking **hostname** validation" })}\n\n`,
+              ),
+            );
+            await streamGate;
+            const userMessage = {
+              id: "tutor-framed-u1",
+              role: "user",
+              content: "Why check both DNS and IP ranges?",
+              orderIndex: 0,
+              createdAt: "2026-12-05T14:05:01.000Z",
+            };
+            const assistantMessage = {
+              id: "tutor-framed-a1",
+              role: "assistant",
+              content: "Checking **hostname** validation blocks rebinding before sockets connect.",
+              orderIndex: 1,
+              createdAt: "2026-12-05T14:05:02.000Z",
+            };
+            controller.enqueue(
+              encoder.encode(
+                `event: done\ndata: ${JSON.stringify({
+                  userMessage,
+                  assistantMessage,
+                  messages: [userMessage, assistantMessage],
+                })}\n\n`,
+              ),
+            );
+            controller.close();
+          },
+        });
+        return new Response(stream, {
+          status: 200,
+          headers: { "content-type": "text/event-stream; charset=utf-8" },
+        });
+      }),
+    );
+
+    try {
+      const view = await renderAppRoutes({
+        initialEntries: [`/paths/${PATH_ID}/steps/apprentice-ssrf?tab=tutor`],
+        user: learner,
+      });
+
+      expect(
+        await screen.findByRole("heading", { level: 1, name: "Apprentice labs: SSRF" }),
+      ).toBeInTheDocument();
+
+      const tutorPanel = document.querySelector('[data-tab-panel="tutor"]') as HTMLElement;
+      const tutorInput = within(tutorPanel).getByRole("textbox", { name: "Ask Tutor" });
+      await view.user.type(tutorInput, "Why check both DNS and IP ranges?");
+      await view.user.click(within(tutorPanel).getByRole("button", { name: "Send" }));
+
+      // Streaming turns carry You / Tutor speaker labels and architectural framing
+      await waitFor(() => {
+        expect(tutorPanel.querySelectorAll('[data-slot="tutor-turn"]')).toHaveLength(2);
+      });
+      const streamingUserTurn = tutorPanel.querySelector(
+        '[data-slot="tutor-turn"][data-role="user"]',
+      ) as HTMLElement;
+      const streamingTutorTurn = tutorPanel.querySelector(
+        '[data-slot="tutor-turn"][data-role="assistant"]',
+      ) as HTMLElement;
+      expect(streamingUserTurn).toHaveClass("border-rule", "bg-paper", "rounded-md", "border");
+      expect(within(streamingUserTurn).getByText("You")).toBeInTheDocument();
+      expect(
+        within(streamingUserTurn).getByText("Why check both DNS and IP ranges?"),
+      ).toBeInTheDocument();
+
+      expect(streamingTutorTurn).toHaveClass("border-rule", "bg-paper-2", "rounded-md", "border");
+      expect(within(streamingTutorTurn).getByText("Tutor")).toBeInTheDocument();
+
+      releaseStream();
+
+      // Persisted turns keep architectural framing, You / Tutor labels, and Append to Notes action
+      expect(
+        await within(tutorPanel).findByText(/blocks rebinding before sockets connect/i),
+      ).toBeInTheDocument();
+
+      const persistedUserTurn = tutorPanel.querySelector(
+        '[data-slot="tutor-turn"][data-role="user"]',
+      ) as HTMLElement;
+      const persistedTutorTurn = tutorPanel.querySelector(
+        '[data-slot="tutor-turn"][data-role="assistant"]',
+      ) as HTMLElement;
+
+      expect(persistedUserTurn).toHaveClass("border-rule", "bg-paper", "rounded-md", "border");
+      expect(within(persistedUserTurn).getByText("You")).toBeInTheDocument();
+      expect(persistedTutorTurn).toHaveClass("border-rule", "bg-paper-2", "rounded-md", "border");
+      expect(within(persistedTutorTurn).getByText("Tutor")).toBeInTheDocument();
+
+      await view.user.click(
+        within(persistedTutorTurn).getByRole("button", { name: "Append to Notes" }),
+      );
+      expect(within(persistedTutorTurn).getByRole("status")).toHaveTextContent("Appended to Notes");
+    } finally {
+      releaseStream();
+    }
+  });
 });
