@@ -1,5 +1,36 @@
 # Changelog
 
+## [0.1.12](https://github.com/Guiguerreiro39/kora/compare/web-v0.1.11...web-v0.1.12) (2026-12-17)
+
+
+### Features
+
+* **api,web:** add Home Needs attention queue for Drafts, Quizzes, and Summaries ([e7330c9](https://github.com/Guiguerreiro39/kora/commit/e7330c91dffb9ee12ed952ae17c03d17354fa82e))
+* **api,web:** add Home recent activity timeline with passed-quiz deduplication ([98cafd5](https://github.com/Guiguerreiro39/kora/commit/98cafd5b4ff03a213cad67f64185fc20cc518f69))
+* **api,web:** add permanent authenticated Home foundation and navigation ([4f5a932](https://github.com/Guiguerreiro39/kora/commit/4f5a932a74facd26a0db324c2c0849407f5e6d8d))
+* **api,web:** learner Home dashboard and starter topic removal ([d6484ad](https://github.com/Guiguerreiro39/kora/commit/d6484ad563fad43016ae821236a82c164ef999ee))
+* **web:** add DraftingFrame primitive, app-canvas backdrop, AppShell chrome, and overlay framing ([e6eefce](https://github.com/Guiguerreiro39/kora/commit/e6eefced14d7681c782bdca8ea9102cb458a05ad))
+* **web:** add zero-active-Path Home and remove starter topic chips ([f2cb142](https://github.com/Guiguerreiro39/kora/commit/f2cb142e37fb2342f1d36bcf7b7a120b7f5cdbd1))
+* **web:** architectural drafting restyle across signed-in app ([661556b](https://github.com/Guiguerreiro39/kora/commit/661556b74ae445d26062a4a3475dc4d251a168d1))
+* **web:** default Appearance to Dark with explicit 3-way persistence and Settings polish ([9cf2e01](https://github.com/Guiguerreiro39/kora/commit/9cf2e018d6455b8fe92ff8d46f9f5ce5d4cf75ef))
+* **web:** restyle Learner Home active and zero-Path surfaces with DraftingFrame ([df90b89](https://github.com/Guiguerreiro39/kora/commit/df90b894a97e452d81e09854ac7ac8679828a0f1))
+* **web:** restyle New Path Intake, Draft Path ledger, and Original Intake ([542910b](https://github.com/Guiguerreiro39/kora/commit/542910b2a2ebedeec2a01a325665aa581cb09cd9))
+* **web:** restyle Path Today and branching Skill-Tree with DraftingFrame ([50ea1c4](https://github.com/Guiguerreiro39/kora/commit/50ea1c4c0e13385acc18f159e763cc8cf7a609af))
+* **web:** restyle Step Workspace companion rail, Tutor turns, Badges, and Path Notes ([5a17402](https://github.com/Guiguerreiro39/kora/commit/5a174020676d77bccde31ca5df993f55693d279b))
+
+
+### Bug Fixes
+
+* **api,web:** resolve spec [#170](https://github.com/Guiguerreiro39/kora/issues/170) interrogate audit findings ([1f77867](https://github.com/Guiguerreiro39/kora/commit/1f77867fd8e3605bff41f3a494279f07e4d5c7f8))
+* **web,api:** harden retro guardrails, SSE EOF handling, and agent docs ([7a5d0f1](https://github.com/Guiguerreiro39/kora/commit/7a5d0f189605dc156a92d20dc57cddd4137920b3))
+* **web,api:** harden retro guardrails, SSE EOF handling, and agent docs ([f1d68a5](https://github.com/Guiguerreiro39/kora/commit/f1d68a5adcd4e77059991550700880d7bcbd1d25))
+* **web:** resolve spec [#176](https://github.com/Guiguerreiro39/kora/issues/176) interrogate audit findings ([f9f6274](https://github.com/Guiguerreiro39/kora/commit/f9f6274e9d30e75f7f7f75c3fd9a5947d34ad76e))
+
+
+### Documentation
+
+* **web,e2e:** align DESIGN.md, verify-kora, and E2E with architectural restyle ([46b5c00](https://github.com/Guiguerreiro39/kora/commit/46b5c0090bcc89d8aa18e180929711f15d5a242d))
+
 ## [0.1.11](https://github.com/Guiguerreiro39/kora/compare/web-v0.1.10...web-v0.1.11) (2026-12-15)
 
 
