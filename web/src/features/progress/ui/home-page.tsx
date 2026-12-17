@@ -24,6 +24,7 @@ import { ThenList } from "@/features/progress/ui/then-list";
 import { StreakSection } from "@/features/streak/ui/streak-section";
 import { useGetApiV1PathsPathId } from "@/shared/api/generated/endpoints";
 import { Button } from "@/shared/ui/button";
+import { DraftingFrame } from "@/shared/ui/drafting-frame";
 import { DEFAULT_SKELETON_DELAY_MS, useDelayedPending } from "@/shared/ui/skeleton";
 
 const MAIN_COLUMN_CLASS = "max-w-[var(--column)] min-w-0 flex-1";
@@ -101,15 +102,21 @@ export function HomePage({ pathId, focusedChapterId, onFocusChapterChange }: Hom
       <div className="flex gap-12">
         <main className={MAIN_COLUMN_CLASS}>
           <UnlockBand badges={unlockedBadges} chapters={progress.chapters} pathId={pathId} />
-          <h1 className="text-ink text-xl font-semibold tracking-[-0.02em] text-balance md:text-2xl">
+          <h1 className="text-ink text-xl font-semibold tracking-[-0.025em] text-balance md:text-2xl md:tracking-[-0.03em]">
             Path complete
           </h1>
           <p className="text-graphite mt-1 max-w-[52ch] text-pretty">
             You finished every Step in {progress.path.title} — {chapterCount} {chapterWord} and{" "}
             {progress.totals.total} {stepWord} complete.
           </p>
-          <section aria-label="Path completion recap" className="mt-6">
-            <dl className="border-ink grid grid-cols-[1fr_auto] border-t">
+          <DraftingFrame
+            accentRule
+            animate
+            aria-label="Path completion recap"
+            as="section"
+            className="mt-6 p-5 md:p-6"
+          >
+            <dl className="grid grid-cols-[1fr_auto]">
               <dt className="border-rule text-graphite border-b py-2.5 text-sm">Steps completed</dt>
               <dd className="border-rule text-ink border-b py-2.5 text-right font-mono text-sm font-medium tracking-normal tabular-nums">
                 {progress.totals.done}/{progress.totals.total}
@@ -136,7 +143,7 @@ export function HomePage({ pathId, focusedChapterId, onFocusChapterChange }: Hom
                 </Link>
               </Button>
             </div>
-          </section>
+          </DraftingFrame>
           <RoadmapSummary totals={progress.totals} />
         </main>
         <Ledger
@@ -172,7 +179,7 @@ export function HomePage({ pathId, focusedChapterId, onFocusChapterChange }: Hom
       <main className={MAIN_COLUMN_CLASS}>
         <UnlockBand badges={unlockedBadges} chapters={progress.chapters} pathId={pathId} />
         <header>
-          <h1 className="text-ink text-xl font-semibold tracking-[-0.02em] text-balance md:text-2xl">
+          <h1 className="text-ink text-xl font-semibold tracking-[-0.025em] text-balance md:text-2xl md:tracking-[-0.03em]">
             {chapter.title}
           </h1>
           {lede ? <p className="text-graphite mt-1 text-pretty">{lede}</p> : null}
