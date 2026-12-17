@@ -2,7 +2,7 @@
 
 ## Sub-features
 
-- Public SSR rendering of `/login` (`web/src/routes/login.tsx`) and `/signup` (`web/src/routes/signup.tsx`) without requiring an active session, including the inline `<head>` `kora:appearance` no-FOUC script from `__root.tsx`.
+- Public SSR rendering of `/login` (`web/src/routes/login.tsx`) and `/signup` (`web/src/routes/signup.tsx`) without requiring an active session, emitting Dark-default root document attributes (`data-theme="dark"`, `theme-color="#0a0a0a"`, `color-scheme="dark"`), the shared `DraftingFrame` card (`data-slot="drafting-frame"`), and the inline `<head>` `kora:appearance` no-FOUC script from `__root.tsx`.
 - `SignInForm` (`web/src/features/auth/ui/sign-in-form.tsx`) rendering the `"Sign in"` heading, controlled inputs with `name="email"` and `name="password"`, and the `Show password` visibility toggle (`PasswordInput`).
 - Headless browser render verification (screenshot + hydrated DOM dump) when `google-chrome` or `chromium` is available on `PATH` (or `/Applications/Google Chrome.app` on macOS).
 
@@ -18,7 +18,7 @@
 ```
 
 Artifacts written to `$EVIDENCE_DIR/<UTC>-login-page/`:
-- `headers.txt` and `login.html` from `curl -sS -D headers.txt http://localhost:3001/login` (asserted to contain `Sign in` and `kora:appearance`), plus `signup.html` from `GET /signup` (asserted to contain `Create account`).
+- `headers.txt` and `login.html` from `curl -sS -D headers.txt http://localhost:3001/login` (asserted to contain `Sign in`, `kora:appearance`, `data-theme="dark"`, `theme-color="#0a0a0a"`, `color-scheme="dark"`, and `data-slot="drafting-frame"`), plus `signup.html` from `GET /signup` (asserted to contain `Create account` and `data-slot="drafting-frame"`).
 - When Chrome/Chromium is present: `login.png` (`1280x900` headless screenshot) and `login.dom.html` (asserted to contain `name="email"`, `name="password"`, and `Show password`).
 
 ## Gotchas

@@ -2008,6 +2008,47 @@ test("Quick Switcher, Settings Timezone combobox, Appearance zero-FOUC dark relo
   ).toBeVisible();
   await expect(page.getByText("Or start from a topic")).toHaveCount(0);
 
+  // Unset browser defaults to Dark on first paint with clipped app-canvas backdrop and Tier 1 DraftingFrame
+  const initialDarkState = await page.evaluate(() => {
+    const backdrop = document.querySelector('[data-slot="app-canvas-backdrop"]');
+    const frame = document.querySelector('[data-slot="drafting-frame"]');
+    return {
+      theme: document.documentElement.dataset.theme ?? null,
+      stored: window.localStorage.getItem("kora:appearance"),
+      themeColor:
+        document
+          .querySelector('meta[name="theme-color"]')
+          ?.getAttribute("content") ?? null,
+      colorScheme:
+        document
+          .querySelector('meta[name="color-scheme"]')
+          ?.getAttribute("content") ?? null,
+      bg: getComputedStyle(document.body).backgroundColor,
+      hasBackdrop: Boolean(
+        backdrop && backdrop.getAttribute("aria-hidden") === "true",
+      ),
+      frameMarks: frame
+        ? frame.querySelectorAll('[data-slot="registration-mark"]').length
+        : 0,
+      hasAccentRule: Boolean(
+        frame?.querySelector('[data-slot="accent-rule-bar"]'),
+      ),
+      hasHorizontalOverflow:
+        document.documentElement.scrollWidth > window.innerWidth,
+    };
+  });
+  expect(initialDarkState).toEqual({
+    theme: "dark",
+    stored: null,
+    themeColor: "#0a0a0a",
+    colorScheme: "dark",
+    bg: "rgb(10, 10, 10)",
+    hasBackdrop: true,
+    frameMarks: 4,
+    hasAccentRule: true,
+    hasHorizontalOverflow: false,
+  });
+
   // Create Intake directly from zero-Path Home's inline composer (no navigation to /new Stage 1 required)
   await page.getByLabel("What do you want to learn?").fill(pathTopic);
   await page.getByRole("button", { name: "Start Intake" }).click();
@@ -2044,6 +2085,9 @@ test("Quick Switcher, Settings Timezone combobox, Appearance zero-FOUC dark relo
       "Path",
       "Settings",
     ]);
+    await expect(
+      mobileTabBar.locator('[data-slot="mobile-tab-indicator"]'),
+    ).toHaveCount(1);
 
     const switchPathTrigger = page.getByRole("button", { name: "Switch Path" });
     await expect(switchPathTrigger).toBeVisible();
@@ -2067,6 +2111,9 @@ test("Quick Switcher, Settings Timezone combobox, Appearance zero-FOUC dark relo
     name: "Quick Switcher",
   });
   await expect(quickSwitcherDialog).toBeVisible();
+  await expect(
+    quickSwitcherDialog.locator('[data-slot="registration-mark"]'),
+  ).toHaveCount(4);
   const switcherInput = quickSwitcherDialog.getByRole("combobox");
   await expect(switcherInput).toBeFocused();
   await quickSwitcherDialog
@@ -2130,7 +2177,84 @@ test("Quick Switcher, Settings Timezone combobox, Appearance zero-FOUC dark relo
     page.getByRole("combobox", { name: "Timezone" }),
   ).toHaveValue("Asia/Tokyo");
 
-  // 5. Persisted Appearance switching (Dark) + zero dark-mode FOUC on reload
+  // 5. Default Dark + explicit 3-way Appearance switching (Light / System / Dark) + zero FOUC on reload
+  await expect(page.getByRole("radio", { name: "Dark" })).toBeChecked();
+
+  // Record theme attributes synchronously at DOMContentLoaded (before React hydration)
+  await page.addInitScript(() => {
+    const target = window as unknown as Record<string, unknown>;
+    document.addEventListener("DOMContentLoaded", () => {
+      target.__koraThemeAtDcl = document.documentElement.dataset.theme ?? null;
+      target.__koraThemeColorAtDcl =
+        document
+          .querySelector('meta[name="theme-color"]')
+          ?.getAttribute("content") ?? null;
+      target.__koraBgAtDcl = getComputedStyle(document.body).backgroundColor;
+    });
+  });
+
+  // Switch to Light -> verify live update & zero-FOUC Light reload
+  await page.getByRole("radio", { name: "Light" }).check({ force: true });
+  await expect
+    .poll(() =>
+      page.evaluate(() => ({
+        theme: document.documentElement.dataset.theme ?? null,
+        stored: window.localStorage.getItem("kora:appearance"),
+        themeColor:
+          document
+            .querySelector('meta[name="theme-color"]')
+            ?.getAttribute("content") ?? null,
+        bg: getComputedStyle(document.body).backgroundColor,
+      })),
+    )
+    .toEqual({
+      theme: "light",
+      stored: "light",
+      themeColor: "#ffffff",
+      bg: "rgb(255, 255, 255)",
+    });
+
+  await page.reload();
+  const dclLightSnapshot = await page.evaluate(() => {
+    const target = window as unknown as Record<string, unknown>;
+    return {
+      theme: target.__koraThemeAtDcl,
+      themeColor: target.__koraThemeColorAtDcl,
+      bgAtDcl: target.__koraBgAtDcl,
+    };
+  });
+  expect(dclLightSnapshot).toEqual({
+    theme: "light",
+    themeColor: "#ffffff",
+    bgAtDcl: "rgb(255, 255, 255)",
+  });
+
+  // Switch to System -> persists explicitly as "system" across reload without reverting to Dark default
+  await page.getByRole("radio", { name: "System" }).check({ force: true });
+  await expect
+    .poll(() =>
+      page.evaluate(() => ({
+        theme: document.documentElement.dataset.theme ?? null,
+        stored: window.localStorage.getItem("kora:appearance"),
+        colorScheme:
+          document
+            .querySelector('meta[name="color-scheme"]')
+            ?.getAttribute("content") ?? null,
+      })),
+    )
+    .toEqual({
+      theme: null,
+      stored: "system",
+      colorScheme: "light dark",
+    });
+
+  await page.reload();
+  await expect(page.getByRole("radio", { name: "System" })).toBeChecked();
+  expect(
+    await page.evaluate(() => window.localStorage.getItem("kora:appearance")),
+  ).toBe("system");
+
+  // Switch to Dark via Settings -> verify zero dark-mode FOUC at DOMContentLoaded
   await page.getByRole("radio", { name: "Dark" }).check({ force: true });
   await expect
     .poll(() =>
@@ -2150,19 +2274,6 @@ test("Quick Switcher, Settings Timezone combobox, Appearance zero-FOUC dark relo
       themeColor: "#0a0a0a",
       bg: "rgb(10, 10, 10)",
     });
-
-  // Record theme attributes synchronously at DOMContentLoaded (before React hydration)
-  await page.addInitScript(() => {
-    const target = window as unknown as Record<string, unknown>;
-    document.addEventListener("DOMContentLoaded", () => {
-      target.__koraThemeAtDcl = document.documentElement.dataset.theme ?? null;
-      target.__koraThemeColorAtDcl =
-        document
-          .querySelector('meta[name="theme-color"]')
-          ?.getAttribute("content") ?? null;
-      target.__koraBgAtDcl = getComputedStyle(document.body).backgroundColor;
-    });
-  });
 
   await page.reload();
   const dclThemeSnapshot = await page.evaluate(() => {
@@ -2250,6 +2361,9 @@ test("Quick Switcher, Settings Timezone combobox, Appearance zero-FOUC dark relo
     name: `Delete “${pathTopic}” permanently?`,
   });
   await expect(alertDialog).toBeVisible();
+  await expect(
+    alertDialog.locator('[data-slot="registration-mark"]'),
+  ).toHaveCount(0);
   await alertDialog.getByRole("button", { name: "Cancel" }).click();
   await expect(alertDialog).toBeHidden();
 

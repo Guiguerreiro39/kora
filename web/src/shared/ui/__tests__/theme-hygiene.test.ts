@@ -182,9 +182,13 @@ describe("Theme Hygiene & Single-Source Tokens", () => {
     const darkBlock = content.match(/\[data-theme="dark"\]\s*\{([^}]*)\}/)?.[1] ?? "";
 
     expect(rootBlock).toContain("--canvas-glow-peak: 4%");
+    expect(rootBlock).toContain("--canvas-grid-alpha: 42%");
     expect(lightBlock).toContain("--canvas-glow-peak: 4%");
+    expect(lightBlock).toContain("--canvas-grid-alpha: 42%");
     expect(systemDarkBlock).toContain("--canvas-glow-peak: 6%");
+    expect(systemDarkBlock).toContain("--canvas-grid-alpha: 56%");
     expect(darkBlock).toContain("--canvas-glow-peak: 6%");
+    expect(darkBlock).toContain("--canvas-grid-alpha: 56%");
   });
 
   it("forbids arbitrary hex utilities, rounded-xl, default shadow-*, transition-all, and unprefixed skip-link layout classes with focus:not-sr-only", () => {

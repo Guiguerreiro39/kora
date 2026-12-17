@@ -511,9 +511,14 @@ drive_login_page() {
   curl -sS -D "${run_dir}/headers.txt" "${WEB_URL}/login" > "${run_dir}/login.html" || return 1
   grep -qi "sign in" "${run_dir}/login.html" || { echo "FAIL: login.html missing 'Sign in'" >&2; return 1; }
   grep -q 'kora:appearance' "${run_dir}/login.html" || { echo "FAIL: login.html missing inline kora:appearance no-FOUC script" >&2; return 1; }
+  grep -q 'data-theme="dark"' "${run_dir}/login.html" || { echo 'FAIL: login.html missing SSR data-theme="dark"' >&2; return 1; }
+  grep -Eq 'name="theme-color"[^>]*content="#0a0a0a"|content="#0a0a0a"[^>]*name="theme-color"' "${run_dir}/login.html" || { echo 'FAIL: login.html missing SSR dark theme-color="#0a0a0a"' >&2; return 1; }
+  grep -Eq 'name="color-scheme"[^>]*content="dark"|content="dark"[^>]*name="color-scheme"' "${run_dir}/login.html" || { echo 'FAIL: login.html missing SSR dark color-scheme' >&2; return 1; }
+  grep -q 'data-slot="drafting-frame"' "${run_dir}/login.html" || { echo 'FAIL: login.html missing shared DraftingFrame' >&2; return 1; }
 
   curl -sS "${WEB_URL}/signup" > "${run_dir}/signup.html" || return 1
   grep -qi "create account" "${run_dir}/signup.html" || { echo "FAIL: signup.html missing 'Create account'" >&2; return 1; }
+  grep -q 'data-slot="drafting-frame"' "${run_dir}/signup.html" || { echo 'FAIL: signup.html missing shared DraftingFrame' >&2; return 1; }
 
   local browser=""
   browser="$(find_browser)"
@@ -725,9 +730,10 @@ drive_home() {
   browser="$(find_browser)"
   if [[ -n "$browser" ]]; then
     ensure_deps "$E2E_DIR"
-    # 4a. Browser 0-Path Home check: greeting, starter-topic removal on / and /new, direct inline Intake start on /
+    # 4a. Browser 0-Path Home check: Dark-default first paint, DraftingFrame + app-canvas backdrop, starter-topic removal on / and /new, direct inline Intake start on /
     # Reuse the session cookie from home_cookie_jar to avoid extra sign-in calls against auth rate limits.
-    intake1_id="$(NODE_PATH="${E2E_DIR}/node_modules" node - "$browser" "$WEB_URL" "$home_cookie_jar" "$path1_topic" <<'NODE'
+    intake1_id="$(NODE_PATH="${E2E_DIR}/node_modules" node - "$browser" "$WEB_URL" "$home_cookie_jar" "$path1_topic" "$run_dir" <<'NODE'
+const path = require("node:path");
 const fs = require("node:fs");
 const { chromium } = require("@playwright/test");
 
@@ -754,7 +760,7 @@ function loadCookiesFromJar(jarPath, webUrl) {
 }
 
 (async () => {
-  const [executablePath, webUrl, jarPath, topic] = process.argv.slice(2);
+  const [executablePath, webUrl, jarPath, topic, runDir] = process.argv.slice(2);
   const browser = await chromium.launch({ executablePath, headless: true });
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
   await ctx.addCookies(loadCookiesFromJar(jarPath, webUrl));
@@ -765,6 +771,38 @@ function loadCookiesFromJar(jarPath, webUrl) {
   }
   await page.getByRole("heading", { level: 1, name: "Welcome, Home" }).waitFor({ state: "visible" });
   await page.getByRole("heading", { level: 2, name: "How Kora works" }).waitFor({ state: "visible" });
+
+  // Verify Dark-default first paint, app-canvas backdrop, and Tier 1 DraftingFrame on 0-Path Home
+  const zeroPathCheck = await page.evaluate(() => {
+    const backdrop = document.querySelector('[data-slot="app-canvas-backdrop"]');
+    const frame = document.querySelector('[data-slot="drafting-frame"]');
+    return {
+      theme: document.documentElement.dataset.theme ?? null,
+      stored: window.localStorage.getItem("kora:appearance"),
+      themeColor: document.querySelector('meta[name="theme-color"]')?.getAttribute("content") ?? null,
+      colorScheme: document.querySelector('meta[name="color-scheme"]')?.getAttribute("content") ?? null,
+      bg: getComputedStyle(document.body).backgroundColor,
+      hasBackdrop: Boolean(backdrop && backdrop.getAttribute("aria-hidden") === "true"),
+      frameMarks: frame ? frame.querySelectorAll('[data-slot="registration-mark"]').length : 0,
+      hasAccentRule: Boolean(frame?.querySelector('[data-slot="accent-rule-bar"]')),
+      hasHorizontalOverflow: document.documentElement.scrollWidth > window.innerWidth,
+    };
+  });
+  if (
+    zeroPathCheck.theme !== "dark" ||
+    zeroPathCheck.stored !== null ||
+    zeroPathCheck.themeColor !== "#0a0a0a" ||
+    zeroPathCheck.colorScheme !== "dark" ||
+    zeroPathCheck.bg !== "rgb(10, 10, 10)" ||
+    !zeroPathCheck.hasBackdrop ||
+    zeroPathCheck.frameMarks !== 4 ||
+    !zeroPathCheck.hasAccentRule ||
+    zeroPathCheck.hasHorizontalOverflow
+  ) {
+    throw new Error(`0-Path Home dark-default / DraftingFrame check failed: ${JSON.stringify(zeroPathCheck)}`);
+  }
+  await page.screenshot({ path: path.join(runDir, "home-zero-dark.png"), fullPage: true });
+
   if ((await page.getByText("Or start from a topic").count()) !== 0) {
     throw new Error("Hardcoded starter topic label still present on 0-Path Home");
   }
@@ -790,6 +828,13 @@ function loadCookiesFromJar(jarPath, webUrl) {
   await page.waitForURL(/\/new\?intakeId=/);
   await page.getByRole("heading", { level: 1, name: `Intake: ${topic}` }).waitFor({ state: "visible" });
   await page.getByRole("textbox", { name: "Your reply" }).waitFor({ state: "visible" });
+  const clarifyLockCheck = await page.evaluate(() => ({
+    hasHorizontalOverflow: document.documentElement.scrollWidth > window.innerWidth,
+    hasOuterVerticalOverflow: document.documentElement.scrollHeight > window.innerHeight,
+  }));
+  if (clarifyLockCheck.hasHorizontalOverflow || clarifyLockCheck.hasOuterVerticalOverflow) {
+    throw new Error(`Stage 2 Clarify viewport-lock overflow: ${JSON.stringify(clarifyLockCheck)}`);
+  }
   const createdId = new URL(page.url()).searchParams.get("intakeId");
   if (!createdId) {
     throw new Error(`Missing intakeId query param after inline Home start: ${page.url()}`);
@@ -984,7 +1029,80 @@ function loadCookiesFromJar(jarPath, webUrl) {
   if (desktopHomeCurrent !== "page") {
     throw new Error(`Expected desktop sidebar Home link aria-current="page", got ${desktopHomeCurrent}`);
   }
+
+  // Verify Dark-default multi-Path Home, Tier 2 Continue studying DraftingFrame, app-canvas backdrop, and zero overflow
+  const desktopDarkCheck = await dPage.evaluate(() => {
+    const backdrop = document.querySelector('[data-slot="app-canvas-backdrop"]');
+    const frame = document.querySelector('[data-slot="drafting-frame"]');
+    return {
+      theme: document.documentElement.dataset.theme ?? null,
+      themeColor: document.querySelector('meta[name="theme-color"]')?.getAttribute("content") ?? null,
+      bg: getComputedStyle(document.body).backgroundColor,
+      hasBackdrop: Boolean(backdrop && backdrop.getAttribute("aria-hidden") === "true"),
+      frameMarks: frame ? frame.querySelectorAll('[data-slot="registration-mark"]').length : 0,
+      hasAccentRule: Boolean(frame?.querySelector('[data-slot="accent-rule-bar"]')),
+      hasHorizontalOverflow: document.documentElement.scrollWidth > window.innerWidth,
+    };
+  });
+  if (
+    desktopDarkCheck.theme !== "dark" ||
+    desktopDarkCheck.themeColor !== "#0a0a0a" ||
+    desktopDarkCheck.bg !== "rgb(10, 10, 10)" ||
+    !desktopDarkCheck.hasBackdrop ||
+    desktopDarkCheck.frameMarks !== 4 ||
+    desktopDarkCheck.hasAccentRule ||
+    desktopDarkCheck.hasHorizontalOverflow
+  ) {
+    throw new Error(`Desktop Dark Home check failed: ${JSON.stringify(desktopDarkCheck)}`);
+  }
   await dPage.screenshot({ path: path.join(runDir, "home-desktop.png"), fullPage: true });
+
+  // Switch to Light and System via Quick Switcher (verifying inset Dialog corner marks + 3-way persistence)
+  await dPage.getByRole("button", { name: "Open Quick Switcher" }).click();
+  const qsDialog = dPage.getByRole("dialog", { name: "Quick Switcher" });
+  await qsDialog.waitFor({ state: "visible" });
+  const qsMarks = await qsDialog.locator('[data-slot="registration-mark"]').count();
+  if (qsMarks !== 4) {
+    throw new Error(`Expected Quick Switcher dialog to render 4 inset corner marks, got ${qsMarks}`);
+  }
+  await qsDialog.getByRole("combobox").fill("Appearance: Light");
+  await qsDialog.getByRole("option", { name: "Appearance: Light" }).click();
+  await dPage.waitForFunction(() => document.documentElement.dataset.theme === "light");
+  const desktopLightCheck = await dPage.evaluate(() => ({
+    theme: document.documentElement.dataset.theme ?? null,
+    stored: window.localStorage.getItem("kora:appearance"),
+    themeColor: document.querySelector('meta[name="theme-color"]')?.getAttribute("content") ?? null,
+    bg: getComputedStyle(document.body).backgroundColor,
+    hasHorizontalOverflow: document.documentElement.scrollWidth > window.innerWidth,
+  }));
+  if (
+    desktopLightCheck.theme !== "light" ||
+    desktopLightCheck.stored !== "light" ||
+    desktopLightCheck.themeColor !== "#ffffff" ||
+    desktopLightCheck.bg !== "rgb(255, 255, 255)" ||
+    desktopLightCheck.hasHorizontalOverflow
+  ) {
+    throw new Error(`Desktop Light Home check failed: ${JSON.stringify(desktopLightCheck)}`);
+  }
+  await dPage.screenshot({ path: path.join(runDir, "home-desktop-light.png"), fullPage: true });
+
+  await dPage.getByRole("button", { name: "Open Quick Switcher" }).click();
+  await qsDialog.waitFor({ state: "visible" });
+  await qsDialog.getByRole("combobox").fill("Appearance: System");
+  await qsDialog.getByRole("option", { name: "Appearance: System" }).click();
+  await dPage.waitForFunction(() => window.localStorage.getItem("kora:appearance") === "system");
+  const systemStoredCheck = await dPage.evaluate(() => ({
+    stored: window.localStorage.getItem("kora:appearance"),
+    themeAttr: document.documentElement.dataset.theme ?? null,
+    colorScheme: document.querySelector('meta[name="color-scheme"]')?.getAttribute("content") ?? null,
+  }));
+  if (
+    systemStoredCheck.stored !== "system" ||
+    systemStoredCheck.themeAttr !== null ||
+    systemStoredCheck.colorScheme !== "light dark"
+  ) {
+    throw new Error(`Explicit System persistence check failed: ${JSON.stringify(systemStoredCheck)}`);
+  }
   await desktopCtx.close();
 
   // Mobile 390x844 check
@@ -1002,9 +1120,19 @@ function loadCookiesFromJar(jarPath, webUrl) {
   if (JSON.stringify(outsideTabs) !== JSON.stringify(["Home", "New Path", "Settings"])) {
     throw new Error(`Expected mobile bottom tabs on / to be ["Home","New Path","Settings"], got ${JSON.stringify(outsideTabs)}`);
   }
-  const hasHorizontalOverflow = await mPage.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
-  if (hasHorizontalOverflow) {
-    throw new Error("Mobile Home has horizontal overflow");
+  const mobileHomeCheck = await mPage.evaluate(() => ({
+    theme: document.documentElement.dataset.theme ?? null,
+    bg: getComputedStyle(document.body).backgroundColor,
+    activeIndicators: document.querySelectorAll('[data-slot="mobile-tab-indicator"]').length,
+    hasHorizontalOverflow: document.documentElement.scrollWidth > window.innerWidth,
+  }));
+  if (
+    mobileHomeCheck.theme !== "dark" ||
+    mobileHomeCheck.bg !== "rgb(10, 10, 10)" ||
+    mobileHomeCheck.activeIndicators !== 1 ||
+    mobileHomeCheck.hasHorizontalOverflow
+  ) {
+    throw new Error(`Mobile Dark Home check failed: ${JSON.stringify(mobileHomeCheck)}`);
   }
   await mPage.screenshot({ path: path.join(runDir, "home-mobile.png"), fullPage: true });
 
@@ -1016,13 +1144,29 @@ function loadCookiesFromJar(jarPath, webUrl) {
   if (JSON.stringify(insideTabs) !== JSON.stringify(["Home", "Today", "Path", "Settings"])) {
     throw new Error(`Expected mobile bottom tabs inside Path to be ["Home","Today","Path","Settings"], got ${JSON.stringify(insideTabs)}`);
   }
+  const mobilePathOverflow = await mPage.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
+  if (mobilePathOverflow) {
+    throw new Error("Mobile Path Today has horizontal overflow");
+  }
   await mPage.getByRole("navigation", { name: "Primary" }).getByRole("link", { name: "Home", exact: true }).click();
   await mPage.waitForURL(/\/$/);
   await mPage.getByRole("heading", { level: 1, name: "Welcome back, Home" }).waitFor({ state: "visible" });
 
   fs.writeFileSync(
     path.join(runDir, "home-browser.json"),
-    JSON.stringify({ ok: true, outsideTabs, insideTabs, hasHorizontalOverflow }, null, 2),
+    JSON.stringify(
+      {
+        ok: true,
+        desktopDarkCheck,
+        desktopLightCheck,
+        systemStoredCheck,
+        mobileHomeCheck,
+        outsideTabs,
+        insideTabs,
+      },
+      null,
+      2,
+    ),
   );
   await mobileCtx.close();
   await browser.close();
@@ -1069,7 +1213,10 @@ drive_auth_and_settings() {
   local settings_code=""
   settings_code="$(curl -sS -b "$FRESH_COOKIE_JAR" -o "${run_dir}/settings.html" -w '%{http_code}' "${WEB_URL}/settings")" || return 1
   [[ "$settings_code" == "200" ]] || { echo "FAIL: GET /settings returned ${settings_code}" >&2; return 1; }
+  grep -q 'data-theme="dark"' "${run_dir}/settings.html" || { echo 'FAIL: settings.html missing SSR data-theme="dark"' >&2; return 1; }
+  grep -Eq 'name="theme-color"[^>]*content="#0a0a0a"|content="#0a0a0a"[^>]*name="theme-color"' "${run_dir}/settings.html" || { echo 'FAIL: settings.html missing SSR dark theme-color' >&2; return 1; }
   grep -q 'Appearance' "${run_dir}/settings.html" || { echo "FAIL: settings.html missing Appearance section" >&2; return 1; }
+  grep -q 'Dark is the default' "${run_dir}/settings.html" || { echo "FAIL: settings.html missing Dark-default Appearance description" >&2; return 1; }
   grep -q 'role="combobox"' "${run_dir}/settings.html" || { echo "FAIL: settings.html missing searchable Timezone combobox" >&2; return 1; }
 
   local wrong_pw_code=""
