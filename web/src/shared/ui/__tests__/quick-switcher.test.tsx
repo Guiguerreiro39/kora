@@ -153,7 +153,7 @@ describe("Quick Switcher (⌘K / Ctrl+K) and keyboard shortcut guards", () => {
     });
   });
 
-  it("switches Appearance from Quick Switcher and closes the dialog", async () => {
+  it("defaults Appearance to Dark in Quick Switcher and switches between Light, System, and Dark with explicit persistence", async () => {
     installFakeProgressServer([progressFixture]);
 
     const { user } = await renderAppRoutes({
@@ -163,12 +163,58 @@ describe("Quick Switcher (⌘K / Ctrl+K) and keyboard shortcut guards", () => {
 
     expect(await screen.findByRole("heading", { name: "Learn the attacks" })).toBeInTheDocument();
 
+    // Open Quick Switcher and verify Appearance ordering & default Dark Active state
     fireEvent.keyDown(window, { key: "k", metaKey: true });
     const dialog = await screen.findByRole("dialog", { name: /quick switcher/i });
-    const input = within(dialog).getByRole("combobox", { name: /jump to/i });
+    const listbox = within(dialog).getByRole("listbox");
+    const appearanceGroup = within(listbox).getByText("Appearance").parentElement;
+    expect(appearanceGroup).not.toBeNull();
+    const appearanceOptions = within(appearanceGroup as HTMLElement).getAllByRole("option");
+    expect(appearanceOptions[0]).toHaveTextContent(/Appearance: Dark.*Active/i);
+    expect(appearanceOptions[1]).toHaveTextContent(/Appearance: Light/i);
+    expect(appearanceOptions[2]).toHaveTextContent(/Appearance: System/i);
 
-    await user.type(input, "dark");
-    await user.click(within(dialog).getByRole("option", { name: /Appearance: Dark/i }));
+    // Searching "default" matches Appearance: Dark rather than System
+    const input = within(dialog).getByRole("combobox", { name: /jump to/i });
+    await user.type(input, "default");
+    expect(within(listbox).getByRole("option", { name: /Appearance: Dark/i })).toBeInTheDocument();
+    expect(
+      within(listbox).queryByRole("option", { name: /Appearance: System/i }),
+    ).not.toBeInTheDocument();
+
+    // Switch to Light
+    await user.clear(input);
+    await user.type(input, "light");
+    await user.click(within(dialog).getByRole("option", { name: /Appearance: Light/i }));
+
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog", { name: /quick switcher/i })).not.toBeInTheDocument();
+    });
+    expect(document.documentElement.dataset.theme).toBe("light");
+    expect(window.localStorage.getItem(APPEARANCE_STORAGE_KEY)).toBe("light");
+
+    // Reopen and switch to System (explicitly stored as "system")
+    fireEvent.keyDown(window, { key: "k", metaKey: true });
+    const systemDialog = await screen.findByRole("dialog", { name: /quick switcher/i });
+    const systemInput = within(systemDialog).getByRole("combobox", { name: /jump to/i });
+    await user.type(systemInput, "system");
+    await user.click(within(systemDialog).getByRole("option", { name: /Appearance: System/i }));
+
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog", { name: /quick switcher/i })).not.toBeInTheDocument();
+    });
+    expect(document.documentElement.dataset.theme).toBeUndefined();
+    expect(window.localStorage.getItem(APPEARANCE_STORAGE_KEY)).toBe("system");
+
+    // Reopen, verify System is Active, and switch back to Dark
+    fireEvent.keyDown(window, { key: "k", metaKey: true });
+    const darkDialog = await screen.findByRole("dialog", { name: /quick switcher/i });
+    expect(
+      within(darkDialog).getByRole("option", { name: /Appearance: System.*Active/i }),
+    ).toBeInTheDocument();
+    const darkInput = within(darkDialog).getByRole("combobox", { name: /jump to/i });
+    await user.type(darkInput, "dark");
+    await user.click(within(darkDialog).getByRole("option", { name: /Appearance: Dark/i }));
 
     await waitFor(() => {
       expect(screen.queryByRole("dialog", { name: /quick switcher/i })).not.toBeInTheDocument();

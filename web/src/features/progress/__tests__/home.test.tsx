@@ -114,6 +114,61 @@ describe("Path Today view", () => {
     ).toBeInTheDocument();
   });
 
+  it("frames NextStep in a Tier 2 accent-wash DraftingFrame while keeping Resources, Up next, Also unlocked, and Ledger open on hairlines", async () => {
+    installFakeProgressServer([branchingProgressFixture]);
+    await renderAppRoutes({
+      initialEntries: [`/paths/${branchingProgressFixture.path.id}`],
+      user: learner,
+    });
+
+    const heading = await screen.findByRole("heading", { level: 1, name: "Frontend XSS Defense" });
+    expect(heading).toHaveClass("tracking-[-0.025em]", "md:tracking-[-0.03em]");
+
+    const nextStepHeading = screen.getByRole("heading", {
+      level: 2,
+      name: "Enforce Content Security Policy",
+    });
+    const nextStepFrame = nextStepHeading.closest('[data-slot="drafting-frame"]');
+    expect(nextStepFrame).not.toBeNull();
+    expect(nextStepFrame).toHaveClass(
+      "bg-accent-wash",
+      "border-accent-border",
+      "rounded-md",
+      "border",
+    );
+
+    const marks = nextStepFrame?.querySelectorAll('svg[data-slot="registration-mark"]') ?? [];
+    expect(marks).toHaveLength(4);
+    for (const mark of marks) {
+      expect(mark).toHaveAttribute("aria-hidden", "true");
+      expect(mark).toHaveClass("pointer-events-none");
+    }
+    // No duplicate 3-segment top bar right beneath Chapter SegmentedProgress
+    expect(nextStepFrame?.querySelector('[data-slot="accent-rule-bar"]')).toBeNull();
+
+    // Supporting Tier 3 lists and rails remain open with zero corner marks
+    const main = screen.getByRole("main");
+    expect(main.querySelectorAll('[data-slot="drafting-frame"]')).toHaveLength(1);
+
+    const resourcesList = screen
+      .getByRole("heading", { level: 3, name: "Resources" })
+      .closest("div")?.parentElement;
+    expect(resourcesList?.closest('[data-slot="drafting-frame"]')).toBeNull();
+    expect(resourcesList?.querySelector('[data-slot="registration-mark"]')).toBeNull();
+
+    const upNextSection = screen.getByRole("heading", { name: "Up next" }).closest("section");
+    expect(upNextSection?.closest('[data-slot="drafting-frame"]')).toBeNull();
+    expect(upNextSection?.querySelector('[data-slot="registration-mark"]')).toBeNull();
+
+    const siblingsSection = screen.getByRole("region", { name: "Also unlocked" });
+    expect(siblingsSection.closest('[data-slot="drafting-frame"]')).toBeNull();
+    expect(siblingsSection.querySelector('[data-slot="registration-mark"]')).toBeNull();
+
+    const totals = screen.getByRole("complementary", { name: "Totals" });
+    expect(totals.closest('[data-slot="drafting-frame"]')).toBeNull();
+    expect(totals.querySelector('[data-slot="registration-mark"]')).toBeNull();
+  });
+
   it("shows No Resources for this Step when the current Step has none", async () => {
     const withoutResources: PathProgressView = {
       ...progressFixture,
@@ -176,12 +231,29 @@ describe("Path Today view", () => {
     installFakeProgressServer([completeProgressFixture]);
     const view = await renderToday();
 
-    expect(
-      await screen.findByRole("heading", { level: 1, name: "Path complete" }),
-    ).toBeInTheDocument();
+    const heading = await screen.findByRole("heading", { level: 1, name: "Path complete" });
+    expect(heading).toBeInTheDocument();
+    expect(heading).toHaveClass("tracking-[-0.025em]", "md:tracking-[-0.03em]");
     expect(screen.queryByRole("button", { name: "Mark complete" })).not.toBeInTheDocument();
 
     const recap = screen.getByRole("region", { name: "Path completion recap" });
+    expect(recap).toHaveAttribute("data-slot", "drafting-frame");
+    expect(recap).toHaveClass("bg-paper", "border-rule", "rounded-md", "border");
+    const recapMarks = recap.querySelectorAll('svg[data-slot="registration-mark"]');
+    expect(recapMarks).toHaveLength(4);
+    for (const mark of recapMarks) {
+      expect(mark).toHaveAttribute("aria-hidden", "true");
+      expect(mark).toHaveClass("pointer-events-none");
+    }
+    const accentRule = recap.querySelector('[data-slot="accent-rule-bar"]');
+    expect(accentRule).not.toBeNull();
+    expect(accentRule).toHaveAttribute("aria-hidden", "true");
+    expect(accentRule?.children).toHaveLength(3);
+
+    const totals = screen.getByRole("complementary", { name: "Totals" });
+    expect(totals.closest('[data-slot="drafting-frame"]')).toBeNull();
+    expect(totals.querySelector('[data-slot="registration-mark"]')).toBeNull();
+
     expect(within(recap).getByText("Path XP earned")).toBeInTheDocument();
     expect(within(recap).getByText(String(completeProgressFixture.totals.xp))).toBeInTheDocument();
     expect(within(recap).getByText("Badges earned")).toBeInTheDocument();

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { Route as RootRoute } from "@/routes/__root";
 import { Route as IndexRoute } from "@/routes/index";
+import { APPEARANCE_INIT_SCRIPT, THEME_COLOR_DARK } from "@/shared/lib/appearance";
 
 describe("Root Document <head> Brand Metadata", () => {
   it("wires origin-agnostic favicon, manifest, description, and Open Graph / Twitter tags", async () => {
@@ -44,6 +45,25 @@ describe("Root Document <head> Brand Metadata", () => {
         expect.objectContaining({ rel: "apple-touch-icon", href: "/apple-touch-icon.png" }),
         expect.objectContaining({ rel: "manifest", href: "/site.webmanifest" }),
       ]),
+    );
+  });
+
+  it("emits dark-default color-scheme, theme-color, and synchronous FOUC prevention script in root <head>", async () => {
+    const headFn = RootRoute.options.head;
+    expect(typeof headFn).toBe("function");
+
+    const headResult = await headFn?.({} as Parameters<NonNullable<typeof headFn>>[0]);
+    const meta = (headResult?.meta ?? []) as Array<Record<string, unknown>>;
+    const scripts = (headResult?.scripts ?? []) as Array<Record<string, unknown>>;
+
+    expect(meta).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ name: "color-scheme", content: "dark" }),
+        expect.objectContaining({ name: "theme-color", content: THEME_COLOR_DARK }),
+      ]),
+    );
+    expect(scripts).toEqual(
+      expect.arrayContaining([expect.objectContaining({ children: APPEARANCE_INIT_SCRIPT })]),
     );
   });
 

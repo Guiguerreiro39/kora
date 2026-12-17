@@ -77,7 +77,7 @@ export function BadgesPage({ pathId }: BadgesPageProps) {
 
   return (
     <div className="content-reveal">
-      <h1 className="text-ink text-xl font-semibold tracking-[-0.02em] text-balance md:text-2xl">
+      <h1 className="text-ink text-xl font-semibold tracking-[-0.025em] text-balance md:text-2xl md:tracking-[-0.03em]">
         Badges
       </h1>
       <p className="text-graphite mt-1 text-pretty">

@@ -113,7 +113,7 @@ export function OriginalIntakePage({ pathId, intakeId }: OriginalIntakePageProps
   if (intakeQuery.isError) {
     return (
       <main className="max-w-[var(--column)] min-w-0 flex-1">
-        <h1 className="text-ink text-xl font-semibold tracking-[-0.02em] text-balance md:text-2xl">
+        <h1 className="text-ink text-xl font-semibold tracking-[-0.025em] text-balance md:text-2xl md:tracking-[-0.03em]">
           Could not load Original Intake
         </h1>
         <p className="text-graphite mt-2 text-sm text-pretty" role="alert">
@@ -195,7 +195,7 @@ export function OriginalIntakePage({ pathId, intakeId }: OriginalIntakePageProps
           <header className="border-rule shrink-0 border-b pb-3.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-2">
-                <h1 className="text-ink text-xl font-semibold tracking-[-0.02em] text-balance md:text-2xl">
+                <h1 className="text-ink text-xl font-semibold tracking-[-0.025em] text-balance md:text-2xl md:tracking-[-0.03em]">
                   Original Intake
                 </h1>
                 <span className="border-rule bg-paper-2 text-graphite rounded-md border px-2 py-0.5 text-xs font-medium">

@@ -1,4 +1,4 @@
-import { Link, useParams } from "@tanstack/react-router";
+import { Link, useParams, useRouterState } from "@tanstack/react-router";
 import { Dialog as DialogPrimitive } from "radix-ui";
 import * as React from "react";
 import { useGetApiV1Paths } from "@/shared/api/generated/endpoints";
@@ -205,6 +205,7 @@ function DraftStatusIcon({ status }: { status: DraftNavStatus }) {
 export function AppShell({ children, draftPaths = [], className }: AppShellProps) {
   const { data: pathList } = useGetApiV1Paths();
   const params = useParams({ strict: false }) as { pathId?: string };
+  const location = useRouterState({ select: (state) => state.location });
   const [mobilePathsOpen, setMobilePathsOpen] = React.useState(false);
   const [quickSwitcherOpen, setQuickSwitcherOpen] = React.useState(false);
   const contentRef = React.useRef<HTMLDivElement>(null);
@@ -238,6 +239,12 @@ export function AppShell({ children, draftPaths = [], className }: AppShellProps
 
   const activePaths = pathList?.paths ?? [];
   const routePathId = params.pathId;
+  const routeIntakeId =
+    location.pathname === "/new" &&
+    typeof (location.search as { intakeId?: unknown } | undefined)?.intakeId === "string" &&
+    (location.search as { intakeId: string }).intakeId.trim().length > 0
+      ? (location.search as { intakeId: string }).intakeId
+      : undefined;
   const totalXp = pathList?.totals.xp;
   const streakCurrent = pathList?.streak.current;
   const xpLabel = totalXp !== undefined ? `${totalXp} XP` : undefined;
@@ -285,7 +292,7 @@ export function AppShell({ children, draftPaths = [], className }: AppShellProps
               aria-expanded={mobilePathsOpen}
               aria-haspopup="dialog"
               aria-label="Switch Path"
-              className="border-rule text-graphite hover:bg-paper-2 hover:text-ink flex min-h-[var(--hit)] min-w-0 cursor-pointer items-center gap-1 rounded-md border bg-transparent px-2.5 text-xs font-medium transition-colors duration-[var(--t-press)] ease-out motion-reduce:transition-none md:hidden"
+              className="border-rule-strong bg-paper text-graphite hover:bg-paper-2 hover:text-ink flex min-h-[var(--hit)] min-w-0 cursor-pointer items-center gap-1 rounded-md border px-2.5 text-xs font-medium transition-[color,background-color,border-color] duration-[var(--t-press)] ease-out motion-reduce:transition-none md:hidden"
               onClick={() => {
                 setMobilePathsOpen((open) => !open);
               }}
@@ -336,7 +343,7 @@ export function AppShell({ children, draftPaths = [], className }: AppShellProps
         <div className="hidden md:flex md:min-h-0 md:flex-1 md:flex-col md:gap-4">
           <button
             aria-label="Open Quick Switcher"
-            className="bg-paper border-rule hover:border-rule-strong text-graphite hover:text-ink flex h-9 w-full cursor-pointer items-center justify-between gap-2 rounded-md border px-2.5 text-sm transition-colors duration-[var(--t-press)] ease-out motion-reduce:transition-none"
+            className="bg-paper border-rule-strong hover:border-ink text-graphite hover:text-ink flex h-9 w-full cursor-pointer items-center justify-between gap-2 rounded-md border px-2.5 text-sm transition-[color,border-color,background-color] duration-[var(--t-press)] ease-out motion-reduce:transition-none"
             onClick={() => {
               setQuickSwitcherOpen(true);
             }}
@@ -353,7 +360,7 @@ export function AppShell({ children, draftPaths = [], className }: AppShellProps
             <Link
               activeOptions={{ exact: true, includeSearch: false }}
               activeProps={{ "aria-current": "page" }}
-              className="text-graphite hover:bg-rule hover:text-ink aria-[current=page]:bg-rule aria-[current=page]:text-ink mb-1 flex h-[34px] shrink-0 items-center gap-2 rounded-md px-2 text-sm font-medium no-underline transition-colors duration-[var(--t-press)]"
+              className="text-graphite hover:bg-paper hover:text-ink aria-[current=page]:bg-accent-wash aria-[current=page]:border-accent-border aria-[current=page]:text-ink mb-1 flex h-[34px] shrink-0 items-center gap-2 rounded-md border border-transparent px-2 text-sm font-medium no-underline transition-[color,background-color,border-color] duration-[var(--t-press)] ease-out motion-reduce:transition-none"
               to="/"
             >
               {({ isActive }) => (
@@ -373,8 +380,10 @@ export function AppShell({ children, draftPaths = [], className }: AppShellProps
                     key={item.id}
                     aria-current={isSelected ? "page" : undefined}
                     className={cn(
-                      "hover:bg-rule flex flex-col gap-1.5 rounded-md px-2 py-2 text-sm no-underline transition-colors duration-[var(--t-press)]",
-                      isSelected ? "bg-rule text-ink font-medium" : "text-graphite hover:text-ink",
+                      "flex flex-col gap-1.5 rounded-md border px-2 py-2 text-sm no-underline transition-[color,background-color,border-color] duration-[var(--t-press)] ease-out motion-reduce:transition-none",
+                      isSelected
+                        ? "bg-accent-wash border-accent-border text-ink font-medium"
+                        : "text-graphite hover:bg-paper hover:text-ink border-transparent",
                     )}
                     params={{ pathId: item.id }}
                     to="/paths/$pathId"
@@ -387,7 +396,7 @@ export function AppShell({ children, draftPaths = [], className }: AppShellProps
                     </span>
                     <span
                       aria-hidden="true"
-                      className="bg-paper block h-[2px] w-full overflow-hidden rounded-[1px]"
+                      className="bg-rule block h-[2px] w-full overflow-hidden rounded-[1px]"
                     >
                       <span className="bg-accent block h-full" style={{ width: `${percent}%` }} />
                     </span>
@@ -399,9 +408,9 @@ export function AppShell({ children, draftPaths = [], className }: AppShellProps
             )}
 
             <Link
-              activeOptions={{ exact: true, includeSearch: false }}
+              activeOptions={{ exact: true, includeSearch: routeIntakeId !== undefined }}
               activeProps={{ "aria-current": "page" }}
-              className="text-graphite hover:bg-rule hover:text-ink aria-[current=page]:text-ink mt-1 flex h-[34px] items-center gap-2 rounded-md px-2 text-sm font-medium no-underline"
+              className="text-graphite hover:bg-paper hover:text-ink aria-[current=page]:bg-accent-wash aria-[current=page]:border-accent-border aria-[current=page]:text-ink mt-1 flex h-[34px] items-center gap-2 rounded-md border border-transparent px-2 text-sm font-medium no-underline transition-[color,background-color,border-color] duration-[var(--t-press)] ease-out motion-reduce:transition-none"
               to="/new"
             >
               {({ isActive }) => (
@@ -429,7 +438,7 @@ export function AppShell({ children, draftPaths = [], className }: AppShellProps
                         key={draft.id}
                         activeOptions={{ exact: true, includeSearch: true }}
                         activeProps={{ "aria-current": "page" }}
-                        className="text-graphite hover:bg-rule hover:text-ink aria-[current=page]:bg-rule aria-[current=page]:text-ink flex items-center gap-2 rounded-md px-2 py-1.5 text-sm no-underline transition-colors duration-[var(--t-press)] aria-[current=page]:font-medium"
+                        className="text-graphite hover:bg-paper hover:text-ink aria-[current=page]:bg-accent-wash aria-[current=page]:border-accent-border aria-[current=page]:text-ink flex items-center gap-2 rounded-md border border-transparent px-2 py-1.5 text-sm no-underline transition-[color,background-color,border-color] duration-[var(--t-press)] ease-out aria-[current=page]:font-medium motion-reduce:transition-none"
                         search={{ intakeId: draft.id }}
                         title={`${draft.title} (${statusLabel})`}
                         to="/new"
@@ -467,7 +476,7 @@ export function AppShell({ children, draftPaths = [], className }: AppShellProps
           <Link
             activeOptions={{ exact: true, includeSearch: false }}
             activeProps={{ "aria-current": "page" }}
-            className="text-graphite hover:bg-rule hover:text-ink aria-[current=page]:text-ink mt-auto flex h-[34px] items-center gap-3 rounded-md px-2 text-sm font-medium no-underline"
+            className="text-graphite hover:bg-paper hover:text-ink aria-[current=page]:bg-accent-wash aria-[current=page]:border-accent-border aria-[current=page]:text-ink mt-auto flex h-[34px] items-center gap-3 rounded-md border border-transparent px-2 text-sm font-medium no-underline transition-[color,background-color,border-color] duration-[var(--t-press)] ease-out motion-reduce:transition-none"
             to="/settings"
           >
             {({ isActive }) => (
@@ -490,11 +499,18 @@ export function AppShell({ children, draftPaths = [], className }: AppShellProps
           <Link
             activeOptions={{ exact: true, includeSearch: false }}
             activeProps={{ "aria-current": "page" }}
-            className="text-pencil aria-[current=page]:text-ink flex min-h-[var(--hit)] flex-col items-center justify-center gap-[3px] text-xs font-medium no-underline"
+            className="text-pencil aria-[current=page]:text-ink relative flex min-h-[var(--hit)] flex-col items-center justify-center gap-[3px] text-xs font-medium no-underline"
             to="/"
           >
             {({ isActive }) => (
               <>
+                {isActive ? (
+                  <span
+                    aria-hidden="true"
+                    className="bg-accent pointer-events-none absolute inset-x-3 top-0 h-[2px]"
+                    data-slot="mobile-tab-indicator"
+                  />
+                ) : null}
                 <HomeIcon className={cn("size-5 shrink-0", isActive && "text-accent")} />
                 <span>Home</span>
               </>
@@ -505,12 +521,19 @@ export function AppShell({ children, draftPaths = [], className }: AppShellProps
               <Link
                 activeOptions={{ exact: true, includeSearch: false }}
                 activeProps={{ "aria-current": "page" }}
-                className="text-pencil aria-[current=page]:text-ink flex min-h-[var(--hit)] flex-col items-center justify-center gap-[3px] text-xs font-medium no-underline"
+                className="text-pencil aria-[current=page]:text-ink relative flex min-h-[var(--hit)] flex-col items-center justify-center gap-[3px] text-xs font-medium no-underline"
                 params={{ pathId: routePathId }}
                 to="/paths/$pathId"
               >
                 {({ isActive }) => (
                   <>
+                    {isActive ? (
+                      <span
+                        aria-hidden="true"
+                        className="bg-accent pointer-events-none absolute inset-x-3 top-0 h-[2px]"
+                        data-slot="mobile-tab-indicator"
+                      />
+                    ) : null}
                     <TodayIcon className={cn("size-5 shrink-0", isActive && "text-accent")} />
                     <span>Today</span>
                   </>
@@ -519,12 +542,19 @@ export function AppShell({ children, draftPaths = [], className }: AppShellProps
               <Link
                 activeOptions={{ exact: true, includeSearch: false }}
                 activeProps={{ "aria-current": "page" }}
-                className="text-pencil aria-[current=page]:text-ink flex min-h-[var(--hit)] flex-col items-center justify-center gap-[3px] text-xs font-medium no-underline"
+                className="text-pencil aria-[current=page]:text-ink relative flex min-h-[var(--hit)] flex-col items-center justify-center gap-[3px] text-xs font-medium no-underline"
                 params={{ pathId: routePathId }}
                 to="/paths/$pathId/plan"
               >
                 {({ isActive }) => (
                   <>
+                    {isActive ? (
+                      <span
+                        aria-hidden="true"
+                        className="bg-accent pointer-events-none absolute inset-x-3 top-0 h-[2px]"
+                        data-slot="mobile-tab-indicator"
+                      />
+                    ) : null}
                     <PathIcon className={cn("size-5 shrink-0", isActive && "text-accent")} />
                     <span>Path</span>
                   </>
@@ -535,11 +565,18 @@ export function AppShell({ children, draftPaths = [], className }: AppShellProps
             <Link
               activeOptions={{ exact: true, includeSearch: false }}
               activeProps={{ "aria-current": "page" }}
-              className="text-pencil aria-[current=page]:text-ink flex min-h-[var(--hit)] flex-col items-center justify-center gap-[3px] text-xs font-medium no-underline"
+              className="text-pencil aria-[current=page]:text-ink relative flex min-h-[var(--hit)] flex-col items-center justify-center gap-[3px] text-xs font-medium no-underline"
               to="/new"
             >
               {({ isActive }) => (
                 <>
+                  {isActive ? (
+                    <span
+                      aria-hidden="true"
+                      className="bg-accent pointer-events-none absolute inset-x-3 top-0 h-[2px]"
+                      data-slot="mobile-tab-indicator"
+                    />
+                  ) : null}
                   <PlusIcon className={cn("size-5 shrink-0", isActive && "text-accent")} />
                   <span>New Path</span>
                 </>
@@ -549,11 +586,18 @@ export function AppShell({ children, draftPaths = [], className }: AppShellProps
           <Link
             activeOptions={{ exact: true, includeSearch: false }}
             activeProps={{ "aria-current": "page" }}
-            className="text-pencil aria-[current=page]:text-ink flex min-h-[var(--hit)] flex-col items-center justify-center gap-[3px] text-xs font-medium no-underline"
+            className="text-pencil aria-[current=page]:text-ink relative flex min-h-[var(--hit)] flex-col items-center justify-center gap-[3px] text-xs font-medium no-underline"
             to="/settings"
           >
             {({ isActive }) => (
               <>
+                {isActive ? (
+                  <span
+                    aria-hidden="true"
+                    className="bg-accent pointer-events-none absolute inset-x-3 top-0 h-[2px]"
+                    data-slot="mobile-tab-indicator"
+                  />
+                ) : null}
                 <SettingsIcon className={cn("size-5 shrink-0", isActive && "text-accent")} />
                 <span>Settings</span>
               </>
@@ -605,8 +649,10 @@ export function AppShell({ children, draftPaths = [], className }: AppShellProps
                     key={item.id}
                     aria-current={isSelected ? "page" : undefined}
                     className={cn(
-                      "hover:bg-paper-2 flex min-h-[var(--hit)] flex-col justify-center gap-1.5 rounded-md px-2.5 py-2 text-sm no-underline transition-colors duration-[var(--t-press)] ease-out motion-reduce:transition-none",
-                      isSelected ? "bg-paper-2 text-ink font-medium" : "text-graphite",
+                      "flex min-h-[var(--hit)] flex-col justify-center gap-1.5 rounded-md border px-2.5 py-2 text-sm no-underline transition-[color,background-color,border-color] duration-[var(--t-press)] ease-out motion-reduce:transition-none",
+                      isSelected
+                        ? "bg-accent-wash border-accent-border text-ink font-medium"
+                        : "text-graphite hover:bg-paper-2 border-transparent",
                     )}
                     onClick={() => {
                       setMobilePathsOpen(false);
@@ -645,7 +691,7 @@ export function AppShell({ children, draftPaths = [], className }: AppShellProps
                         key={draft.id}
                         activeOptions={{ exact: true, includeSearch: true }}
                         activeProps={{ "aria-current": "page" }}
-                        className="text-graphite hover:bg-paper-2 hover:text-ink aria-[current=page]:bg-paper-2 aria-[current=page]:text-ink flex min-h-[var(--hit)] items-center gap-2.5 rounded-md px-2.5 py-2 text-sm no-underline transition-colors duration-[var(--t-press)] ease-out aria-[current=page]:font-medium motion-reduce:transition-none"
+                        className="text-graphite hover:bg-paper-2 hover:text-ink aria-[current=page]:bg-accent-wash aria-[current=page]:border-accent-border aria-[current=page]:text-ink flex min-h-[var(--hit)] items-center gap-2.5 rounded-md border border-transparent px-2.5 py-2 text-sm no-underline transition-[color,background-color,border-color] duration-[var(--t-press)] ease-out aria-[current=page]:font-medium motion-reduce:transition-none"
                         onClick={() => {
                           setMobilePathsOpen(false);
                         }}
@@ -690,13 +736,21 @@ export function AppShell({ children, draftPaths = [], className }: AppShellProps
 
       <div
         ref={contentRef}
-        className="min-w-0 flex-1 pb-[calc(var(--tabbar)+var(--s-10)+env(safe-area-inset-bottom))] md:pb-12"
+        className="relative min-w-0 flex-1 overflow-x-clip pb-[calc(var(--tabbar)+var(--s-10)+env(safe-area-inset-bottom))] md:pb-12"
         data-slot="app-shell-main"
         id="main-content"
         tabIndex={-1}
       >
         <div
-          className="mx-auto max-w-[calc(var(--column)+var(--ledger)+48px+64px)] px-4 pt-5 md:px-8 md:pt-10"
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 top-0 z-0 h-[340px] max-h-full overflow-hidden"
+          data-slot="app-canvas-backdrop"
+        >
+          <div className="kora-app-canvas-glow absolute inset-0" />
+          <div className="kora-app-canvas-grid absolute inset-0" />
+        </div>
+        <div
+          className="relative mx-auto max-w-[calc(var(--column)+var(--ledger)+48px+64px)] px-4 pt-5 md:px-8 md:pt-10"
           data-slot="app-shell-inner"
         >
           {children}

@@ -124,6 +124,7 @@ describe("Shared UI primitives (Skeleton, Disclosure, Dialog/Sheet, AlertDialog,
     const dialog = await screen.findByRole("dialog", { name: "Step Quiz" });
     expect(dialog).toBeInTheDocument();
     expect(dialog).toHaveClass("overscroll-contain");
+    expect(dialog.querySelectorAll('svg[data-slot="registration-mark"]')).toHaveLength(0);
     expect(screen.getByText("Question 1 of 4")).toBeInTheDocument();
 
     await user.keyboard("{Escape}");
@@ -165,6 +166,15 @@ describe("Shared UI primitives (Skeleton, Disclosure, Dialog/Sheet, AlertDialog,
     const dialog = await screen.findByRole("dialog", { name: "Study Guide" });
     expect(dialog).toHaveAttribute("data-variant", "reading");
     expect(dialog).toHaveClass("max-w-3xl", "max-h-[85dvh]", "overflow-hidden", "p-0");
+
+    const readingMarks = dialog.querySelectorAll('svg[data-slot="registration-mark"]');
+    expect(readingMarks).toHaveLength(4);
+    for (const mark of readingMarks) {
+      expect(mark).toHaveAttribute("aria-hidden", "true");
+      expect(mark).toHaveClass("pointer-events-none");
+    }
+    expect(dialog.querySelector('[data-slot="accent-rule-bar"]')).toBeNull();
+    expect(dialog.querySelector('[data-slot="dialog-body"]')).toBeNull();
 
     const header = dialog.querySelector('[data-slot="dialog-reading-header"]');
     const body = dialog.querySelector('[data-slot="dialog-reading-body"]');
@@ -209,7 +219,9 @@ describe("Shared UI primitives (Skeleton, Disclosure, Dialog/Sheet, AlertDialog,
     );
 
     await user.click(screen.getByRole("button", { name: "Delete Path" }));
-    expect(await screen.findByRole("alertdialog")).toBeInTheDocument();
+    const alertDialog = await screen.findByRole("alertdialog");
+    expect(alertDialog).toBeInTheDocument();
+    expect(alertDialog.querySelectorAll('svg[data-slot="registration-mark"]')).toHaveLength(0);
 
     await user.click(screen.getByRole("button", { name: "Cancel" }));
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
@@ -250,5 +262,78 @@ describe("Shared UI primitives (Skeleton, Disclosure, Dialog/Sheet, AlertDialog,
     await user.click(archiveItem);
     expect(onArchive).toHaveBeenCalledTimes(1);
     expect(onDelete).not.toHaveBeenCalled();
+  });
+
+  it("frames centered dialog overlays with inset decorative corner registration marks that avoid overflow clipping and close-button collision", async () => {
+    const user = userEvent.setup({ delay: null });
+
+    render(
+      <Dialog>
+        <DialogTrigger asChild>
+          <button type="button">Open Centered Dialog</button>
+        </DialogTrigger>
+        <DialogContent className="max-w-xl gap-0 overflow-hidden p-0">
+          <DialogHeader className="p-6">
+            <DialogTitle>Command Palette</DialogTitle>
+            <DialogDescription>Jump quickly across Kora.</DialogDescription>
+          </DialogHeader>
+        </DialogContent>
+      </Dialog>,
+    );
+
+    await user.click(screen.getByRole("button", { name: "Open Centered Dialog" }));
+
+    const dialog = await screen.findByRole("dialog", { name: "Command Palette" });
+    expect(dialog).toHaveAttribute("data-variant", "dialog");
+
+    const marks = dialog.querySelectorAll('svg[data-slot="registration-mark"]');
+    expect(marks).toHaveLength(4);
+    for (const mark of marks) {
+      expect(mark).toHaveAttribute("aria-hidden", "true");
+      expect(mark).toHaveClass("pointer-events-none");
+      // Inset positioning prevents clipping when DialogContent uses overflow-hidden / overflow-y-auto
+      expect(mark.getAttribute("class")).not.toMatch(/-(?:top|bottom|left|right)-/);
+    }
+    expect(dialog.querySelector('[data-slot="accent-rule-bar"]')).toBeNull();
+    expect(dialog.querySelector('[data-slot="dialog-body"]')).toBeNull();
+
+    const closeBtn = screen.getByRole("button", { name: "Close" });
+    expect(closeBtn).toBeInTheDocument();
+    await user.click(closeBtn);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("pins default variant='dialog' corner registration marks and close button to an unscrolling outer frame while body content scrolls inside dialog-body", async () => {
+    render(
+      <Dialog defaultOpen>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Tall Modal</DialogTitle>
+            <DialogDescription>Scrollable dialog body</DialogDescription>
+          </DialogHeader>
+          <div style={{ height: "2000px" }}>Long scrollable content</div>
+        </DialogContent>
+      </Dialog>,
+    );
+
+    const dialog = await screen.findByRole("dialog", { name: "Tall Modal" });
+    expect(dialog).toHaveClass("overflow-hidden", "max-h-[85dvh]", "flex", "flex-col");
+    expect(dialog).not.toHaveClass("overflow-y-auto", "overflow-auto");
+
+    const marks = Array.from(dialog.querySelectorAll('svg[data-slot="registration-mark"]'));
+    expect(marks).toHaveLength(4);
+    for (const mark of marks) {
+      const parent = mark.parentElement;
+      expect(parent).toBe(dialog);
+      expect(parent).not.toHaveClass("overflow-y-auto", "overflow-auto");
+    }
+
+    const body = dialog.querySelector('[data-slot="dialog-body"]');
+    expect(body).not.toBeNull();
+    expect(body).toHaveClass("min-h-0", "flex-1", "overflow-y-auto", "overscroll-contain", "p-6");
+    expect(body).toContainElement(screen.getByText("Long scrollable content"));
+
+    const closeBtn = screen.getByRole("button", { name: "Close" });
+    expect(closeBtn.parentElement).toBe(dialog);
   });
 });

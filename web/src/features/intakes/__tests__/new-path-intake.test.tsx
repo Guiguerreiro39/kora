@@ -6336,4 +6336,414 @@ describe("Async Draft Path polling and failure recovery on /new", () => {
     expect(await screen.findByText("Rust Async Internals")).toBeInTheDocument();
     expect(container.querySelector('[data-slot="draft-path-blueprint-outline"]')).toBeNull();
   });
+
+  it("frames Stage 1 Topic & goals setup panel in Tier 1 DraftingFrame while keeping Unfinished drafts open on hairlines", async () => {
+    registerAllOrigins("get", "/api/v1/intakes", async () =>
+      HttpResponse.json({
+        intakes: [
+          {
+            id: "intake-open-draft-1",
+            topic: "Distributed SQL",
+            draftPathTitle: null,
+            messageCount: 2,
+            hasDraftPath: false,
+            generationStatus: "idle",
+            updatedAt: "2026-12-15T12:00:00.000Z",
+          },
+        ],
+      }),
+    );
+
+    await renderAppRoutes({ initialEntries: ["/new"], user: learner });
+
+    const heading = await screen.findByRole("heading", { level: 1, name: "New Path" });
+    expect(heading).toHaveClass("tracking-[-0.025em]", "md:tracking-[-0.03em]");
+
+    const topicInput = screen.getByLabelText(/what do you want to learn/i);
+    const frame = topicInput.closest('[data-slot="drafting-frame"]') as HTMLElement | null;
+    expect(frame).not.toBeNull();
+    expect(frame).toHaveClass("bg-paper", "border-rule", "rounded-md", "border");
+    expect(
+      within(frame as HTMLElement).getByRole("button", { name: "Start Intake" }),
+    ).toBeVisible();
+
+    const marks = frame?.querySelectorAll('svg[data-slot="registration-mark"]') ?? [];
+    expect(marks).toHaveLength(4);
+    for (const mark of marks) {
+      expect(mark).toHaveAttribute("aria-hidden", "true");
+      expect(mark).toHaveClass("pointer-events-none");
+    }
+
+    const accentRule = frame?.querySelector('[data-slot="accent-rule-bar"]');
+    expect(accentRule).not.toBeNull();
+    expect(accentRule).toHaveAttribute("aria-hidden", "true");
+
+    const gridBackdrop = frame?.querySelector('[data-slot="drafting-frame-grid"]');
+    expect(gridBackdrop).not.toBeNull();
+    expect(gridBackdrop).toHaveAttribute("aria-hidden", "true");
+    expect(gridBackdrop?.querySelector(".kora-drafting-grid-soft")).not.toBeNull();
+
+    // Unfinished drafts stays Tier 3 open on hairlines outside the frame
+    const unfinished = await screen.findByRole("region", { name: "Unfinished drafts" });
+    expect(unfinished.closest('[data-slot="drafting-frame"]')).toBeNull();
+    expect(unfinished.querySelectorAll('svg[data-slot="registration-mark"]')).toHaveLength(0);
+  });
+
+  it("frames DraftPathGeneratingView ledger in Tier 1 DraftingFrame with paper-2 surface while keeping Intake Brief recap open", async () => {
+    const intakeId = "intake-tier1-generating";
+    registerAllOrigins("get", "/api/v1/intakes", async () => HttpResponse.json({ intakes: [] }));
+    registerAllOrigins("get", `/api/v1/intakes/${intakeId}`, async () =>
+      HttpResponse.json({
+        id: intakeId,
+        topic: "Compilers in Rust",
+        status: "in_progress",
+        brief: {
+          experience: "Intermediate",
+          pace: "4h",
+          focus: "Hands-on",
+          goal: "Build a bytecode VM",
+          currentBaseline: "Knows Rust ownership",
+          horizon: "6 weeks",
+          depth: "Working fluency",
+          inScope: ["Lexer", "Parser"],
+          outOfScope: ["LLVM backend"],
+          constraints: [],
+          preferredFormats: ["docs"],
+          structurePreference: "linear",
+          readyToGenerate: true,
+        },
+        draftPath: null,
+        generationStatus: "generating",
+        generationStage: "planning_blueprint",
+        generationChaptersCompleted: null,
+        generationChaptersTotal: null,
+        generationProgress: null,
+        generationAttempts: 1,
+        generationError: null,
+        generationStartedAt: "2026-12-15T15:00:00.000Z",
+        messages: [],
+        createdAt: "2026-12-15T15:00:00.000Z",
+        updatedAt: "2026-12-15T15:00:00.000Z",
+      }),
+    );
+
+    const { container } = await renderAppRoutes({
+      initialEntries: [`/new?intakeId=${intakeId}`],
+      user: learner,
+    });
+
+    const heading = await screen.findByRole("heading", {
+      level: 1,
+      name: "Intake: Compilers in Rust",
+    });
+    expect(heading).toHaveClass("tracking-[-0.025em]", "md:tracking-[-0.03em]");
+
+    const card = container.querySelector('[data-slot="draft-path-generating-card"]') as HTMLElement;
+    expect(card).not.toBeNull();
+    expect(card).toHaveClass("border-rule", "bg-paper-2", "rounded-md", "border");
+
+    const marks = card.querySelectorAll('svg[data-slot="registration-mark"]');
+    expect(marks).toHaveLength(4);
+    for (const mark of marks) {
+      expect(mark).toHaveAttribute("aria-hidden", "true");
+      expect(mark).toHaveClass("pointer-events-none");
+    }
+
+    const accentRule = card.querySelector('[data-slot="accent-rule-bar"]');
+    expect(accentRule).not.toBeNull();
+    expect(accentRule).toHaveAttribute("aria-hidden", "true");
+
+    const gridBackdrop = card.querySelector('[data-slot="drafting-frame-grid"]');
+    expect(gridBackdrop).not.toBeNull();
+    expect(gridBackdrop).toHaveAttribute("aria-hidden", "true");
+    expect(gridBackdrop?.querySelector(".kora-drafting-grid-soft")).not.toBeNull();
+
+    // Compact Intake Brief recap rail stays Tier 3 open (no corner marks)
+    const recapAside = screen.getByRole("complementary", { name: "Intake Brief recap" });
+    expect(recapAside.closest('[data-slot="draft-path-generating-card"]')).toBeNull();
+    expect(recapAside.querySelectorAll('svg[data-slot="registration-mark"]')).toHaveLength(0);
+  });
+
+  it("frames branching DraftSkillTreePreview DAG in Tier 2 DraftingFrame with soft drafting grid while keeping inspector and linear Draft Path accordions open", async () => {
+    const branchingIntakeId = "intake-tier2-branching-dag";
+    const linearIntakeId = "intake-tier3-linear-draft";
+    const branchingDraftPath = {
+      title: "Branching Distributed Systems",
+      description: "Core foundations splitting into parallel tracks.",
+      chapters: [
+        {
+          key: "ch-foundations",
+          title: "Foundations",
+          description: "Base invariants.",
+          prerequisiteKeys: [],
+          steps: [
+            {
+              title: "Clocks & ordering",
+              xp: 50,
+              completionMode: "quiz" as const,
+              studyBriefMarkdown: "Logical clocks.",
+              resources: [],
+            },
+          ],
+        },
+        {
+          key: "ch-consensus",
+          title: "Consensus Protocols",
+          description: "Raft and Paxos.",
+          prerequisiteKeys: ["ch-foundations"],
+          steps: [
+            {
+              title: "Raft election",
+              xp: 50,
+              completionMode: "quiz" as const,
+              studyBriefMarkdown: "Leader election.",
+              resources: [],
+            },
+          ],
+        },
+        {
+          key: "ch-storage",
+          title: "Storage Engines",
+          description: "LSM trees.",
+          prerequisiteKeys: ["ch-foundations"],
+          steps: [
+            {
+              title: "Write-ahead logs",
+              xp: 50,
+              completionMode: "manual" as const,
+              studyBriefMarkdown: "WAL durability.",
+              resources: [],
+            },
+          ],
+        },
+      ],
+    };
+
+    registerAllOrigins("get", "/api/v1/intakes", async () => HttpResponse.json({ intakes: [] }));
+    registerAllOrigins("get", `/api/v1/intakes/${branchingIntakeId}`, async () =>
+      HttpResponse.json({
+        id: branchingIntakeId,
+        topic: "Distributed Systems",
+        status: "in_progress",
+        brief: null,
+        draftPath: branchingDraftPath,
+        generationStatus: "idle",
+        generationAttempts: 1,
+        generationError: null,
+        generationStartedAt: null,
+        messages: [],
+        createdAt: "2026-12-15T15:00:00.000Z",
+        updatedAt: "2026-12-15T15:05:00.000Z",
+      }),
+    );
+    registerAllOrigins("get", `/api/v1/intakes/${linearIntakeId}`, async () =>
+      HttpResponse.json({
+        id: linearIntakeId,
+        topic: "Rust Async",
+        status: "in_progress",
+        brief: null,
+        draftPath: sampleDraftPath,
+        generationStatus: "idle",
+        generationAttempts: 1,
+        generationError: null,
+        generationStartedAt: null,
+        messages: [],
+        createdAt: "2026-12-15T15:00:00.000Z",
+        updatedAt: "2026-12-15T15:05:00.000Z",
+      }),
+    );
+
+    const branchingRender = await renderAppRoutes({
+      initialEntries: [`/new?intakeId=${branchingIntakeId}`],
+      user: learner,
+    });
+
+    const heading = await screen.findByRole("heading", {
+      level: 1,
+      name: "Intake: Distributed Systems",
+    });
+    expect(heading).toHaveClass("tracking-[-0.025em]", "md:tracking-[-0.03em]");
+
+    const treeSection = screen.getByRole("region", { name: "Draft Path skill tree" });
+    const treeFrame = treeSection.closest(
+      '[data-slot="draft-skill-tree-frame"]',
+    ) as HTMLElement | null;
+    expect(treeFrame).not.toBeNull();
+    expect(treeFrame).toHaveClass("bg-paper", "border-rule", "rounded-md", "border");
+    expect(treeFrame).not.toHaveClass("overflow-hidden");
+
+    const marks = treeFrame?.querySelectorAll('svg[data-slot="registration-mark"]') ?? [];
+    expect(marks).toHaveLength(4);
+    for (const mark of marks) {
+      expect(mark).toHaveAttribute("aria-hidden", "true");
+      expect(mark).toHaveClass("pointer-events-none");
+    }
+
+    // Tier 2 omits the 3-segment top accent rule
+    expect(treeFrame?.querySelector('[data-slot="accent-rule-bar"]')).toBeNull();
+
+    const gridBackdrop = treeFrame?.querySelector('[data-slot="drafting-frame-grid"]');
+    expect(gridBackdrop).not.toBeNull();
+    expect(gridBackdrop).toHaveAttribute("aria-hidden", "true");
+    expect(gridBackdrop?.querySelector(".kora-drafting-grid-soft")).not.toBeNull();
+
+    // Draft Chapter inspector stays separated outside the blueprint frame
+    const inspector = screen.getByRole("complementary", { name: "Draft Chapter inspector" });
+    expect(inspector.closest('[data-slot="draft-skill-tree-frame"]')).toBeNull();
+    expect(inspector.querySelectorAll('svg[data-slot="registration-mark"]')).toHaveLength(0);
+
+    branchingRender.unmount();
+
+    // Linear Draft Path accordions stay Tier 3 open on hairlines (no DraftingFrame / marks)
+    const linearRender = await renderAppRoutes({
+      initialEntries: [`/new?intakeId=${linearIntakeId}`],
+      user: learner,
+    });
+
+    expect(await screen.findByText("Rust Async Internals")).toBeInTheDocument();
+    expect(
+      linearRender.container.querySelectorAll('svg[data-slot="registration-mark"]'),
+    ).toHaveLength(0);
+    expect(linearRender.container.querySelector('[data-slot="drafting-frame"]')).toBeNull();
+  });
+
+  it("styles Clarify Learner and Kora turns with architectural framing and clean speaker labels without boxing the viewport-locked transcript", async () => {
+    const clarifyId = "intake-clarify-turns-style";
+    let releaseStream: () => void = () => {};
+    const streamGate = new Promise<void>((resolve) => {
+      releaseStream = resolve;
+    });
+
+    const initialClarifyIntake = {
+      id: clarifyId,
+      topic: "PostgreSQL Internals",
+      status: "in_progress" as const,
+      brief: null,
+      draftPath: null,
+      generationStatus: "idle" as const,
+      generationAttempts: 0,
+      generationError: null,
+      generationStartedAt: null,
+      messages: [
+        {
+          id: "msg-c-0",
+          role: "assistant" as const,
+          content: "What is your current experience with PostgreSQL?",
+          orderIndex: 0,
+          createdAt: "2026-12-15T10:00:00.000Z",
+        },
+        {
+          id: "msg-c-1",
+          role: "user" as const,
+          content: "I write production SQL and want to learn MVCC and WAL internals.",
+          orderIndex: 1,
+          createdAt: "2026-12-15T10:01:00.000Z",
+        },
+      ],
+      createdAt: "2026-12-15T10:00:00.000Z",
+      updatedAt: "2026-12-15T10:01:00.000Z",
+    };
+
+    registerAllOrigins("get", "/api/v1/intakes", async () => HttpResponse.json({ intakes: [] }));
+    registerAllOrigins("get", `/api/v1/intakes/${clarifyId}`, async () =>
+      HttpResponse.json(initialClarifyIntake),
+    );
+
+    const encoder = new TextEncoder();
+    registerAllOrigins("post", `/api/v1/intakes/${clarifyId}/messages`, async () => {
+      const stream = new ReadableStream({
+        async start(controller) {
+          controller.enqueue(
+            encoder.encode(
+              `event: chunk\ndata: ${JSON.stringify({ delta: "Great — let us focus on MVCC." })}\n\n`,
+            ),
+          );
+          await streamGate;
+          const updated = {
+            ...initialClarifyIntake,
+            messages: [
+              ...initialClarifyIntake.messages,
+              {
+                id: "msg-c-2",
+                role: "user" as const,
+                content: "4 hours per week",
+                orderIndex: 2,
+                createdAt: "2026-12-15T10:02:00.000Z",
+              },
+              {
+                id: "msg-c-3",
+                role: "assistant" as const,
+                content: "Great — let us focus on MVCC.",
+                orderIndex: 3,
+                createdAt: "2026-12-15T10:02:01.000Z",
+              },
+            ],
+          };
+          controller.enqueue(
+            encoder.encode(
+              `event: done\ndata: ${JSON.stringify({ message: updated.messages[3], intake: updated })}\n\n`,
+            ),
+          );
+          controller.close();
+        },
+      });
+      return new HttpResponse(stream, {
+        status: 200,
+        headers: { "Content-Type": "text/event-stream" },
+      });
+    });
+
+    const { container, user } = await renderAppRoutes({
+      initialEntries: [`/new?intakeId=${clarifyId}`],
+      user: learner,
+    });
+
+    const heading = await screen.findByRole("heading", {
+      level: 1,
+      name: "Intake: PostgreSQL Internals",
+    });
+    expect(heading).toHaveClass("tracking-[-0.025em]", "md:tracking-[-0.03em]");
+
+    // Viewport-locked outer scroll pane stays unboxed
+    expect(container.querySelector('[data-viewport-lock="always"]')).not.toBeNull();
+    const scrollPane = container.querySelector(
+      '[data-slot="intake-message-scroll"]',
+    ) as HTMLElement;
+    expect(scrollPane).not.toBeNull();
+    expect(scrollPane).not.toHaveClass("border");
+    expect(scrollPane.closest('[data-slot="drafting-frame"]')).toBeNull();
+
+    // Persisted Kora turn uses bg-paper-2 + border-rule + Kora accent speaker label
+    const koraMsg = screen.getByText("What is your current experience with PostgreSQL?");
+    const koraCard = koraMsg.closest("li")?.firstElementChild as HTMLElement | null;
+    expect(koraCard).not.toBeNull();
+    expect(koraCard).toHaveClass("border-rule", "bg-paper-2", "rounded-md", "border");
+    const koraLabel = within(koraCard as HTMLElement).getByText("Kora");
+    expect(koraLabel).toHaveClass("text-accent");
+
+    // Persisted Learner turn uses bg-paper + border-rule + You pencil speaker label
+    const learnerMsg = screen.getByText(
+      "I write production SQL and want to learn MVCC and WAL internals.",
+    );
+    const learnerCard = learnerMsg.closest("li")?.firstElementChild as HTMLElement | null;
+    expect(learnerCard).not.toBeNull();
+    expect(learnerCard).toHaveClass("border-rule", "bg-paper", "rounded-md", "border");
+    const learnerLabel = within(learnerCard as HTMLElement).getByText("You");
+    expect(learnerLabel).toHaveClass("text-pencil");
+
+    // Streaming Kora turn uses the same bg-paper-2 architectural frame
+    await user.type(screen.getByLabelText(/your reply/i), "4 hours per week");
+    await user.click(screen.getByRole("button", { name: /^send$/i }));
+
+    const streamingMsg = await screen.findByText("Great — let us focus on MVCC.");
+    const streamingCard = streamingMsg.closest("li")?.firstElementChild as HTMLElement | null;
+    expect(streamingCard).not.toBeNull();
+    expect(streamingCard).toHaveClass("border-rule", "bg-paper-2", "rounded-md", "border");
+    expect(within(streamingCard as HTMLElement).getByText("Kora")).toHaveClass("text-accent");
+
+    releaseStream();
+    await waitFor(() => {
+      expect(screen.getByLabelText(/your reply/i)).toBeEnabled();
+    });
+  });
 });

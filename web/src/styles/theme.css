@@ -45,11 +45,15 @@
   --accent-hover: #a83b0b;
   --on-accent: #ffffff;
   --accent-wash: #fff4ee; /* current Step row, unlock band */
+  --accent-border: #d3744b; /* accent-framed surfaces & active nav borders (3:1+) */
   --alarm: #b42318;
   --alarm-wash: #fef3f2;
   --hud: #171717;
   --on-hud: #ffffff;
   --hud-accent: #ff8f5e;
+  --canvas-glow-peak: 4%;
+  --canvas-glow-mid: 1.5%;
+  --canvas-grid-alpha: 42%;
 
   --font-ui: "Switzer", "Helvetica Neue", Arial, sans-serif;
   --font-num: "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
@@ -104,17 +108,24 @@
     --accent-hover: #f0956e;
     --on-accent: #0a0a0a;
     --accent-wash: #24130b;
+    --accent-border: #94543c;
     --alarm: #f97066;
     --alarm-wash: #2a1210;
     --hud: #ededed;
     --on-hud: #0a0a0a;
     --hud-accent: #a83b0b;
     --hud-shadow: 0 8px 24px -6px rgb(0 0 0 / 0.7);
+    --canvas-glow-peak: 6%;
+    --canvas-glow-mid: 2%;
+    --canvas-grid-alpha: 56%;
   }
 }
 
 [data-theme="light"] {
   color-scheme: light;
+  --canvas-glow-peak: 4%;
+  --canvas-glow-mid: 1.5%;
+  --canvas-grid-alpha: 42%;
 }
 
 [data-theme="dark"] {
@@ -130,12 +141,16 @@
   --accent-hover: #f0956e;
   --on-accent: #0a0a0a;
   --accent-wash: #24130b;
+  --accent-border: #94543c;
   --alarm: #f97066;
   --alarm-wash: #2a1210;
   --hud: #ededed;
   --on-hud: #0a0a0a;
   --hud-accent: #a83b0b;
   --hud-shadow: 0 8px 24px -6px rgb(0 0 0 / 0.7);
+  --canvas-glow-peak: 6%;
+  --canvas-glow-mid: 2%;
+  --canvas-grid-alpha: 56%;
 }
 
 /* Theme-matched editorial artwork swap (zero FOUC before hydration). */
@@ -214,6 +229,33 @@
   background-size: 48px 48px;
   background-position: center center;
   mask-image: radial-gradient(ellipse 82% 72% at 50% 50%, black 25%, transparent 100%);
+}
+
+/* Restrained top-anchored drafting atmosphere for signed-in AppShell main canvas. */
+.kora-app-canvas-glow {
+  background-image: radial-gradient(
+    ellipse 76% 88% at 50% 0%,
+    color-mix(in srgb, var(--accent) var(--canvas-glow-peak), transparent) 0%,
+    color-mix(in srgb, var(--accent) var(--canvas-glow-mid), transparent) 46%,
+    transparent 82%
+  );
+}
+
+.kora-app-canvas-grid {
+  background-image:
+    linear-gradient(
+      to right,
+      color-mix(in srgb, var(--rule) var(--canvas-grid-alpha), transparent) 1px,
+      transparent 1px
+    ),
+    linear-gradient(
+      to bottom,
+      color-mix(in srgb, var(--rule) var(--canvas-grid-alpha), transparent) 1px,
+      transparent 1px
+    );
+  background-size: 48px 48px;
+  background-position: center top;
+  mask-image: radial-gradient(ellipse 86% 96% at 50% 0%, black 16%, transparent 88%);
 }
 
 .kora-art-light.kora-art-blend {
@@ -388,6 +430,7 @@ body:has([data-slot="landing-page"], [data-slot="auth-page"]) {
   --color-accent-hover: var(--accent-hover);
   --color-on-accent: var(--on-accent);
   --color-accent-wash: var(--accent-wash);
+  --color-accent-border: var(--accent-border);
   --color-alarm: var(--alarm);
   --color-alarm-wash: var(--alarm-wash);
   --color-hud: var(--hud);

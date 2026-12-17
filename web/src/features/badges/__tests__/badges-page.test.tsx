@@ -116,4 +116,32 @@ describe("Badges page", () => {
     expect(await screen.findByRole("heading", { level: 1, name: "Badges" })).toBeInTheDocument();
     expect(screen.queryByText("Loading Badges")).not.toBeInTheDocument();
   });
+
+  it("frames BadgesEmpty in Tier 1 DraftingFrame while keeping populated Badge lists Tier 3 open and aligning primary heading tracking", async () => {
+    installFakeProgressServer([emptyProgressFixture]);
+    await renderBadges();
+
+    const emptyHeading = await screen.findByRole("heading", { level: 1, name: "Badges" });
+    expect(emptyHeading).toHaveClass("tracking-[-0.025em]", "md:tracking-[-0.03em]");
+
+    const emptyRegion = screen.getByRole("region", { name: "No Badges yet" });
+    expect(emptyRegion).toHaveAttribute("data-slot", "drafting-frame");
+    expect(emptyRegion).toHaveClass("bg-paper", "border-rule", "rounded-md", "border");
+
+    const marks = emptyRegion.querySelectorAll('svg[data-slot="registration-mark"]');
+    expect(marks).toHaveLength(4);
+    for (const mark of marks) {
+      expect(mark).toHaveAttribute("aria-hidden", "true");
+      expect(mark).toHaveClass("pointer-events-none");
+    }
+
+    const accentRule = emptyRegion.querySelector('[data-slot="accent-rule-bar"]');
+    expect(accentRule).not.toBeNull();
+    expect(accentRule).toHaveAttribute("aria-hidden", "true");
+    expect(accentRule?.children).toHaveLength(3);
+
+    const lockedRegion = screen.getByRole("region", { name: "Locked 4" });
+    expect(lockedRegion.querySelector('[data-slot="drafting-frame"]')).toBeNull();
+    expect(lockedRegion.querySelector('[data-slot="registration-mark"]')).toBeNull();
+  });
 });

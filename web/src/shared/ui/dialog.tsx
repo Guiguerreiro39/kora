@@ -1,6 +1,7 @@
 import { Dialog as DialogPrimitive } from "radix-ui";
 import type * as React from "react";
 import { cn } from "@/shared/lib/utils";
+import { RegistrationMark } from "@/shared/ui/drafting-frame";
 
 export const Dialog = DialogPrimitive.Root;
 export const DialogTrigger = DialogPrimitive.Trigger;
@@ -62,16 +63,25 @@ export interface DialogContentProps extends React.ComponentProps<typeof DialogPr
   variant?: "dialog" | "sheet" | "reading";
   showCloseButton?: boolean;
   closeLabel?: string;
+  flush?: boolean;
+  bodyClassName?: string;
 }
 
 const DIALOG_VARIANT_CLASSES: Record<NonNullable<DialogContentProps["variant"]>, string> = {
   dialog:
-    "overlay-surface top-1/2 left-1/2 max-h-[85dvh] w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 overflow-y-auto overscroll-contain rounded-md border p-6",
+    "overlay-surface top-1/2 left-1/2 flex max-h-[85dvh] w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-md border p-0",
   sheet:
     "sheet-surface inset-y-0 right-0 flex h-dvh w-full max-w-2xl flex-col overflow-y-auto overscroll-contain border-l p-5 md:p-8",
   reading:
     "overlay-surface top-1/2 left-1/2 flex max-h-[85dvh] w-[calc(100%-2rem)] max-w-3xl -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-md border p-0",
 };
+
+const DIALOG_CORNER_MARKS = [
+  "absolute top-1 left-1 z-10 size-[9px]",
+  "absolute top-1 right-1 z-10 size-[9px]",
+  "absolute bottom-1 left-1 z-10 size-[9px]",
+  "absolute right-1 bottom-1 z-10 size-[9px]",
+] as const;
 
 export function DialogContent({
   className,
@@ -79,8 +89,15 @@ export function DialogContent({
   variant = "dialog",
   showCloseButton = true,
   closeLabel = "Close",
+  flush,
+  bodyClassName,
   ...props
 }: DialogContentProps) {
+  const showRegistrationMarks = variant === "dialog" || variant === "reading";
+  const isFlushDialog =
+    variant === "dialog" && (flush ?? (typeof className === "string" && /\bp-0\b/.test(className)));
+  const wrapDialogBody = variant === "dialog" && !isFlushDialog;
+
   return (
     <DialogPortal>
       <DialogOverlay />
@@ -94,9 +111,29 @@ export function DialogContent({
         data-variant={variant}
         {...props}
       >
-        {children}
+        {showRegistrationMarks
+          ? DIALOG_CORNER_MARKS.map((position) => (
+              <RegistrationMark key={position} className={position} />
+            ))
+          : null}
+        {wrapDialogBody ? (
+          <div
+            className={cn("min-h-0 flex-1 overflow-y-auto overscroll-contain p-6", bodyClassName)}
+            data-slot="dialog-body"
+          >
+            {children}
+          </div>
+        ) : (
+          children
+        )}
         {showCloseButton ? (
-          <DialogCloseButton className="absolute top-3 right-3" closeLabel={closeLabel} />
+          <DialogCloseButton
+            className={cn(
+              "absolute z-10",
+              showRegistrationMarks ? "top-3.5 right-3.5" : "top-3 right-3",
+            )}
+            closeLabel={closeLabel}
+          />
         ) : null}
       </DialogPrimitive.Content>
     </DialogPortal>

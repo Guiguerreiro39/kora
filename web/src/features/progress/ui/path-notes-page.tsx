@@ -13,6 +13,7 @@ import { formatBadgeDate } from "@/shared/lib/format";
 import { cn } from "@/shared/lib/utils";
 import { Button } from "@/shared/ui/button";
 import { DisclosurePanel } from "@/shared/ui/disclosure";
+import { DraftingFrame } from "@/shared/ui/drafting-frame";
 import { Spinner } from "@/shared/ui/loader";
 import { MarkdownContent } from "@/shared/ui/markdown-content";
 import {
@@ -167,6 +168,7 @@ export interface PathNotesPageProps {
 }
 
 export function PathNotesPage({ pathId }: PathNotesPageProps) {
+  const emptyHeadingId = React.useId();
   const { user } = useAuthSession();
   const timeZone = user?.timezone ?? "UTC";
   const { data: notes, isError, isPending, refetch } = useGetApiV1PathsPathIdNotes(pathId);
@@ -243,7 +245,7 @@ export function PathNotesPage({ pathId }: PathNotesPageProps) {
 
   return (
     <div className="content-reveal">
-      <h1 className="text-ink text-xl font-semibold tracking-[-0.02em] text-balance md:text-2xl">
+      <h1 className="text-ink text-xl font-semibold tracking-[-0.025em] text-balance md:text-2xl md:tracking-[-0.03em]">
         Notes
       </h1>
       {notes.totalNotes > 0 ? (
@@ -285,9 +287,18 @@ export function PathNotesPage({ pathId }: PathNotesPageProps) {
           ))}
         </>
       ) : (
-        <div className="border-rule mt-2 border-b py-6">
-          <h2 className="text-ink text-base font-semibold">No Notes yet</h2>
-          <p className="text-graphite mt-1 max-w-[48ch] text-sm text-pretty">
+        <DraftingFrame
+          accentRule
+          animate
+          aria-labelledby={emptyHeadingId}
+          as="section"
+          className="mt-6 p-5 md:p-6"
+          tone="paper"
+        >
+          <h2 className="text-ink text-base font-semibold tracking-[-0.01em]" id={emptyHeadingId}>
+            No Notes yet
+          </h2>
+          <p className="text-graphite mt-1.5 max-w-[48ch] text-sm text-pretty">
             {targetStep
               ? `Capture key ideas while studying ${targetStep.title}. Any Note you write in a Step appears here, grouped by Chapter.`
               : "Write a Note in any Step and it shows up here, grouped by Chapter and Step."}
@@ -307,7 +318,7 @@ export function PathNotesPage({ pathId }: PathNotesPageProps) {
               </Button>
             </div>
           ) : null}
-        </div>
+        </DraftingFrame>
       )}
     </div>
   );

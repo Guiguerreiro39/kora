@@ -550,4 +550,39 @@ describe("Original Intake on a started Path", () => {
     expect(scrollElB).not.toBeNull();
     expect(scrollElB.scrollTop).toBe(0);
   });
+
+  it("applies unified editorial heading tracking and architectural message framing on Original Intake without boxing the scroll container", async () => {
+    installFakeProgressServer([
+      progressFixture,
+      { ...rustPathFixture, path: { ...rustPathFixture.path, intakeId: completedIntake.id } },
+    ]);
+    registerIntake(async () => HttpResponse.json(completedIntake));
+
+    const { container } = await renderAppRoutes({
+      initialEntries: ["/paths/path-rust/intake"],
+      user: learner,
+    });
+
+    const heading = await screen.findByRole("heading", { level: 1, name: "Original Intake" });
+    expect(heading).toHaveClass("tracking-[-0.025em]", "md:tracking-[-0.03em]");
+
+    const scrollPane = container.querySelector(
+      '[data-slot="intake-message-scroll"]',
+    ) as HTMLElement | null;
+    expect(scrollPane).not.toBeNull();
+    expect(scrollPane).not.toHaveClass("border");
+
+    const koraTurn = screen.getByText("What is your background with Rust?").closest("li")
+      ?.firstElementChild as HTMLElement | null;
+    expect(koraTurn).not.toBeNull();
+    expect(koraTurn).toHaveClass("border-rule", "bg-paper-2", "rounded-md", "border");
+    expect(within(koraTurn as HTMLElement).getByText("Kora")).toHaveClass("text-accent");
+
+    const learnerTurn = screen
+      .getByText("I ship Go services and want Rust for systems work, 4 hours weekly.")
+      .closest("li")?.firstElementChild as HTMLElement | null;
+    expect(learnerTurn).not.toBeNull();
+    expect(learnerTurn).toHaveClass("border-rule", "bg-paper", "rounded-md", "border");
+    expect(within(learnerTurn as HTMLElement).getByText("You")).toHaveClass("text-pencil");
+  });
 });

@@ -156,28 +156,30 @@ export function IntakeMessageList({
 
         if (isAssistant) {
           return (
-            <li className="min-w-0 pr-2" key={msg.id}>
-              <div className="flex items-baseline justify-between gap-2">
-                <span className="text-accent text-xs font-medium">Kora</span>
-                {timeLabel ? (
-                  <time
-                    className="text-pencil font-mono text-xs tabular-nums"
-                    dateTime={msg.createdAt}
-                  >
-                    {timeLabel}
-                  </time>
-                ) : null}
+            <li className="min-w-0" key={msg.id}>
+              <div className="border-rule bg-paper-2 rounded-md border px-3.5 py-2.5">
+                <div className="flex items-baseline justify-between gap-2">
+                  <span className="text-accent text-xs font-medium">Kora</span>
+                  {timeLabel ? (
+                    <time
+                      className="text-pencil font-mono text-xs tabular-nums"
+                      dateTime={msg.createdAt}
+                    >
+                      {timeLabel}
+                    </time>
+                  ) : null}
+                </div>
+                <MarkdownContent className="mt-1.5 min-w-0 space-y-2.5" content={msg.content} />
               </div>
-              <MarkdownContent className="mt-1.5 min-w-0 space-y-2.5" content={msg.content} />
             </li>
           );
         }
 
         return (
           <li className="min-w-0" key={msg.id}>
-            <div className="border-rule bg-paper-2 rounded-md border px-3.5 py-2.5">
+            <div className="border-rule bg-paper rounded-md border px-3.5 py-2.5">
               <div className="flex items-baseline justify-between gap-2">
-                <span className="text-graphite text-xs font-medium">You</span>
+                <span className="text-pencil text-xs font-medium">You</span>
                 {timeLabel ? (
                   <time
                     className="text-pencil font-mono text-xs tabular-nums"
@@ -196,13 +198,15 @@ export function IntakeMessageList({
       })}
 
       {isStreaming ? (
-        <li className="min-w-0 pr-2">
-          <div className="text-accent text-xs font-medium">Kora</div>
-          {streamingReply ? (
-            <MarkdownContent className="mt-1.5 min-w-0 space-y-2.5" content={streamingReply} />
-          ) : (
-            <IntakeThinkingIndicator className="mt-1" />
-          )}
+        <li className="min-w-0">
+          <div className="border-rule bg-paper-2 rounded-md border px-3.5 py-2.5">
+            <div className="text-accent text-xs font-medium">Kora</div>
+            {streamingReply ? (
+              <MarkdownContent className="mt-1.5 min-w-0 space-y-2.5" content={streamingReply} />
+            ) : (
+              <IntakeThinkingIndicator className="mt-1" />
+            )}
+          </div>
         </li>
       ) : null}
     </ol>

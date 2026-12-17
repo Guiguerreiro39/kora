@@ -58,7 +58,7 @@ export function UnlockBand({ pathId, badges, chapters }: UnlockBandProps) {
           <div className="min-h-0 overflow-hidden">
             <section
               aria-label="Badges earned"
-              className="bg-accent-wash border-rule border-b px-4 py-5 md:flex md:items-center md:gap-4 md:rounded-md md:border-b-0 md:p-5"
+              className="bg-accent-wash border-accent-border border-b px-4 py-5 md:flex md:items-center md:gap-4 md:rounded-md md:border md:p-5"
             >
               <div className="flex flex-col gap-4 md:min-w-0 md:flex-1">
                 {badges.map((badge) => (

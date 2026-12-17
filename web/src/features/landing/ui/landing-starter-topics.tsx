@@ -1,24 +1,8 @@
 import { Link } from "@tanstack/react-router";
 import * as React from "react";
 import { ParallaxLayer, RevealBlock } from "@/features/landing/ui/landing-motion";
-import { cn } from "@/shared/lib/utils";
 import { Button } from "@/shared/ui/button";
-
-function CornerRegistrationMark({ className }: { className?: string }) {
-  return (
-    <svg
-      aria-hidden="true"
-      className={cn("text-rule-strong pointer-events-none size-[11px]", className)}
-      fill="none"
-      stroke="currentColor"
-      strokeLinecap="square"
-      strokeWidth={1.25}
-      viewBox="0 0 11 11"
-    >
-      <path d="M5.5 0.5v10M0.5 5.5h10" />
-    </svg>
-  );
-}
+import { DraftingFrame } from "@/shared/ui/drafting-frame";
 
 export function LandingStarterTopics() {
   const headingId = React.useId();
@@ -30,16 +14,12 @@ export function LandingStarterTopics() {
       data-slot="landing-starter-topics"
     >
       <div className="mx-auto w-full max-w-[1120px] px-4 py-16 md:px-8 md:py-24">
-        <div className="border-rule relative border-y py-12 md:py-16">
+        <DraftingFrame borderVariant="band" className="py-12 md:py-16" tone="transparent">
           <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
             <ParallaxLayer className="h-full w-full" offset={22}>
               <div className="kora-drafting-grid-soft absolute -inset-y-8 inset-x-0" />
             </ParallaxLayer>
           </div>
-          <CornerRegistrationMark className="absolute -top-[6px] left-0" />
-          <CornerRegistrationMark className="absolute -top-[6px] right-0" />
-          <CornerRegistrationMark className="absolute -bottom-[6px] left-0" />
-          <CornerRegistrationMark className="absolute right-0 -bottom-[6px]" />
 
           <RevealBlock className="relative mx-auto max-w-[640px] px-2 text-center" y={22}>
             <h2
@@ -57,7 +37,7 @@ export function LandingStarterTopics() {
               <Link to="/signup">Create account</Link>
             </Button>
           </RevealBlock>
-        </div>
+        </DraftingFrame>
       </div>
     </section>
   );

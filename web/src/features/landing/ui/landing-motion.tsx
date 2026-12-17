@@ -1,8 +1,9 @@
 import { m, useInView, useReducedMotion, useScroll, useTransform } from "motion/react";
 import * as React from "react";
 import { cn } from "@/shared/lib/utils";
+import { KORA_EASE_OUT } from "@/shared/ui/drafting-frame";
 
-export const KORA_EASE_OUT = [0.22, 1, 0.36, 1] as const;
+export { KORA_EASE_OUT };
 
 export interface RevealBlockProps {
   children: React.ReactNode;

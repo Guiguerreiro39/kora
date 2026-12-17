@@ -505,4 +505,109 @@ describe("Permanent authenticated Home (/)", () => {
       ),
     ).toBeInTheDocument();
   });
+
+  it("frames Continue studying in a Tier 2 accent-wash DraftingFrame while keeping Needs attention, Your Paths, Recent activity, and Ledger open on hairlines with tighter editorial h1 tracking", async () => {
+    const homeWithAttention: HomeView = {
+      ...defaultHomeFixture,
+      attention: {
+        failedQuizzes: [
+          {
+            pathId: progressFixture.path.id,
+            pathTitle: progressFixture.path.title,
+            stepId: "apprentice-ssrf",
+            stepTitle: "Apprentice labs: SSRF",
+            lastScorePercent: 40,
+            attemptedAt: "2026-11-20T12:00:00.000Z",
+          },
+        ],
+        pendingChapterSummaries: [],
+      },
+    };
+    installFakeProgressServer([progressFixture]);
+    stubHome(() => HttpResponse.json(homeWithAttention));
+
+    await renderAppRoutes({
+      initialEntries: ["/"],
+      user: ada,
+    });
+
+    const heading = await screen.findByRole("heading", { level: 1, name: "Welcome back, Ada" });
+    expect(heading).toHaveClass("tracking-[-0.025em]", "md:tracking-[-0.03em]");
+
+    const continueRegion = screen.getByRole("region", { name: "Continue studying" });
+    const continueFrame = continueRegion.querySelector<HTMLElement>('[data-slot="drafting-frame"]');
+    expect(continueFrame).not.toBeNull();
+    expect(continueFrame).toHaveClass(
+      "bg-accent-wash",
+      "border-accent-border",
+      "rounded-md",
+      "border",
+    );
+
+    const marks = continueFrame?.querySelectorAll('svg[data-slot="registration-mark"]') ?? [];
+    expect(marks).toHaveLength(4);
+    for (const mark of marks) {
+      expect(mark).toHaveAttribute("aria-hidden", "true");
+      expect(mark).toHaveClass("pointer-events-none");
+    }
+    // Tier 2 omits the decorative 3-segment top bar because compact SegmentedProgress sits inside
+    expect(continueFrame?.querySelector('[data-slot="accent-rule-bar"]')).toBeNull();
+    expect(continueFrame?.querySelector('[data-slot="drafting-frame-grid"]')).toBeNull();
+
+    // Tier 3 open hairline sections stay unframed with zero corner marks
+    const tier3Regions = [
+      screen.getByRole("region", { name: "Needs attention" }),
+      screen.getByRole("region", { name: "Your Paths" }),
+      screen.getByRole("region", { name: "Recent activity" }),
+      screen.getByRole("complementary", { name: "Ledger" }),
+      screen.getByRole("region", { name: "Progress summary" }),
+    ];
+    for (const region of tier3Regions) {
+      expect(region.querySelector('[data-slot="drafting-frame"]')).toBeNull();
+      expect(region.querySelectorAll('svg[data-slot="registration-mark"]')).toHaveLength(0);
+    }
+  });
+
+  it("frames All active Paths complete recap in a Tier 1 DraftingFrame with corner marks and 3-segment accent rule while keeping Your Paths and Ledger open", async () => {
+    installFakeProgressServer([completeProgressFixture]);
+
+    await renderAppRoutes({
+      initialEntries: ["/"],
+      user: ada,
+    });
+
+    const recapRegion = await screen.findByRole("region", { name: "All active Paths complete" });
+    expect(recapRegion).toHaveAttribute("data-slot", "drafting-frame");
+    expect(recapRegion).toHaveClass("bg-paper", "border-rule", "rounded-md", "border");
+
+    const marks = recapRegion.querySelectorAll('svg[data-slot="registration-mark"]');
+    expect(marks).toHaveLength(4);
+    for (const mark of marks) {
+      expect(mark).toHaveAttribute("aria-hidden", "true");
+      expect(mark).toHaveClass("pointer-events-none");
+    }
+
+    const accentRule = recapRegion.querySelector('[data-slot="accent-rule-bar"]');
+    expect(accentRule).not.toBeNull();
+    expect(accentRule).toHaveAttribute("aria-hidden", "true");
+    expect(accentRule).toHaveClass("pointer-events-none");
+    expect(accentRule?.children).toHaveLength(3);
+
+    expect(within(recapRegion).getByRole("link", { name: "Start a new Path" })).toHaveAttribute(
+      "href",
+      "/new",
+    );
+    expect(
+      within(recapRegion).getByRole("link", { name: "Review Chapter Summaries" }),
+    ).toHaveAttribute("href", "/paths/path-appsec/plan");
+
+    for (const region of [
+      screen.getByRole("region", { name: "Your Paths" }),
+      screen.getByRole("complementary", { name: "Ledger" }),
+      screen.getByRole("region", { name: "Progress summary" }),
+    ]) {
+      expect(region.querySelector('[data-slot="drafting-frame"]')).toBeNull();
+      expect(region.querySelectorAll('svg[data-slot="registration-mark"]')).toHaveLength(0);
+    }
+  });
 });

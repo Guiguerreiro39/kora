@@ -1,32 +1,16 @@
 import { Link } from "@tanstack/react-router";
 import { m, useReducedMotion } from "motion/react";
 import type * as React from "react";
-import { cn } from "@/shared/lib/utils";
+import { useForceDarkDocument } from "@/shared/lib/appearance";
+import { DraftingFrame, KORA_EASE_OUT } from "@/shared/ui/drafting-frame";
 import { Wordmark } from "@/shared/ui/wordmark";
-
-const KORA_EASE_OUT = [0.22, 1, 0.36, 1] as const;
 
 export interface AuthShellProps {
   children: React.ReactNode;
 }
 
-function RegistrationMark({ className }: { className?: string }) {
-  return (
-    <svg
-      aria-hidden="true"
-      className={cn("text-rule-strong pointer-events-none size-[11px]", className)}
-      fill="none"
-      stroke="currentColor"
-      strokeLinecap="square"
-      strokeWidth={1.25}
-      viewBox="0 0 11 11"
-    >
-      <path d="M5.5 0.5v10M0.5 5.5h10" />
-    </svg>
-  );
-}
-
 export function AuthShell({ children }: AuthShellProps) {
+  useForceDarkDocument();
   const shouldReduceMotion = Boolean(useReducedMotion());
 
   return (
@@ -63,23 +47,13 @@ export function AuthShell({ children }: AuthShellProps) {
             shouldReduceMotion ? { duration: 0 } : { duration: 0.42, ease: KORA_EASE_OUT }
           }
         >
-          <div className="border-rule bg-paper relative rounded-md border p-6 md:p-8">
-            <RegistrationMark className="absolute -top-[6px] -left-[6px]" />
-            <RegistrationMark className="absolute -top-[6px] -right-[6px]" />
-            <RegistrationMark className="absolute -bottom-[6px] -left-[6px]" />
-            <RegistrationMark className="absolute -right-[6px] -bottom-[6px]" />
-
-            <span
-              aria-hidden="true"
-              className="pointer-events-none absolute inset-x-6 top-0 grid h-[2px] grid-cols-3 gap-1.5 md:inset-x-8"
-            >
-              <span className="bg-accent rounded-[1px]" />
-              <span className="bg-accent/55 rounded-[1px]" />
-              <span className="bg-rule rounded-[1px]" />
-            </span>
-
+          <DraftingFrame
+            accentRule
+            accentRuleClassName="inset-x-6 md:inset-x-8"
+            className="p-6 md:p-8"
+          >
             {children}
-          </div>
+          </DraftingFrame>
 
           <p className="text-pencil mt-6 text-center text-sm text-pretty">
             Private learning Paths, verified Resources, and calm weekly Streaks.
