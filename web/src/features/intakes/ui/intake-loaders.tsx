@@ -8,6 +8,7 @@ import type {
 } from "@/features/intakes/api/intakes";
 import { IntakeBriefPanel } from "@/features/intakes/ui/intake-brief-panel";
 import { cn } from "@/shared/lib/utils";
+import { DraftingFrame } from "@/shared/ui/drafting-frame";
 import { Spinner, ThinkingDots } from "@/shared/ui/loader";
 
 export interface IntakeSpinnerProps {
@@ -271,9 +272,13 @@ export function DraftPathGeneratingView({
       className="flex min-h-0 flex-1 items-center justify-center py-6"
       data-slot="draft-path-generating"
     >
-      <div
-        className="border-rule bg-paper-2 relative w-full max-w-[560px] rounded-md border p-5 md:p-6"
+      <DraftingFrame
+        accentRule
+        animate
+        className="w-full max-w-[560px] p-5 md:p-6"
         data-slot="draft-path-generating-card"
+        draftingGrid
+        tone="paper-2"
       >
         <div className="flex items-start gap-3">
           <IntakeSpinner className="text-accent mt-0.5 shrink-0" size="md" />
@@ -506,7 +511,7 @@ export function DraftPathGeneratingView({
             {formatElapsedSeconds(elapsedSeconds)}
           </span>
         </div>
-      </div>
+      </DraftingFrame>
     </section>
   );
 

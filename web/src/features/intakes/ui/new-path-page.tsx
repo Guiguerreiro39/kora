@@ -59,6 +59,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/shared/ui/dialog";
+import { DraftingFrame } from "@/shared/ui/drafting-frame";
 import { Input } from "@/shared/ui/input";
 import { SkeletonBar, SkeletonRegion, useDelayedPending } from "@/shared/ui/skeleton";
 
@@ -954,7 +955,7 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
       return (
         <main className="max-w-[var(--column)] min-w-0 flex-1">
           <header className="border-rule border-b pb-5">
-            <h1 className="text-ink text-xl font-semibold tracking-[-0.02em] text-balance md:text-2xl">
+            <h1 className="text-ink text-xl font-semibold tracking-[-0.025em] text-balance md:text-2xl md:tracking-[-0.03em]">
               Could not load Intake
             </h1>
             <p className="text-graphite mt-2 text-sm text-pretty">
@@ -1024,7 +1025,7 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
       <main className="max-w-[var(--column)] min-w-0 flex-1">
         <IntakeStepper stage={1} />
         <header className="border-rule border-b pb-6">
-          <h1 className="text-ink text-xl font-semibold tracking-[-0.02em] text-balance md:text-2xl">
+          <h1 className="text-ink text-xl font-semibold tracking-[-0.025em] text-balance md:text-2xl md:tracking-[-0.03em]">
             New Path
           </h1>
           <p className="text-graphite mt-2 max-w-[52ch] text-pretty">
@@ -1034,156 +1035,158 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
           </p>
         </header>
 
-        <form className="mt-6 space-y-4" onSubmit={handleStartIntake}>
-          <div className="grid gap-1.5">
-            <label className="text-ink text-sm font-medium" htmlFor={topicInputId}>
-              What do you want to learn?
-            </label>
-            <Input
-              autoComplete="off"
-              disabled={createIntake.isPending}
-              id={topicInputId}
-              maxLength={300}
-              name="topic"
-              onChange={(e) => {
-                setTopicInput(e.target.value);
-              }}
-              placeholder="e.g. Conversational Spanish, macroeconomics, watercolor, PostgreSQL…"
-              value={topicInput}
-            />
-          </div>
-
-          <div className="border-rule space-y-4 border-t pt-5">
-            <div>
-              <p className="text-ink text-sm font-medium">Optional context</p>
-              <p className="text-graphite mt-0.5 text-xs text-pretty">
-                Select any to tailor Kora’s first message right away, or skip straight to Intake.
-              </p>
+        <DraftingFrame accentRule animate className="mt-6 p-5 md:p-6" draftingGrid tone="paper">
+          <form className="space-y-4" onSubmit={handleStartIntake}>
+            <div className="grid gap-1.5">
+              <label className="text-ink text-sm font-medium" htmlFor={topicInputId}>
+                What do you want to learn?
+              </label>
+              <Input
+                autoComplete="off"
+                disabled={createIntake.isPending}
+                id={topicInputId}
+                maxLength={300}
+                name="topic"
+                onChange={(e) => {
+                  setTopicInput(e.target.value);
+                }}
+                placeholder="e.g. Conversational Spanish, macroeconomics, watercolor, PostgreSQL…"
+                value={topicInput}
+              />
             </div>
 
-            <div className="grid gap-4 sm:grid-cols-3">
-              <fieldset className="min-w-0 space-y-2 border-0 p-0">
-                <legend className="text-graphite text-xs font-medium">Experience</legend>
-                <div className="flex flex-wrap gap-1.5">
-                  {EXPERIENCE_OPTIONS.map((option) => {
-                    const isSelected = contextSelection.experience === option;
-                    return (
-                      <button
-                        aria-pressed={isSelected}
-                        className={cn(
-                          "min-h-[var(--hit)] cursor-pointer rounded-md border px-2.5 text-xs transition-[color,background-color,border-color,transform] duration-[var(--t-press)] ease-out active:scale-[0.985] disabled:cursor-not-allowed disabled:opacity-45 motion-reduce:transition-none motion-reduce:active:scale-100 md:min-h-[36px]",
-                          isSelected
-                            ? "border-accent bg-accent-wash text-ink font-medium"
-                            : "border-rule bg-paper text-graphite hover:border-rule-strong hover:bg-paper-2 hover:text-ink",
-                        )}
-                        disabled={createIntake.isPending}
-                        key={option}
-                        onClick={() => {
-                          setContextSelection((prev) => ({
-                            ...prev,
-                            experience: prev.experience === option ? null : option,
-                          }));
-                        }}
-                        type="button"
-                      >
-                        {option}
-                      </button>
-                    );
-                  })}
-                </div>
-              </fieldset>
+            <div className="border-rule space-y-4 border-t pt-5">
+              <div>
+                <p className="text-ink text-sm font-medium">Optional context</p>
+                <p className="text-graphite mt-0.5 text-xs text-pretty">
+                  Select any to tailor Kora’s first message right away, or skip straight to Intake.
+                </p>
+              </div>
 
-              <fieldset className="min-w-0 space-y-2 border-0 p-0">
-                <legend className="text-graphite text-xs font-medium">Weekly pace</legend>
-                <div className="flex flex-wrap gap-1.5">
-                  {PACE_OPTIONS.map((option) => {
-                    const isSelected = contextSelection.pace === option;
-                    return (
-                      <button
-                        aria-pressed={isSelected}
-                        className={cn(
-                          "min-h-[var(--hit)] cursor-pointer rounded-md border px-2.5 text-xs transition-[color,background-color,border-color,transform] duration-[var(--t-press)] ease-out active:scale-[0.985] disabled:cursor-not-allowed disabled:opacity-45 motion-reduce:transition-none motion-reduce:active:scale-100 md:min-h-[36px]",
-                          isSelected
-                            ? "border-accent bg-accent-wash text-ink font-medium"
-                            : "border-rule bg-paper text-graphite hover:border-rule-strong hover:bg-paper-2 hover:text-ink",
-                        )}
-                        disabled={createIntake.isPending}
-                        key={option}
-                        onClick={() => {
-                          setContextSelection((prev) => ({
-                            ...prev,
-                            pace: prev.pace === option ? null : option,
-                          }));
-                        }}
-                        type="button"
-                      >
-                        {option}
-                      </button>
-                    );
-                  })}
-                </div>
-              </fieldset>
+              <div className="grid gap-4 sm:grid-cols-3">
+                <fieldset className="min-w-0 space-y-2 border-0 p-0">
+                  <legend className="text-graphite text-xs font-medium">Experience</legend>
+                  <div className="flex flex-wrap gap-1.5">
+                    {EXPERIENCE_OPTIONS.map((option) => {
+                      const isSelected = contextSelection.experience === option;
+                      return (
+                        <button
+                          aria-pressed={isSelected}
+                          className={cn(
+                            "min-h-[var(--hit)] cursor-pointer rounded-md border px-2.5 text-xs transition-[color,background-color,border-color,transform] duration-[var(--t-press)] ease-out active:scale-[0.985] disabled:cursor-not-allowed disabled:opacity-45 motion-reduce:transition-none motion-reduce:active:scale-100 md:min-h-[36px]",
+                            isSelected
+                              ? "border-accent bg-accent-wash text-ink font-medium"
+                              : "border-rule bg-paper text-graphite hover:border-rule-strong hover:bg-paper-2 hover:text-ink",
+                          )}
+                          disabled={createIntake.isPending}
+                          key={option}
+                          onClick={() => {
+                            setContextSelection((prev) => ({
+                              ...prev,
+                              experience: prev.experience === option ? null : option,
+                            }));
+                          }}
+                          type="button"
+                        >
+                          {option}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </fieldset>
 
-              <fieldset className="min-w-0 space-y-2 border-0 p-0">
-                <legend className="text-graphite text-xs font-medium">Learning focus</legend>
-                <div className="flex flex-wrap gap-1.5">
-                  {FOCUS_OPTIONS.map((option) => {
-                    const isSelected = contextSelection.focus === option;
-                    return (
-                      <button
-                        aria-pressed={isSelected}
-                        className={cn(
-                          "min-h-[var(--hit)] cursor-pointer rounded-md border px-2.5 text-xs transition-[color,background-color,border-color,transform] duration-[var(--t-press)] ease-out active:scale-[0.985] disabled:cursor-not-allowed disabled:opacity-45 motion-reduce:transition-none motion-reduce:active:scale-100 md:min-h-[36px]",
-                          isSelected
-                            ? "border-accent bg-accent-wash text-ink font-medium"
-                            : "border-rule bg-paper text-graphite hover:border-rule-strong hover:bg-paper-2 hover:text-ink",
-                        )}
-                        disabled={createIntake.isPending}
-                        key={option}
-                        onClick={() => {
-                          setContextSelection((prev) => ({
-                            ...prev,
-                            focus: prev.focus === option ? null : option,
-                          }));
-                        }}
-                        type="button"
-                      >
-                        {option}
-                      </button>
-                    );
-                  })}
-                </div>
-              </fieldset>
+                <fieldset className="min-w-0 space-y-2 border-0 p-0">
+                  <legend className="text-graphite text-xs font-medium">Weekly pace</legend>
+                  <div className="flex flex-wrap gap-1.5">
+                    {PACE_OPTIONS.map((option) => {
+                      const isSelected = contextSelection.pace === option;
+                      return (
+                        <button
+                          aria-pressed={isSelected}
+                          className={cn(
+                            "min-h-[var(--hit)] cursor-pointer rounded-md border px-2.5 text-xs transition-[color,background-color,border-color,transform] duration-[var(--t-press)] ease-out active:scale-[0.985] disabled:cursor-not-allowed disabled:opacity-45 motion-reduce:transition-none motion-reduce:active:scale-100 md:min-h-[36px]",
+                            isSelected
+                              ? "border-accent bg-accent-wash text-ink font-medium"
+                              : "border-rule bg-paper text-graphite hover:border-rule-strong hover:bg-paper-2 hover:text-ink",
+                          )}
+                          disabled={createIntake.isPending}
+                          key={option}
+                          onClick={() => {
+                            setContextSelection((prev) => ({
+                              ...prev,
+                              pace: prev.pace === option ? null : option,
+                            }));
+                          }}
+                          type="button"
+                        >
+                          {option}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </fieldset>
+
+                <fieldset className="min-w-0 space-y-2 border-0 p-0">
+                  <legend className="text-graphite text-xs font-medium">Learning focus</legend>
+                  <div className="flex flex-wrap gap-1.5">
+                    {FOCUS_OPTIONS.map((option) => {
+                      const isSelected = contextSelection.focus === option;
+                      return (
+                        <button
+                          aria-pressed={isSelected}
+                          className={cn(
+                            "min-h-[var(--hit)] cursor-pointer rounded-md border px-2.5 text-xs transition-[color,background-color,border-color,transform] duration-[var(--t-press)] ease-out active:scale-[0.985] disabled:cursor-not-allowed disabled:opacity-45 motion-reduce:transition-none motion-reduce:active:scale-100 md:min-h-[36px]",
+                            isSelected
+                              ? "border-accent bg-accent-wash text-ink font-medium"
+                              : "border-rule bg-paper text-graphite hover:border-rule-strong hover:bg-paper-2 hover:text-ink",
+                          )}
+                          disabled={createIntake.isPending}
+                          key={option}
+                          onClick={() => {
+                            setContextSelection((prev) => ({
+                              ...prev,
+                              focus: prev.focus === option ? null : option,
+                            }));
+                          }}
+                          type="button"
+                        >
+                          {option}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </fieldset>
+              </div>
             </div>
-          </div>
 
-          {errorMessage ? (
-            <div
-              className="border-alarm bg-alarm-wash text-alarm rounded-md border px-3 py-2.5 text-sm"
-              role="alert"
-            >
-              {errorMessage}
+            {errorMessage ? (
+              <div
+                className="border-alarm bg-alarm-wash text-alarm rounded-md border px-3 py-2.5 text-sm"
+                role="alert"
+              >
+                {errorMessage}
+              </div>
+            ) : null}
+
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+              <Button
+                busy={createIntake.isPending}
+                className="w-full sm:w-auto"
+                type="submit"
+                variant="go"
+              >
+                {createIntake.isPending ? (
+                  <>
+                    <IntakeSpinner className="text-current" size="sm" />
+                    <span>Starting Intake…</span>
+                  </>
+                ) : (
+                  "Start Intake"
+                )}
+              </Button>
             </div>
-          ) : null}
-
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-            <Button
-              busy={createIntake.isPending}
-              className="w-full sm:w-auto"
-              type="submit"
-              variant="go"
-            >
-              {createIntake.isPending ? (
-                <>
-                  <IntakeSpinner className="text-current" size="sm" />
-                  <span>Starting Intake…</span>
-                </>
-              ) : (
-                "Start Intake"
-              )}
-            </Button>
-          </div>
-        </form>
+          </form>
+        </DraftingFrame>
 
         {activeIntakes.length > 0 ? (
           <section aria-label="Unfinished drafts" className="border-rule mt-10 border-t pt-6">
@@ -1292,7 +1295,7 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
                 All drafts
               </Button>
             </div>
-            <h1 className="text-ink text-xl font-semibold tracking-[-0.02em] text-balance md:text-2xl">
+            <h1 className="text-ink text-xl font-semibold tracking-[-0.025em] text-balance md:text-2xl md:tracking-[-0.03em]">
               {intake.topic ? `Intake: ${intake.topic}` : "New Path Intake"}
             </h1>
           </header>
@@ -1332,7 +1335,7 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
           <IntakeStepper className="mb-3 shrink-0" stage={2} />
           <header className="border-rule flex shrink-0 flex-col gap-3 border-b pb-3.5 sm:flex-row sm:items-end sm:justify-between">
             <div className="min-w-0">
-              <h1 className="text-ink text-xl font-semibold tracking-[-0.02em] text-balance md:text-2xl">
+              <h1 className="text-ink text-xl font-semibold tracking-[-0.025em] text-balance md:text-2xl md:tracking-[-0.03em]">
                 {intake.topic ? `Intake: ${intake.topic}` : "New Path Intake"}
               </h1>
               <p className="text-graphite mt-1 text-sm text-pretty">
@@ -1554,7 +1557,7 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
               All drafts
             </Button>
           </div>
-          <h1 className="text-ink text-xl font-semibold tracking-[-0.02em] text-balance md:text-2xl">
+          <h1 className="text-ink text-xl font-semibold tracking-[-0.025em] text-balance md:text-2xl md:tracking-[-0.03em]">
             {intake.topic ? `Intake: ${intake.topic}` : "Review Draft Path"}
           </h1>
           <p className="text-graphite mt-1 text-sm text-pretty">
