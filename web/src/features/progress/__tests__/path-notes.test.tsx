@@ -294,4 +294,44 @@ describe("Path Notes tab", () => {
     expect(await screen.findByRole("heading", { level: 1, name: "Notes" })).toBeInTheDocument();
     expect(screen.queryByText("Loading Notes")).not.toBeInTheDocument();
   });
+
+  it("frames the empty Path Notes state in Tier 1 DraftingFrame while keeping populated Note accordions Tier 3 open and aligning heading tracking", async () => {
+    installFakeProgressServer([progressFixture]);
+    await renderAppRoutes({
+      initialEntries: [`/paths/${PATH_ID}/notes`],
+      user: learner,
+    });
+
+    const emptyHeading = await screen.findByRole("heading", { level: 1, name: "Notes" });
+    expect(emptyHeading).toHaveClass("tracking-[-0.025em]", "md:tracking-[-0.03em]");
+
+    const emptyRegion = screen.getByRole("region", { name: "No Notes yet" });
+    expect(emptyRegion).toHaveAttribute("data-slot", "drafting-frame");
+    expect(emptyRegion).toHaveClass("bg-paper", "border-rule", "rounded-md", "border");
+
+    const marks = emptyRegion.querySelectorAll('svg[data-slot="registration-mark"]');
+    expect(marks).toHaveLength(4);
+    for (const mark of marks) {
+      expect(mark).toHaveAttribute("aria-hidden", "true");
+      expect(mark).toHaveClass("pointer-events-none");
+    }
+
+    const accentRule = emptyRegion.querySelector('[data-slot="accent-rule-bar"]');
+    expect(accentRule).not.toBeNull();
+    expect(accentRule).toHaveAttribute("aria-hidden", "true");
+    expect(accentRule?.children).toHaveLength(3);
+
+    // Populated Notes roll-up stays Tier 3 open with zero DraftingFrame or corner marks
+    const populatedServer = installFakeProgressServer([progressFixture]);
+    populatedServer.seedNote("apprentice-ssrf", "Allowlist outbound hosts.");
+    const populatedView = await renderAppRoutes({
+      initialEntries: [`/paths/${PATH_ID}/notes`],
+      user: learner,
+    });
+    expect(
+      await within(populatedView.container).findByText("Allowlist outbound hosts."),
+    ).toBeInTheDocument();
+    expect(populatedView.container.querySelector('[data-slot="drafting-frame"]')).toBeNull();
+    expect(populatedView.container.querySelector('[data-slot="registration-mark"]')).toBeNull();
+  });
 });

@@ -23,6 +23,7 @@ import type { StepDetailView } from "@/shared/api/generated/models/stepDetailVie
 import { DEFAULT_TIME_ZONE, formatDoneDate } from "@/shared/lib/format";
 import { cn } from "@/shared/lib/utils";
 import { Button } from "@/shared/ui/button";
+import { KORA_EASE_OUT } from "@/shared/ui/drafting-frame";
 import { Spinner } from "@/shared/ui/loader";
 import { MarkdownContent } from "@/shared/ui/markdown-content";
 import {
@@ -35,7 +36,7 @@ import {
 export type StepWorkspaceTab = "study" | "tutor" | "notes" | "quiz";
 export type CompanionRailTab = "tutor" | "notes";
 
-const KORA_EASE_OUT = [0.22, 1, 0.36, 1] as const;
+const COMPANION_RAIL_TABS: readonly CompanionRailTab[] = ["tutor", "notes"];
 
 function getMobileTabs(
   completionMode: StepDetailView["step"]["completionMode"],
@@ -209,6 +210,7 @@ function StepWorkspaceContent({
   const mobileTabRefs = React.useRef<Partial<Record<StepWorkspaceTab, HTMLButtonElement | null>>>(
     {},
   );
+  const railTabRefs = React.useRef<Partial<Record<CompanionRailTab, HTMLButtonElement | null>>>({});
   const appendNoteRef = React.useRef<((markdown: string) => void) | null>(null);
   const promptCounterRef = React.useRef(0);
   const tutorPanelRef = React.useRef<HTMLDivElement | null>(null);
@@ -503,7 +505,7 @@ function StepWorkspaceContent({
       </div>
 
       <header className="max-w-[var(--column)] shrink-0">
-        <h1 className="text-ink text-xl font-semibold tracking-[-0.02em] text-balance md:text-2xl">
+        <h1 className="text-ink text-xl font-semibold tracking-[-0.025em] text-balance md:text-2xl md:tracking-[-0.03em]">
           {step.title}
         </h1>
 
@@ -697,67 +699,81 @@ function StepWorkspaceContent({
         <aside
           aria-label="Step companion"
           className={cn(
-            "wide:border-rule wide:sticky wide:top-16 wide:flex wide:h-[calc(100dvh-5rem)] wide:flex-col wide:border-l wide:pl-6 min-w-0",
+            "wide:border-rule wide:bg-paper wide:sticky wide:top-16 wide:flex wide:h-[calc(100dvh-5rem)] wide:flex-col wide:overflow-hidden wide:rounded-md wide:border min-w-0",
             isCompanionTabActive
               ? "max-wide:flex max-wide:min-h-0 max-wide:flex-1 max-wide:flex-col"
               : "max-wide:hidden",
           )}
           data-state={isCompanionTabActive ? "active" : "inactive"}
         >
-          <div className="border-rule wide:flex mb-3 hidden shrink-0 items-center justify-between gap-2 border-b pb-2">
-            <div aria-label="Companion rail" className="flex items-center gap-4" role="tablist">
-              <button
-                aria-selected={railTab === "tutor"}
-                className={cn(
-                  "relative inline-flex cursor-pointer items-center border-0 bg-transparent pb-1.5 text-sm font-medium transition-colors duration-[var(--t-press)] ease-out motion-reduce:transition-none",
-                  railTab === "tutor" ? "text-ink" : "text-graphite hover:text-ink",
-                )}
-                onClick={() => {
-                  setRailTab("tutor");
-                }}
-                role="tab"
-                type="button"
-              >
-                <span>Tutor</span>
-                {railTab === "tutor" ? (
-                  <m.span
-                    aria-hidden="true"
-                    className="border-accent pointer-events-none absolute inset-x-0 -bottom-2 h-0 border-b-2"
-                    layoutId={`companion-rail-${railTablistId}`}
-                    transition={{ duration: 0.2, ease: KORA_EASE_OUT }}
-                  />
-                ) : null}
-              </button>
-
-              <button
-                aria-selected={railTab === "notes"}
-                className={cn(
-                  "relative inline-flex cursor-pointer items-center gap-1.5 border-0 bg-transparent pb-1.5 text-sm font-medium transition-colors duration-[var(--t-press)] ease-out motion-reduce:transition-none",
-                  railTab === "notes" ? "text-ink" : "text-graphite hover:text-ink",
-                )}
-                onClick={() => {
-                  setRailTab("notes");
-                }}
-                role="tab"
-                type="button"
-              >
-                <span>Notes</span>
-                {noteHasContent ? (
-                  <span
-                    aria-hidden="true"
-                    className="bg-accent inline-block size-1.5 rounded-full"
-                    data-slot="notes-indicator-dot"
-                  />
-                ) : null}
-                {railTab === "notes" ? (
-                  <m.span
-                    aria-hidden="true"
-                    className="border-accent pointer-events-none absolute inset-x-0 -bottom-2 h-0 border-b-2"
-                    layoutId={`companion-rail-${railTablistId}`}
-                    transition={{ duration: 0.2, ease: KORA_EASE_OUT }}
-                  />
-                ) : null}
-              </button>
+          <div className="border-rule bg-paper-2 wide:flex hidden min-h-[44px] shrink-0 items-center justify-between gap-2 border-b px-4">
+            <div
+              aria-label="Companion rail"
+              className="flex items-stretch gap-5 self-stretch"
+              role="tablist"
+            >
+              {COMPANION_RAIL_TABS.map((tabId, index) => {
+                const isSelected = railTab === tabId;
+                return (
+                  <button
+                    key={tabId}
+                    ref={(node) => {
+                      railTabRefs.current[tabId] = node;
+                    }}
+                    aria-selected={isSelected}
+                    className={cn(
+                      "relative inline-flex cursor-pointer items-center gap-1.5 border-0 bg-transparent py-2.5 text-sm font-medium transition-colors duration-[var(--t-press)] ease-out motion-reduce:transition-none",
+                      isSelected ? "text-ink" : "text-graphite hover:text-ink",
+                    )}
+                    onClick={() => {
+                      setRailTab(tabId);
+                    }}
+                    onKeyDown={(event) => {
+                      let nextIndex: number | null = null;
+                      if (event.key === "ArrowRight") {
+                        nextIndex = (index + 1) % COMPANION_RAIL_TABS.length;
+                      } else if (event.key === "ArrowLeft") {
+                        nextIndex =
+                          (index - 1 + COMPANION_RAIL_TABS.length) % COMPANION_RAIL_TABS.length;
+                      } else if (event.key === "Home") {
+                        nextIndex = 0;
+                      } else if (event.key === "End") {
+                        nextIndex = COMPANION_RAIL_TABS.length - 1;
+                      }
+                      if (nextIndex === null) {
+                        return;
+                      }
+                      const targetTab = COMPANION_RAIL_TABS[nextIndex];
+                      if (!targetTab) {
+                        return;
+                      }
+                      event.preventDefault();
+                      railTabRefs.current[targetTab]?.focus();
+                      setRailTab(targetTab);
+                    }}
+                    role="tab"
+                    tabIndex={isSelected ? 0 : -1}
+                    type="button"
+                  >
+                    <span>{tabId === "tutor" ? "Tutor" : "Notes"}</span>
+                    {tabId === "notes" && noteHasContent ? (
+                      <span
+                        aria-hidden="true"
+                        className="bg-accent inline-block size-1.5 rounded-full"
+                        data-slot="notes-indicator-dot"
+                      />
+                    ) : null}
+                    {isSelected ? (
+                      <m.span
+                        aria-hidden="true"
+                        className="bg-accent pointer-events-none absolute inset-x-0 -bottom-px h-[2px]"
+                        layoutId={`companion-rail-${railTablistId}`}
+                        transition={{ duration: 0.2, ease: KORA_EASE_OUT }}
+                      />
+                    ) : null}
+                  </button>
+                );
+              })}
             </div>
 
             {railTab === "tutor" && tutorResetState.canReset && !isLocked ? (
@@ -777,7 +793,7 @@ function StepWorkspaceContent({
 
           <div
             className={cn(
-              "flex min-h-0 flex-1 flex-col focus:outline-none",
+              "wide:p-4 flex min-h-0 flex-1 flex-col focus:outline-none",
               railTab !== "tutor" && "wide:hidden",
               activeTab !== "tutor" && "max-wide:hidden",
             )}
@@ -803,7 +819,7 @@ function StepWorkspaceContent({
 
           <div
             className={cn(
-              "flex min-h-0 flex-1 flex-col",
+              "wide:px-4 wide:pt-3 wide:pb-4 flex min-h-0 flex-1 flex-col",
               railTab !== "notes" && "wide:hidden",
               activeTab !== "notes" && "max-wide:hidden",
             )}
@@ -860,13 +876,15 @@ function StepWorkspaceSkeleton() {
           </div>
         </div>
 
-        <div className="border-rule wide:block hidden space-y-3 border-l pl-6">
-          <SkeletonBar className="h-5 w-16" />
-          <div className="flex gap-4">
+        <div className="border-rule bg-paper wide:flex hidden flex-col overflow-hidden rounded-md border">
+          <div className="border-rule bg-paper-2 flex items-center gap-4 border-b px-4 py-3">
             <SkeletonBar className="h-4 w-12" />
             <SkeletonBar className="h-4 w-14" />
           </div>
-          <SkeletonBar className="h-56 w-full" />
+          <div className="space-y-3 p-4">
+            <SkeletonBar className="h-5 w-16" />
+            <SkeletonBar className="h-56 w-full" />
+          </div>
         </div>
       </div>
     </SkeletonRegion>
