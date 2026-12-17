@@ -63,11 +63,13 @@ export interface DialogContentProps extends React.ComponentProps<typeof DialogPr
   variant?: "dialog" | "sheet" | "reading";
   showCloseButton?: boolean;
   closeLabel?: string;
+  flush?: boolean;
+  bodyClassName?: string;
 }
 
 const DIALOG_VARIANT_CLASSES: Record<NonNullable<DialogContentProps["variant"]>, string> = {
   dialog:
-    "overlay-surface top-1/2 left-1/2 max-h-[85dvh] w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 overflow-y-auto overscroll-contain rounded-md border p-6",
+    "overlay-surface top-1/2 left-1/2 flex max-h-[85dvh] w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-md border p-0",
   sheet:
     "sheet-surface inset-y-0 right-0 flex h-dvh w-full max-w-2xl flex-col overflow-y-auto overscroll-contain border-l p-5 md:p-8",
   reading:
@@ -87,9 +89,14 @@ export function DialogContent({
   variant = "dialog",
   showCloseButton = true,
   closeLabel = "Close",
+  flush,
+  bodyClassName,
   ...props
 }: DialogContentProps) {
   const showRegistrationMarks = variant === "dialog" || variant === "reading";
+  const isFlushDialog =
+    variant === "dialog" && (flush ?? (typeof className === "string" && /\bp-0\b/.test(className)));
+  const wrapDialogBody = variant === "dialog" && !isFlushDialog;
 
   return (
     <DialogPortal>
@@ -109,11 +116,20 @@ export function DialogContent({
               <RegistrationMark key={position} className={position} />
             ))
           : null}
-        {children}
+        {wrapDialogBody ? (
+          <div
+            className={cn("min-h-0 flex-1 overflow-y-auto overscroll-contain p-6", bodyClassName)}
+            data-slot="dialog-body"
+          >
+            {children}
+          </div>
+        ) : (
+          children
+        )}
         {showCloseButton ? (
           <DialogCloseButton
             className={cn(
-              "absolute",
+              "absolute z-10",
               showRegistrationMarks ? "top-3.5 right-3.5" : "top-3 right-3",
             )}
             closeLabel={closeLabel}

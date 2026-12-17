@@ -74,7 +74,7 @@ export interface DraftingFrameProps extends DraftingFrameBaseHtmlProps {
 const TONE_CLASSES: Record<DraftingFrameTone, string> = {
   paper: "bg-paper border-rule",
   "paper-2": "bg-paper-2 border-rule",
-  "accent-wash": "bg-accent-wash border-accent/35",
+  "accent-wash": "bg-accent-wash border-accent-border",
   transparent: "border-rule",
 };
 

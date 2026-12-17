@@ -130,7 +130,12 @@ describe("Path Today view", () => {
     });
     const nextStepFrame = nextStepHeading.closest('[data-slot="drafting-frame"]');
     expect(nextStepFrame).not.toBeNull();
-    expect(nextStepFrame).toHaveClass("bg-accent-wash", "border-accent/35", "rounded-md", "border");
+    expect(nextStepFrame).toHaveClass(
+      "bg-accent-wash",
+      "border-accent-border",
+      "rounded-md",
+      "border",
+    );
 
     const marks = nextStepFrame?.querySelectorAll('svg[data-slot="registration-mark"]') ?? [];
     expect(marks).toHaveLength(4);

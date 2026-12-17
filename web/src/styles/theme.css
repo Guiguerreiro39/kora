@@ -45,6 +45,7 @@
   --accent-hover: #a83b0b;
   --on-accent: #ffffff;
   --accent-wash: #fff4ee; /* current Step row, unlock band */
+  --accent-border: #d3744b; /* accent-framed surfaces & active nav borders (3:1+) */
   --alarm: #b42318;
   --alarm-wash: #fef3f2;
   --hud: #171717;
@@ -107,6 +108,7 @@
     --accent-hover: #f0956e;
     --on-accent: #0a0a0a;
     --accent-wash: #24130b;
+    --accent-border: #94543c;
     --alarm: #f97066;
     --alarm-wash: #2a1210;
     --hud: #ededed;
@@ -139,6 +141,7 @@
   --accent-hover: #f0956e;
   --on-accent: #0a0a0a;
   --accent-wash: #24130b;
+  --accent-border: #94543c;
   --alarm: #f97066;
   --alarm-wash: #2a1210;
   --hud: #ededed;
@@ -427,6 +430,7 @@ body:has([data-slot="landing-page"], [data-slot="auth-page"]) {
   --color-accent-hover: var(--accent-hover);
   --color-on-accent: var(--on-accent);
   --color-accent-wash: var(--accent-wash);
+  --color-accent-border: var(--accent-border);
   --color-alarm: var(--alarm);
   --color-alarm-wash: var(--alarm-wash);
   --color-hud: var(--hud);

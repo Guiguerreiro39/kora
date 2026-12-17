@@ -10,6 +10,36 @@ const TRANSITION_ALL_REGEX = /\btransition-all\b/g;
 const CLASS_STRING_REGEX = /className\s*=\s*["'`]([^"'`]+)["'`]/g;
 const UNPREFIXED_SKIP_LINK_STYLE_REGEX = /(?:^|\s)(?:fixed|absolute|p[xy]?-\S+)(?=\s|$)/;
 
+function srgbToLinear(channel: number): number {
+  const s = channel / 255;
+  return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+}
+
+function hexToRgb(hex: string): [number, number, number] {
+  const clean = hex.replace("#", "");
+  return [
+    Number.parseInt(clean.slice(0, 2), 16),
+    Number.parseInt(clean.slice(2, 4), 16),
+    Number.parseInt(clean.slice(4, 6), 16),
+  ];
+}
+
+function contrastRatio(hexA: string, hexB: string): number {
+  const lum = ([r, g, b]: [number, number, number]) =>
+    0.2126 * srgbToLinear(r) + 0.7152 * srgbToLinear(g) + 0.0722 * srgbToLinear(b);
+  const l1 = lum(hexToRgb(hexA));
+  const l2 = lum(hexToRgb(hexB));
+  return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+}
+
+function extractHexToken(block: string, tokenName: string): string {
+  const match = block.match(new RegExp(`${tokenName}:\\s*(#[0-9a-fA-F]{6})`));
+  if (!match?.[1]) {
+    throw new Error(`Missing hex token ${tokenName}`);
+  }
+  return match[1];
+}
+
 function getSourceFiles(dir: string): string[] {
   if (!existsSync(dir)) return [];
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
@@ -115,6 +145,7 @@ describe("Theme Hygiene & Single-Source Tokens", () => {
     expect(content).toContain("@theme inline");
     expect(content).toContain("--color-paper: var(--paper)");
     expect(content).toContain("--color-accent: var(--accent)");
+    expect(content).toContain("--color-accent-border: var(--accent-border)");
     expect(normalized).not.toContain("--burp");
     expect(normalized).not.toContain("--color-burp");
     expect(content).toContain("--font-sans: var(--font-ui)");
@@ -228,5 +259,55 @@ describe("Theme Hygiene & Single-Source Tokens", () => {
     }
 
     expect(violations).toEqual([]);
+  });
+
+  it("maintains WCAG AA >= 3:1 non-text border contrast for --accent-border and --rule-strong in Light and Dark themes and avoids sub-3:1 border opacity utilities", () => {
+    const themeCss = readFileSync(themeCssPath, "utf8");
+    const rootBlock = themeCss.match(/:root\s*\{([^}]*)\}/)?.[1] ?? "";
+    const systemDarkBlock =
+      themeCss.match(/:root:not\(\[data-theme="light"\]\)\s*\{([^}]*)\}/)?.[1] ?? "";
+    const darkBlock = themeCss.match(/\[data-theme="dark"\]\s*\{([^}]*)\}/)?.[1] ?? "";
+
+    const lightPaper = extractHexToken(rootBlock, "--paper");
+    const lightPaper2 = extractHexToken(rootBlock, "--paper-2");
+    const lightAccentWash = extractHexToken(rootBlock, "--accent-wash");
+    const lightAccentBorder = extractHexToken(rootBlock, "--accent-border");
+    const lightRuleStrong = extractHexToken(rootBlock, "--rule-strong");
+
+    const darkPaper = extractHexToken(darkBlock, "--paper");
+    const darkPaper2 = extractHexToken(darkBlock, "--paper-2");
+    const darkAccentWash = extractHexToken(darkBlock, "--accent-wash");
+    const darkAccentBorder = extractHexToken(darkBlock, "--accent-border");
+    const darkRuleStrong = extractHexToken(darkBlock, "--rule-strong");
+    const systemDarkAccentBorder = extractHexToken(systemDarkBlock, "--accent-border");
+
+    expect(systemDarkAccentBorder.toLowerCase()).toBe(darkAccentBorder.toLowerCase());
+
+    expect(contrastRatio(lightAccentBorder, lightPaper)).toBeGreaterThanOrEqual(3);
+    expect(contrastRatio(lightAccentBorder, lightPaper2)).toBeGreaterThanOrEqual(3);
+    expect(contrastRatio(lightAccentBorder, lightAccentWash)).toBeGreaterThanOrEqual(3);
+    expect(contrastRatio(lightRuleStrong, lightPaper)).toBeGreaterThanOrEqual(3);
+    expect(contrastRatio(lightRuleStrong, lightPaper2)).toBeGreaterThanOrEqual(3);
+
+    expect(contrastRatio(darkAccentBorder, darkPaper)).toBeGreaterThanOrEqual(3);
+    expect(contrastRatio(darkAccentBorder, darkPaper2)).toBeGreaterThanOrEqual(3);
+    expect(contrastRatio(darkAccentBorder, darkAccentWash)).toBeGreaterThanOrEqual(3);
+    expect(contrastRatio(darkRuleStrong, darkPaper)).toBeGreaterThanOrEqual(3);
+    expect(contrastRatio(darkRuleStrong, darkPaper2)).toBeGreaterThanOrEqual(3);
+
+    const appShellTsx = readFileSync(join(process.cwd(), "src/shared/ui/app-shell.tsx"), "utf8");
+    const draftingFrameTsx = readFileSync(
+      join(process.cwd(), "src/shared/ui/drafting-frame.tsx"),
+      "utf8",
+    );
+    const unlockBandTsx = readFileSync(
+      join(process.cwd(), "src/features/badges/ui/unlock-band.tsx"),
+      "utf8",
+    );
+
+    expect(appShellTsx).not.toContain("border-rule-strong/65");
+    expect(appShellTsx).not.toContain("border-accent/35");
+    expect(draftingFrameTsx).not.toContain("border-accent/35");
+    expect(unlockBandTsx).not.toContain("border-accent/35");
   });
 });

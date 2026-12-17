@@ -13,6 +13,7 @@ import { authSessionQueryOptions } from "@/features/auth/api/session";
 import {
   APPEARANCE_INIT_SCRIPT,
   THEME_COLOR_DARK,
+  useForceDarkDocument,
   useSyncAppearance,
 } from "@/shared/lib/appearance";
 import appCss from "@/styles/index.css?url";
@@ -131,7 +132,6 @@ export const Route = createRootRouteWithContext<RouterAppContext>()({
 });
 
 function RootDocument() {
-  useSyncAppearance();
   const matches = useMatches();
   const { data: sessionData } = useQuery({
     ...authSessionQueryOptions,
@@ -149,9 +149,31 @@ function RootDocument() {
     }
     return false;
   });
+  const isDarkOnlyRoute = matches.some((match) => {
+    if (match.routeId === "/login" || match.routeId === "/signup") {
+      return true;
+    }
+    if (match.routeId === "/") {
+      const routeAuthenticated = Boolean(
+        (match.context as { isAuthenticated?: boolean } | undefined)?.isAuthenticated,
+      );
+      const isAuthenticated =
+        sessionData !== undefined ? Boolean(sessionData?.user) : routeAuthenticated;
+      return !isAuthenticated;
+    }
+    return false;
+  });
+
+  useForceDarkDocument(isDarkOnlyRoute);
+  useSyncAppearance();
 
   return (
-    <html data-theme="dark" lang="en" suppressHydrationWarning>
+    <html
+      data-dark-only={isDarkOnlyRoute ? "true" : undefined}
+      data-theme="dark"
+      lang="en"
+      suppressHydrationWarning
+    >
       <head>
         <HeadContent />
       </head>

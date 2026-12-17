@@ -213,15 +213,43 @@ describe("app shell multi-Path navigation and switcher", () => {
     });
   });
 
-  it("keeps sidebar and mobile 'New Path' links active when /new has ?topic= or ?intakeId= search params", async () => {
+  it("marks desktop sidebar 'New Path' active only on fresh /new and /new?topic= routes, keeping Draft active state exclusive on /new?intakeId=", async () => {
     installFakeProgressServer([]);
     server.use(
+      http.get("*/api/v1/intakes", () =>
+        HttpResponse.json({
+          intakes: [
+            {
+              id: "intake-123",
+              topic: "Kubernetes security",
+              status: "in_progress",
+              messageCount: 2,
+              hasDraftPath: false,
+              draftPathTitle: null,
+              generationStatus: "idle",
+              generationAttempts: 0,
+              generationError: null,
+              generationStartedAt: null,
+              createdAt: "2026-12-01T10:00:00.000Z",
+              updatedAt: "2026-12-01T10:00:00.000Z",
+            },
+          ],
+        }),
+      ),
       http.get("*/api/v1/intakes/intake-123", () =>
         HttpResponse.json({
           id: "intake-123",
           topic: "Kubernetes security",
           status: "in_progress",
-          messages: [],
+          messages: [
+            {
+              id: "msg-1",
+              role: "assistant",
+              content: "What is your background with Kubernetes?",
+              orderIndex: 0,
+              createdAt: "2026-12-01T10:00:00.000Z",
+            },
+          ],
           draftPath: null,
           generationStatus: "idle",
           generationAttempts: 0,
@@ -247,14 +275,32 @@ describe("app shell multi-Path navigation and switcher", () => {
     const mobileNewPath = within(mobileNav).getByRole("link", { name: /^New Path$/i });
 
     expect(sidebarNewPath).toHaveAttribute("aria-current", "page");
+    expect(sidebarNewPath.querySelector("svg")).toHaveClass("text-accent");
     expect(mobileNewPath).toHaveAttribute("aria-current", "page");
 
+    // Plain /new without search params also keeps desktop New Path active
+    await act(async () => {
+      await router.navigate({ to: "/new" });
+    });
+    expect(sidebarNewPath).toHaveAttribute("aria-current", "page");
+    expect(sidebarNewPath.querySelector("svg")).toHaveClass("text-accent");
+
+    // Viewing/resuming a Draft on /new?intakeId=... highlights ONLY the matching Draft in the desktop sidebar
+    const draftLink = await within(sidebarNav).findByRole("link", {
+      name: /Kubernetes security/i,
+    });
     await act(async () => {
       await router.navigate({ to: "/new", search: { intakeId: "intake-123" } });
     });
     await screen.findByRole("heading", { name: "Intake: Kubernetes security" });
 
-    expect(sidebarNewPath).toHaveAttribute("aria-current", "page");
+    expect(sidebarNewPath).not.toHaveAttribute("aria-current", "page");
+    expect(sidebarNewPath).not.toHaveAttribute("data-status", "active");
+    expect(sidebarNewPath.querySelector("svg")).not.toHaveClass("text-accent");
+    expect(draftLink).toHaveAttribute("aria-current", "page");
+    const activeLinksInSidebar = Array.from(sidebarNav.querySelectorAll('a[aria-current="page"]'));
+    expect(activeLinksInSidebar).toHaveLength(1);
+    expect(activeLinksInSidebar[0]).toBe(draftLink);
     expect(mobileNewPath).toHaveAttribute("aria-current", "page");
   });
 
@@ -991,7 +1037,7 @@ describe("app shell multi-Path navigation and switcher", () => {
     expect(sidebarHome).toHaveAttribute("aria-current", "page");
     expect(sidebarHome).toHaveClass(
       "aria-[current=page]:bg-accent-wash",
-      "aria-[current=page]:border-accent/35",
+      "aria-[current=page]:border-accent-border",
     );
     expect(appSecLink).not.toHaveClass("bg-accent-wash");
     // Path progress track uses bg-rule with bg-accent fill
@@ -1010,7 +1056,7 @@ describe("app shell multi-Path navigation and switcher", () => {
     expect(mobileNewPath.querySelector('[data-slot="mobile-tab-indicator"]')).toBeNull();
     expect(mobileSettings.querySelector('[data-slot="mobile-tab-indicator"]')).toBeNull();
 
-    // Navigate into an active Path: active Path link gains accent-wash + border-accent/35,
+    // Navigate into an active Path: active Path link gains accent-wash + border-accent-border,
     // and mobile bottom tab bar shifts the 2px accent indicator onto Today
     await user.click(appSecLink);
     await waitFor(() => {
@@ -1018,7 +1064,7 @@ describe("app shell multi-Path navigation and switcher", () => {
     });
 
     expect(appSecLink).toHaveAttribute("aria-current", "page");
-    expect(appSecLink).toHaveClass("bg-accent-wash", "border-accent/35");
+    expect(appSecLink).toHaveClass("bg-accent-wash", "border-accent-border");
 
     const mobileToday = within(mobileNav).getByRole("link", { name: /^Today$/i });
     const mobilePath = within(mobileNav).getByRole("link", { name: /^Path$/i });

@@ -1,11 +1,24 @@
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { HttpResponse, http } from "msw";
-import { describe, expect, it } from "vitest";
-import { APPEARANCE_STORAGE_KEY } from "@/shared/lib/appearance";
+import { afterEach, describe, expect, it } from "vitest";
+import {
+  APPEARANCE_STORAGE_KEY,
+  resetAppearanceMemoryState,
+  THEME_COLOR_DARK,
+  THEME_COLOR_LIGHT,
+} from "@/shared/lib/appearance";
+import { installFakeProgressServer } from "@/test/fake-progress-server";
+import { progressFixture } from "@/test/fixtures/progress.fixture";
 import { mockAuthSession, server } from "@/test/msw-server";
 import { renderAppRoutes } from "@/test/render";
 
 describe("Auth Routes & Guards", () => {
+  afterEach(() => {
+    window.localStorage.removeItem(APPEARANCE_STORAGE_KEY);
+    resetAppearanceMemoryState();
+    delete document.documentElement.dataset.theme;
+    delete document.documentElement.dataset.darkOnly;
+  });
   it("renders protected _app dashboard for authenticated user", async () => {
     const testUser = {
       id: "u-admin-1",
@@ -370,7 +383,7 @@ describe("Auth Routes & Guards", () => {
     expect(boolRouter.state.location.search).toEqual({ topic: "true" });
   });
 
-  it("keeps /login and /signup strictly dark-only even when app Appearance is pinned to light", async () => {
+  it("keeps /login and /signup strictly dark-only (html, theme-color, color-scheme) without mutating saved Light preference, and restores Light when signed back in", async () => {
     window.localStorage.setItem(APPEARANCE_STORAGE_KEY, "light");
     mockAuthSession(null);
 
@@ -379,20 +392,91 @@ describe("Auth Routes & Guards", () => {
       user: null,
     });
     expect(await screen.findByRole("heading", { name: /sign in/i })).toBeInTheDocument();
-    expect(document.documentElement.dataset.theme).toBe("light");
+    expect(document.documentElement.dataset.theme).toBe("dark");
+    expect(document.documentElement.dataset.darkOnly).toBe("true");
+    expect(document.head.querySelector('meta[name="theme-color"]')?.getAttribute("content")).toBe(
+      THEME_COLOR_DARK,
+    );
+    expect(document.head.querySelector('meta[name="color-scheme"]')?.getAttribute("content")).toBe(
+      "dark",
+    );
+    expect(window.localStorage.getItem(APPEARANCE_STORAGE_KEY)).toBe("light");
     const loginPage = document.querySelector('[data-slot="auth-page"]');
     expect(loginPage).not.toBeNull();
     expect(loginPage).toHaveAttribute("data-theme", "dark");
     loginView.unmount();
 
-    await renderAppRoutes({
+    const signupView = await renderAppRoutes({
       initialEntries: ["/signup"],
       user: null,
     });
     expect(await screen.findByRole("heading", { name: /create account/i })).toBeInTheDocument();
-    expect(document.documentElement.dataset.theme).toBe("light");
+    expect(document.documentElement.dataset.theme).toBe("dark");
+    expect(document.documentElement.dataset.darkOnly).toBe("true");
+    expect(document.head.querySelector('meta[name="theme-color"]')?.getAttribute("content")).toBe(
+      THEME_COLOR_DARK,
+    );
+    expect(document.head.querySelector('meta[name="color-scheme"]')?.getAttribute("content")).toBe(
+      "dark",
+    );
+    expect(window.localStorage.getItem(APPEARANCE_STORAGE_KEY)).toBe("light");
     const signupPage = document.querySelector('[data-slot="auth-page"]');
     expect(signupPage).not.toBeNull();
     expect(signupPage).toHaveAttribute("data-theme", "dark");
+    signupView.unmount();
+
+    // Entering an authenticated route restores saved Light immediately
+    installFakeProgressServer([progressFixture]);
+    const learner = {
+      id: "u-light-restore",
+      name: "Light Learner",
+      email: "light@example.com",
+      timezone: "UTC",
+    };
+    server.use(
+      http.get("/api/v1/me", () =>
+        HttpResponse.json({
+          id: learner.id,
+          name: learner.name,
+          email: learner.email,
+          emailVerified: true,
+          image: null,
+          timezone: learner.timezone,
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+        }),
+      ),
+      http.post("/api/auth/sign-out", () => {
+        mockAuthSession(null);
+        return HttpResponse.json({ success: true });
+      }),
+    );
+
+    const { user } = await renderAppRoutes({
+      initialEntries: ["/settings"],
+      user: learner,
+    });
+    await screen.findByRole("heading", { level: 1, name: "Settings" });
+    expect(document.documentElement.dataset.theme).toBe("light");
+    expect(document.documentElement.dataset.darkOnly).toBeUndefined();
+    expect(document.head.querySelector('meta[name="theme-color"]')?.getAttribute("content")).toBe(
+      THEME_COLOR_LIGHT,
+    );
+    expect(document.head.querySelector('meta[name="color-scheme"]')?.getAttribute("content")).toBe(
+      "light",
+    );
+
+    // Signing out from Light mode onto /login immediately pins html/meta to dark without clearing saved Light
+    await user.click(screen.getByRole("button", { name: "Sign out" }));
+    await screen.findByRole("heading", { level: 1, name: "Sign in" });
+    expect(document.documentElement.dataset.theme).toBe("dark");
+    expect(document.documentElement.dataset.darkOnly).toBe("true");
+    expect(document.head.querySelector('meta[name="theme-color"]')?.getAttribute("content")).toBe(
+      THEME_COLOR_DARK,
+    );
+    expect(document.head.querySelector('meta[name="color-scheme"]')?.getAttribute("content")).toBe(
+      "dark",
+    );
+    expect(window.localStorage.getItem(APPEARANCE_STORAGE_KEY)).toBe("light");
   });
 });

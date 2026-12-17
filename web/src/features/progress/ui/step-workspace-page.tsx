@@ -571,6 +571,9 @@ function StepWorkspaceContent({
                 onTabChange?.(tab.id);
               }}
               onKeyDown={(event) => {
+                if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) {
+                  return;
+                }
                 let nextIndex: number | null = null;
                 if (event.key === "ArrowRight") {
                   nextIndex = (index + 1) % mobileTabs.length;
@@ -729,6 +732,14 @@ function StepWorkspaceContent({
                       setRailTab(tabId);
                     }}
                     onKeyDown={(event) => {
+                      if (
+                        event.defaultPrevented ||
+                        event.metaKey ||
+                        event.ctrlKey ||
+                        event.altKey
+                      ) {
+                        return;
+                      }
                       let nextIndex: number | null = null;
                       if (event.key === "ArrowRight") {
                         nextIndex = (index + 1) % COMPANION_RAIL_TABS.length;

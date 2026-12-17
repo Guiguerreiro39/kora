@@ -174,6 +174,7 @@ describe("Shared UI primitives (Skeleton, Disclosure, Dialog/Sheet, AlertDialog,
       expect(mark).toHaveClass("pointer-events-none");
     }
     expect(dialog.querySelector('[data-slot="accent-rule-bar"]')).toBeNull();
+    expect(dialog.querySelector('[data-slot="dialog-body"]')).toBeNull();
 
     const header = dialog.querySelector('[data-slot="dialog-reading-header"]');
     const body = dialog.querySelector('[data-slot="dialog-reading-body"]');
@@ -294,10 +295,45 @@ describe("Shared UI primitives (Skeleton, Disclosure, Dialog/Sheet, AlertDialog,
       expect(mark.getAttribute("class")).not.toMatch(/-(?:top|bottom|left|right)-/);
     }
     expect(dialog.querySelector('[data-slot="accent-rule-bar"]')).toBeNull();
+    expect(dialog.querySelector('[data-slot="dialog-body"]')).toBeNull();
 
     const closeBtn = screen.getByRole("button", { name: "Close" });
     expect(closeBtn).toBeInTheDocument();
     await user.click(closeBtn);
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("pins default variant='dialog' corner registration marks and close button to an unscrolling outer frame while body content scrolls inside dialog-body", async () => {
+    render(
+      <Dialog defaultOpen>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Tall Modal</DialogTitle>
+            <DialogDescription>Scrollable dialog body</DialogDescription>
+          </DialogHeader>
+          <div style={{ height: "2000px" }}>Long scrollable content</div>
+        </DialogContent>
+      </Dialog>,
+    );
+
+    const dialog = await screen.findByRole("dialog", { name: "Tall Modal" });
+    expect(dialog).toHaveClass("overflow-hidden", "max-h-[85dvh]", "flex", "flex-col");
+    expect(dialog).not.toHaveClass("overflow-y-auto", "overflow-auto");
+
+    const marks = Array.from(dialog.querySelectorAll('svg[data-slot="registration-mark"]'));
+    expect(marks).toHaveLength(4);
+    for (const mark of marks) {
+      const parent = mark.parentElement;
+      expect(parent).toBe(dialog);
+      expect(parent).not.toHaveClass("overflow-y-auto", "overflow-auto");
+    }
+
+    const body = dialog.querySelector('[data-slot="dialog-body"]');
+    expect(body).not.toBeNull();
+    expect(body).toHaveClass("min-h-0", "flex-1", "overflow-y-auto", "overscroll-contain", "p-6");
+    expect(body).toContainElement(screen.getByText("Long scrollable content"));
+
+    const closeBtn = screen.getByRole("button", { name: "Close" });
+    expect(closeBtn.parentElement).toBe(dialog);
   });
 });

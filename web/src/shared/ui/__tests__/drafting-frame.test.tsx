@@ -81,7 +81,7 @@ describe("DraftingFrame shared architectural primitive", () => {
     );
 
     const tier2 = screen.getByTestId("tier2-focal");
-    expect(tier2).toHaveClass("bg-accent-wash", "border-accent/35", "rounded-md", "border");
+    expect(tier2).toHaveClass("bg-accent-wash", "border-accent-border", "rounded-md", "border");
     expect(tier2.querySelectorAll('svg[data-slot="registration-mark"]')).toHaveLength(4);
     expect(tier2.querySelector('[data-slot="accent-rule-bar"]')).toBeNull();
 

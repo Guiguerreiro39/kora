@@ -7,8 +7,10 @@ import { HeroParallaxBackdrop } from "@/features/landing/ui/landing-motion";
 import { LandingStages } from "@/features/landing/ui/landing-stages";
 import { LandingStarterTopics } from "@/features/landing/ui/landing-starter-topics";
 import { WorkspacePreview } from "@/features/landing/ui/workspace-preview";
+import { useForceDarkDocument } from "@/shared/lib/appearance";
 
 export function LandingPage() {
+  useForceDarkDocument();
   const authConfig = useAuthConfig();
   const inviteCodeRequired = authConfig.data?.inviteCodeRequired === true;
 

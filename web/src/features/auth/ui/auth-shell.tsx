@@ -1,6 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import { m, useReducedMotion } from "motion/react";
 import type * as React from "react";
+import { useForceDarkDocument } from "@/shared/lib/appearance";
 import { DraftingFrame, KORA_EASE_OUT } from "@/shared/ui/drafting-frame";
 import { Wordmark } from "@/shared/ui/wordmark";
 
@@ -9,6 +10,7 @@ export interface AuthShellProps {
 }
 
 export function AuthShell({ children }: AuthShellProps) {
+  useForceDarkDocument();
   const shouldReduceMotion = Boolean(useReducedMotion());
 
   return (

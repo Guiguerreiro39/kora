@@ -302,6 +302,8 @@ describe("Production Server (server.mjs)", () => {
       expect(res.statusCode).toBe(200);
       expect(res.headers["content-type"]).toMatch(/text\/html/);
       expect(res.body).toContain("<!DOCTYPE html>");
+      expect(res.body).toMatch(/<html\b[^>]*\bdata-dark-only="true"/);
+      expect(res.body).toMatch(/<html\b[^>]*\bdata-theme="dark"/);
       expect(res.body).toContain("Kora — Structured AI learning Paths");
       expect(res.body).toContain("Turn any topic into a Path you");
       expect(res.body).toContain("actually finish.");
@@ -312,6 +314,7 @@ describe("Production Server (server.mjs)", () => {
       expect(res.statusCode).toBe(200);
       expect(res.headers["content-type"]).toMatch(/text\/html/);
       expect(res.body).toContain("<!DOCTYPE html>");
+      expect(res.body).toMatch(/<html\b[^>]*\bdata-dark-only="true"/);
       expect(res.body).toMatch(/<html\b[^>]*\bdata-theme="dark"/);
       expect(res.body).toContain('<meta name="color-scheme" content="dark"');
       expect(res.body).toContain('<meta name="theme-color" content="#0a0a0a"');

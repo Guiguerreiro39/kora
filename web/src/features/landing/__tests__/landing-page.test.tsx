@@ -1,6 +1,10 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
-import { APPEARANCE_STORAGE_KEY, resetAppearanceMemoryState } from "@/shared/lib/appearance";
+import {
+  APPEARANCE_STORAGE_KEY,
+  resetAppearanceMemoryState,
+  THEME_COLOR_DARK,
+} from "@/shared/lib/appearance";
 import { mockAuthConfig, mockAuthSession } from "@/test/msw-server";
 import { renderAppRoutes } from "@/test/render";
 
@@ -15,6 +19,7 @@ describe("Public Landing Page (/)", () => {
   afterEach(() => {
     window.localStorage.removeItem(APPEARANCE_STORAGE_KEY);
     delete document.documentElement.dataset.theme;
+    delete document.documentElement.dataset.darkOnly;
     resetAppearanceMemoryState();
   });
 
@@ -32,6 +37,15 @@ describe("Public Landing Page (/)", () => {
     const landingRoot = document.querySelector('[data-slot="landing-page"]') as HTMLElement | null;
     expect(landingRoot).not.toBeNull();
     expect(landingRoot).toHaveAttribute("data-theme", "dark");
+    expect(document.documentElement.dataset.theme).toBe("dark");
+    expect(document.documentElement.dataset.darkOnly).toBe("true");
+    expect(document.head.querySelector('meta[name="theme-color"]')?.getAttribute("content")).toBe(
+      THEME_COLOR_DARK,
+    );
+    expect(document.head.querySelector('meta[name="color-scheme"]')?.getAttribute("content")).toBe(
+      "dark",
+    );
+    expect(window.localStorage.getItem(APPEARANCE_STORAGE_KEY)).toBe("light");
 
     const skipLink = screen.getByRole("link", { name: /skip to main content/i });
     expect(skipLink).toHaveAttribute("href", "#main-content");

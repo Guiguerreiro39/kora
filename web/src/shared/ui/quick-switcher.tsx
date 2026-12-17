@@ -393,6 +393,7 @@ export function QuickSwitcher({ open, onOpenChange, draftPaths = [] }: QuickSwit
     <Dialog onOpenChange={onOpenChange} open={open}>
       <DialogContent
         className="max-w-xl gap-0 overflow-hidden p-0"
+        flush
         onOpenAutoFocus={(event) => {
           event.preventDefault();
           inputRef.current?.focus();

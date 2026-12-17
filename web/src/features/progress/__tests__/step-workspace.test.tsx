@@ -2030,4 +2030,71 @@ describe("Step workspace", () => {
       releaseStream();
     }
   });
+
+  it("ignores modifier-key browser navigation shortcuts (Meta/Alt/Ctrl + Arrow) on companion rail and mobile Step tabs while keeping plain Arrow navigation working", async () => {
+    installFakeProgressServer([progressFixture]);
+
+    await renderAppRoutes({
+      initialEntries: [`/paths/${PATH_ID}/steps/apprentice-ssrf`],
+      user: learner,
+    });
+
+    await screen.findByRole("heading", { level: 1, name: "Apprentice labs: SSRF" });
+
+    const railTablist = screen.getByRole("tablist", { name: "Companion rail" });
+    const tutorTab = within(railTablist).getByRole("tab", { name: "Tutor" });
+    const notesTab = within(railTablist).getByRole("tab", { name: "Notes" });
+
+    tutorTab.focus();
+    expect(tutorTab).toHaveAttribute("aria-selected", "true");
+
+    for (const init of [
+      { key: "ArrowLeft", metaKey: true },
+      { key: "ArrowRight", altKey: true },
+      { key: "ArrowRight", ctrlKey: true },
+    ]) {
+      const event = new KeyboardEvent("keydown", {
+        ...init,
+        bubbles: true,
+        cancelable: true,
+      });
+      act(() => {
+        tutorTab.dispatchEvent(event);
+      });
+      expect(event.defaultPrevented).toBe(false);
+      expect(tutorTab).toHaveAttribute("aria-selected", "true");
+      expect(notesTab).toHaveAttribute("aria-selected", "false");
+      expect(document.activeElement).toBe(tutorTab);
+    }
+
+    // Mobile Step sections tablist also ignores modifier-key shortcuts
+    const mobileTablist = screen.getByRole("tablist", { name: "Step sections" });
+    const studyMobileTab = within(mobileTablist).getByRole("tab", { name: "Study" });
+    studyMobileTab.focus();
+    const mobileAltArrowRight = new KeyboardEvent("keydown", {
+      key: "ArrowRight",
+      altKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
+    act(() => {
+      studyMobileTab.dispatchEvent(mobileAltArrowRight);
+    });
+    expect(mobileAltArrowRight.defaultPrevented).toBe(false);
+    expect(studyMobileTab).toHaveAttribute("aria-selected", "true");
+
+    // Plain unmodified ArrowRight still switches companion rail tab from Tutor -> Notes
+    tutorTab.focus();
+    const plainArrowRight = new KeyboardEvent("keydown", {
+      key: "ArrowRight",
+      bubbles: true,
+      cancelable: true,
+    });
+    act(() => {
+      tutorTab.dispatchEvent(plainArrowRight);
+    });
+    expect(plainArrowRight.defaultPrevented).toBe(true);
+    expect(notesTab).toHaveAttribute("aria-selected", "true");
+    expect(document.activeElement).toBe(notesTab);
+  });
 });

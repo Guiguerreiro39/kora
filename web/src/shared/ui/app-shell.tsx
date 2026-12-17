@@ -1,4 +1,4 @@
-import { Link, useParams } from "@tanstack/react-router";
+import { Link, useParams, useRouterState } from "@tanstack/react-router";
 import { Dialog as DialogPrimitive } from "radix-ui";
 import * as React from "react";
 import { useGetApiV1Paths } from "@/shared/api/generated/endpoints";
@@ -205,6 +205,7 @@ function DraftStatusIcon({ status }: { status: DraftNavStatus }) {
 export function AppShell({ children, draftPaths = [], className }: AppShellProps) {
   const { data: pathList } = useGetApiV1Paths();
   const params = useParams({ strict: false }) as { pathId?: string };
+  const location = useRouterState({ select: (state) => state.location });
   const [mobilePathsOpen, setMobilePathsOpen] = React.useState(false);
   const [quickSwitcherOpen, setQuickSwitcherOpen] = React.useState(false);
   const contentRef = React.useRef<HTMLDivElement>(null);
@@ -238,6 +239,12 @@ export function AppShell({ children, draftPaths = [], className }: AppShellProps
 
   const activePaths = pathList?.paths ?? [];
   const routePathId = params.pathId;
+  const routeIntakeId =
+    location.pathname === "/new" &&
+    typeof (location.search as { intakeId?: unknown } | undefined)?.intakeId === "string" &&
+    (location.search as { intakeId: string }).intakeId.trim().length > 0
+      ? (location.search as { intakeId: string }).intakeId
+      : undefined;
   const totalXp = pathList?.totals.xp;
   const streakCurrent = pathList?.streak.current;
   const xpLabel = totalXp !== undefined ? `${totalXp} XP` : undefined;
@@ -285,7 +292,7 @@ export function AppShell({ children, draftPaths = [], className }: AppShellProps
               aria-expanded={mobilePathsOpen}
               aria-haspopup="dialog"
               aria-label="Switch Path"
-              className="border-rule-strong/65 hover:border-rule-strong bg-paper text-graphite hover:bg-paper-2 hover:text-ink flex min-h-[var(--hit)] min-w-0 cursor-pointer items-center gap-1 rounded-md border px-2.5 text-xs font-medium transition-[color,background-color,border-color] duration-[var(--t-press)] ease-out motion-reduce:transition-none md:hidden"
+              className="border-rule-strong bg-paper text-graphite hover:bg-paper-2 hover:text-ink flex min-h-[var(--hit)] min-w-0 cursor-pointer items-center gap-1 rounded-md border px-2.5 text-xs font-medium transition-[color,background-color,border-color] duration-[var(--t-press)] ease-out motion-reduce:transition-none md:hidden"
               onClick={() => {
                 setMobilePathsOpen((open) => !open);
               }}
@@ -336,7 +343,7 @@ export function AppShell({ children, draftPaths = [], className }: AppShellProps
         <div className="hidden md:flex md:min-h-0 md:flex-1 md:flex-col md:gap-4">
           <button
             aria-label="Open Quick Switcher"
-            className="bg-paper border-rule-strong/65 hover:border-rule-strong text-graphite hover:text-ink flex h-9 w-full cursor-pointer items-center justify-between gap-2 rounded-md border px-2.5 text-sm transition-[color,border-color,background-color] duration-[var(--t-press)] ease-out motion-reduce:transition-none"
+            className="bg-paper border-rule-strong hover:border-ink text-graphite hover:text-ink flex h-9 w-full cursor-pointer items-center justify-between gap-2 rounded-md border px-2.5 text-sm transition-[color,border-color,background-color] duration-[var(--t-press)] ease-out motion-reduce:transition-none"
             onClick={() => {
               setQuickSwitcherOpen(true);
             }}
@@ -353,7 +360,7 @@ export function AppShell({ children, draftPaths = [], className }: AppShellProps
             <Link
               activeOptions={{ exact: true, includeSearch: false }}
               activeProps={{ "aria-current": "page" }}
-              className="text-graphite hover:bg-paper hover:text-ink aria-[current=page]:bg-accent-wash aria-[current=page]:border-accent/35 aria-[current=page]:text-ink mb-1 flex h-[34px] shrink-0 items-center gap-2 rounded-md border border-transparent px-2 text-sm font-medium no-underline transition-[color,background-color,border-color] duration-[var(--t-press)] ease-out motion-reduce:transition-none"
+              className="text-graphite hover:bg-paper hover:text-ink aria-[current=page]:bg-accent-wash aria-[current=page]:border-accent-border aria-[current=page]:text-ink mb-1 flex h-[34px] shrink-0 items-center gap-2 rounded-md border border-transparent px-2 text-sm font-medium no-underline transition-[color,background-color,border-color] duration-[var(--t-press)] ease-out motion-reduce:transition-none"
               to="/"
             >
               {({ isActive }) => (
@@ -375,7 +382,7 @@ export function AppShell({ children, draftPaths = [], className }: AppShellProps
                     className={cn(
                       "flex flex-col gap-1.5 rounded-md border px-2 py-2 text-sm no-underline transition-[color,background-color,border-color] duration-[var(--t-press)] ease-out motion-reduce:transition-none",
                       isSelected
-                        ? "bg-accent-wash border-accent/35 text-ink font-medium"
+                        ? "bg-accent-wash border-accent-border text-ink font-medium"
                         : "text-graphite hover:bg-paper hover:text-ink border-transparent",
                     )}
                     params={{ pathId: item.id }}
@@ -401,9 +408,9 @@ export function AppShell({ children, draftPaths = [], className }: AppShellProps
             )}
 
             <Link
-              activeOptions={{ exact: true, includeSearch: false }}
+              activeOptions={{ exact: true, includeSearch: routeIntakeId !== undefined }}
               activeProps={{ "aria-current": "page" }}
-              className="text-graphite hover:bg-paper hover:text-ink aria-[current=page]:bg-accent-wash aria-[current=page]:border-accent/35 aria-[current=page]:text-ink mt-1 flex h-[34px] items-center gap-2 rounded-md border border-transparent px-2 text-sm font-medium no-underline transition-[color,background-color,border-color] duration-[var(--t-press)] ease-out motion-reduce:transition-none"
+              className="text-graphite hover:bg-paper hover:text-ink aria-[current=page]:bg-accent-wash aria-[current=page]:border-accent-border aria-[current=page]:text-ink mt-1 flex h-[34px] items-center gap-2 rounded-md border border-transparent px-2 text-sm font-medium no-underline transition-[color,background-color,border-color] duration-[var(--t-press)] ease-out motion-reduce:transition-none"
               to="/new"
             >
               {({ isActive }) => (
@@ -431,7 +438,7 @@ export function AppShell({ children, draftPaths = [], className }: AppShellProps
                         key={draft.id}
                         activeOptions={{ exact: true, includeSearch: true }}
                         activeProps={{ "aria-current": "page" }}
-                        className="text-graphite hover:bg-paper hover:text-ink aria-[current=page]:bg-accent-wash aria-[current=page]:border-accent/35 aria-[current=page]:text-ink flex items-center gap-2 rounded-md border border-transparent px-2 py-1.5 text-sm no-underline transition-[color,background-color,border-color] duration-[var(--t-press)] ease-out aria-[current=page]:font-medium motion-reduce:transition-none"
+                        className="text-graphite hover:bg-paper hover:text-ink aria-[current=page]:bg-accent-wash aria-[current=page]:border-accent-border aria-[current=page]:text-ink flex items-center gap-2 rounded-md border border-transparent px-2 py-1.5 text-sm no-underline transition-[color,background-color,border-color] duration-[var(--t-press)] ease-out aria-[current=page]:font-medium motion-reduce:transition-none"
                         search={{ intakeId: draft.id }}
                         title={`${draft.title} (${statusLabel})`}
                         to="/new"
@@ -469,7 +476,7 @@ export function AppShell({ children, draftPaths = [], className }: AppShellProps
           <Link
             activeOptions={{ exact: true, includeSearch: false }}
             activeProps={{ "aria-current": "page" }}
-            className="text-graphite hover:bg-paper hover:text-ink aria-[current=page]:bg-accent-wash aria-[current=page]:border-accent/35 aria-[current=page]:text-ink mt-auto flex h-[34px] items-center gap-3 rounded-md border border-transparent px-2 text-sm font-medium no-underline transition-[color,background-color,border-color] duration-[var(--t-press)] ease-out motion-reduce:transition-none"
+            className="text-graphite hover:bg-paper hover:text-ink aria-[current=page]:bg-accent-wash aria-[current=page]:border-accent-border aria-[current=page]:text-ink mt-auto flex h-[34px] items-center gap-3 rounded-md border border-transparent px-2 text-sm font-medium no-underline transition-[color,background-color,border-color] duration-[var(--t-press)] ease-out motion-reduce:transition-none"
             to="/settings"
           >
             {({ isActive }) => (
@@ -644,7 +651,7 @@ export function AppShell({ children, draftPaths = [], className }: AppShellProps
                     className={cn(
                       "flex min-h-[var(--hit)] flex-col justify-center gap-1.5 rounded-md border px-2.5 py-2 text-sm no-underline transition-[color,background-color,border-color] duration-[var(--t-press)] ease-out motion-reduce:transition-none",
                       isSelected
-                        ? "bg-accent-wash border-accent/35 text-ink font-medium"
+                        ? "bg-accent-wash border-accent-border text-ink font-medium"
                         : "text-graphite hover:bg-paper-2 border-transparent",
                     )}
                     onClick={() => {
@@ -684,7 +691,7 @@ export function AppShell({ children, draftPaths = [], className }: AppShellProps
                         key={draft.id}
                         activeOptions={{ exact: true, includeSearch: true }}
                         activeProps={{ "aria-current": "page" }}
-                        className="text-graphite hover:bg-paper-2 hover:text-ink aria-[current=page]:bg-accent-wash aria-[current=page]:border-accent/35 aria-[current=page]:text-ink flex min-h-[var(--hit)] items-center gap-2.5 rounded-md border border-transparent px-2.5 py-2 text-sm no-underline transition-[color,background-color,border-color] duration-[var(--t-press)] ease-out aria-[current=page]:font-medium motion-reduce:transition-none"
+                        className="text-graphite hover:bg-paper-2 hover:text-ink aria-[current=page]:bg-accent-wash aria-[current=page]:border-accent-border aria-[current=page]:text-ink flex min-h-[var(--hit)] items-center gap-2.5 rounded-md border border-transparent px-2.5 py-2 text-sm no-underline transition-[color,background-color,border-color] duration-[var(--t-press)] ease-out aria-[current=page]:font-medium motion-reduce:transition-none"
                         onClick={() => {
                           setMobilePathsOpen(false);
                         }}

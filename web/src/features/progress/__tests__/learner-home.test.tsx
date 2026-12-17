@@ -537,7 +537,12 @@ describe("Permanent authenticated Home (/)", () => {
     const continueRegion = screen.getByRole("region", { name: "Continue studying" });
     const continueFrame = continueRegion.querySelector<HTMLElement>('[data-slot="drafting-frame"]');
     expect(continueFrame).not.toBeNull();
-    expect(continueFrame).toHaveClass("bg-accent-wash", "border-accent/35", "rounded-md", "border");
+    expect(continueFrame).toHaveClass(
+      "bg-accent-wash",
+      "border-accent-border",
+      "rounded-md",
+      "border",
+    );
 
     const marks = continueFrame?.querySelectorAll('svg[data-slot="registration-mark"]') ?? [];
     expect(marks).toHaveLength(4);
