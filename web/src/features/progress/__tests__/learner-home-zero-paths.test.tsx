@@ -641,4 +641,112 @@ describe("Zero-active-Path Home (/)", () => {
       await within(main).findByRole("link", { name: /Watercolor Landscapes/i }),
     ).toBeInTheDocument();
   });
+
+  it("frames the inline topic composer in a Tier 1 DraftingFrame with corner marks, 3-segment accent rule, and soft drafting grid while keeping Drafts, How Kora works, and archived Ledger open with tighter h1 tracking", async () => {
+    installFakeProgressServer([]);
+    server.use(
+      ...BASES.map((base) =>
+        http.get(`${base}/api/v1/intakes`, () =>
+          HttpResponse.json({
+            intakes: [
+              {
+                id: "draft-open-1",
+                topic: "Conversational Japanese",
+                status: "in_progress",
+                messageCount: 2,
+                hasDraftPath: false,
+                draftPathTitle: null,
+                generationStatus: "idle",
+                generationStage: null,
+                generationChaptersCompleted: null,
+                generationChaptersTotal: null,
+                generationAttempts: 0,
+                generationError: null,
+                generationStartedAt: null,
+                createdAt: "2026-12-05T10:00:00.000Z",
+                updatedAt: "2026-12-05T10:05:00.000Z",
+              },
+            ],
+          }),
+        ),
+      ),
+    );
+
+    const { unmount } = await renderAppRoutes({
+      initialEntries: ["/"],
+      user: ada,
+    });
+
+    const heading = await screen.findByRole("heading", { level: 1, name: "Welcome, Ada" });
+    expect(heading).toHaveClass("tracking-[-0.025em]", "md:tracking-[-0.03em]");
+
+    const main = screen.getByRole("main");
+    const topicInput = within(main).getByLabelText("What do you want to learn?");
+    const composerFrame = topicInput.closest<HTMLElement>('[data-slot="drafting-frame"]');
+    expect(composerFrame).not.toBeNull();
+    expect(composerFrame).toHaveClass("bg-paper", "border-rule", "rounded-md", "border");
+    expect(composerFrame).not.toHaveClass("overflow-hidden");
+
+    const marks = composerFrame?.querySelectorAll('svg[data-slot="registration-mark"]') ?? [];
+    expect(marks).toHaveLength(4);
+    for (const mark of marks) {
+      expect(mark).toHaveAttribute("aria-hidden", "true");
+      expect(mark).toHaveClass("pointer-events-none");
+    }
+
+    const accentRule = composerFrame?.querySelector('[data-slot="accent-rule-bar"]');
+    expect(accentRule).not.toBeNull();
+    expect(accentRule).toHaveAttribute("aria-hidden", "true");
+    expect(accentRule).toHaveClass("pointer-events-none");
+    expect(accentRule?.children).toHaveLength(3);
+
+    const gridBackdrop = composerFrame?.querySelector('[data-slot="drafting-frame-grid"]');
+    expect(gridBackdrop).not.toBeNull();
+    expect(gridBackdrop).toHaveAttribute("aria-hidden", "true");
+    expect(gridBackdrop).toHaveClass("pointer-events-none", "overflow-hidden");
+    expect(gridBackdrop?.querySelector(".kora-drafting-grid-soft")).not.toBeNull();
+
+    // Drafts and How Kora works stay Tier 3 open hairlines with zero corner marks
+    const draftsRegion = await within(main).findByRole("region", { name: "Drafts" });
+    const howKoraWorksRegion = within(main).getByRole("region", { name: "How Kora works" });
+    for (const region of [draftsRegion, howKoraWorksRegion]) {
+      expect(region.querySelector('[data-slot="drafting-frame"]')).toBeNull();
+      expect(region.querySelectorAll('svg[data-slot="registration-mark"]')).toHaveLength(0);
+    }
+
+    unmount();
+
+    // Archived-only returning Learner: composer stays Tier 1 framed, archived Ledger rails stay Tier 3 open
+    const archivedPath = {
+      ...progressFixture,
+      path: {
+        ...progressFixture.path,
+        status: "archived" as const,
+      },
+    };
+    installFakeProgressServer([archivedPath]);
+
+    await renderAppRoutes({
+      initialEntries: ["/"],
+      user: ada,
+    });
+
+    const returningHeading = await screen.findByRole("heading", {
+      level: 1,
+      name: "Welcome back, Ada",
+    });
+    expect(returningHeading).toHaveClass("tracking-[-0.025em]", "md:tracking-[-0.03em]");
+
+    const returningMain = screen.getByRole("main");
+    const returningInput = within(returningMain).getByLabelText("What do you want to learn?");
+    expect(returningInput.closest('[data-slot="drafting-frame"]')).not.toBeNull();
+
+    for (const region of [
+      screen.getByRole("complementary", { name: "Ledger" }),
+      within(returningMain).getByRole("region", { name: "Progress summary" }),
+    ]) {
+      expect(region.querySelector('[data-slot="drafting-frame"]')).toBeNull();
+      expect(region.querySelectorAll('svg[data-slot="registration-mark"]')).toHaveLength(0);
+    }
+  });
 });
