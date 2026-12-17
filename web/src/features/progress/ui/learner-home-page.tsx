@@ -20,6 +20,7 @@ import { SegmentedProgress } from "@/features/progress/ui/segmented-progress";
 import { decodeApiError } from "@/shared/api/contracts";
 import { DEFAULT_TIME_ZONE, formatWeekClose } from "@/shared/lib/format";
 import { Button } from "@/shared/ui/button";
+import { DraftingFrame } from "@/shared/ui/drafting-frame";
 import { DEFAULT_SKELETON_DELAY_MS, useDelayedPending } from "@/shared/ui/skeleton";
 
 const MAIN_COLUMN_CLASS = "max-w-[var(--column)] min-w-0 flex-1";
@@ -56,7 +57,7 @@ function ContinueStudyingBand({ target }: { target: HomeContinueStudyingData }) 
         ) : null}
       </div>
 
-      <div className="bg-accent-wash border-rule rounded-md border px-4 py-4 md:px-5 md:py-5">
+      <DraftingFrame className="px-4 py-4 md:px-5 md:py-5" registrationMarks tone="accent-wash">
         <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-sm">
           <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-0.5">
             <span className="text-accent font-medium">{target.pathTitle}</span>
@@ -109,7 +110,7 @@ function ContinueStudyingBand({ target }: { target: HomeContinueStudyingData }) 
             </Link>
           </Button>
         </div>
-      </div>
+      </DraftingFrame>
     </section>
   );
 }
@@ -132,39 +133,41 @@ function AllActivePathsCompleteBand({
   const stepWord = activeStepsDone === 1 ? "Step" : "Steps";
 
   return (
-    <section aria-labelledby={headingId} className="mt-6">
-      <div className="bg-accent-wash border-rule rounded-md border px-4 py-4 md:px-5 md:py-5">
-        <h2
-          className="text-ink text-lg font-semibold tracking-[-0.01em] text-balance"
-          id={headingId}
-        >
-          All active Paths complete
-        </h2>
-        <p className="text-graphite mt-1.5 max-w-[54ch] text-sm text-pretty">
-          Every Step across your{" "}
-          <span className="text-ink font-mono font-medium tabular-nums">{activePathCount}</span>{" "}
-          active {pathWord} is finished —{" "}
-          <span className="text-ink font-mono font-medium tabular-nums">{activeStepsDone}</span>{" "}
-          {stepWord} complete and{" "}
-          <span className="text-ink font-mono font-medium tabular-nums">
-            {activeBadgesEarned}/{activeBadgesTotal}
-          </span>{" "}
-          Badges earned.
-        </p>
-        <div className="mt-4 flex flex-col gap-2 md:flex-row md:items-center md:gap-3">
-          <Button asChild className="shrink-0 max-md:w-full" variant="go">
-            <Link to="/new">Start a new Path</Link>
+    <DraftingFrame
+      accentRule
+      animate
+      aria-labelledby={headingId}
+      as="section"
+      className="mt-6 p-5 md:p-6"
+      registrationMarks
+    >
+      <h2 className="text-ink text-lg font-semibold tracking-[-0.01em] text-balance" id={headingId}>
+        All active Paths complete
+      </h2>
+      <p className="text-graphite mt-1.5 max-w-[54ch] text-sm text-pretty">
+        Every Step across your{" "}
+        <span className="text-ink font-mono font-medium tabular-nums">{activePathCount}</span>{" "}
+        active {pathWord} is finished —{" "}
+        <span className="text-ink font-mono font-medium tabular-nums">{activeStepsDone}</span>{" "}
+        {stepWord} complete and{" "}
+        <span className="text-ink font-mono font-medium tabular-nums">
+          {activeBadgesEarned}/{activeBadgesTotal}
+        </span>{" "}
+        Badges earned.
+      </p>
+      <div className="mt-4 flex flex-col gap-2 md:flex-row md:items-center md:gap-3">
+        <Button asChild className="shrink-0 max-md:w-full" variant="go">
+          <Link to="/new">Start a new Path</Link>
+        </Button>
+        {firstPathId ? (
+          <Button asChild className="shrink-0 max-md:w-full" variant="line">
+            <Link params={{ pathId: firstPathId }} to="/paths/$pathId/plan">
+              Review Chapter Summaries
+            </Link>
           </Button>
-          {firstPathId ? (
-            <Button asChild className="shrink-0 max-md:w-full" variant="line">
-              <Link params={{ pathId: firstPathId }} to="/paths/$pathId/plan">
-                Review Chapter Summaries
-              </Link>
-            </Button>
-          ) : null}
-        </div>
+        ) : null}
       </div>
-    </section>
+    </DraftingFrame>
   );
 }
 
@@ -260,7 +263,7 @@ export function LearnerHomePage() {
     <div className="flex gap-12">
       <main className={MAIN_COLUMN_CLASS}>
         <header>
-          <h1 className="text-ink text-xl font-semibold tracking-[-0.02em] text-balance md:text-2xl">
+          <h1 className="text-ink text-xl font-semibold tracking-[-0.025em] text-balance md:text-2xl md:tracking-[-0.03em]">
             {heading}
           </h1>
           <p className="text-graphite mt-1 text-sm text-pretty">

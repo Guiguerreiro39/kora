@@ -11,6 +11,7 @@ import { WeekStrip } from "@/features/streak/ui/week-strip";
 import { decodeApiError } from "@/shared/api/contracts";
 import { DEFAULT_TIME_ZONE, formatWeekClose, formatWeekUnit } from "@/shared/lib/format";
 import { Button } from "@/shared/ui/button";
+import { DraftingFrame } from "@/shared/ui/drafting-frame";
 import {
   FormControl,
   FormField,
@@ -352,7 +353,7 @@ export function LearnerHomeZeroPaths({ home, firstName, timeZone }: LearnerHomeZ
   const mainContent = (
     <main className="max-w-[var(--column)] min-w-0 flex-1">
       <header className="border-rule border-b pb-6">
-        <h1 className="text-ink text-xl font-semibold tracking-[-0.02em] text-balance md:text-2xl">
+        <h1 className="text-ink text-xl font-semibold tracking-[-0.025em] text-balance md:text-2xl md:tracking-[-0.03em]">
           {heading}
         </h1>
         <p className="text-graphite mt-2 max-w-[52ch] text-pretty">
@@ -362,77 +363,86 @@ export function LearnerHomeZeroPaths({ home, firstName, timeZone }: LearnerHomeZ
         </p>
       </header>
 
-      <form
-        className="mt-6 space-y-4"
-        noValidate
-        onSubmit={(event) => {
-          event.preventDefault();
-          event.stopPropagation();
-          void form.handleSubmit();
-        }}
+      <DraftingFrame
+        accentRule
+        animate
+        className="mt-6 p-5 md:p-6"
+        draftingGrid
+        registrationMarks
+        tone="paper"
       >
-        <form.Field name="topic">
-          {(field) => (
-            <FormField field={field}>
-              <FormItem>
-                <FormLabel>What do you want to learn?</FormLabel>
-                <FormControl>
-                  <Input
-                    autoComplete="off"
-                    disabled={createIntake.isPending}
-                    maxLength={300}
-                    name={field.name}
-                    onBlur={field.handleBlur}
-                    onChange={(event) => {
-                      if (submitError) {
-                        setSubmitError(null);
-                      }
-                      field.handleChange(event.target.value);
-                    }}
-                    placeholder="e.g. Conversational Spanish, macroeconomics, watercolor, PostgreSQL…"
-                    ref={topicInputRef}
-                    value={field.state.value}
-                  />
-                </FormControl>
-                <FormMessage />
-              </FormItem>
-            </FormField>
-          )}
-        </form.Field>
-
-        {submitError ? (
-          <div
-            className="border-alarm bg-alarm-wash text-alarm rounded-md border px-3 py-2.5 text-sm"
-            role="alert"
-          >
-            {submitError}
-          </div>
-        ) : null}
-
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-          <Button
-            busy={createIntake.isPending}
-            className="w-full sm:w-auto"
-            type="submit"
-            variant="go"
-          >
-            {createIntake.isPending ? (
-              <>
-                <Spinner size="sm" tone="current" />
-                <span>Starting Intake…</span>
-              </>
-            ) : (
-              "Start Intake"
+        <form
+          className="space-y-4"
+          noValidate
+          onSubmit={(event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            void form.handleSubmit();
+          }}
+        >
+          <form.Field name="topic">
+            {(field) => (
+              <FormField field={field}>
+                <FormItem>
+                  <FormLabel>What do you want to learn?</FormLabel>
+                  <FormControl>
+                    <Input
+                      autoComplete="off"
+                      disabled={createIntake.isPending}
+                      maxLength={300}
+                      name={field.name}
+                      onBlur={field.handleBlur}
+                      onChange={(event) => {
+                        if (submitError) {
+                          setSubmitError(null);
+                        }
+                        field.handleChange(event.target.value);
+                      }}
+                      placeholder="e.g. Conversational Spanish, macroeconomics, watercolor, PostgreSQL…"
+                      ref={topicInputRef}
+                      value={field.state.value}
+                    />
+                  </FormControl>
+                  <FormMessage />
+                </FormItem>
+              </FormField>
             )}
-          </Button>
-          <Link
-            className="text-graphite hover:text-ink decoration-rule-strong hover:decoration-ink inline-flex min-h-[var(--hit)] items-center justify-center text-sm font-medium underline underline-offset-[3px] transition-colors duration-[var(--t-press)] ease-out motion-reduce:transition-none sm:min-h-9 sm:justify-start"
-            to="/new"
-          >
-            Customize pace &amp; level first
-          </Link>
-        </div>
-      </form>
+          </form.Field>
+
+          {submitError ? (
+            <div
+              className="border-alarm bg-alarm-wash text-alarm rounded-md border px-3 py-2.5 text-sm"
+              role="alert"
+            >
+              {submitError}
+            </div>
+          ) : null}
+
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+            <Button
+              busy={createIntake.isPending}
+              className="w-full sm:w-auto"
+              type="submit"
+              variant="go"
+            >
+              {createIntake.isPending ? (
+                <>
+                  <Spinner size="sm" tone="current" />
+                  <span>Starting Intake…</span>
+                </>
+              ) : (
+                "Start Intake"
+              )}
+            </Button>
+            <Link
+              className="text-graphite hover:text-ink decoration-rule-strong hover:decoration-ink inline-flex min-h-[var(--hit)] items-center justify-center text-sm font-medium underline underline-offset-[3px] transition-colors duration-[var(--t-press)] ease-out motion-reduce:transition-none sm:min-h-9 sm:justify-start"
+              to="/new"
+            >
+              Customize pace &amp; level first
+            </Link>
+          </div>
+        </form>
+      </DraftingFrame>
 
       {sortedDrafts.length > 0 ? (
         <section aria-labelledby={draftsHeadingId} className="mt-8">
