@@ -2,6 +2,7 @@ import { useNavigate, useParams } from "@tanstack/react-router";
 import * as React from "react";
 import { useGetApiV1Paths, useGetApiV1PathsPathId } from "@/shared/api/generated/endpoints";
 import { type Appearance, useAppearance } from "@/shared/lib/appearance";
+import { hasNavigationModifier } from "@/shared/lib/keyboard";
 import { cn } from "@/shared/lib/utils";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/shared/ui/dialog";
 
@@ -350,6 +351,10 @@ export function QuickSwitcher({ open, onOpenChange, draftPaths = [] }: QuickSwit
   }, [filteredItems]);
 
   function handleInputKeyDown(event: React.KeyboardEvent<HTMLInputElement>) {
+    if (event.defaultPrevented || hasNavigationModifier(event)) {
+      return;
+    }
+
     if (event.key === "ArrowDown") {
       event.preventDefault();
       if (filteredItems.length > 0) {

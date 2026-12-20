@@ -20,6 +20,7 @@ Single-context layout (`GLOSSARY.md` at repo root; cross-cutting ADRs in `docs/a
 - Run `pnpm` inside a project folder (`api/`, `web/`, or `e2e/`), not at the repo root. In offline/sandboxed shells where Corepack blocks `pnpm`, invoke `npm run <script>` or `./node_modules/.bin/<tool>` inside the project folder.
 - `api/` owns the OpenAPI contract at `/doc`. When the API changes, resync `web/openapi.json` and generated hooks in the same PR either port-free (`(cd api && pnpm --silent openapi:dump) > web/openapi.json && (cd web && pnpm generate:api)`) or via `pnpm sync:api` in `web/` while `api/` runs on `:9999`.
 - Each project's own `AGENTS.md` (`api/AGENTS.md`, `web/AGENTS.md`) holds its engineering guardrails.
+- Create or remove isolated ticket and `/interrogate` worktrees with `scripts/worktree.sh` (`add <branch> [base]`, `detach <slug> [base]`, `rm <slug>...`), which creates `.worktrees/<slug>` and symlinks `api/`, `web/`, and `e2e/` `node_modules`.
 
 ## Verification gates
 

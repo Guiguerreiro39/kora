@@ -37,6 +37,12 @@ export function isEditableTarget(target: EventTarget | null): boolean {
   return false;
 }
 
+export function hasNavigationModifier(
+  event: Pick<KeyboardEvent, "metaKey" | "ctrlKey" | "altKey">,
+): boolean {
+  return event.metaKey || event.ctrlKey || event.altKey;
+}
+
 export function isQuickSwitcherShortcut(event: KeyboardEvent): boolean {
   return (
     (event.metaKey || event.ctrlKey) &&

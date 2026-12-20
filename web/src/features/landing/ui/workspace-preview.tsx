@@ -9,6 +9,7 @@ import { RevealBlock } from "@/features/landing/ui/landing-motion";
 import { SegmentedProgress } from "@/features/progress/ui/segmented-progress";
 import { WeekStrip } from "@/features/streak/ui/week-strip";
 import type { StreakView } from "@/shared/api/generated/models/streakView";
+import { hasNavigationModifier } from "@/shared/lib/keyboard";
 import { cn } from "@/shared/lib/utils";
 
 const KORA_EASE_OUT = [0.22, 1, 0.36, 1] as const;
@@ -119,6 +120,7 @@ export function WorkspacePreview() {
   const liveChaptersDone = WORKSPACE_PREVIEW_DEMO.initialChaptersDone + (isCompleted ? 1 : 0);
 
   const handleToolKeyDown = (event: React.KeyboardEvent<HTMLButtonElement>, index: number) => {
+    if (event.defaultPrevented || hasNavigationModifier(event)) return;
     const nextIndex = nextIndexForKey(event.key, index, TOOL_TABS.length);
     if (nextIndex === null) return;
     event.preventDefault();

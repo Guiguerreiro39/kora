@@ -23,7 +23,7 @@ function DraftingHighlight({
       <m.span
         animate={{ scaleX: 1 }}
         aria-hidden="true"
-        className="bg-accent-wash border-accent/30 pointer-events-none absolute inset-0 origin-left border"
+        className="bg-accent-wash border-accent-border pointer-events-none absolute inset-0 origin-left border"
         initial={reducedMotion ? false : { scaleX: 0 }}
         transition={
           reducedMotion ? { duration: 0 } : { delay: 0.14, duration: 0.56, ease: KORA_EASE_OUT }

@@ -95,7 +95,6 @@ export function useActiveIntakes(
       Awaited<ReturnType<typeof getApiV1Intakes>>,
       ReturnType<typeof getGetApiV1IntakesQueryKey>
     >["refetchInterval"];
-    refetchOnMount?: boolean;
   } = {},
 ) {
   const params = { status: "in_progress" as const };
@@ -107,7 +106,6 @@ export function useActiveIntakes(
       ...(options.refetchInterval !== undefined
         ? { refetchInterval: options.refetchInterval }
         : {}),
-      ...(options.refetchOnMount !== undefined ? { refetchOnMount: options.refetchOnMount } : {}),
     },
     listIntakesContract,
   );
