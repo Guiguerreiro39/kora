@@ -14,7 +14,7 @@ import type {
   StartPathTransactionResult,
   UpdateGenerationProgressInput,
 } from "@/modules/intakes/intakes.repository";
-import { and, asc, count, desc, eq, inArray, isNull, lte, or, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, inArray, isNull, lte, ne, or, sql } from "drizzle-orm";
 
 import { ConflictError, NotFoundError, ValidationError } from "@/core/errors";
 import { IntakeGenerationProgressSchema } from "@/core/intake-generation-progress";
@@ -543,7 +543,18 @@ export function createDrizzleIntakeRepository(db: AppDatabase): IntakeRepository
       learnerId: string,
       intakeId: string,
       draftPath: DraftPath,
+      expectedStartedAt?: Date,
     ): Promise<IntakeRecord | null> {
+      const conditions = [
+        eq(intakeTable.id, intakeId),
+        eq(intakeTable.learnerId, learnerId),
+        eq(intakeTable.status, "in_progress"),
+        eq(intakeTable.generationStatus, "generating"),
+      ];
+      if (expectedStartedAt) {
+        conditions.push(eq(intakeTable.generationStartedAt, expectedStartedAt));
+      }
+
       const updatedRows = await db
         .update(intakeTable)
         .set({
@@ -557,12 +568,7 @@ export function createDrizzleIntakeRepository(db: AppDatabase): IntakeRepository
           generationStartedAt: null,
           updatedAt: new Date(),
         })
-        .where(and(
-          eq(intakeTable.id, intakeId),
-          eq(intakeTable.learnerId, learnerId),
-          eq(intakeTable.status, "in_progress"),
-          eq(intakeTable.generationStatus, "generating"),
-        ))
+        .where(and(...conditions))
         .returning({ id: intakeTable.id });
 
       if (updatedRows.length === 0) {
@@ -576,7 +582,18 @@ export function createDrizzleIntakeRepository(db: AppDatabase): IntakeRepository
       learnerId: string,
       intakeId: string,
       errorMessage: string,
+      expectedStartedAt?: Date,
     ): Promise<IntakeRecord | null> {
+      const conditions = [
+        eq(intakeTable.id, intakeId),
+        eq(intakeTable.learnerId, learnerId),
+        eq(intakeTable.status, "in_progress"),
+        eq(intakeTable.generationStatus, "generating"),
+      ];
+      if (expectedStartedAt) {
+        conditions.push(eq(intakeTable.generationStartedAt, expectedStartedAt));
+      }
+
       const updatedRows = await db
         .update(intakeTable)
         .set({
@@ -589,12 +606,7 @@ export function createDrizzleIntakeRepository(db: AppDatabase): IntakeRepository
           generationStartedAt: null,
           updatedAt: new Date(),
         })
-        .where(and(
-          eq(intakeTable.id, intakeId),
-          eq(intakeTable.learnerId, learnerId),
-          eq(intakeTable.status, "in_progress"),
-          eq(intakeTable.generationStatus, "generating"),
-        ))
+        .where(and(...conditions))
         .returning({ id: intakeTable.id });
 
       if (updatedRows.length === 0) {
@@ -618,7 +630,10 @@ export function createDrizzleIntakeRepository(db: AppDatabase): IntakeRepository
     },
 
     async recoverStaleGenerations(input: RecoverStaleGenerationsInput): Promise<string[]> {
-      const conditions = [eq(intakeTable.generationStatus, "generating")];
+      const conditions = [
+        eq(intakeTable.status, "in_progress"),
+        eq(intakeTable.generationStatus, "generating"),
+      ];
       if (input.learnerId) {
         conditions.push(eq(intakeTable.learnerId, input.learnerId));
       }
@@ -752,8 +767,8 @@ export function createDrizzleIntakeRepository(db: AppDatabase): IntakeRepository
 
       try {
         await db.transaction(async (tx) => {
-          // Atomically claim the active Intake before inserting the Path so concurrent callers
-          // cannot create duplicate Paths for the same Intake.
+          // Atomically claim the active, idle Intake before inserting the Path so concurrent
+          // callers cannot create duplicate Paths or complete an Intake mid-generation.
           const claimed = await tx
             .update(intakeTable)
             .set({
@@ -765,6 +780,7 @@ export function createDrizzleIntakeRepository(db: AppDatabase): IntakeRepository
               eq(intakeTable.id, input.intakeId),
               eq(intakeTable.learnerId, input.learnerId),
               eq(intakeTable.status, "in_progress"),
+              ne(intakeTable.generationStatus, "generating"),
             ))
             .returning({ id: intakeTable.id });
 
@@ -773,6 +789,7 @@ export function createDrizzleIntakeRepository(db: AppDatabase): IntakeRepository
               .select({
                 id: intakeTable.id,
                 status: intakeTable.status,
+                generationStatus: intakeTable.generationStatus,
               })
               .from(intakeTable)
               .where(and(
@@ -783,6 +800,11 @@ export function createDrizzleIntakeRepository(db: AppDatabase): IntakeRepository
 
             if (!existing) {
               throw new NotFoundError("Intake not found");
+            }
+            if (existing.status === "in_progress" && existing.generationStatus === "generating") {
+              throw new ConflictError("Draft Path generation is currently in progress", {
+                code: "GENERATION_IN_PROGRESS",
+              });
             }
             throw new ConflictError(`Cannot start a Path from a ${existing.status} Intake`, {
               code: "INTAKE_NOT_ACTIVE",

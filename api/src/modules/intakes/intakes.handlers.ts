@@ -92,6 +92,11 @@ export function createIntakesHandlers({ intakeService, aiQuota }: IntakesHandler
           }
         }
 
+        if (c.req.raw.signal.aborted) {
+          await prepared.releaseChatQuota();
+          return;
+        }
+
         const finalized = await prepared.finalizeOpenerMessage(fullReply);
         if (!finalized) {
           await stream.writeSSE({

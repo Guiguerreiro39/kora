@@ -210,10 +210,11 @@ export function createQuizzesService(deps: QuizzesServiceDeps): QuizzesService {
     }
     catch (err) {
       // A concurrent request may have cached this version first; serve the stored one.
-      const stored = await quizRepository.findLatestQuizForStep(learnerId, stepId);
+      const stored = await quizRepository.findLatestQuizForStep(learnerId, stepId).catch(() => null);
       if (stored && stored.version >= version) {
         return stored;
       }
+      await aiQuota.releaseSlot(reservation.eventId).catch(() => {});
       throw err;
     }
   }

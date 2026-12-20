@@ -8,7 +8,7 @@ import type {
   RecordQuizAttemptOutput,
   StepQuizRecord,
 } from "@/modules/quizzes/quizzes.repository";
-import { and, count, desc, eq } from "drizzle-orm";
+import { and, count, desc, eq, ne } from "drizzle-orm";
 
 import { StoredQuizQuestionsSchema } from "@/core/ports/ai.port";
 import {
@@ -198,8 +198,13 @@ export function createDrizzleQuizRepository(db: AppDatabase): QuizRepository {
               method: "quiz",
               completedAt: input.createdAt,
             })
-            .onConflictDoNothing({
+            .onConflictDoUpdate({
               target: [completionTable.learnerId, completionTable.stepId],
+              set: {
+                method: "quiz",
+                completedAt: input.createdAt,
+              },
+              setWhere: ne(completionTable.method, "quiz"),
             })
             .returning({ stepId: completionTable.stepId });
 

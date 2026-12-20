@@ -680,7 +680,7 @@ export function createIntakeService(deps: IntakeServiceDeps) {
     });
     const abortedEntries: ActiveIntakeGeneration[] = [];
     for (const id of recoveredIds) {
-      const entry = registry.abort(id, "stale");
+      const entry = registry.abort(id, "stale", { onlyIfStartedBefore: staleBefore });
       if (entry) {
         await entry.releaseQuotaOnce();
         abortedEntries.push(entry);
@@ -762,10 +762,15 @@ export function createIntakeService(deps: IntakeServiceDeps) {
     };
 
     const saveDraftAndSettleQuota = async (draftPath: DraftPath) => {
+      if (controller.signal.aborted) {
+        await releaseQuotaOnce();
+        return;
+      }
       const updated = await deps.intakeRepository.completeGeneration(
         intake.learnerId,
         intake.id,
         draftPath,
+        expectedStartedAt,
       );
       if (updated) {
         quotaSettled = true;
@@ -1452,6 +1457,7 @@ export function createIntakeService(deps: IntakeServiceDeps) {
             intake.learnerId,
             intake.id,
             "Draft Path generation was interrupted by server shutdown. Please retry.",
+            expectedStartedAt,
           ).catch(() => {});
         }
         return;
@@ -1461,6 +1467,7 @@ export function createIntakeService(deps: IntakeServiceDeps) {
         intake.learnerId,
         intake.id,
         formatGenerationFailureMessage(lastErr),
+        expectedStartedAt,
       ).catch((err) => {
         deps.logger?.warn({ err, intakeId: intake.id }, "Failed to persist Draft Path generation error");
       });
@@ -1468,6 +1475,7 @@ export function createIntakeService(deps: IntakeServiceDeps) {
 
     const entry: ActiveIntakeGeneration = {
       intakeId: intake.id,
+      startedAt: expectedStartedAt,
       controller,
       releaseQuotaOnce,
       promise: Promise.resolve(),
@@ -1499,6 +1507,7 @@ export function createIntakeService(deps: IntakeServiceDeps) {
     } = {},
   ): Promise<IntakeView> {
     let reservation = options.existingReservation;
+    const pendingStart = registry.beginStart(intakeId);
     try {
       await recoverLearnerStaleIfNeeded(learnerId);
       const existing = await requireActiveAndIdleIntake(learnerId, intakeId);
@@ -1537,6 +1546,12 @@ export function createIntakeService(deps: IntakeServiceDeps) {
         );
       }
 
+      if (pendingStart.aborted || registry.isDiscarding(intakeId)) {
+        throw new ConflictError("Intake was discarded or shutdown while starting Draft Path generation", {
+          code: "INTAKE_NOT_ACTIVE",
+        });
+      }
+
       if (started.status !== "in_progress" || started.generationStatus !== "generating") {
         await requireActiveAndIdleIntake(learnerId, intakeId);
         throw new ConflictError(
@@ -1560,6 +1575,9 @@ export function createIntakeService(deps: IntakeServiceDeps) {
         await deps.aiQuota.releaseSlot(reservation.eventId).catch(() => {});
       }
       throw err;
+    }
+    finally {
+      pendingStart.release();
     }
   }
 
@@ -1622,21 +1640,28 @@ export function createIntakeService(deps: IntakeServiceDeps) {
 
     async discardIntake(learnerId: string, intakeId: string): Promise<IntakeView> {
       await requireActiveIntake(learnerId, intakeId);
-      const activeEntry = registry.abort(intakeId, "discard");
-      if (activeEntry) {
-        await activeEntry.releaseQuotaOnce();
+      const releaseDiscard = registry.beginDiscard(intakeId);
+      try {
+        // Abort pending starts & any active controller immediately (without refunding quota yet)
+        // so no racing startGeneration can register a worker while discard commits in DB.
+        const preEntry = registry.abort(intakeId, "discard", { abortPendingStarts: true });
+        const discarded = await deps.intakeRepository.discard(learnerId, intakeId);
+        if (!discarded) {
+          const current = await requireOwnedIntake(learnerId, intakeId);
+          throw new ConflictError(`Intake is already ${current.status} and cannot be modified`, {
+            code: "INTAKE_NOT_ACTIVE",
+          });
+        }
+        const activeEntry = registry.abort(intakeId, "discard", { abortPendingStarts: true }) ?? preEntry;
+        if (activeEntry) {
+          await activeEntry.releaseQuotaOnce();
+          await activeEntry.promise.catch(() => {});
+        }
+        return serializeIntake(discarded);
       }
-      const discarded = await deps.intakeRepository.discard(learnerId, intakeId);
-      if (!discarded) {
-        const current = await requireOwnedIntake(learnerId, intakeId);
-        throw new ConflictError(`Intake is already ${current.status} and cannot be modified`, {
-          code: "INTAKE_NOT_ACTIVE",
-        });
+      finally {
+        releaseDiscard();
       }
-      if (activeEntry) {
-        await activeEntry.promise.catch(() => {});
-      }
-      return serializeIntake(discarded);
     },
 
     async prepareOpenerStream(learnerId: string, intakeId: string) {

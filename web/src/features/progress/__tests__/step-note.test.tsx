@@ -1,11 +1,14 @@
 import { act, screen, waitFor } from "@testing-library/react";
 import { HttpResponse, http } from "msw";
+import * as React from "react";
 import { describe, expect, it } from "vitest";
 import { StepNoteSection } from "@/features/progress/ui/step-note-section";
+import { getGetApiV1StepsStepIdNoteQueryKey } from "@/shared/api/generated/endpoints";
+import type { StepNoteResponse } from "@/shared/api/generated/models/stepNoteResponse";
 import { installFakeProgressServer } from "@/test/fake-progress-server";
 import { progressFixture } from "@/test/fixtures/progress.fixture";
 import { server as mswServer } from "@/test/msw-server";
-import { renderAppRoutes, renderWithProviders } from "@/test/render";
+import { createTestQueryClient, renderAppRoutes, renderWithProviders } from "@/test/render";
 
 const learner = { id: "u-1", name: "Learner", email: "learner@example.com" };
 const PATH_ID = progressFixture.path.id;
@@ -168,7 +171,7 @@ describe("Step Note section", () => {
     await waitFor(() => expect(savedBodies).toContain("First + critical edit"));
   });
 
-  it("warns on beforeunload only while a Note save is in-flight or in an error state", async () => {
+  it("warns on beforeunload during dirty debounce, in-flight save, and error state, and clears when saved", async () => {
     let releaseFirstPut!: () => void;
     let putCount = 0;
 
@@ -212,8 +215,9 @@ describe("Step Note section", () => {
     // Idle state: no beforeunload warning
     expect(dispatchBeforeUnload()).toBe(false);
 
-    // Type draft and wait for in-flight save -> beforeunload warns and animated spinner renders
+    // Type draft -> immediately warns during debounce window, then stays armed while in-flight
     await view.user.type(editor, "Critical observation");
+    expect(dispatchBeforeUnload()).toBe(true);
     expect(await screen.findByText("Saving…")).toBeInTheDocument();
     const spinner = document.querySelector('[data-slot="saving-spinner"]');
     expect(spinner).not.toBeNull();
@@ -426,5 +430,134 @@ describe("Step workspace Note section", () => {
 
     expect(savedNote).toBe("Important SSRF note");
     expect(screen.getByRole("textbox", { name: "Note" })).toHaveValue("Important SSRF note");
+  });
+
+  it("does not clobber a newer flushed optimistic cache entry when an older in-flight PUT resolves", async () => {
+    const queryClient = createTestQueryClient();
+    const stepId = "step-flush-race";
+    const noteKey = getGetApiV1StepsStepIdNoteQueryKey(stepId);
+    const flushRef = React.createRef<(() => void) | null>();
+    let releaseFirstPut!: () => void;
+    let putCount = 0;
+
+    mswServer.use(
+      http.get(`*/api/v1/steps/${stepId}/note`, () => HttpResponse.json({ stepId, note: null })),
+      http.put(`*/api/v1/steps/${stepId}/note`, async ({ request }) => {
+        putCount += 1;
+        const body = (await request.json()) as { contentMarkdown: string };
+        if (putCount === 1) {
+          await new Promise<void>((resolve) => {
+            releaseFirstPut = resolve;
+          });
+        }
+        return HttpResponse.json({
+          stepId,
+          note: {
+            contentMarkdown: body.contentMarkdown,
+            updatedAt: new Date().toISOString(),
+          },
+        });
+      }),
+    );
+
+    const view = await renderWithProviders(
+      <StepNoteSection debounceMs={20} flushRef={flushRef} pathId={PATH_ID} stepId={stepId} />,
+      { user: learner, queryClient },
+    );
+
+    const editor = await screen.findByRole("textbox", { name: "Note" });
+    await view.user.type(editor, "First");
+    await waitFor(() => expect(putCount).toBe(1));
+
+    // Edit while PUT("First") is in flight and trigger flush()
+    await view.user.type(editor, " Second");
+    act(() => {
+      flushRef.current?.();
+    });
+    expect(queryClient.getQueryData<StepNoteResponse>(noteKey)?.note?.contentMarkdown).toBe(
+      "First Second",
+    );
+
+    // Older PUT("First") resolves -> must NOT revert query cache back to "First"
+    await act(async () => {
+      releaseFirstPut();
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    });
+    expect(queryClient.getQueryData<StepNoteResponse>(noteKey)?.note?.contentMarkdown).toBe(
+      "First Second",
+    );
+
+    // Follow-up save completes cleanly
+    expect(await screen.findByText("Saved")).toBeInTheDocument();
+  });
+
+  it("rolls back to the last server-confirmed note instead of a failed optimistic value when unmount flushDirect also fails", async () => {
+    const queryClient = createTestQueryClient();
+    const stepId = "step-unmount-rollback";
+    const noteKey = getGetApiV1StepsStepIdNoteQueryKey(stepId);
+    let rejectFirstPut!: () => void;
+    let rejectSecondPut!: () => void;
+    let putCount = 0;
+
+    mswServer.use(
+      http.get(`*/api/v1/steps/${stepId}/note`, () =>
+        HttpResponse.json({
+          stepId,
+          note: {
+            contentMarkdown: "Original",
+            updatedAt: "2026-04-01T00:00:00.000Z",
+          },
+        }),
+      ),
+      http.put(`*/api/v1/steps/${stepId}/note`, async () => {
+        putCount += 1;
+        if (putCount === 1) {
+          await new Promise<void>((resolve) => {
+            rejectFirstPut = resolve;
+          });
+          return HttpResponse.json(
+            { error: { code: "INTERNAL", message: "fail1" } },
+            { status: 500 },
+          );
+        }
+        await new Promise<void>((resolve) => {
+          rejectSecondPut = resolve;
+        });
+        return HttpResponse.json(
+          { error: { code: "INTERNAL", message: "fail2" } },
+          { status: 500 },
+        );
+      }),
+    );
+
+    const view = await renderWithProviders(
+      <StepNoteSection debounceMs={20} pathId={PATH_ID} stepId={stepId} />,
+      { user: learner, queryClient },
+    );
+
+    const editor = await screen.findByRole("textbox", { name: "Note" });
+    await waitFor(() => expect(editor).toHaveValue("Original"));
+
+    await view.user.type(editor, " A");
+    await waitFor(() => expect(putCount).toBe(1));
+
+    await view.user.type(editor, " B");
+    view.unmount();
+
+    await act(async () => {
+      rejectFirstPut();
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    await waitFor(() => expect(putCount).toBe(2));
+
+    await act(async () => {
+      rejectSecondPut();
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+
+    // Must have rolled back to "Original", NOT the failed optimistic "Original A"
+    expect(queryClient.getQueryData<StepNoteResponse>(noteKey)?.note?.contentMarkdown).toBe(
+      "Original",
+    );
   });
 });

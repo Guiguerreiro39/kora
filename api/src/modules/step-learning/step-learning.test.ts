@@ -569,4 +569,60 @@ describe("step learning API (Study Guides & Step Tutor)", () => {
     expect(retryRes.status).toBe(200);
     await retryRes.text();
   });
+
+  it("does not persist truncated Study Guide or Tutor reply when the request signal aborts mid-stream", async () => {
+    const abortController1 = new AbortController();
+    const abortController2 = new AbortController();
+    const baseAi = createFakeAiAdapter();
+    const abortingAi = {
+      ...baseAi,
+      async* streamStudyGuide() {
+        yield "# Partial heading";
+        abortController1.abort();
+      },
+      async* streamStepTutorReply() {
+        yield "Partial tutor answer";
+        abortController2.abort();
+      },
+    };
+
+    const ctx = await createTestApp({}, { ai: abortingAi });
+    cleanups.push(ctx.cleanup);
+    const alice = await ctx.seedUser({ email: "abort-step-learning@example.com" });
+    const { pathId, step1 } = await seedPathWithIntake(ctx, alice);
+
+    const guideRes = await ctx.app.request(
+      `/api/v1/paths/${pathId}/steps/${step1.id}/study-guide`,
+      {
+        method: "POST",
+        headers: alice.cookieHeaders,
+        signal: abortController1.signal,
+      },
+    );
+    await guideRes.text();
+
+    const stepRes = await ctx.app.request(`/api/v1/paths/${pathId}/steps/${step1.id}`, {
+      headers: alice.cookieHeaders,
+    });
+    const stepView = await stepRes.json() as { studyGuideMarkdown: string | null };
+    expect(stepView.studyGuideMarkdown).toBeNull();
+
+    const tutorRes = await ctx.app.request(
+      `/api/v1/paths/${pathId}/steps/${step1.id}/tutor/messages`,
+      {
+        method: "POST",
+        headers: { ...alice.cookieHeaders, "content-type": "application/json" },
+        body: JSON.stringify({ content: "Explain KeyShare" }),
+        signal: abortController2.signal,
+      },
+    );
+    await tutorRes.text();
+
+    const threadRes = await ctx.app.request(
+      `/api/v1/paths/${pathId}/steps/${step1.id}/tutor/messages`,
+      { headers: alice.cookieHeaders },
+    );
+    const thread = await threadRes.json() as StepTutorThreadViewDto;
+    expect(thread.messages).toHaveLength(0);
+  });
 });

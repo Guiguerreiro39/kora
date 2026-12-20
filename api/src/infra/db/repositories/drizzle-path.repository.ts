@@ -16,7 +16,7 @@ import type {
   PathRepository,
   StepOwnership,
 } from "@/modules/paths/paths.repository";
-import { and, asc, desc, eq, inArray, max } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, max, ne } from "drizzle-orm";
 
 import { ValidationError } from "@/core/errors";
 import { validatePathChapterGraph } from "@/core/path-graph";
@@ -385,20 +385,30 @@ export function createDrizzlePathRepository(db: AppDatabase): PathRepository {
       stepId: string,
       completedAt: Date,
       method: CompletionMethod = "manual",
-    ): Promise<void> {
-      await db
+    ): Promise<boolean> {
+      const updated = await db
         .insert(completionTable)
         .values({ learnerId, stepId, completedAt, method })
         .onConflictDoUpdate({
           target: [completionTable.learnerId, completionTable.stepId],
           set: { completedAt, method },
-        });
+          setWhere: ne(completionTable.method, "quiz"),
+        })
+        .returning({ stepId: completionTable.stepId });
+
+      return updated.length > 0;
     },
 
     async removeCompletion(learnerId: string, stepId: string): Promise<void> {
       await db
         .delete(completionTable)
-        .where(and(eq(completionTable.learnerId, learnerId), eq(completionTable.stepId, stepId)));
+        .where(
+          and(
+            eq(completionTable.learnerId, learnerId),
+            eq(completionTable.stepId, stepId),
+            ne(completionTable.method, "quiz"),
+          ),
+        );
     },
 
     async addResourceForLearner(
