@@ -6,6 +6,11 @@ const DIRECT_MOTION_IMPORT_REGEX =
   /import\s*\{[^}]*\bmotion\b[^}]*\}\s*from\s*["']motion\/react["']/;
 const ACTIVE_OPTIONS_REGEX = /activeOptions=\{\{([^}]*)\}\}/g;
 const REGISTRATION_MARK_PATH_REGEX = /M5\.5 0\.5v10M0\.5 5\.5h10/;
+const NAV_KEY_HANDLER_REGEX =
+  /(?:(?:event|e)\.key\s*===\s*["'](?:ArrowLeft|ArrowRight|Home|End)["']|case\s*["'](?:ArrowLeft|ArrowRight|Home|End)["']\s*:)/;
+const MODIFIER_GUARD_REGEX =
+  /\bhasNavigationModifier\s*\(|\b(?:event|e)\.metaKey\b[\s\S]*?\b(?:event|e)\.ctrlKey\b[\s\S]*?\b(?:event|e)\.altKey\b/;
+const REFETCH_ON_MOUNT_FALSE_REGEX = /\brefetchOnMount\s*:\s*false\b/;
 
 function getSourceFiles(dir: string): string[] {
   if (!existsSync(dir)) return [];
@@ -79,5 +84,37 @@ describe("UI Hygiene & Router / Motion Guardrails", () => {
 
     expect(duplicates).toEqual([]);
     expect(REGISTRATION_MARK_PATH_REGEX.test(readFileSync(canonicalFile, "utf8"))).toBe(true);
+  });
+
+  it("guards ArrowLeft/ArrowRight/Home/End key handlers against browser modifier shortcuts", () => {
+    const srcDir = join(process.cwd(), "src");
+    const files = getSourceFiles(srcDir);
+    const violations: string[] = [];
+
+    for (const file of files) {
+      const text = readFileSync(file, "utf8");
+      if (NAV_KEY_HANDLER_REGEX.test(text) && !MODIFIER_GUARD_REGEX.test(text)) {
+        violations.push(file);
+      }
+    }
+
+    expect(violations).toEqual([]);
+  });
+
+  it("forbids refetchOnMount: false on live queries and removes the unused refetchOnMount option from useActiveIntakes", () => {
+    const srcDir = join(process.cwd(), "src");
+    const files = getSourceFiles(srcDir);
+    const violations: string[] = [];
+
+    for (const file of files) {
+      const text = readFileSync(file, "utf8");
+      if (REFETCH_ON_MOUNT_FALSE_REGEX.test(text)) {
+        violations.push(file);
+      }
+    }
+
+    expect(violations).toEqual([]);
+    const intakesApi = readFileSync(join(srcDir, "features/intakes/api/intakes.ts"), "utf8");
+    expect(intakesApi).not.toContain("refetchOnMount");
   });
 });

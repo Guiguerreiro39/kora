@@ -295,19 +295,17 @@ describe("Theme Hygiene & Single-Source Tokens", () => {
     expect(contrastRatio(darkRuleStrong, darkPaper)).toBeGreaterThanOrEqual(3);
     expect(contrastRatio(darkRuleStrong, darkPaper2)).toBeGreaterThanOrEqual(3);
 
-    const appShellTsx = readFileSync(join(process.cwd(), "src/shared/ui/app-shell.tsx"), "utf8");
-    const draftingFrameTsx = readFileSync(
-      join(process.cwd(), "src/shared/ui/drafting-frame.tsx"),
-      "utf8",
-    );
-    const unlockBandTsx = readFileSync(
-      join(process.cwd(), "src/features/badges/ui/unlock-band.tsx"),
-      "utf8",
-    );
+    const dilutedBorderRegex = /\bborder-(?:accent|rule-strong)\/\d+\b/g;
+    const srcDir = join(process.cwd(), "src");
+    const dilutedViolations: string[] = [];
+    for (const file of getSourceFiles(srcDir)) {
+      const text = readFileSync(file, "utf8");
+      const matches = text.match(dilutedBorderRegex);
+      if (matches) {
+        dilutedViolations.push(`${file}: ${matches.join(", ")}`);
+      }
+    }
 
-    expect(appShellTsx).not.toContain("border-rule-strong/65");
-    expect(appShellTsx).not.toContain("border-accent/35");
-    expect(draftingFrameTsx).not.toContain("border-accent/35");
-    expect(unlockBandTsx).not.toContain("border-accent/35");
+    expect(dilutedViolations).toEqual([]);
   });
 });

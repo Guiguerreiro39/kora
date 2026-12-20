@@ -1,6 +1,8 @@
 ---
 
-## status: accepted
+## status: superseded
+
+> Superseded by root [DESIGN.md](../../../DESIGN.md) and [web/src/styles/theme.css](../../src/styles/theme.css). The two-layer Tailwind v4 `@theme inline` token pattern and `theme-hygiene.test.ts` enforcement remain in place, while Kora replaced the starter-template "Warm Tactile Studio" presets (`Quicksand`, `rounded-xl`, `shadow-tactile`, `lucide-react`, `useTheme()`) with Kora's hairline-ledger drafting system (`Switzer` + `JetBrains Mono`, `Dark`/`Light`/`System` appearance via `src/shared/lib/appearance.ts`, and inline hairline SVG icons).
 
 # Two-layer single-source Tailwind v4 token architecture, `[data-theme]` presets, and `DESIGN.md` contract
 

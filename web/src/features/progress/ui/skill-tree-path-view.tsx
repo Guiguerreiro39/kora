@@ -6,6 +6,7 @@ import { SegmentedProgress } from "@/features/progress/ui/segmented-progress";
 import { StepRow, type StepRowState } from "@/features/progress/ui/step-row";
 import type { ChapterView } from "@/shared/api/generated/models/chapterView";
 import type { PathProgressView } from "@/shared/api/generated/models/pathProgressView";
+import { hasNavigationModifier } from "@/shared/lib/keyboard";
 import {
   computeDependencyLineage,
   computeSugiyamaLayout,
@@ -483,7 +484,7 @@ function TreeNodeButton({
             : status === "completed"
               ? "border-rule-strong bg-paper text-ink hover:bg-paper-2"
               : "border-ink/40 bg-paper text-ink hover:border-ink hover:bg-paper-2",
-        isFocusedByLineage && !isSelected && "border-accent/60",
+        isFocusedByLineage && !isSelected && "border-accent-border",
         isDimmed && "opacity-45",
       )}
       data-slot="skill-tree-node"
@@ -645,6 +646,9 @@ export function SkillTreePathView({
 
   const handleNodeKeyDown = React.useCallback(
     (chapterId: string, event: React.KeyboardEvent<HTMLButtonElement>) => {
+      if (event.defaultPrevented || hasNavigationModifier(event)) {
+        return;
+      }
       const pos = layout.nodes[chapterId];
       if (!pos) {
         return;

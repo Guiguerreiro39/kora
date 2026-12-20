@@ -360,7 +360,7 @@ function SimulationNodeCard({
         isHighlighted
           ? "border-accent bg-accent-wash text-ink"
           : status === "completed"
-            ? "border-accent/65 bg-paper text-ink hover:border-accent hover:bg-paper-2"
+            ? "border-accent-border bg-paper text-ink hover:border-accent hover:bg-paper-2"
             : status === "available"
               ? "border-rule-strong bg-paper text-ink hover:border-ink hover:bg-paper-2"
               : "border-rule bg-paper-2 text-graphite hover:border-rule-strong",

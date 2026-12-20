@@ -1,4 +1,5 @@
 import * as React from "react";
+import { hasNavigationModifier } from "@/shared/lib/keyboard";
 import { cn } from "@/shared/lib/utils";
 
 export interface TimezoneComboboxProps {
@@ -140,7 +141,7 @@ export function TimezoneCombobox({
   }
 
   function handleKeyDown(event: React.KeyboardEvent<HTMLInputElement>) {
-    if (disabled) return;
+    if (disabled || event.defaultPrevented || hasNavigationModifier(event)) return;
 
     if (event.key === "ArrowDown") {
       event.preventDefault();

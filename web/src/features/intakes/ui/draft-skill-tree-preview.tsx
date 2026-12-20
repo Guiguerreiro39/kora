@@ -4,6 +4,7 @@ import type {
   DraftChapterDiffMarker,
   DraftPathDiff,
 } from "@/features/intakes/model/draft-path-diff";
+import { hasNavigationModifier } from "@/shared/lib/keyboard";
 import {
   computeDependencyLineage,
   computeSugiyamaLayout,
@@ -481,7 +482,7 @@ function DraftTreeNodeButton({
         isSelected
           ? "border-accent bg-accent-wash text-ink"
           : "border-rule-strong bg-paper text-ink hover:border-ink hover:bg-paper-2",
-        isFocusedByLineage && !isSelected && "border-accent/60",
+        isFocusedByLineage && !isSelected && "border-accent-border",
         isDimmed && "opacity-45",
       )}
       data-slot="draft-skill-tree-node"
@@ -590,6 +591,9 @@ export function DraftSkillTreePreview({
 
   const handleNodeKeyDown = React.useCallback(
     (key: string, event: React.KeyboardEvent<HTMLButtonElement>) => {
+      if (event.defaultPrevented || hasNavigationModifier(event)) {
+        return;
+      }
       const pos = layout.nodes[key];
       if (!pos) {
         return;

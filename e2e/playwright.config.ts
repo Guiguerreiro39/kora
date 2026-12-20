@@ -1,7 +1,20 @@
+import { existsSync } from "node:fs";
 import { defineConfig, devices } from "@playwright/test";
 
+const MACOS_CHROME_PATH = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
+
+function resolveExecutablePath(): string | undefined {
+  if (process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH) {
+    return process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH;
+  }
+  if (!process.env.CI && existsSync(MACOS_CHROME_PATH)) {
+    return MACOS_CHROME_PATH;
+  }
+  return undefined;
+}
+
 const baseURL = `http://localhost:${process.env.E2E_WEB_PORT ?? "3000"}`;
-const executablePath = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH || undefined;
+const executablePath = resolveExecutablePath();
 
 export default defineConfig({
   testDir: ".",
