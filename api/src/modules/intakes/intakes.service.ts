@@ -680,7 +680,7 @@ export function createIntakeService(deps: IntakeServiceDeps) {
     });
     const abortedEntries: ActiveIntakeGeneration[] = [];
     for (const id of recoveredIds) {
-      const entry = registry.abort(id, "stale");
+      const entry = registry.abort(id, "stale", { startedAtAtOrBefore: staleBefore });
       if (entry) {
         await entry.releaseQuotaOnce();
         abortedEntries.push(entry);
@@ -736,7 +736,7 @@ export function createIntakeService(deps: IntakeServiceDeps) {
     return existing;
   }
 
-  function startBackgroundGeneration(
+  async function startBackgroundGeneration(
     intake: IntakeRecord,
     reservation: AiQuotaReservation,
     options: {
@@ -745,7 +745,7 @@ export function createIntakeService(deps: IntakeServiceDeps) {
       messagesOverride?: IntakeConversationMessage[];
       briefOverride?: IntakeBrief | null;
     } = {},
-  ): void {
+  ): Promise<void> {
     const expectedStartedAt = intake.generationStartedAt;
     if (!expectedStartedAt) {
       throw new Error(`Intake "${intake.id}" started generation without generationStartedAt`);
@@ -766,6 +766,7 @@ export function createIntakeService(deps: IntakeServiceDeps) {
         intake.learnerId,
         intake.id,
         draftPath,
+        expectedStartedAt,
       );
       if (updated) {
         quotaSettled = true;
@@ -1452,6 +1453,7 @@ export function createIntakeService(deps: IntakeServiceDeps) {
             intake.learnerId,
             intake.id,
             "Draft Path generation was interrupted by server shutdown. Please retry.",
+            expectedStartedAt,
           ).catch(() => {});
         }
         return;
@@ -1461,17 +1463,65 @@ export function createIntakeService(deps: IntakeServiceDeps) {
         intake.learnerId,
         intake.id,
         formatGenerationFailureMessage(lastErr),
+        expectedStartedAt,
       ).catch((err) => {
         deps.logger?.warn({ err, intakeId: intake.id }, "Failed to persist Draft Path generation error");
       });
     };
 
+    let resolveEntrySettled!: () => void;
+    const entrySettledPromise = new Promise<void>((resolve) => {
+      resolveEntrySettled = resolve;
+    });
+
     const entry: ActiveIntakeGeneration = {
       intakeId: intake.id,
+      startedAt: expectedStartedAt,
       controller,
       releaseQuotaOnce,
-      promise: Promise.resolve(),
+      promise: entrySettledPromise,
     };
+
+    if (!registry.register(entry)) {
+      controller.abort("superseded");
+      await releaseQuotaOnce();
+      resolveEntrySettled();
+      throw new ConflictError("Draft Path generation is currently in progress", {
+        code: "GENERATION_IN_PROGRESS",
+      });
+    }
+
+    // Dekker publish-then-recheck: confirm this run still owns the active DB row
+    // AFTER registering in `registry` and BEFORE returning 202 / launching Pass 1,
+    // so a concurrent Discard or stale recovery committed before registration cannot
+    // leave an unaborted worker running.
+    let stillActive = false;
+    try {
+      stillActive = await deps.intakeRepository.isGenerationRunActive(intake.id, expectedStartedAt);
+    }
+    catch (err) {
+      controller.abort("verify_failed");
+      registry.delete(intake.id, entry);
+      await releaseQuotaOnce();
+      resolveEntrySettled();
+      throw err;
+    }
+
+    if (!stillActive || controller.signal.aborted) {
+      if (!controller.signal.aborted) {
+        controller.abort("superseded");
+      }
+      registry.delete(intake.id, entry);
+      await releaseQuotaOnce();
+      resolveEntrySettled();
+      const current = await requireActiveAndIdleIntake(intake.learnerId, intake.id);
+      throw new ConflictError(
+        "Draft Path generation could not be started because the Intake state changed.",
+        {
+          code: current.status !== "in_progress" ? "INTAKE_NOT_ACTIVE" : "GENERATION_IN_PROGRESS",
+        },
+      );
+    }
 
     const jobPromise = run()
       .catch(async (err) => {
@@ -1480,10 +1530,9 @@ export function createIntakeService(deps: IntakeServiceDeps) {
       })
       .finally(() => {
         registry.delete(intake.id, entry);
+        resolveEntrySettled();
       });
     entry.promise = jobPromise;
-    registry.abort(intake.id, "superseded");
-    registry.register(entry);
   }
 
   async function enqueueBackgroundGeneration(
@@ -1524,7 +1573,7 @@ export function createIntakeService(deps: IntakeServiceDeps) {
       const started = await deps.intakeRepository.startGeneration({
         learnerId,
         intakeId,
-        startedAt: now(),
+        getStartedAt: now,
         maxConcurrentForLearner: MAX_CONCURRENT_GENERATIONS_PER_LEARNER,
         brief: syncedBrief,
       });
@@ -1547,7 +1596,7 @@ export function createIntakeService(deps: IntakeServiceDeps) {
         );
       }
 
-      startBackgroundGeneration(started, reservation, {
+      await startBackgroundGeneration(started, reservation, {
         instruction: options.instruction,
         topicOverride: options.topicOverride,
         messagesOverride: options.messagesOverride,
@@ -1622,10 +1671,6 @@ export function createIntakeService(deps: IntakeServiceDeps) {
 
     async discardIntake(learnerId: string, intakeId: string): Promise<IntakeView> {
       await requireActiveIntake(learnerId, intakeId);
-      const activeEntry = registry.abort(intakeId, "discard");
-      if (activeEntry) {
-        await activeEntry.releaseQuotaOnce();
-      }
       const discarded = await deps.intakeRepository.discard(learnerId, intakeId);
       if (!discarded) {
         const current = await requireOwnedIntake(learnerId, intakeId);
@@ -1633,7 +1678,9 @@ export function createIntakeService(deps: IntakeServiceDeps) {
           code: "INTAKE_NOT_ACTIVE",
         });
       }
+      const activeEntry = registry.abort(intakeId, "discard");
       if (activeEntry) {
+        await activeEntry.releaseQuotaOnce();
         await activeEntry.promise.catch(() => {});
       }
       return serializeIntake(discarded);
@@ -1888,11 +1935,17 @@ export function createIntakeService(deps: IntakeServiceDeps) {
         });
       }
 
-      return deps.intakeRepository.startPathTransaction({
+      const result = await deps.intakeRepository.startPathTransaction({
         learnerId,
         intakeId,
         draftPath: validated.data,
       });
+      const activeEntry = registry.abort(intakeId, "completed");
+      if (activeEntry) {
+        await activeEntry.releaseQuotaOnce();
+        await activeEntry.promise.catch(() => {});
+      }
+      return result;
     },
   };
 }

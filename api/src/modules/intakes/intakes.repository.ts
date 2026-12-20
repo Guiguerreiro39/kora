@@ -58,7 +58,8 @@ export interface CreateIntakeInput {
 export interface StartGenerationInput {
   learnerId: string;
   intakeId: string;
-  startedAt: Date;
+  startedAt?: Date;
+  getStartedAt?: () => Date;
   maxConcurrentForLearner: number;
   brief?: IntakeBrief;
 }
@@ -124,15 +125,18 @@ export interface IntakeRepository {
     expectedStartedAt: Date,
   ) => Promise<void>;
   updateGenerationProgress: (intakeId: string, progress: UpdateGenerationProgressInput) => Promise<void>;
+  isGenerationRunActive: (intakeId: string, expectedStartedAt: Date) => Promise<boolean>;
   completeGeneration: (
     learnerId: string,
     intakeId: string,
     draftPath: DraftPath,
+    expectedStartedAt: Date,
   ) => Promise<IntakeRecord | null>;
   failGeneration: (
     learnerId: string,
     intakeId: string,
     errorMessage: string,
+    expectedStartedAt: Date,
   ) => Promise<IntakeRecord | null>;
   countActiveGenerations: (learnerId: string) => Promise<number>;
   recoverStaleGenerations: (input: RecoverStaleGenerationsInput) => Promise<string[]>;
