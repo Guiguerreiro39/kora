@@ -2,7 +2,7 @@
 (*
  * Formal model of Kora's async Draft Path generation and Intake lifecycle.
  *
- * Covered source files (verified at sync commit 3f2f7f3):
+ * Covered source files (verified at sync commit fb92074):
  *   - api/src/modules/intakes/intakes.service.ts
  *   - api/src/infra/db/repositories/drizzle-intake.repository.ts
  *   - api/src/core/intake-generation-registry.ts
@@ -333,7 +333,7 @@ StaleRecoverDb ==
 (*
  * Action 8b: StaleRecoverAbort
  * intakes.service.ts (recoverLearnerStaleIfNeeded) +
- * intake-generation-registry.ts (abort with startedAtAtOrBefore = staleBefore):
+ * intake-generation-registry.ts (abort with onlyIfStartedBefore = staleBefore):
  * Only aborts regRunId if runStartedAt[regRunId] <= recoveryCutoffTs.
  *)
 StaleRecoverAbort ==

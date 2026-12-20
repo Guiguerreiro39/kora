@@ -9,12 +9,12 @@ Formally model-check Kora's async **Draft Path** generation and **Intake** lifec
 
 ## 1. Check whether your change touches covered code
 
-**Sync commit:** `3f2f7f3`
+**Sync commit:** `fb92074`
 
 Run this from the repository root to see whether covered code changed since the last confirmed sync:
 
 ```sh
-git diff 3f2f7f3 -- \
+git diff fb92074 -- \
   api/src/modules/intakes/intakes.service.ts \
   api/src/infra/db/repositories/drizzle-intake.repository.ts \
   api/src/core/intake-generation-registry.ts \
@@ -22,13 +22,13 @@ git diff 3f2f7f3 -- \
   api/src/infra/db/repositories/drizzle-ai-quota.repository.ts
 ```
 
-### Coverage record (verified at `3f2f7f3`)
+### Coverage record (verified at `fb92074`)
 
 | Source file | Functions / lines | Model actions |
 |---|---|---|
-| `api/src/modules/intakes/intakes.service.ts` | `recoverLearnerStaleIfNeeded` (`L672-L693`), `startBackgroundGeneration` (`L739-L777`, `L1400-L1536`), `enqueueBackgroundGeneration` (`L1538-L1613`), `discardIntake` (`L1672-L1690`), `startPath` (`L1914-L1949`) | `ReserveQuota`, `ClaimGenerationSuccess`, `ClaimGenerationRejected`, `RegisterWorker`, `VerifyRunActive`, `WorkerFinishPipeline`, `WorkerCompleteDb`, `WorkerAbortOrFail`, `WorkerSettleFail`, `StaleRecoverDb`, `StaleRecoverAbort`, `DiscardDb`, `TerminalAbort`, `StartPathValidate`, `StartPathCommit` |
-| `api/src/infra/db/repositories/drizzle-intake.repository.ts` | `startGeneration` (`L448-L497`), `isGenerationRunActive` (`L544-L557`), `completeGeneration` (`L559-L592`), `failGeneration` (`L594-L626`), `recoverStaleGenerations` (`L641-L675`), `discard` (`L677-L702`), `startPathTransaction` (`L704-L860`) | DB predicates (`generation_started_at = expectedStartedAt`, `generation_status != 'generating'`, lock-scoped `getStartedAt`), and atomic state transitions inside the actions above |
-| `api/src/core/intake-generation-registry.ts` | `createIntakeGenerationRegistry` (`L21-L78`) | `regRunId` run-identity-scoped `register` (`existing.startedAt > entry.startedAt`), `abort` (`startedAtAtOrBefore`), and `delete` transitions |
+| `api/src/modules/intakes/intakes.service.ts` | `recoverLearnerStaleIfNeeded` (`L672-L696`), `startBackgroundGeneration` (`L739-L782`, `L1400-L1540`), `enqueueBackgroundGeneration` (`L1542-L1628`), `discardIntake` (`L1686-L1716`), `startPath` (`L1937-L1972`) | `ReserveQuota`, `ClaimGenerationSuccess`, `ClaimGenerationRejected`, `RegisterWorker`, `VerifyRunActive`, `WorkerFinishPipeline`, `WorkerCompleteDb`, `WorkerAbortOrFail`, `WorkerSettleFail`, `StaleRecoverDb`, `StaleRecoverAbort`, `DiscardDb`, `TerminalAbort`, `StartPathValidate`, `StartPathCommit` |
+| `api/src/infra/db/repositories/drizzle-intake.repository.ts` | `startGeneration` (`L448-L497`), `isGenerationRunActive` (`L544-L557`), `completeGeneration` (`L559-L596`), `failGeneration` (`L598-L634`), `recoverStaleGenerations` (`L649-L683`), `discard` (`L685-L710`), `startPathTransaction` (`L712-L868`) | DB predicates (`generation_started_at = expectedStartedAt`, `generation_status != 'generating'`, lock-scoped `getStartedAt`), and atomic state transitions inside the actions above |
+| `api/src/core/intake-generation-registry.ts` | `createIntakeGenerationRegistry` (`L35-L155`) | `regRunId` run-identity-scoped `register` (`existing.startedAt > entry.startedAt`), `beginStart`/`beginDiscard`, `abort` (`onlyIfStartedBefore`, `abortPendingStarts`), and `delete` transitions |
 | `api/src/core/ai-quota.ts` | `reserveSlot` (`L115-L133`), `releaseSlot` (`L135-L137`) | `quotaHeld` reserve/refund transitions |
 | `api/src/infra/db/repositories/drizzle-ai-quota.repository.ts` | `tryReserveEvent` (`L50-L76`), `deleteEvent` (`L78-L82`) | Atomic quota limit guard (`Cardinality(quotaHeld) < QuotaLimit`) |
 
@@ -60,7 +60,7 @@ If your change alters any `WHERE` predicate, transaction boundary, `await` order
    .agents/skills/verify-intake-generation/scripts/check.sh
    ```
 
-   This uses `mise` (`tla2tools.jar` `1.7.4` + `java@temurin-25`), or `$TLA2TOOLS` and `$JAVA` when set. At sync commit `3f2f7f3`, TLC checks all `3,169` distinct reachable states in ~1s with **0 errors** (all 6 domain invariants + `TypeOK` + `NoDeadlock` pass).
+   This uses `mise` (`tla2tools.jar` `1.7.4` + `java@temurin-25`), or `$TLA2TOOLS` and `$JAVA` when set. At sync commit `fb92074`, TLC checks all `3,169` distinct reachable states in ~1s with **0 errors** (all 6 domain invariants + `TypeOK` + `NoDeadlock` pass).
 
 ## 4. Interpret results: real bug vs. modeling error
 
