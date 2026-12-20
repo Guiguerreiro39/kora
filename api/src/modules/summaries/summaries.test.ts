@@ -823,4 +823,39 @@ describe("chapter Summaries API", () => {
       await t.cleanup();
     }
   });
+
+  it("does not persist a truncated Chapter Summary when the request signal aborts mid-stream", async () => {
+    const abortController = new AbortController();
+    const abortingAi = createFakeAiAdapter({
+      async* streamChapterSummary() {
+        yield "## Partial summary chunk";
+        abortController.abort();
+      },
+    });
+
+    const t = await createTestApp({}, { ai: abortingAi });
+    try {
+      const alice = await t.seedUser({ email: "alice-abort-summary@example.com" });
+      const alicePath = await seedPathForLearner(t, alice.user.id);
+      const chapter = alicePath.chapters[0]!;
+
+      const res = await t.app.request(`/api/v1/chapters/${chapter.id}/summary`, {
+        method: "POST",
+        headers: { ...alice.cookieHeaders, "content-type": "application/json" },
+        body: JSON.stringify({}),
+        signal: abortController.signal,
+      });
+      await res.text();
+
+      const getRes = await t.app.request(`/api/v1/chapters/${chapter.id}/summary`, {
+        headers: alice.cookieHeaders,
+      });
+      expect(getRes.status).toBe(200);
+      const stored = await getRes.json() as { summaryMarkdown: string | null };
+      expect(stored.summaryMarkdown).toBeNull();
+    }
+    finally {
+      await t.cleanup();
+    }
+  });
 });

@@ -63,6 +63,13 @@ export function createSummariesHandlers({ summaryService }: SummariesHandlersDep
           });
         }
 
+        if (c.req.raw.signal.aborted) {
+          if (!producedOutput) {
+            await prepared.releaseQuota();
+          }
+          return;
+        }
+
         const saved = await prepared.finalizeSummary(fullMarkdown);
         await stream.writeSSE({
           event: "done",

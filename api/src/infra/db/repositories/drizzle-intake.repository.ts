@@ -560,8 +560,18 @@ export function createDrizzleIntakeRepository(db: AppDatabase): IntakeRepository
       learnerId: string,
       intakeId: string,
       draftPath: DraftPath,
-      expectedStartedAt: Date,
+      expectedStartedAt?: Date,
     ): Promise<IntakeRecord | null> {
+      const conditions = [
+        eq(intakeTable.id, intakeId),
+        eq(intakeTable.learnerId, learnerId),
+        eq(intakeTable.status, "in_progress"),
+        eq(intakeTable.generationStatus, "generating"),
+      ];
+      if (expectedStartedAt) {
+        conditions.push(eq(intakeTable.generationStartedAt, expectedStartedAt));
+      }
+
       const updatedRows = await db
         .update(intakeTable)
         .set({
@@ -575,13 +585,7 @@ export function createDrizzleIntakeRepository(db: AppDatabase): IntakeRepository
           generationStartedAt: null,
           updatedAt: new Date(),
         })
-        .where(and(
-          eq(intakeTable.id, intakeId),
-          eq(intakeTable.learnerId, learnerId),
-          eq(intakeTable.status, "in_progress"),
-          eq(intakeTable.generationStatus, "generating"),
-          eq(intakeTable.generationStartedAt, expectedStartedAt),
-        ))
+        .where(and(...conditions))
         .returning({ id: intakeTable.id });
 
       if (updatedRows.length === 0) {
@@ -595,8 +599,18 @@ export function createDrizzleIntakeRepository(db: AppDatabase): IntakeRepository
       learnerId: string,
       intakeId: string,
       errorMessage: string,
-      expectedStartedAt: Date,
+      expectedStartedAt?: Date,
     ): Promise<IntakeRecord | null> {
+      const conditions = [
+        eq(intakeTable.id, intakeId),
+        eq(intakeTable.learnerId, learnerId),
+        eq(intakeTable.status, "in_progress"),
+        eq(intakeTable.generationStatus, "generating"),
+      ];
+      if (expectedStartedAt) {
+        conditions.push(eq(intakeTable.generationStartedAt, expectedStartedAt));
+      }
+
       const updatedRows = await db
         .update(intakeTable)
         .set({
@@ -609,13 +623,7 @@ export function createDrizzleIntakeRepository(db: AppDatabase): IntakeRepository
           generationStartedAt: null,
           updatedAt: new Date(),
         })
-        .where(and(
-          eq(intakeTable.id, intakeId),
-          eq(intakeTable.learnerId, learnerId),
-          eq(intakeTable.status, "in_progress"),
-          eq(intakeTable.generationStatus, "generating"),
-          eq(intakeTable.generationStartedAt, expectedStartedAt),
-        ))
+        .where(and(...conditions))
         .returning({ id: intakeTable.id });
 
       if (updatedRows.length === 0) {
@@ -776,8 +784,8 @@ export function createDrizzleIntakeRepository(db: AppDatabase): IntakeRepository
 
       try {
         await db.transaction(async (tx) => {
-          // Atomically claim the active Intake before inserting the Path so concurrent callers
-          // cannot create duplicate Paths for the same Intake.
+          // Atomically claim the active, idle Intake before inserting the Path so concurrent
+          // callers cannot create duplicate Paths or complete an Intake mid-generation.
           const claimed = await tx
             .update(intakeTable)
             .set({
@@ -810,13 +818,13 @@ export function createDrizzleIntakeRepository(db: AppDatabase): IntakeRepository
             if (!existing) {
               throw new NotFoundError("Intake not found");
             }
-            if (existing.status !== "in_progress") {
-              throw new ConflictError(`Cannot start a Path from a ${existing.status} Intake`, {
-                code: "INTAKE_NOT_ACTIVE",
+            if (existing.status === "in_progress" && existing.generationStatus === "generating") {
+              throw new ConflictError("Draft Path generation is currently in progress", {
+                code: "GENERATION_IN_PROGRESS",
               });
             }
-            throw new ConflictError("Draft Path generation is currently in progress", {
-              code: "GENERATION_IN_PROGRESS",
+            throw new ConflictError(`Cannot start a Path from a ${existing.status} Intake`, {
+              code: "INTAKE_NOT_ACTIVE",
             });
           }
 

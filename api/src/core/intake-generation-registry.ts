@@ -6,12 +6,21 @@ export interface ActiveIntakeGeneration {
   releaseQuotaOnce: () => Promise<void>;
 }
 
+export interface PendingIntakeGenerationStart {
+  aborted: boolean;
+  release: () => void;
+}
+
 export interface AbortIntakeGenerationOptions {
-  startedAtAtOrBefore?: Date;
+  onlyIfStartedBefore?: Date;
+  abortPendingStarts?: boolean;
 }
 
 export interface IntakeGenerationRegistry {
   get: (intakeId: string) => ActiveIntakeGeneration | undefined;
+  beginStart: (intakeId: string) => PendingIntakeGenerationStart;
+  beginDiscard: (intakeId: string) => () => void;
+  isDiscarding: (intakeId: string) => boolean;
   register: (entry: ActiveIntakeGeneration) => boolean;
   delete: (intakeId: string, entry: ActiveIntakeGeneration) => void;
   abort: (
@@ -25,10 +34,57 @@ export interface IntakeGenerationRegistry {
 
 export function createIntakeGenerationRegistry(): IntakeGenerationRegistry {
   const active = new Map<string, ActiveIntakeGeneration>();
+  const pendingStarts = new Map<string, Set<PendingIntakeGenerationStart>>();
+  const discardingCounts = new Map<string, number>();
 
   return {
     get(intakeId: string) {
       return active.get(intakeId);
+    },
+
+    beginStart(intakeId: string): PendingIntakeGenerationStart {
+      let bucket = pendingStarts.get(intakeId);
+      if (!bucket) {
+        bucket = new Set();
+        pendingStarts.set(intakeId, bucket);
+      }
+      const token: PendingIntakeGenerationStart = {
+        aborted: (discardingCounts.get(intakeId) ?? 0) > 0,
+        release: () => {
+          const current = pendingStarts.get(intakeId);
+          if (!current) {
+            return;
+          }
+          current.delete(token);
+          if (current.size === 0) {
+            pendingStarts.delete(intakeId);
+          }
+        },
+      };
+      bucket.add(token);
+      return token;
+    },
+
+    beginDiscard(intakeId: string): () => void {
+      discardingCounts.set(intakeId, (discardingCounts.get(intakeId) ?? 0) + 1);
+      let released = false;
+      return () => {
+        if (released) {
+          return;
+        }
+        released = true;
+        const next = (discardingCounts.get(intakeId) ?? 1) - 1;
+        if (next <= 0) {
+          discardingCounts.delete(intakeId);
+        }
+        else {
+          discardingCounts.set(intakeId, next);
+        }
+      };
+    },
+
+    isDiscarding(intakeId: string): boolean {
+      return (discardingCounts.get(intakeId) ?? 0) > 0;
     },
 
     register(entry: ActiveIntakeGeneration) {
@@ -49,14 +105,27 @@ export function createIntakeGenerationRegistry(): IntakeGenerationRegistry {
       }
     },
 
-    abort(intakeId: string, reason = "discard", options?: AbortIntakeGenerationOptions) {
+    abort(
+      intakeId: string,
+      reason = "discard",
+      options?: AbortIntakeGenerationOptions,
+    ) {
+      if (options?.abortPendingStarts) {
+        const pending = pendingStarts.get(intakeId);
+        if (pending) {
+          for (const token of pending) {
+            token.aborted = true;
+          }
+        }
+      }
+
       const entry = active.get(intakeId);
       if (!entry) {
         return undefined;
       }
       if (
-        options?.startedAtAtOrBefore !== undefined
-        && entry.startedAt.getTime() > options.startedAtAtOrBefore.getTime()
+        options?.onlyIfStartedBefore !== undefined
+        && entry.startedAt.getTime() > options.onlyIfStartedBefore.getTime()
       ) {
         return undefined;
       }
@@ -65,6 +134,11 @@ export function createIntakeGenerationRegistry(): IntakeGenerationRegistry {
     },
 
     async shutdown() {
+      for (const bucket of pendingStarts.values()) {
+        for (const token of bucket) {
+          token.aborted = true;
+        }
+      }
       const entries = Array.from(active.values());
       if (entries.length === 0) {
         return;

@@ -37,6 +37,13 @@ export function createStepLearningHandlers({ stepLearningService }: StepLearning
           });
         }
 
+        if (c.req.raw.signal.aborted) {
+          if (!producedOutput || fullMarkdown.trim().length === 0) {
+            await prepared.releaseQuota();
+          }
+          return;
+        }
+
         const saved = await prepared.finalizeStudyGuide(fullMarkdown);
         persisted = true;
         await stream.writeSSE({
@@ -100,6 +107,13 @@ export function createStepLearningHandlers({ stepLearningService }: StepLearning
             event: "chunk",
             data: JSON.stringify({ delta }),
           });
+        }
+
+        if (c.req.raw.signal.aborted) {
+          if (!producedOutput || fullReply.trim().length === 0) {
+            await prepared.releaseQuota();
+          }
+          return;
         }
 
         const finalized = await prepared.finalizeTurn(fullReply);

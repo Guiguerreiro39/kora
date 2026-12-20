@@ -130,13 +130,13 @@ export interface IntakeRepository {
     learnerId: string,
     intakeId: string,
     draftPath: DraftPath,
-    expectedStartedAt: Date,
+    expectedStartedAt?: Date,
   ) => Promise<IntakeRecord | null>;
   failGeneration: (
     learnerId: string,
     intakeId: string,
     errorMessage: string,
-    expectedStartedAt: Date,
+    expectedStartedAt?: Date,
   ) => Promise<IntakeRecord | null>;
   countActiveGenerations: (learnerId: string) => Promise<number>;
   recoverStaleGenerations: (input: RecoverStaleGenerationsInput) => Promise<string[]>;
