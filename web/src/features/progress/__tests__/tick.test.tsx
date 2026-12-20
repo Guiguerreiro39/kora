@@ -1,9 +1,16 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
+import { HttpResponse, http } from "msw";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { getGetApiV1PathsPathIdQueryKey } from "@/shared/api/generated/endpoints";
+import { applyTick } from "@/features/progress/model/optimistic";
+import {
+  getGetApiV1PathsPathIdQueryKey,
+  getGetApiV1PathsPathIdStepsStepIdQueryKey,
+} from "@/shared/api/generated/endpoints";
 import type { PathProgressView } from "@/shared/api/generated/models/pathProgressView";
+import type { StepDetailView } from "@/shared/api/generated/models/stepDetailView";
 import { installFakeProgressServer } from "@/test/fake-progress-server";
 import { progressFixture, rustPathFixture } from "@/test/fixtures/progress.fixture";
+import { server as mswServer } from "@/test/msw-server";
 import { createTestQueryClient, renderAppRoutes } from "@/test/render";
 
 const learner = { id: "u-1", name: "Learner", email: "learner@example.com" };
@@ -191,5 +198,191 @@ describe("a failed save", () => {
     ]);
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(screen.getByRole("status")).toHaveTextContent("Step 3 done");
+  });
+
+  it("does not overwrite PathProgressView with a stale out-of-order response from concurrent ticks", async () => {
+    const initial = structuredClone(progressFixture);
+    // Make step 3 (apprentice-ssrf) and step 4 (apprentice-xxe) manual so both can be ticked rapidly
+    const ch0 = initial.chapters[0];
+    if (ch0) {
+      for (const s of ch0.steps) {
+        if (s.id === "apprentice-ssrf" || s.id === "apprentice-xxe") {
+          s.completionMode = "manual";
+        }
+      }
+    }
+
+    const server = installFakeProgressServer([initial]);
+    const queryClient = createTestQueryClient();
+    const pathKey = getGetApiV1PathsPathIdQueryKey(initial.path.id);
+
+    let releaseFirst!: () => void;
+    let releaseSecond!: () => void;
+    let firstViewSnapshot!: PathProgressView;
+    let secondViewSnapshot!: PathProgressView;
+    let currentServerView = structuredClone(initial);
+
+    mswServer.use(
+      http.put("*/api/v1/completions/:stepId", async ({ params }) => {
+        const stepId = String(params.stepId);
+        const nowIso = new Date().toISOString();
+        currentServerView = applyTick(currentServerView, stepId, nowIso, "UTC", false);
+        const snapshot = structuredClone(currentServerView);
+
+        if (stepId === "apprentice-ssrf") {
+          firstViewSnapshot = snapshot;
+          await new Promise<void>((resolve) => {
+            releaseFirst = resolve;
+          });
+          return HttpResponse.json({
+            view: firstViewSnapshot,
+            xpDelta: 50,
+            newlyEarnedBadgeIds: [],
+            streakChanged: false,
+          });
+        }
+
+        secondViewSnapshot = snapshot;
+        await new Promise<void>((resolve) => {
+          releaseSecond = resolve;
+        });
+        return HttpResponse.json({
+          view: secondViewSnapshot,
+          xpDelta: 50,
+          newlyEarnedBadgeIds: [],
+          streakChanged: false,
+        });
+      }),
+      http.get(`*/api/v1/paths/${initial.path.id}`, () => HttpResponse.json(currentServerView)),
+    );
+
+    const view = await renderAppRoutes({
+      initialEntries: [`/paths/${initial.path.id}/plan`],
+      user: learner,
+      queryClient,
+    });
+
+    await view.user.click(
+      await screen.findByRole("checkbox", { name: /Tick off “Apprentice labs: SSRF”/ }),
+    );
+    await view.user.click(
+      await screen.findByRole("checkbox", { name: /Tick off “Apprentice labs: XXE injection”/ }),
+    );
+
+    // Resolve Step 4 FIRST, then Step 3 (out-of-order response arrival!)
+    await act(async () => {
+      releaseSecond();
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    });
+    await act(async () => {
+      releaseFirst();
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    });
+
+    await settled(queryClient);
+
+    // Step 4 MUST remain completed (stale firstViewSnapshot must NOT have reverted it)
+    const finalView = queryClient.getQueryData<PathProgressView>(pathKey);
+    const step4 = finalView?.chapters[0]?.steps.find((s) => s.id === "apprentice-xxe");
+    expect(step4?.completedAt).not.toBeNull();
+    expect(server.calls).toHaveLength(0);
+  });
+
+  it("rolls back StepDetailView immediately when its mutation fails while another step mutation is still in flight", async () => {
+    const initial = structuredClone(progressFixture);
+    const ch0 = initial.chapters[0];
+    if (ch0) {
+      for (const s of ch0.steps) {
+        if (s.id === "apprentice-ssrf" || s.id === "apprentice-xxe") {
+          s.completionMode = "manual";
+        }
+      }
+    }
+
+    installFakeProgressServer([initial]);
+    const queryClient = createTestQueryClient();
+    const step3DetailKey = getGetApiV1PathsPathIdStepsStepIdQueryKey(
+      initial.path.id,
+      "apprentice-ssrf",
+    );
+
+    // Seed StepDetailView cache for step 3 (incomplete)
+    const ssrfStep = initial.chapters[0]?.steps.find((s) => s.id === "apprentice-ssrf");
+    if (ssrfStep && ch0) {
+      queryClient.setQueryData<StepDetailView>(step3DetailKey, {
+        path: initial.path,
+        chapter: {
+          id: ch0.id,
+          number: ch0.number,
+          totalChapters: initial.chapters.length,
+          title: ch0.title,
+          description: ch0.description,
+          done: ch0.done,
+          total: ch0.total,
+          lockState: ch0.lockState,
+          prerequisiteChapterIds: ch0.prerequisiteChapterIds,
+          prerequisites: [],
+        },
+        step: structuredClone(ssrfStep),
+        studyGuideMarkdown: null,
+        studyGuideGeneratedAt: null,
+        previousStep: null,
+        nextStep: null,
+        chapterTransition: null,
+      });
+    }
+
+    let failStep3!: () => void;
+    let releaseStep4!: () => void;
+
+    mswServer.use(
+      http.put("*/api/v1/completions/:stepId", async ({ params }) => {
+        const stepId = String(params.stepId);
+        if (stepId === "apprentice-ssrf") {
+          await new Promise<void>((resolve) => {
+            failStep3 = resolve;
+          });
+          return HttpResponse.json(
+            { error: { code: "INTERNAL", message: "boom" } },
+            { status: 500 },
+          );
+        }
+        await new Promise<void>((resolve) => {
+          releaseStep4 = resolve;
+        });
+        return HttpResponse.json(
+          { error: { code: "STEP_LOCKED", message: "locked" } },
+          { status: 409 },
+        );
+      }),
+    );
+
+    const view = await renderAppRoutes({
+      initialEntries: [`/paths/${initial.path.id}/plan`],
+      user: learner,
+      queryClient,
+    });
+
+    await view.user.click(
+      await screen.findByRole("checkbox", { name: /Tick off “Apprentice labs: SSRF”/ }),
+    );
+    await view.user.click(
+      await screen.findByRole("checkbox", { name: /Tick off “Apprentice labs: XXE injection”/ }),
+    );
+
+    // Step 3 fails while Step 4 is still in flight
+    await act(async () => {
+      failStep3();
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+
+    // Step 3's StepDetailView cache must ALREADY be rolled back even while Step 4 is pending!
+    expect(queryClient.getQueryData<StepDetailView>(step3DetailKey)?.step.completedAt).toBeNull();
+
+    await act(async () => {
+      releaseStep4();
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    await settled(queryClient);
   });
 });

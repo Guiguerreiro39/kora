@@ -36,6 +36,7 @@ export function useStepNoteAutosave({
 
   const draftRef = React.useRef(initialContent);
   const lastSavedRef = React.useRef(initialContent);
+  const lastConfirmedCacheRef = React.useRef<StepNoteResponse | undefined>(undefined);
   const inFlightRef = React.useRef(false);
   const unmountedRef = React.useRef(false);
   const timerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -48,8 +49,11 @@ export function useStepNoteAutosave({
   const noteQueryKey = React.useMemo(() => getGetApiV1StepsStepIdNoteQueryKey(stepId), [stepId]);
 
   const cacheSavedNote = React.useCallback(
-    (response: StepNoteResponse) => {
-      queryClient.setQueryData(noteQueryKey, response);
+    (response: StepNoteResponse, updateNoteCache = true) => {
+      lastConfirmedCacheRef.current = response;
+      if (updateNoteCache) {
+        queryClient.setQueryData(noteQueryKey, response);
+      }
       void queryClient.invalidateQueries({
         queryKey: getGetApiV1PathsPathIdNotesQueryKey(pathId),
       });
@@ -64,6 +68,9 @@ export function useStepNoteAutosave({
     (content: string): StepNoteResponse | undefined => {
       void queryClient.cancelQueries({ queryKey: noteQueryKey });
       const previous = queryClient.getQueryData<StepNoteResponse>(noteQueryKey);
+      if (lastConfirmedCacheRef.current === undefined && previous !== undefined) {
+        lastConfirmedCacheRef.current = previous;
+      }
       const optimistic: StepNoteResponse = {
         stepId,
         note:
@@ -75,7 +82,7 @@ export function useStepNoteAutosave({
             : null,
       };
       queryClient.setQueryData<StepNoteResponse>(noteQueryKey, optimistic);
-      return previous;
+      return lastConfirmedCacheRef.current ?? previous;
     },
     [noteQueryKey, queryClient, stepId],
   );
@@ -137,7 +144,8 @@ export function useStepNoteAutosave({
     try {
       const response = await mutateAsync(content);
       lastSavedRef.current = content;
-      cacheSavedNote(response);
+      // Preserve a newer optimistic cache entry (e.g. from flush() while this PUT was in flight)
+      cacheSavedNote(response, draftRef.current === content);
       inFlightRef.current = false;
       if (unmountedRef.current) {
         if (draftRef.current !== lastSavedRef.current) {
@@ -153,10 +161,10 @@ export function useStepNoteAutosave({
     } catch {
       inFlightRef.current = false;
       if (unmountedRef.current) {
+        rollbackOptimisticNote(previousCached);
         if (draftRef.current !== content && draftRef.current !== lastSavedRef.current) {
           flushDirect(draftRef.current);
         } else {
-          rollbackOptimisticNote(previousCached);
           void queryClient.invalidateQueries({
             queryKey: noteQueryKey,
           });
@@ -214,7 +222,8 @@ export function useStepNoteAutosave({
     void save();
   }, [cacheOptimisticNote, clearTimer, save]);
 
-  const shouldWarnBeforeUnload = status === "saving" || status === "error";
+  const shouldWarnBeforeUnload =
+    status === "saving" || status === "error" || draft !== lastSavedRef.current;
 
   React.useEffect(() => {
     if (!shouldWarnBeforeUnload) {

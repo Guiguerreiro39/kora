@@ -286,6 +286,8 @@ export function useCompletionActions(pathId?: string): CompletionActions {
           });
 
           const onlyPending = queryClient.isMutating({ mutationKey: COMPLETION_MUTATION_KEY }) <= 1;
+          const onlyPendingForStep =
+            queryClient.isMutating({ mutationKey: [...COMPLETION_MUTATION_KEY, stepId] }) <= 1;
 
           if (context) {
             if (context.snapshot) {
@@ -298,7 +300,7 @@ export function useCompletionActions(pathId?: string): CompletionActions {
                 queryClient.setQueryData<PathProgressView>(pathKey, context.snapshot);
               }
             }
-            if (context.stepSnapshot && onlyPending) {
+            if (context.stepSnapshot && onlyPendingForStep) {
               queryClient.setQueryData<StepDetailView>(stepDetailKey, context.stepSnapshot);
             }
           }
@@ -318,13 +320,15 @@ export function useCompletionActions(pathId?: string): CompletionActions {
             feedbackRef.current.badgesUnlocked({ stepId, badgeIds: result.newlyEarnedBadgeIds });
           }
           if (queryClient.isMutating({ mutationKey: COMPLETION_MUTATION_KEY }) <= 1) {
-            queryClient.setQueryData<PathProgressView>(pathKey, result.view);
+            const hadConcurrentSettlement = skippedSuccess.delete(queryClient);
+            if (hadConcurrentSettlement) {
+              void queryClient.invalidateQueries({ queryKey: pathKey });
+            } else {
+              queryClient.setQueryData<PathProgressView>(pathKey, result.view);
+            }
             void queryClient.invalidateQueries({ queryKey: listKey });
             void queryClient.invalidateQueries({ queryKey: getGetApiV1HomeQueryKey() });
             invalidateRelatedPathQueries(queryClient, targetPathId);
-            if (skippedSuccess.delete(queryClient)) {
-              void queryClient.invalidateQueries({ queryKey: pathKey });
-            }
           } else {
             skippedSuccess.add(queryClient);
           }

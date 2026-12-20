@@ -6967,4 +6967,158 @@ describe("intakes and AI Quotas API", () => {
       await t.cleanup();
     }
   });
+
+  it("does not abort a fresh generation during stale recovery and prevents workers from starting after concurrent discard", async () => {
+    const { createIntakeGenerationRegistry } = await import("@/core/intake-generation-registry");
+    const registry = createIntakeGenerationRegistry();
+
+    const t1 = new Date("2026-12-01T10:00:00.000Z");
+    const t2 = new Date("2026-12-01T12:00:00.000Z");
+    const staleBefore = new Date("2026-12-01T11:00:00.000Z");
+
+    const freshController = new AbortController();
+    const freshRelease = async () => {};
+    registry.register({
+      intakeId: "intake-fresh",
+      startedAt: t2,
+      controller: freshController,
+      promise: Promise.resolve(),
+      releaseQuotaOnce: freshRelease,
+    });
+
+    // Stale recovery targeting t <= staleBefore must NOT abort the fresh t2 entry
+    const abortedFresh = registry.abort("intake-fresh", "stale", { onlyIfStartedBefore: staleBefore });
+    expect(abortedFresh).toBeUndefined();
+    expect(freshController.signal.aborted).toBe(false);
+
+    // Older t1 entry IS aborted by the same stale threshold
+    const staleController = new AbortController();
+    registry.register({
+      intakeId: "intake-stale",
+      startedAt: t1,
+      controller: staleController,
+      promise: Promise.resolve(),
+      releaseQuotaOnce: async () => {},
+    });
+    const abortedStale = registry.abort("intake-stale", "stale", { onlyIfStartedBefore: staleBefore });
+    expect(abortedStale?.intakeId).toBe("intake-stale");
+    expect(staleController.signal.aborted).toBe(true);
+
+    // Concurrent discard while startGeneration is in flight prevents background worker from starting
+    let aiPlanCalls = 0;
+    let releaseStartGen!: () => void;
+    let enteredStartGen!: () => void;
+    const startGenEntered = new Promise<void>((resolve) => {
+      enteredStartGen = resolve;
+    });
+
+    const baseAi = createFakeAiAdapter();
+    const spyAi = {
+      ...baseAi,
+      async planDraftPathBlueprint(input: Parameters<typeof baseAi.planDraftPathBlueprint>[0]) {
+        aiPlanCalls += 1;
+        return baseAi.planDraftPathBlueprint(input);
+      },
+    };
+
+    const t = await createTestApp({ AI_QUOTA_DRAFT_PATH_LIMIT: 1 }, { ai: spyAi });
+    try {
+      const alice = await t.seedUser({ email: "discard-during-start@example.com" });
+      const origRepo = t.container.intakeRepository;
+      let interceptOnce = true;
+
+      const raceApp = (await import("@/app")).createApp({
+        ...t.container,
+        intakeRepository: {
+          ...origRepo,
+          async startGeneration(input) {
+            const started = await origRepo.startGeneration(input);
+            if (interceptOnce) {
+              interceptOnce = false;
+              enteredStartGen();
+              await new Promise<void>((resolve) => {
+                releaseStartGen = resolve;
+              });
+            }
+            return started;
+          },
+        },
+      });
+
+      const created = await (await raceApp.request("/api/v1/intakes", {
+        method: "POST",
+        headers: { ...alice.cookieHeaders, "content-type": "application/json" },
+        body: JSON.stringify({ topic: "Discard Race" }),
+      })).json() as { id: string };
+
+      const genPromise = raceApp.request(`/api/v1/intakes/${created.id}/generate`, {
+        method: "POST",
+        headers: alice.cookieHeaders,
+      });
+      await startGenEntered;
+
+      const discardRes = await raceApp.request(`/api/v1/intakes/${created.id}/discard`, {
+        method: "POST",
+        headers: alice.cookieHeaders,
+      });
+      expect(discardRes.status).toBe(200);
+
+      releaseStartGen();
+      const genRes = await genPromise;
+      expect(genRes.status).toBe(409);
+
+      await new Promise(resolve => setTimeout(resolve, 30));
+      expect(aiPlanCalls).toBe(0);
+
+      const quotas = await (await raceApp.request("/api/v1/ai/quotas", {
+        headers: alice.cookieHeaders,
+      })).json() as { quotas: Array<{ operation: string; used: number }> };
+      expect(quotas.quotas.find(q => q.operation === "draft_path")?.used).toBe(0);
+    }
+    finally {
+      await t.cleanup();
+    }
+  });
+
+  it("does not persist a truncated opener message and releases chat quota when opener SSE aborts mid-stream", async () => {
+    const abortController = new AbortController();
+    const baseAi = createFakeAiAdapter();
+    const abortingAi = {
+      ...baseAi,
+      async* streamIntakeReply() {
+        yield { type: "chunk" as const, delta: "Partial opener greeting" };
+        abortController.abort();
+      },
+    };
+
+    const t = await createTestApp({ AI_QUOTA_INTAKE_CHAT_LIMIT: 1 }, { ai: abortingAi });
+    try {
+      const alice = await t.seedUser({ email: "abort-opener@example.com" });
+      const created = await (await t.app.request("/api/v1/intakes", {
+        method: "POST",
+        headers: { ...alice.cookieHeaders, "content-type": "application/json" },
+        body: JSON.stringify({ topic: "Opener Abort" }),
+      })).json() as { id: string };
+
+      const openerRes = await t.app.request(`/api/v1/intakes/${created.id}/opener`, {
+        method: "POST",
+        headers: alice.cookieHeaders,
+        signal: abortController.signal,
+      });
+      await openerRes.text();
+
+      const intake = await (await t.app.request(`/api/v1/intakes/${created.id}`, {
+        headers: alice.cookieHeaders,
+      })).json() as { messages: unknown[] };
+      expect(intake.messages).toHaveLength(0);
+
+      const quotas = await (await t.app.request("/api/v1/ai/quotas", {
+        headers: alice.cookieHeaders,
+      })).json() as { quotas: Array<{ operation: string; used: number }> };
+      expect(quotas.quotas.find(q => q.operation === "intake_chat")?.used).toBe(0);
+    }
+    finally {
+      await t.cleanup();
+    }
+  });
 });

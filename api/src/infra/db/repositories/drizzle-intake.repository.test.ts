@@ -527,4 +527,100 @@ describe("drizzle IntakeRepository", () => {
       await close();
     }
   });
+
+  it("guards startPathTransaction against generating intakes and scopes complete/failGeneration by expectedStartedAt", async () => {
+    const env = parseEnv({ NODE_ENV: "test", DATABASE_URL: ":memory:" });
+    const { db, close } = createDb(env);
+    try {
+      await migrateDatabase(db);
+      const [learner] = await db
+        .insert(userTable)
+        .values({ name: "Concurrency Learner", email: "intake-guards@example.com" })
+        .returning({ id: userTable.id });
+      const repo = createDrizzleIntakeRepository(db);
+      const created = await repo.create({
+        learnerId: learner.id,
+        topic: "Concurrency Guards",
+        brief: createSeededIntakeBrief(),
+      });
+
+      const draft1 = {
+        title: "Draft Epoch 1",
+        description: "First generation draft",
+        chapters: [
+          {
+            key: "ch-1",
+            title: "Chapter 1",
+            description: "First chapter",
+            prerequisiteKeys: [],
+            steps: [
+              {
+                title: "Step 1",
+                studyBriefMarkdown: "Learn the fundamentals clearly.",
+                xp: 50,
+                completionMode: "manual" as const,
+                resources: [],
+              },
+            ],
+          },
+        ],
+      };
+      const draft2 = {
+        ...draft1,
+        title: "Draft Epoch 2",
+      };
+
+      const t1 = new Date("2026-12-01T10:00:00.000Z");
+      const t2 = new Date("2026-12-01T11:00:00.000Z");
+
+      // Start generation epoch 1 and save an existing draft first, then start epoch 1 revision
+      await repo.saveDraftPath(learner.id, created.id, draft1);
+      const run1 = await repo.startGeneration({
+        learnerId: learner.id,
+        intakeId: created.id,
+        startedAt: t1,
+        maxConcurrentForLearner: 2,
+      });
+      expect(run1?.generationStatus).toBe("generating");
+
+      // Concurrent startPathTransaction must reject with GENERATION_IN_PROGRESS while generating
+      await expect(
+        repo.startPathTransaction({
+          learnerId: learner.id,
+          intakeId: created.id,
+          draftPath: draft1,
+        }),
+      ).rejects.toMatchObject({ code: "GENERATION_IN_PROGRESS" });
+
+      // Stale recovery marks epoch 1 failed, then epoch 2 starts
+      await repo.recoverStaleGenerations({
+        learnerId: learner.id,
+        staleBefore: new Date("2026-12-01T10:30:00.000Z"),
+        errorMessage: "Timed out",
+      });
+      const run2 = await repo.startGeneration({
+        learnerId: learner.id,
+        intakeId: created.id,
+        startedAt: t2,
+        maxConcurrentForLearner: 2,
+      });
+      expect(run2?.generationStartedAt?.toISOString()).toBe(t2.toISOString());
+
+      // Stale epoch 1 cannot complete or fail epoch 2's active generation
+      expect(await repo.completeGeneration(learner.id, created.id, draft1, t1)).toBeNull();
+      expect(await repo.failGeneration(learner.id, created.id, "Late stale error", t1)).toBeNull();
+      expect(await repo.findByIdForLearner(learner.id, created.id)).toMatchObject({
+        generationStatus: "generating",
+        generationStartedAt: t2,
+      });
+
+      // Matching epoch 2 completes cleanly
+      const completed2 = await repo.completeGeneration(learner.id, created.id, draft2, t2);
+      expect(completed2?.generationStatus).toBe("idle");
+      expect(completed2?.draftPath?.title).toBe("Draft Epoch 2");
+    }
+    finally {
+      await close();
+    }
+  });
 });

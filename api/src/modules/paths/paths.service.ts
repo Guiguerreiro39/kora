@@ -285,7 +285,12 @@ export function createPathsService(deps: PathsServiceDeps): PathsService {
         }
       }
       else if (!existing || completedAt !== undefined) {
-        await pathRepository.upsertCompletion(learnerId, stepId, completedAt ?? now, method);
+        const applied = await pathRepository.upsertCompletion(learnerId, stepId, completedAt ?? now, method);
+        if (!applied && completedAt !== undefined) {
+          throw new ConflictError("Quiz Completions are sticky and cannot be modified", {
+            code: "STICKY_QUIZ_COMPLETION",
+          });
+        }
       }
 
       const afterCompletions = await pathRepository.listCompletionsByLearner(learnerId);
@@ -322,6 +327,11 @@ export function createPathsService(deps: PathsServiceDeps): PathsService {
       await pathRepository.removeCompletion(learnerId, stepId);
 
       const afterCompletions = await pathRepository.listCompletionsByLearner(learnerId);
+      if (afterCompletions.some(entry => entry.stepId === stepId && entry.method === "quiz")) {
+        throw new ConflictError("Quiz Completions are sticky and cannot be unticked", {
+          code: "STICKY_QUIZ_COMPLETION",
+        });
+      }
       const after = derivePathProgress(targetPath, allPaths, afterCompletions, now, timeZone);
 
       return { view: after, ...deriveProgressDelta(before, after) };

@@ -89,6 +89,35 @@ describe("process lifecycle helper (src/core/lifecycle.ts)", () => {
     expect(proc.exit).toHaveBeenCalledWith(1);
 
     resolveDrain();
+    await new Promise(resolve => setTimeout(resolve, 10));
+    expect(proc.exit).toHaveBeenCalledTimes(1);
+    expect(proc.exit).toHaveBeenCalledWith(1);
+  });
+
+  it("does not call processTarget.exit when in-flight onShutdown resolves after external dispose()", async () => {
+    const proc = createTestProcessTarget();
+    const logger = createTestLogger();
+    let resolveDrain!: () => void;
+    const onShutdown = vi.fn(
+      () => new Promise<void>((resolve) => {
+        resolveDrain = resolve;
+      }),
+    );
+
+    const lifecycle = createProcessLifecycle({
+      name: "api",
+      logger,
+      shutdownTimeoutMs: 5000,
+      processTarget: proc.target,
+      onShutdown,
+    });
+
+    const shutdownPromise = lifecycle.shutdown("SIGTERM");
+    lifecycle.dispose();
+    resolveDrain();
+    await shutdownPromise;
+
+    expect(proc.exit).not.toHaveBeenCalled();
   });
 
   it("escalates with onTimeout and exits 1 when shutdown exceeds shutdownTimeoutMs", async () => {

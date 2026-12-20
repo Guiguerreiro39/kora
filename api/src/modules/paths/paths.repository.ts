@@ -80,7 +80,7 @@ export interface PathRepository {
     stepId: string,
     completedAt: Date,
     method?: CompletionMethod,
-  ) => Promise<void>;
+  ) => Promise<boolean>;
   removeCompletion: (learnerId: string, stepId: string) => Promise<void>;
   addResourceForLearner: (
     learnerId: string,

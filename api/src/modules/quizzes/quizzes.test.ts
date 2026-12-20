@@ -620,5 +620,61 @@ describe("step quizzes API", () => {
       expect(freshBody.version).toBe(2);
       expect(freshBody.questions).toHaveLength(6);
     });
+
+    it("upgrades a concurrent override completion to sticky quiz when a non-practice quiz attempt passes", async () => {
+      const ctx = await setup();
+      const learner = await ctx.seedUser();
+      const { pathId, step1 } = await seedPath(ctx, learner);
+
+      const quiz = await startQuiz(ctx, learner, pathId, step1.id);
+      const overrideAt = new Date("2026-11-20T10:00:00.000Z");
+      await ctx.container.pathRepository.upsertCompletion(learner.user.id, step1.id, overrideAt, "override");
+
+      const res = await ctx.container.quizRepository.recordAttemptAndOptionalCompletion({
+        learnerId: learner.user.id,
+        stepId: step1.id,
+        quizId: quiz.id,
+        answers: CORRECT,
+        scorePercent: 100,
+        passed: true,
+        createdAt: new Date("2026-11-20T10:05:00.000Z"),
+        recordStickyCompletion: true,
+      });
+      expect(res.completionRecorded).toBe(true);
+
+      const completions = await ctx.container.pathRepository.listCompletionsByLearner(learner.user.id);
+      expect(completions.find(c => c.stepId === step1.id)?.method).toBe("quiz");
+
+      // Subsequent untick must now reject as sticky
+      const untickRes = await ctx.app.request(`/api/v1/completions/${step1.id}`, {
+        method: "DELETE",
+        headers: learner.cookieHeaders,
+      });
+      expect(untickRes.status).toBe(409);
+    });
+
+    it("releases quiz_generate quota if quizRepository.createQuiz fails with a non-conflict DB error", async () => {
+      const ctx = await createTestApp({ AI_QUOTA_QUIZ_GENERATE_LIMIT: 1 });
+      cleanups.push(ctx.cleanup);
+      const learner = await ctx.seedUser();
+      const { pathId, step1 } = await seedPath(ctx, learner);
+
+      const origCreateQuiz = ctx.container.quizRepository.createQuiz;
+      ctx.container.quizRepository.createQuiz = async () => {
+        throw new Error("Simulated DB insert failure");
+      };
+
+      try {
+        const failRes = await postQuiz(ctx, learner, pathId, step1.id, { fresh: true });
+        expect(failRes.status).toBe(500);
+      }
+      finally {
+        ctx.container.quizRepository.createQuiz = origCreateQuiz;
+      }
+
+      // Quota slot was released so a retry succeeds immediately
+      const retryRes = await postQuiz(ctx, learner, pathId, step1.id, { fresh: true });
+      expect(retryRes.status).toBe(200);
+    });
   });
 });
