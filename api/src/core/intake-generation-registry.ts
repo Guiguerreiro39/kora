@@ -21,7 +21,7 @@ export interface IntakeGenerationRegistry {
   beginStart: (intakeId: string) => PendingIntakeGenerationStart;
   beginDiscard: (intakeId: string) => () => void;
   isDiscarding: (intakeId: string) => boolean;
-  register: (entry: ActiveIntakeGeneration) => void;
+  register: (entry: ActiveIntakeGeneration) => boolean;
   delete: (intakeId: string, entry: ActiveIntakeGeneration) => void;
   abort: (
     intakeId: string,
@@ -88,7 +88,15 @@ export function createIntakeGenerationRegistry(): IntakeGenerationRegistry {
     },
 
     register(entry: ActiveIntakeGeneration) {
+      const existing = active.get(entry.intakeId);
+      if (existing) {
+        if (existing.startedAt.getTime() > entry.startedAt.getTime()) {
+          return false;
+        }
+        existing.controller.abort("superseded");
+      }
       active.set(entry.intakeId, entry);
+      return true;
     },
 
     delete(intakeId: string, entry: ActiveIntakeGeneration) {
@@ -112,15 +120,16 @@ export function createIntakeGenerationRegistry(): IntakeGenerationRegistry {
       }
 
       const entry = active.get(intakeId);
-      if (entry) {
-        if (
-          options?.onlyIfStartedBefore
-          && entry.startedAt.getTime() > options.onlyIfStartedBefore.getTime()
-        ) {
-          return undefined;
-        }
-        entry.controller.abort(reason);
+      if (!entry) {
+        return undefined;
       }
+      if (
+        options?.onlyIfStartedBefore !== undefined
+        && entry.startedAt.getTime() > options.onlyIfStartedBefore.getTime()
+      ) {
+        return undefined;
+      }
+      entry.controller.abort(reason);
       return entry;
     },
 

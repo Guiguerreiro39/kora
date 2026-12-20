@@ -100,6 +100,7 @@ const stubIntakeRepository: IntakeRepository = {
   startGeneration: async () => null,
   updateGenerationAttempt: async () => {},
   updateGenerationProgress: async () => {},
+  isGenerationRunActive: async () => false,
   completeGeneration: async () => null,
   failGeneration: async () => null,
   countActiveGenerations: async () => 0,

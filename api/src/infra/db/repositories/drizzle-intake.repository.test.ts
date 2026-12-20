@@ -323,7 +323,7 @@ describe("drizzle IntakeRepository", () => {
         ],
       };
 
-      await repo.completeGeneration(learner.id, branchingIntake.id, branchingDraft);
+      await repo.completeGeneration(learner.id, branchingIntake.id, branchingDraft, synced!.generationStartedAt!);
       const started = await repo.startPathTransaction({
         learnerId: learner.id,
         intakeId: branchingIntake.id,
@@ -445,7 +445,7 @@ describe("drizzle IntakeRepository", () => {
       });
 
       // completeGeneration clears progress fields
-      const completed = await repo.completeGeneration(learner.id, created.id, draft);
+      const completed = await repo.completeGeneration(learner.id, created.id, draft, started!.generationStartedAt!);
       expect(completed).toMatchObject({
         generationStatus: "idle",
         generationStage: null,
@@ -466,7 +466,7 @@ describe("drizzle IntakeRepository", () => {
         chaptersTotal: 6,
         expectedStartedAt: startedForFail!.generationStartedAt!,
       });
-      const failed = await repo.failGeneration(learner.id, created.id, "Boom");
+      const failed = await repo.failGeneration(learner.id, created.id, "Boom", startedForFail!.generationStartedAt!);
       expect(failed).toMatchObject({
         generationStatus: "failed",
         generationStage: null,

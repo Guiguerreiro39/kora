@@ -446,12 +446,14 @@ export function createDrizzleIntakeRepository(db: AppDatabase): IntakeRepository
     },
 
     async startGeneration(input: StartGenerationInput): Promise<IntakeRecord | null> {
-      const startedIso = input.startedAt.toISOString();
       const briefJson = input.brief !== undefined ? JSON.stringify(input.brief) : null;
       const claimed = await db.transaction(async (tx) => {
         // Serialize concurrent generation starts for the same Learner so the
-        // active-generation count check cannot race under PostgreSQL MVCC.
+        // active-generation count check and startedAt ordering cannot race under MVCC.
         await tx.execute(sql`SELECT id FROM "user" WHERE id = ${input.learnerId}::text FOR UPDATE`);
+
+        const startedAt = input.getStartedAt ? input.getStartedAt() : (input.startedAt ?? new Date());
+        const startedIso = startedAt.toISOString();
 
         const result = await tx.execute<{ id: string }>(sql`
           UPDATE intake
@@ -537,6 +539,21 @@ export function createDrizzleIntakeRepository(db: AppDatabase): IntakeRepository
           eq(intakeTable.generationStatus, "generating"),
           eq(intakeTable.generationStartedAt, progress.expectedStartedAt),
         ));
+    },
+
+    async isGenerationRunActive(intakeId: string, expectedStartedAt: Date): Promise<boolean> {
+      const rows = await db
+        .select({ id: intakeTable.id })
+        .from(intakeTable)
+        .where(and(
+          eq(intakeTable.id, intakeId),
+          eq(intakeTable.status, "in_progress"),
+          eq(intakeTable.generationStatus, "generating"),
+          eq(intakeTable.generationStartedAt, expectedStartedAt),
+        ))
+        .limit(1);
+
+      return rows.length > 0;
     },
 
     async completeGeneration(
