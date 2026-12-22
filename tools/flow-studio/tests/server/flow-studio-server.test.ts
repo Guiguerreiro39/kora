@@ -60,8 +60,13 @@ describe("Flow Studio HTTP server — real Kora repository", () => {
     expect(first.snapshot.quotientEdges.every((e) => e.source !== e.target)).toBe(true);
     expect(first.snapshot.quotientNodes.some((n) => n.selfLoopActions.length > 0)).toBe(true);
     // All 7 declared invariants hold
-    expect(first.snapshot.invariants).toHaveLength(7);
+    expect(first.snapshot.invariants).toHaveLength(8);
     expect(first.snapshot.invariants.every((inv) => inv.outcome === "holds")).toBe(true);
+    expect(first.snapshot.invariants).toContainEqual({
+      name: "Deadlock",
+      kind: "deadlock",
+      outcome: "holds",
+    });
     expect(first.snapshot.quotientNodes.every((n) => n.invariantStatus === "holds")).toBe(true);
 
     // Warm second run reuses the persistent worker thread

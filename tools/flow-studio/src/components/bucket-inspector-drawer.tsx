@@ -54,7 +54,7 @@ export function BucketInspectorDrawer({
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") {
+      if (event.defaultPrevented || event.key !== "Escape") {
         return;
       }
       const target = event.target as HTMLElement | null;
@@ -110,11 +110,14 @@ export function BucketInspectorDrawer({
 
   useEffect(() => {
     if (selectedNodeId === null) {
-      return;
+      return undefined;
     }
     setOffset(0);
     setPageData(null);
     loadConcreteStatesPage(snapshot.modelId, selectedNodeId, 0);
+    return () => {
+      requestSeqRef.current += 1;
+    };
   }, [snapshot.modelId, selectedNodeId, loadConcreteStatesPage]);
 
   const brokenInvariantSet = new Set(

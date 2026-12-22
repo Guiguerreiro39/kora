@@ -77,7 +77,7 @@ export function initMonacoEnvironment(): typeof monaco {
       { token: "keyword", foreground: "E8825A", fontStyle: "bold" },
       { token: "type", foreground: "F0956E" },
       { token: "comment", foreground: "8F8F8F", fontStyle: "italic" },
-      { token: "string", foreground: "D3744B" },
+      { token: "string", foreground: "94543C" },
       { token: "number", foreground: "EDEDED" },
       { token: "operator", foreground: "A0A0A0" },
       { token: "delimiter", foreground: "737373" },
@@ -92,7 +92,7 @@ export function initMonacoEnvironment(): typeof monaco {
       "editorGutter.background": "#0A0A0A",
       "editorCursor.foreground": "#E8825A",
       "editor.selectionBackground": "#24130B",
-      "editor.inactiveSelectionBackground": "#1B120E",
+      "editor.inactiveSelectionBackground": "#24130B99",
       "editorWidget.background": "#121212",
       "editorWidget.border": "#737373",
       "editorSuggestWidget.background": "#121212",
@@ -212,12 +212,13 @@ export function initMonacoEnvironment(): typeof monaco {
     });
   }
 
-  // Configure multi-file TypeScript IntelliSense
+  // Configure multi-file TypeScript IntelliSense (matching Kora's allowImportingTsExtensions)
   monaco.languages.typescript.typescriptDefaults.setCompilerOptions({
     target: monaco.languages.typescript.ScriptTarget.ESNext,
     module: monaco.languages.typescript.ModuleKind.ESNext,
     moduleResolution: monaco.languages.typescript.ModuleResolutionKind.NodeJs,
     allowNonTsExtensions: true,
+    allowImportingTsExtensions: true,
     strict: true,
     noEmit: true,
     esModuleInterop: true,

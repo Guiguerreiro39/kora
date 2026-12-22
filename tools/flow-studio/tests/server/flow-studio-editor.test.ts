@@ -436,6 +436,9 @@ export const Bounded = () => state.count <= 2;
     expect(stateCapData.snapshot.stats.truncated).toBe(true);
     expect(stateCapData.snapshot.stats.capReason).toBe("state_limit");
     expect(stateCapData.snapshot.stats.distinctStates).toBe(25);
+    expect(stateCapData.snapshot.invariants.every((inv) => inv.outcome === "not_checked")).toBe(
+      true,
+    );
     expect(stateCapData.diagnostics.some((d) => d.message.includes("cap reached"))).toBe(true);
 
     // 2. Timeout cap
@@ -452,5 +455,51 @@ export const Bounded = () => state.count <= 2;
     expect(timeoutData.snapshot.stats.truncated).toBe(true);
     expect(timeoutData.snapshot.stats.capReason).toBe("timeout");
     expect(timeoutData.diagnostics.some((d) => d.message.includes("timed out"))).toBe(true);
+  });
+
+  it("blocks cross-origin requests, DNS-rebinding hosts, non-JSON simple POSTs, and disallowed check entryPaths", async () => {
+    // 1. Cross-origin Origin header rejected with 403
+    const crossOrigin = await app.request("/api/check", {
+      method: "POST",
+      headers: {
+        Origin: "https://evil.example",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ modelId: ".agents/skills/verify-demo/model/Fast.tla" }),
+    });
+    expect(crossOrigin.status).toBe(403);
+
+    // 2. Non-loopback Host header (DNS rebinding) rejected with 403
+    const rebindHost = await app.request("/api/models", {
+      headers: { Host: "evil.example:4310" },
+    });
+    expect(rebindHost.status).toBe(403);
+
+    // 3. CORS simple-request Content-Type: text/plain rejected with 415 on POST /api/check & PUT /api/files
+    const textPlainCheck = await app.request("/api/check", {
+      method: "POST",
+      headers: { "Content-Type": "text/plain" },
+      body: JSON.stringify({
+        entryPath: ".agents/skills/verify-demo/model/Fast.tla",
+        viewSource: "export const state = () => 'pwn';",
+      }),
+    });
+    expect(textPlainCheck.status).toBe(415);
+
+    const textPlainPut = await app.request("/api/files", {
+      method: "PUT",
+      headers: { "Content-Type": "text/plain" },
+      body: JSON.stringify({ path: "web/src/a.tla.ts", content: "" }),
+    });
+    expect(textPlainPut.status).toBe(415);
+
+    // 4. resolveCheckJob enforces file allowlist on disk reads (cannot read api/.env)
+    await fs.writeFile(path.join(tmpDir, "api/.env"), "SECRET=123\n", "utf8");
+    const envRead = await app.request("/api/check", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ entryPath: "api/.env" }),
+    });
+    expect(envRead.status).toBe(403);
   });
 });

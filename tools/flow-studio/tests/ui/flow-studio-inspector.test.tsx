@@ -479,7 +479,7 @@ describe("FlowStudioApp — Inspector, Projection Controls & Trace Scrubber", ()
     await user.click(quotaBtn);
 
     const scrubber = await screen.findByRole("region", { name: "Counterexample trace scrubber" });
-    expect(within(scrubber).getByText("Step 1 / 2")).toBeInTheDocument();
+    expect(within(scrubber).getByText("Step 0 / 1")).toBeInTheDocument();
 
     // Active step 0 highlights "Intake idle" node and dims non-trace "Draft Ready" node
     const idleCard = document.querySelector(
@@ -494,7 +494,7 @@ describe("FlowStudioApp — Inspector, Projection Controls & Trace Scrubber", ()
 
     // Step forward to step 1
     await user.click(within(scrubber).getByRole("button", { name: "Next trace step" }));
-    expect(within(scrubber).getByText("Step 2 / 2")).toBeInTheDocument();
+    expect(within(scrubber).getByText("Step 1 / 1")).toBeInTheDocument();
 
     const genCard = document.querySelector(
       '[data-slot="quotient-node"][data-node-id="Generating Draft Path"]',
@@ -517,7 +517,7 @@ describe("FlowStudioApp — Inspector, Projection Controls & Trace Scrubber", ()
 
     // Step backward returns to step 0
     await user.click(within(scrubber).getByRole("button", { name: "Previous trace step" }));
-    expect(within(scrubber).getByText("Step 1 / 2")).toBeInTheDocument();
+    expect(within(scrubber).getByText("Step 0 / 1")).toBeInTheDocument();
 
     // Activate temporal invariant with lasso loopStartIndex === 1
     const lassoBtn = within(sidebar).getByRole("button", { name: /EventuallyCompletes/i });

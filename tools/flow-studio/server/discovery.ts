@@ -86,7 +86,7 @@ async function resolveRelativeTsImport(
 ): Promise<string | null> {
   const baseDir = path.dirname(fromFile);
   const rawTarget = path.resolve(baseDir, specifier);
-  const normalizedRoot = path.resolve(repoRoot);
+  const realRepoRoot = await fs.realpath(path.resolve(repoRoot));
 
   const candidates = [
     rawTarget,
@@ -99,11 +99,18 @@ async function resolveRelativeTsImport(
 
   for (const candidate of candidates) {
     const resolved = path.resolve(candidate);
-    if (!resolved.startsWith(`${normalizedRoot}${path.sep}`)) {
-      continue;
-    }
-    if (await pathExists(resolved)) {
-      return resolved;
+    try {
+      const stat = await fs.stat(resolved);
+      if (!stat.isFile()) {
+        continue;
+      }
+      const realResolved = await fs.realpath(resolved);
+      if (!realResolved.startsWith(`${realRepoRoot}${path.sep}`)) {
+        continue;
+      }
+      return realResolved;
+    } catch {
+      // Candidate does not exist
     }
   }
   return null;
@@ -216,7 +223,7 @@ async function buildDiscoveredModel(
 }
 
 export async function discoverModels(repoRoot: string): Promise<DiscoveredModel[]> {
-  const resolvedRoot = path.resolve(repoRoot);
+  const resolvedRoot = await fs.realpath(path.resolve(repoRoot));
   const [apiModels, webModels, studioModels, skillModels] = await Promise.all([
     collectFilesRecursive(path.join(resolvedRoot, "api", "src"), (name) =>
       name.endsWith(".tla.ts"),

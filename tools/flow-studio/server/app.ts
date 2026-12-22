@@ -9,16 +9,60 @@ import type {
   ModelSourceKind,
   ModelsResponse,
 } from "../shared/snapshot.ts";
-import { discoverModels, resolveSafeRepoPath } from "./discovery.ts";
+import { discoverModels } from "./discovery.ts";
 import {
   FileAccessDeniedError,
   FileConflictError,
   FileNotFoundError,
   readAllowedFile,
+  resolveAllowedRepoFile,
   writeAllowedFile,
 } from "./files.ts";
 import { StateStore } from "./state-store.ts";
 import { CheckCancelledError, type WorkerCheckJob, WorkerHost } from "./worker-host.ts";
+
+class BadCheckRequestError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "BadCheckRequestError";
+  }
+}
+
+const LOOPBACK_HOST_RE = /^(?:127\.0\.0\.1|localhost|\[::1\])(?::\d+)?$/i;
+
+function isLoopbackHost(host: string): boolean {
+  return LOOPBACK_HOST_RE.test(host.trim());
+}
+
+function isLoopbackOrigin(origin: string): boolean {
+  try {
+    const parsed = new URL(origin);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+      return false;
+    }
+    const hostname = parsed.hostname.toLowerCase();
+    return (
+      hostname === "127.0.0.1" ||
+      hostname === "localhost" ||
+      hostname === "::1" ||
+      hostname === "[::1]"
+    );
+  } catch {
+    return false;
+  }
+}
+
+function isJsonContentType(contentType: string | undefined): boolean {
+  if (!contentType) {
+    return false;
+  }
+  const mediaType = contentType.split(";")[0]?.trim().toLowerCase();
+  return mediaType === "application/json";
+}
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
 
 export interface FlowStudioAppOptions {
   repoRoot?: string;
@@ -65,7 +109,7 @@ export async function resolveCheckJob(
 
   const entryPath = body.entryPath ?? model?.entryPath;
   if (!entryPath) {
-    throw new Error("Check request must specify a valid modelId or entryPath.");
+    throw new BadCheckRequestError("Check request must specify a valid modelId or entryPath.");
   }
 
   const sourceKind: ModelSourceKind =
@@ -75,13 +119,13 @@ export async function resolveCheckJob(
     if (Object.hasOwn(overrideFiles, relPath)) {
       return overrideFiles[relPath];
     }
-    const safePath = resolveSafeRepoPath(repoRoot, relPath);
-    return readTextIfExists(safePath);
+    const { fullPath } = await resolveAllowedRepoFile(repoRoot, relPath);
+    return readTextIfExists(fullPath);
   };
 
   const entrySource = await readFileContent(entryPath);
   if (entrySource === undefined) {
-    throw new Error(`Model entry file not found: ${entryPath}`);
+    throw new BadCheckRequestError(`Model entry file not found: ${entryPath}`);
   }
 
   const extraFiles: Record<string, string> = {};
@@ -167,6 +211,20 @@ export function createFlowStudioApp(options: FlowStudioAppOptions = {}): {
 
   const app = new Hono();
 
+  // Enforce loopback-only Host & Origin headers on all API endpoints to block DNS rebinding
+  // and cross-site requests from arbitrary browser tabs.
+  app.use("/api/*", async (c, next) => {
+    const host = c.req.header("host");
+    if (host !== undefined && !isLoopbackHost(host)) {
+      return c.json({ error: "Forbidden host header" }, 403);
+    }
+    const origin = c.req.header("origin");
+    if (origin !== undefined && !isLoopbackOrigin(origin)) {
+      return c.json({ error: "Cross-origin requests are forbidden" }, 403);
+    }
+    await next();
+  });
+
   app.get("/api/health", (c) => c.json({ status: "ok" }));
 
   app.get("/api/models", async (c) => {
@@ -197,12 +255,21 @@ export function createFlowStudioApp(options: FlowStudioAppOptions = {}): {
   });
 
   app.put("/api/files", async (c) => {
-    let body: FileWriteRequest;
+    if (!isJsonContentType(c.req.header("content-type"))) {
+      return c.json({ error: "Content-Type must be application/json." }, 415);
+    }
+
+    let rawBody: unknown;
     try {
-      body = (await c.req.json()) as FileWriteRequest;
+      rawBody = await c.req.json();
     } catch {
       return c.json({ error: "Invalid JSON body" }, 400);
     }
+
+    if (!isPlainObject(rawBody)) {
+      return c.json({ error: "PUT /api/files body must be a JSON object." }, 400);
+    }
+    const body = rawBody as unknown as FileWriteRequest;
 
     if (typeof body.path !== "string" || typeof body.content !== "string") {
       return c.json({ error: "PUT /api/files requires string `path` and `content`." }, 400);
@@ -224,12 +291,21 @@ export function createFlowStudioApp(options: FlowStudioAppOptions = {}): {
   });
 
   app.post("/api/check", async (c) => {
-    let body: CheckRequest;
+    if (!isJsonContentType(c.req.header("content-type"))) {
+      return c.json({ error: "Content-Type must be application/json." }, 415);
+    }
+
+    let rawBody: unknown;
     try {
-      body = (await c.req.json()) as CheckRequest;
+      rawBody = await c.req.json();
     } catch {
       return c.json({ error: "Invalid JSON body" }, 400);
     }
+
+    if (!isPlainObject(rawBody)) {
+      return c.json({ error: "POST /api/check body must be a JSON object." }, 400);
+    }
+    const body = rawBody as CheckRequest;
 
     try {
       const job = await resolveCheckJob(body, repoRoot);
@@ -253,13 +329,14 @@ export function createFlowStudioApp(options: FlowStudioAppOptions = {}): {
         };
         return c.json(cancelledBody, 409);
       }
+      if (err instanceof FileAccessDeniedError) {
+        return c.json({ error: err.message }, 403);
+      }
+      if (err instanceof BadCheckRequestError) {
+        return c.json({ error: err.message }, 400);
+      }
       const message = err instanceof Error ? err.message : String(err);
-      const status = message.includes("escapes repository root")
-        ? 403
-        : message.includes("not found") || message.includes("must specify")
-          ? 400
-          : 500;
-      return c.json({ error: message }, status);
+      return c.json({ error: message }, 500);
     }
   });
 

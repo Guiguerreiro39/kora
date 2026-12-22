@@ -201,9 +201,21 @@ export function FlowStudioApp({
 
   const checkSequenceRef = useRef(0);
   const fileLoadSeqRef = useRef(0);
+  const sessionSeqRef = useRef(0);
+  const isMountedRef = useRef(true);
   const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const splitContainerRef = useRef<HTMLDivElement | null>(null);
+  const activeDragCleanupRef = useRef<(() => void) | null>(null);
   const activeProjectionRef = useRef<ProjectionRequest | undefined>(undefined);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+      activeDragCleanupRef.current?.();
+      activeDragCleanupRef.current = null;
+    };
+  }, []);
 
   const selectedModel = useMemo(
     () => (isScratch ? null : (models.find((m) => m.id === selectedModelId) ?? null)),
@@ -395,8 +407,18 @@ export function FlowStudioApp({
   const openDiscoveredModel = useCallback(
     (model: DiscoveredModel, seeded?: { path: string; content: string; mtimeMs: number }) => {
       clearDebounce();
+      sessionSeqRef.current += 1;
+      isScratchRef.current = false;
+      selectedModelRef.current = model;
+      buffersRef.current = [];
+      activeProjectionRef.current = undefined;
+
       setIsScratch(false);
       setSelectedModelId(model.id);
+      setSnapshot(null);
+      setNodes([]);
+      setEdges([]);
+      setDiagnostics([]);
       setConflict(null);
       setSaveError(null);
       setSaveStatusMessage(null);
@@ -406,7 +428,6 @@ export function FlowStudioApp({
       setActiveTraceInvariant(null);
       setActiveStepIndex(0);
       setProjectionOverridden(false);
-      activeProjectionRef.current = undefined;
 
       void loadFilesForModel(model, seeded);
 
@@ -515,8 +536,13 @@ export function FlowStudioApp({
   const handleNewScratchFlow = useCallback(() => {
     clearDebounce();
     fileLoadSeqRef.current += 1;
+    sessionSeqRef.current += 1;
     setIsScratch(true);
     setSelectedModelId(null);
+    setSnapshot(null);
+    setNodes([]);
+    setEdges([]);
+    setDiagnostics([]);
     setConflict(null);
     setSaveError(null);
     setSaveStatusMessage("Unsaved scratch flow");
@@ -624,6 +650,7 @@ export function FlowStudioApp({
       return;
     }
 
+    const saveSession = sessionSeqRef.current;
     setSaving(true);
     setSaveError(null);
     setConflict(null);
@@ -634,6 +661,9 @@ export function FlowStudioApp({
         content: target.content,
         expectedMtimeMs: target.mtimeMs,
       });
+      if (!isMountedRef.current || sessionSeqRef.current !== saveSession) {
+        return;
+      }
 
       const nextBuffers = buffersRef.current.map((buf) =>
         buf.path === target.path
@@ -644,13 +674,18 @@ export function FlowStudioApp({
       setBuffers(nextBuffers);
       setSaveStatusMessage("Saved");
     } catch (err) {
+      if (!isMountedRef.current || sessionSeqRef.current !== saveSession) {
+        return;
+      }
       if (err instanceof FileConflictClientError) {
         setConflict(err.conflict);
       } else {
         setSaveError(err instanceof Error ? err.message : String(err));
       }
     } finally {
-      setSaving(false);
+      if (isMountedRef.current && sessionSeqRef.current === saveSession) {
+        setSaving(false);
+      }
     }
   }, [apiClient]);
 
@@ -688,6 +723,7 @@ export function FlowStudioApp({
       return;
     }
 
+    const saveSession = sessionSeqRef.current;
     setSaving(true);
     setSaveError(null);
 
@@ -697,6 +733,9 @@ export function FlowStudioApp({
         content: target.content,
         force: true,
       });
+      if (!isMountedRef.current || sessionSeqRef.current !== saveSession) {
+        return;
+      }
       const nextBuffers = buffersRef.current.map((buf) =>
         buf.path === target.path
           ? { ...buf, diskContent: target.content, mtimeMs: saved.mtimeMs }
@@ -707,9 +746,14 @@ export function FlowStudioApp({
       setConflict(null);
       setSaveStatusMessage("Saved (overwrote disk)");
     } catch (err) {
+      if (!isMountedRef.current || sessionSeqRef.current !== saveSession) {
+        return;
+      }
       setSaveError(err instanceof Error ? err.message : String(err));
     } finally {
-      setSaving(false);
+      if (isMountedRef.current && sessionSeqRef.current === saveSession) {
+        setSaving(false);
+      }
     }
   }, [conflict, apiClient]);
 
@@ -725,6 +769,7 @@ export function FlowStudioApp({
         return;
       }
 
+      const saveSession = sessionSeqRef.current;
       setSaving(true);
       setSaveError(null);
       setConflict(null);
@@ -735,11 +780,20 @@ export function FlowStudioApp({
           content: target.content,
           create: true,
         });
+        if (!isMountedRef.current || sessionSeqRef.current !== saveSession) {
+          return;
+        }
 
         setSaveAsOpen(false);
 
         const refreshed = await apiClient.fetchModels();
+        if (!isMountedRef.current) {
+          return;
+        }
         setModels(refreshed.models);
+        if (sessionSeqRef.current !== saveSession) {
+          return;
+        }
 
         const matchedModel = refreshed.models.find(
           (m) => m.entryPath === saved.path || m.files.some((f) => f.path === saved.path),
@@ -771,9 +825,14 @@ export function FlowStudioApp({
           setSaveStatusMessage("Saved");
         }
       } catch (err) {
+        if (!isMountedRef.current || sessionSeqRef.current !== saveSession) {
+          return;
+        }
         setSaveError(err instanceof Error ? err.message : String(err));
       } finally {
-        setSaving(false);
+        if (isMountedRef.current && sessionSeqRef.current === saveSession) {
+          setSaving(false);
+        }
       }
     },
     [apiClient, openDiscoveredModel],
@@ -782,7 +841,16 @@ export function FlowStudioApp({
   // Global keyboard shortcuts: Cmd/Ctrl+S and Cmd/Ctrl+Enter
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || !(event.metaKey || event.ctrlKey)) {
+      if (event.defaultPrevented || event.altKey || !(event.metaKey || event.ctrlKey)) {
+        return;
+      }
+      const target = event.target as HTMLElement | null;
+      const inNonEditorInput =
+        target !== null &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "SELECT" ||
+          (target.tagName === "TEXTAREA" && !target.closest('[data-slot="editor-surface"]')));
+      if (inNonEditorInput) {
         return;
       }
       if (event.key.toLowerCase() === "s") {
@@ -805,6 +873,8 @@ export function FlowStudioApp({
       return;
     }
 
+    activeDragCleanupRef.current?.();
+
     const onPointerMove = (moveEvent: PointerEvent) => {
       const rect = container.getBoundingClientRect();
       if (rect.width <= 0) {
@@ -814,13 +884,19 @@ export function FlowStudioApp({
       setEditorWidthPct(clampEditorWidth(nextPct));
     };
 
-    const onPointerUp = () => {
+    const cleanup = () => {
       window.removeEventListener("pointermove", onPointerMove);
-      window.removeEventListener("pointerup", onPointerUp);
+      window.removeEventListener("pointerup", cleanup);
+      window.removeEventListener("pointercancel", cleanup);
+      if (activeDragCleanupRef.current === cleanup) {
+        activeDragCleanupRef.current = null;
+      }
     };
 
+    activeDragCleanupRef.current = cleanup;
     window.addEventListener("pointermove", onPointerMove);
-    window.addEventListener("pointerup", onPointerUp);
+    window.addEventListener("pointerup", cleanup);
+    window.addEventListener("pointercancel", cleanup);
   }, []);
 
   const handleDividerKeyDown = useCallback((event: ReactKeyboardEvent<HTMLHRElement>) => {
@@ -955,8 +1031,6 @@ export function FlowStudioApp({
       setProjectionOverridden(false);
       if (hasViewFile) {
         runCurrentCheck(undefined, { mode: "view" });
-      } else if (snapshot.stats.distinctStates <= 60) {
-        runCurrentCheck(undefined, { mode: "raw" });
       } else {
         runCurrentCheck(undefined, null);
       }
@@ -1100,7 +1174,7 @@ export function FlowStudioApp({
               data-slot="pane-resizer"
               onPointerDown={handleDividerPointerDown}
               onKeyDown={handleDividerKeyDown}
-              className="border-rule bg-paper-2 hover:bg-accent-wash focus-visible:bg-accent-wash m-0 h-full w-1.5 shrink-0 cursor-col-resize border-0 border-x transition-[background-color] duration-150 outline-none"
+              className="border-rule bg-paper-2 hover:bg-accent-wash focus-visible:bg-accent-wash m-0 h-full w-1.5 shrink-0 cursor-col-resize border-0 border-x transition-[background-color] duration-150"
             />
           ) : null}
 

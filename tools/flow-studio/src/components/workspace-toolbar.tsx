@@ -56,7 +56,7 @@ export function WorkspaceToolbar({
             }`}
           >
             <span>Auto-run</span>
-            <span className="font-mono text-[11px]">{autoRun ? "ON" : "OFF"}</span>
+            <span className="font-mono text-xs">{autoRun ? "ON" : "OFF"}</span>
           </button>
 
           <button
@@ -66,10 +66,10 @@ export function WorkspaceToolbar({
             aria-busy={loading}
             data-slot="toolbar-run-button"
             title="Run model check (Cmd/Ctrl+Enter)"
-            className="bg-accent text-on-accent hover:bg-accent-hover flex items-center gap-1.5 rounded-md px-3 py-1 text-xs font-medium transition-[background-color] duration-150 disabled:opacity-45"
+            className="bg-accent text-on-accent hover:bg-accent-hover flex items-center gap-1.5 rounded-md px-3 py-1 text-xs font-medium whitespace-nowrap transition-[background-color] duration-150 disabled:opacity-45"
           >
             <span>{loading ? "Running…" : "Run"}</span>
-            <kbd className="font-mono text-[11px] opacity-80">⌘↵</kbd>
+            <kbd className="font-mono text-xs opacity-80">⌘↵</kbd>
           </button>
         </div>
 
@@ -90,7 +90,7 @@ export function WorkspaceToolbar({
                   onChangeMaxStates(parsed);
                 }
               }}
-              className="border-rule-strong bg-paper text-ink focus:border-accent w-24 rounded-md border px-2 py-0.5 font-mono text-xs tabular-nums outline-none"
+              className="border-rule-strong bg-paper text-ink focus:border-accent w-24 rounded-md border px-2 py-0.5 font-mono text-xs tabular-nums"
             />
           </label>
 
@@ -109,7 +109,7 @@ export function WorkspaceToolbar({
                   onChangeTimeoutMs(parsed);
                 }
               }}
-              className="border-rule-strong bg-paper text-ink focus:border-accent w-24 rounded-md border px-2 py-0.5 font-mono text-xs tabular-nums outline-none"
+              className="border-rule-strong bg-paper text-ink focus:border-accent w-24 rounded-md border px-2 py-0.5 font-mono text-xs tabular-nums"
             />
           </label>
         </div>

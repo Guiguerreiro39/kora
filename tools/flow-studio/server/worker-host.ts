@@ -65,6 +65,7 @@ const DEFAULT_MAX_STATES = 10_000;
 
 export class WorkerHost {
   private worker: Worker | null = null;
+  private pendingTermination: Promise<void> | null = null;
   private nextId = 1;
   private generation = 0;
   private activeCancel: (() => void) | null = null;
@@ -87,12 +88,61 @@ export class WorkerHost {
     const active = this.worker;
     this.worker = null;
     if (active) {
-      try {
-        await active.terminate();
-      } catch {
-        // Ignore terminate race on already-exited workers
+      const termination = (async () => {
+        try {
+          await active.terminate();
+        } catch {
+          // Ignore terminate race on already-exited workers
+        }
+      })();
+      this.pendingTermination = termination;
+      await termination;
+      if (this.pendingTermination === termination) {
+        this.pendingTermination = null;
       }
+    } else if (this.pendingTermination) {
+      await this.pendingTermination;
     }
+  }
+
+  private createEmptyResult(
+    job: WorkerCheckJob,
+    startedAt: number,
+    diagnostics: CheckDiagnostic[],
+    capReason?: "state_limit" | "timeout",
+  ): WorkerCheckIndexedResult {
+    return {
+      response: {
+        snapshot: {
+          schemaVersion: 1,
+          modelId: job.modelId,
+          title: job.title,
+          engine: "tla-ts",
+          sourceKind: job.sourceKind,
+          stats: {
+            distinctStates: 0,
+            totalTransitions: 0,
+            initialStates: 0,
+            maxDepth: 0,
+            durationMs: Math.max(1, Math.round(performance.now() - startedAt)),
+            truncated: capReason !== undefined,
+            ...(capReason ? { capReason } : {}),
+          },
+          projection: {
+            mode: "raw",
+            availableVariables: [],
+            activeVariables: [],
+          },
+          invariants: [],
+          groups: [],
+          quotientNodes: [],
+          quotientEdges: [],
+        },
+        diagnostics,
+      },
+      raw: null,
+      bucketStates: new Map(),
+    };
   }
 
   async runCheck(job: WorkerCheckJob, options: RunCheckOptions = {}): Promise<CheckResponse> {
@@ -174,40 +224,15 @@ export class WorkerHost {
         cleanup();
 
         if (!msg.ok) {
-          resolve({
-            response: {
-              snapshot: {
-                schemaVersion: 1,
-                modelId: job.modelId,
-                title: job.title,
-                engine: "tla-ts",
-                sourceKind: job.sourceKind,
-                stats: {
-                  distinctStates: 0,
-                  totalTransitions: 0,
-                  initialStates: 0,
-                  maxDepth: 0,
-                  durationMs: Math.max(1, Math.round(performance.now() - startedAt)),
-                  truncated: false,
-                },
-                projection: {
-                  mode: "raw",
-                  availableVariables: [],
-                  activeVariables: [],
-                },
-                invariants: [],
-                groups: [],
-                quotientNodes: [],
-                quotientEdges: [],
-              },
-              diagnostics:
-                msg.diagnostics.length > 0
-                  ? msg.diagnostics
-                  : [{ severity: "error", message: msg.error, file: job.entryPath }],
-            },
-            raw: null,
-            bucketStates: new Map(),
-          });
+          resolve(
+            this.createEmptyResult(
+              job,
+              startedAt,
+              msg.diagnostics.length > 0
+                ? msg.diagnostics
+                : [{ severity: "error", message: msg.error, file: job.entryPath }],
+            ),
+          );
           return;
         }
 
@@ -256,44 +281,18 @@ export class WorkerHost {
         }
         settled = true;
         cleanup();
-        const timeoutResult: WorkerCheckIndexedResult = {
-          response: {
-            snapshot: {
-              schemaVersion: 1,
-              modelId: job.modelId,
-              title: job.title,
-              engine: "tla-ts",
-              sourceKind: job.sourceKind,
-              stats: {
-                distinctStates: 0,
-                totalTransitions: 0,
-                initialStates: 0,
-                maxDepth: 0,
-                durationMs: Math.max(1, Math.round(performance.now() - startedAt)),
-                truncated: true,
-                capReason: "timeout",
-              },
-              projection: {
-                mode: "raw",
-                availableVariables: [],
-                activeVariables: [],
-              },
-              invariants: [],
-              groups: [],
-              quotientNodes: [],
-              quotientEdges: [],
+        const timeoutResult = this.createEmptyResult(
+          job,
+          startedAt,
+          [
+            {
+              severity: "error",
+              message: `Model check timed out after ${timeoutMs}ms and was terminated.`,
+              file: job.entryPath,
             },
-            diagnostics: [
-              {
-                severity: "error",
-                message: `Model check timed out after ${timeoutMs}ms and was terminated.`,
-                file: job.entryPath,
-              },
-            ],
-          },
-          raw: null,
-          bucketStates: new Map(),
-        };
+          ],
+          "timeout",
+        );
         void this.killWorker().finally(() => {
           resolve(timeoutResult);
         });

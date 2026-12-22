@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { parentPort } from "node:worker_threads";
 import { check, compile, parseConfig } from "tla";
 import { canonicalJson, decodeTlaRecord } from "./tla-value.mjs";
@@ -26,8 +27,9 @@ function normalizeViewStateLabel(result) {
   return String(result ?? "State");
 }
 
-async function loadViewModule(viewSource, nonce) {
-  const stamped = `${viewSource}\n// flow-studio-cache-bust:${nonce}\n`;
+async function loadViewModule(viewSource) {
+  const hash = createHash("sha256").update(viewSource).digest("hex").slice(0, 16);
+  const stamped = `${viewSource}\n// flow-studio-view-hash:${hash}\n`;
   const dataUrl = `data:text/javascript;base64,${Buffer.from(stamped, "utf8").toString("base64")}`;
   return import(dataUrl);
 }

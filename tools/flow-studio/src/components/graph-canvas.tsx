@@ -9,7 +9,7 @@ import {
   ReactFlowProvider,
   useReactFlow,
 } from "@xyflow/react";
-import { useEffect, useMemo } from "react";
+import { useCallback, useEffect, useMemo } from "react";
 import type {
   CheckDiagnostic,
   CounterexampleTrace,
@@ -79,15 +79,26 @@ function GraphCanvasInner({
 }: GraphCanvasProps) {
   const { fitView } = useReactFlow();
 
+  const getFitViewDuration = useCallback(() => {
+    if (
+      typeof window !== "undefined" &&
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    ) {
+      return 0;
+    }
+    return 180;
+  }, []);
+
   useEffect(() => {
     if (nodes.length > 0) {
       const frame = requestAnimationFrame(() => {
-        void fitView({ padding: 0.14, duration: 180 });
+        void fitView({ padding: 0.14, duration: getFitViewDuration() });
       });
       return () => cancelAnimationFrame(frame);
     }
     return undefined;
-  }, [nodes, fitView]);
+  }, [nodes, fitView, getFitViewDuration]);
 
   const decoratedNodes = useMemo(() => {
     const selectedNodeId = selectedInspection?.kind === "node" ? selectedInspection.node.id : null;
@@ -187,13 +198,10 @@ function GraphCanvasInner({
             {snapshot?.title ?? "Select a formal model"}
           </h1>
           {snapshot ? (
-            <div className="text-pencil flex flex-wrap items-center gap-3 text-xs">
+            <div className="text-pencil flex flex-wrap items-center gap-4 text-xs">
               <span className="font-mono tabular-nums">
                 {snapshot.stats.distinctStates.toLocaleString()}{" "}
                 <span className="font-sans">states</span>
-              </span>
-              <span aria-hidden="true" className="text-rule-strong">
-                ·
               </span>
               <span className="font-mono tabular-nums">
                 {snapshot.quotientNodes.length}{" "}
@@ -201,17 +209,11 @@ function GraphCanvasInner({
                   {snapshot.quotientNodes.length === 1 ? "stage" : "stages"}
                 </span>
               </span>
-              <span aria-hidden="true" className="text-rule-strong">
-                ·
-              </span>
               <span className="font-mono tabular-nums">
                 {snapshot.quotientEdges.length}{" "}
                 <span className="font-sans">
                   {snapshot.quotientEdges.length === 1 ? "edge" : "edges"}
                 </span>
-              </span>
-              <span aria-hidden="true" className="text-rule-strong">
-                ·
               </span>
               <span className="font-mono tabular-nums">{snapshot.stats.durationMs}ms</span>
               {snapshot.stats.truncated ? (
@@ -241,7 +243,7 @@ function GraphCanvasInner({
 
           <button
             type="button"
-            onClick={() => void fitView({ padding: 0.14, duration: 180 })}
+            onClick={() => void fitView({ padding: 0.14, duration: getFitViewDuration() })}
             disabled={nodes.length === 0}
             className="border-rule-strong text-graphite hover:border-ink hover:text-ink rounded-md border px-2.5 py-1 text-xs font-medium whitespace-nowrap transition-[border-color,color] duration-150 disabled:opacity-45"
           >

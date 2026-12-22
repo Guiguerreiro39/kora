@@ -56,7 +56,7 @@ export function TraceScrubber({
             data-slot="trace-step-counter"
             className="text-graphite font-mono text-xs tabular-nums"
           >
-            Step {clampedIndex + 1} / {steps.length}
+            Step {currentStep.stepIndex} / {Math.max(0, steps.length - 1)}
           </span>
           {trace.loopStartIndex !== undefined ? (
             <span
@@ -87,9 +87,9 @@ export function TraceScrubber({
             onClick={() => onSelectStep(Math.max(0, clampedIndex - 1))}
             disabled={clampedIndex <= 0}
             aria-label="Previous trace step"
-            className="border-rule-strong text-graphite hover:border-ink hover:text-ink rounded-md border px-2 py-1 font-mono text-xs transition-[border-color,color] duration-150 disabled:opacity-45"
+            className="border-rule-strong text-graphite hover:border-ink hover:text-ink rounded-md border px-2.5 py-1 text-xs font-medium transition-[border-color,color] duration-150 disabled:opacity-45"
           >
-            ← Prev
+            Prev
           </button>
 
           <button
@@ -97,9 +97,9 @@ export function TraceScrubber({
             onClick={() => onSelectStep(Math.min(steps.length - 1, clampedIndex + 1))}
             disabled={clampedIndex >= steps.length - 1}
             aria-label="Next trace step"
-            className="border-rule-strong text-graphite hover:border-ink hover:text-ink rounded-md border px-2 py-1 font-mono text-xs transition-[border-color,color] duration-150 disabled:opacity-45"
+            className="border-rule-strong text-graphite hover:border-ink hover:text-ink rounded-md border px-2.5 py-1 text-xs font-medium transition-[border-color,color] duration-150 disabled:opacity-45"
           >
-            Next →
+            Next
           </button>
 
           <button
@@ -172,14 +172,15 @@ export function TraceScrubber({
 
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-2">
         <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs">
-          <div className="flex min-w-0 items-center gap-2">
-            <span className="text-pencil">Stage:</span>
-            <span className="text-ink truncate font-medium">{currentStep.quotientNodeId}</span>
-            <span aria-hidden="true" className="text-rule-strong">
-              ·
+          <div className="flex min-w-0 flex-wrap items-center gap-3">
+            <span className="inline-flex min-w-0 items-center gap-1.5">
+              <span className="text-pencil">Stage</span>
+              <span className="text-ink truncate font-medium">{currentStep.quotientNodeId}</span>
             </span>
-            <span className="text-pencil">Action:</span>
-            <span className="text-ink font-mono">{currentStep.action}</span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="text-pencil">Action</span>
+              <span className="text-ink font-mono">{currentStep.action}</span>
+            </span>
           </div>
           <span className="text-pencil font-mono tabular-nums">
             {currentStep.changedVars.length}{" "}

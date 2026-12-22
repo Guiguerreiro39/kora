@@ -47,6 +47,18 @@ export interface FlowStudioApiClient {
   ): Promise<BucketStatesResponse>;
 }
 
+async function readErrorMessage(response: Response, fallback: string): Promise<string> {
+  try {
+    const payload = (await response.json()) as { error?: string };
+    if (payload.error) {
+      return payload.error;
+    }
+  } catch {
+    // Fall back to default status message
+  }
+  return fallback;
+}
+
 export function createApiClient(baseUrl = ""): Required<FlowStudioApiClient> {
   return {
     async fetchModels(): Promise<ModelsResponse> {
@@ -80,7 +92,6 @@ export function createApiClient(baseUrl = ""): Required<FlowStudioApiClient> {
           if (err instanceof CheckCancelledClientError) {
             throw err;
           }
-          // Use fallback status message
         }
         throw new Error(message);
       }
@@ -90,16 +101,9 @@ export function createApiClient(baseUrl = ""): Required<FlowStudioApiClient> {
     async readFile(filePath: string): Promise<FileReadResponse> {
       const response = await fetch(`${baseUrl}/api/files?path=${encodeURIComponent(filePath)}`);
       if (!response.ok) {
-        let message = `Failed to read file (${response.status})`;
-        try {
-          const payload = (await response.json()) as { error?: string };
-          if (payload.error) {
-            message = payload.error;
-          }
-        } catch {
-          // Use fallback status message
-        }
-        throw new Error(message);
+        throw new Error(
+          await readErrorMessage(response, `Failed to read file (${response.status})`),
+        );
       }
       return (await response.json()) as FileReadResponse;
     },
@@ -115,16 +119,9 @@ export function createApiClient(baseUrl = ""): Required<FlowStudioApiClient> {
         throw new FileConflictClientError(payload);
       }
       if (!response.ok) {
-        let message = `Failed to save file (${response.status})`;
-        try {
-          const payload = (await response.json()) as { error?: string };
-          if (payload.error) {
-            message = payload.error;
-          }
-        } catch {
-          // Use fallback status message
-        }
-        throw new Error(message);
+        throw new Error(
+          await readErrorMessage(response, `Failed to save file (${response.status})`),
+        );
       }
       return (await response.json()) as FileWriteResponse;
     },
@@ -145,16 +142,9 @@ export function createApiClient(baseUrl = ""): Required<FlowStudioApiClient> {
       const url = `${baseUrl}/api/models/${encodeURIComponent(modelId)}/buckets/${encodeURIComponent(bucketId)}/states${query ? `?${query}` : ""}`;
       const response = await fetch(url);
       if (!response.ok) {
-        let message = `Failed to load concrete states (${response.status})`;
-        try {
-          const payload = (await response.json()) as { error?: string };
-          if (payload.error) {
-            message = payload.error;
-          }
-        } catch {
-          // Use fallback status message
-        }
-        throw new Error(message);
+        throw new Error(
+          await readErrorMessage(response, `Failed to load concrete states (${response.status})`),
+        );
       }
       return (await response.json()) as BucketStatesResponse;
     },

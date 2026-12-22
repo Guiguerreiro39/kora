@@ -72,8 +72,6 @@ export function MonacoSurface({
   onSaveRef.current = onSave;
   const onRunCheckRef = useRef(onRunCheck);
   onRunCheckRef.current = onRunCheck;
-  const activePathRef = useRef(activePath);
-  activePathRef.current = activePath;
 
   const [ready, setReady] = useState(false);
   const [fallbackMode, setFallbackMode] = useState(() => !canBootMonaco());
@@ -156,6 +154,13 @@ export function MonacoSurface({
       editorRef.current = null;
       if (editor) {
         editor.dispose();
+      }
+      const monaco = monacoRef.current;
+      monacoRef.current = null;
+      if (monaco) {
+        for (const model of monaco.editor.getModels()) {
+          model.dispose();
+        }
       }
       setReady(false);
     };
@@ -290,7 +295,7 @@ export function MonacoSurface({
             onRunCheck?.();
           }
         }}
-        className="bg-paper text-ink h-full w-full resize-none border-0 p-3 font-mono text-[13px] leading-5 outline-none"
+        className="bg-paper text-ink h-full w-full resize-none border-0 p-3 font-mono text-[13px] leading-5"
       />
     );
   }

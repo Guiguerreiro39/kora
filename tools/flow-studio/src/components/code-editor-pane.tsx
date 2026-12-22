@@ -112,7 +112,7 @@ export function CodeEditorPane({
           {isScratch ? (
             <span
               data-slot="scratch-badge"
-              className="border-accent-border bg-accent-wash text-accent rounded-[3px] border px-1.5 py-0.5 font-mono text-[11px] whitespace-nowrap"
+              className="border-accent-border bg-accent-wash text-accent rounded-[3px] border px-1.5 py-0.5 font-mono text-xs whitespace-nowrap"
             >
               Scratch (in memory)
             </span>
@@ -188,13 +188,13 @@ export function CodeEditorPane({
                   role="img"
                   aria-label="Unsaved changes"
                   title="Unsaved changes"
-                  className="text-accent text-[10px] leading-none"
+                  className="text-accent text-xs leading-none"
                 >
                   ●
                 </span>
               ) : null}
               {tab.readOnly ? (
-                <span className="border-rule text-pencil rounded-[3px] border px-1 py-0.5 font-mono text-[10px] leading-none">
+                <span className="border-rule text-pencil rounded-[3px] border px-1 py-0.5 font-mono text-xs leading-none">
                   RO
                 </span>
               ) : null}
@@ -207,15 +207,22 @@ export function CodeEditorPane({
       {saveAsOpen ? (
         <form
           onSubmit={handleSaveAsSubmit}
+          onKeyDown={(event) => {
+            if (event.key === "Escape") {
+              event.preventDefault();
+              event.stopPropagation();
+              onCloseSaveAs();
+            }
+          }}
           data-slot="save-as-panel"
           className="border-rule bg-paper-2 flex shrink-0 flex-col gap-2 border-b px-3 py-2.5"
         >
-          <div className="flex items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <label htmlFor="flow-studio-save-as-path" className="text-ink text-xs font-medium">
               Save As (repo-relative path)
             </label>
-            <span className="text-pencil font-mono text-[11px]">
-              api/src · web/src · .agents/skills · tools/flow-studio
+            <span className="text-pencil font-mono text-xs">
+              api/src, web/src, .agents/skills, tools/flow-studio
             </span>
           </div>
           <div className="flex items-center gap-2">
@@ -226,7 +233,7 @@ export function CodeEditorPane({
               onChange={(event) => setSaveAsPath(event.target.value)}
               placeholder="web/src/features/progress/model/my-flow.tla.ts"
               spellCheck={false}
-              className="border-rule-strong bg-paper text-ink focus:border-accent min-w-0 flex-1 rounded-md border px-2.5 py-1.5 font-mono text-xs outline-none"
+              className="border-rule-strong bg-paper text-ink focus:border-accent min-w-0 flex-1 rounded-md border px-2.5 py-1.5 font-mono text-xs"
             />
             <button
               type="submit"
@@ -294,7 +301,7 @@ export function CodeEditorPane({
       ) : null}
 
       {/* File path metadata bar */}
-      <div className="border-rule bg-paper flex shrink-0 items-center justify-between gap-2 border-b px-3 py-1 text-[11px]">
+      <div className="border-rule bg-paper flex shrink-0 items-center justify-between gap-2 border-b px-3 py-1 text-xs">
         <span className="text-pencil truncate font-mono">
           {activeTab
             ? activeTab.id === COMPILED_TLA_TAB_ID
@@ -310,7 +317,7 @@ export function CodeEditorPane({
       </div>
 
       {/* Editor surface */}
-      <div className="min-h-0 flex-1 overflow-hidden">
+      <div data-slot="editor-surface" className="min-h-0 flex-1 overflow-hidden">
         {activeTab ? (
           <EditorSurface
             activePath={activeTab.path}

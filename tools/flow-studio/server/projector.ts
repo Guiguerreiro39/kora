@@ -545,9 +545,13 @@ export function projectToSnapshotWithIndex(
     });
   }
 
-  // Build SnapshotInvariants preserving declared order + any extra violated names (e.g. Deadlock)
+  // Build SnapshotInvariants preserving declared order + Deadlock check + any extra violated names.
+  // When exploration was truncated by a safety cap, non-violated checks cannot be claimed to hold.
   const invariants: SnapshotInvariant[] = [];
   const seenInvNames = new Set<string>();
+  const defaultNonBrokenOutcome: SnapshotInvariant["outcome"] = raw.truncated
+    ? "not_checked"
+    : "holds";
 
   for (const invName of raw.declaredInvariants) {
     seenInvNames.add(invName);
@@ -555,7 +559,7 @@ export function projectToSnapshotWithIndex(
     invariants.push({
       name: invName,
       kind: "invariant",
-      outcome: broken ? "broken" : "holds",
+      outcome: broken ? "broken" : defaultNonBrokenOutcome,
       ...(broken ? { counterexample: counterexampleByInvariant.get(invName) } : {}),
     });
   }
@@ -569,7 +573,7 @@ export function projectToSnapshotWithIndex(
     invariants.push({
       name: propName,
       kind: "temporal",
-      outcome: broken ? "broken" : "holds",
+      outcome: broken ? "broken" : defaultNonBrokenOutcome,
       ...(broken ? { counterexample: counterexampleByInvariant.get(propName) } : {}),
     });
   }
@@ -584,6 +588,15 @@ export function projectToSnapshotWithIndex(
       kind: violation.kind,
       outcome: "broken",
       counterexample: counterexampleByInvariant.get(name),
+    });
+  }
+
+  if (raw.checkDeadlock && !seenInvNames.has("Deadlock")) {
+    seenInvNames.add("Deadlock");
+    invariants.push({
+      name: "Deadlock",
+      kind: "deadlock",
+      outcome: defaultNonBrokenOutcome,
     });
   }
 
