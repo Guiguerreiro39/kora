@@ -24,6 +24,20 @@ export interface PlayModeDrawerProps {
   onClose: () => void;
 }
 
+function buildScenarioSnippet(history: PlayableTraceStep[]): string {
+  const actions = history.slice(1).map((step) => step.signature ?? step.action);
+  const endStep = history[history.length - 1];
+  const targetBucket = endStep?.quotientNodeId ?? "State";
+  const name = `Journey to ${targetBucket}`;
+  return [
+    "{",
+    `  name: ${JSON.stringify(name)},`,
+    `  steps: ${JSON.stringify(actions)},`,
+    `  expectBucket: ${JSON.stringify(targetBucket)},`,
+    "},",
+  ].join("\n");
+}
+
 export function PlayModeDrawer({
   initialStates,
   selectedInitialStateId,
@@ -41,9 +55,28 @@ export function PlayModeDrawer({
   onClose,
 }: PlayModeDrawerProps) {
   const [hoveredTransitionId, setHoveredTransitionId] = useState<string | null>(null);
+  const [scenarioSnippet, setScenarioSnippet] = useState<string | null>(null);
+  const [copiedScenario, setCopiedScenario] = useState(false);
 
   const canUndo = history.length > 1;
+  const canSaveScenario = history.length > 1;
   const activeStep = history[history.length - 1];
+
+  const handleSaveTraceAsScenario = () => {
+    const snippet = buildScenarioSnippet(history);
+    setScenarioSnippet(snippet);
+    setCopiedScenario(false);
+    if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+      void navigator.clipboard
+        .writeText(snippet)
+        .then(() => {
+          setCopiedScenario(true);
+        })
+        .catch(() => {
+          // Clipboard may be unavailable in headless contexts; snippet remains visible to copy
+        });
+    }
+  };
   const hoveredTransition =
     hoveredTransitionId !== null
       ? (currentStep?.enabledTransitions.find((t) => t.transitionId === hoveredTransitionId) ??
@@ -137,7 +170,43 @@ export function PlayModeDrawer({
         >
           Reset
         </button>
+        <button
+          type="button"
+          onClick={handleSaveTraceAsScenario}
+          disabled={!canSaveScenario || loading}
+          data-slot="save-trace-scenario-button"
+          className="border-accent-border bg-accent-wash text-accent hover:border-accent rounded-md border px-2.5 py-1 text-xs font-medium transition-[border-color,background-color] duration-150 disabled:opacity-45"
+        >
+          Save trace as scenario
+        </button>
       </div>
+
+      {scenarioSnippet ? (
+        <div
+          data-slot="scenario-snippet-panel"
+          className="border-rule bg-paper-2 shrink-0 border-b px-4 py-2.5 text-xs"
+        >
+          <div className="mb-1.5 flex items-center justify-between gap-2">
+            <span className="text-ink font-medium">
+              {copiedScenario ? "Scenario snippet copied" : "Scenario snippet (.view.mjs)"}
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                setScenarioSnippet(null);
+                setCopiedScenario(false);
+              }}
+              aria-label="Dismiss scenario snippet"
+              className="text-pencil hover:text-ink text-xs"
+            >
+              Close
+            </button>
+          </div>
+          <pre className="border-rule bg-paper text-ink overflow-x-auto rounded-md border p-2 font-mono text-xs">
+            <code>{scenarioSnippet}</code>
+          </pre>
+        </div>
+      ) : null}
 
       {/* Clickable history breadcrumb trail (click any earlier step to fork) */}
       {history.length > 0 ? (

@@ -17,6 +17,8 @@ import type {
   FileConflictResponse,
   FlowModelSnapshot,
   ModelFileRole,
+  ModelHealthReport,
+  MutantAuditResult,
   PlayableTraceStep,
   PlayInitialStateItem,
   PlayStepResponse,
@@ -212,6 +214,15 @@ export function FlowStudioApp({
   const [playError, setPlayError] = useState<string | null>(null);
   const playSeqRef = useRef(0);
 
+  const [modelHealth, setModelHealth] = useState<ModelHealthReport | null>(null);
+  const [modelHealthLoading, setModelHealthLoading] = useState(false);
+  const [modelHealthError, setModelHealthError] = useState<string | null>(null);
+  const [auditResult, setAuditResult] = useState<MutantAuditResult | null>(null);
+  const [auditLoading, setAuditLoading] = useState(false);
+  const [auditError, setAuditError] = useState<string | null>(null);
+  const healthSeqRef = useRef(0);
+  const auditSeqRef = useRef(0);
+
   const checkSequenceRef = useRef(0);
   const fileLoadSeqRef = useRef(0);
   const sessionSeqRef = useRef(0);
@@ -302,6 +313,39 @@ export function FlowStudioApp({
         setPlayCurrentStep(null);
         setPlayError(null);
         setPlayLoading(false);
+        setAuditResult(null);
+        setAuditError(null);
+        setAuditLoading(false);
+        auditSeqRef.current += 1;
+
+        if (apiClient.fetchModelHealth && response.snapshot.stats.distinctStates > 0) {
+          const healthSeq = healthSeqRef.current + 1;
+          healthSeqRef.current = healthSeq;
+          setModelHealthLoading(true);
+          setModelHealthError(null);
+          void apiClient
+            .fetchModelHealth(response.snapshot.modelId)
+            .then((report) => {
+              if (healthSeqRef.current === healthSeq && isMountedRef.current) {
+                setModelHealth(report);
+                setModelHealthLoading(false);
+              }
+            })
+            .catch((healthErr: unknown) => {
+              if (healthSeqRef.current === healthSeq && isMountedRef.current) {
+                setModelHealth(null);
+                setModelHealthError(
+                  healthErr instanceof Error ? healthErr.message : String(healthErr),
+                );
+                setModelHealthLoading(false);
+              }
+            });
+        } else {
+          healthSeqRef.current += 1;
+          setModelHealth(null);
+          setModelHealthError(null);
+          setModelHealthLoading(false);
+        }
         setActiveTraceInvariant((prevInv) => {
           if (!prevInv) {
             return null;
@@ -457,6 +501,14 @@ export function FlowStudioApp({
       setPlayCurrentStep(null);
       setPlayError(null);
       setPlayLoading(false);
+      healthSeqRef.current += 1;
+      setModelHealth(null);
+      setModelHealthError(null);
+      setModelHealthLoading(false);
+      auditSeqRef.current += 1;
+      setAuditResult(null);
+      setAuditError(null);
+      setAuditLoading(false);
 
       void loadFilesForModel(model, seeded);
 
@@ -1352,6 +1404,38 @@ export function FlowStudioApp({
     [startPlayWithWitness],
   );
 
+  const handleShowWitnessTrace = useCallback(
+    (target: { targetBucketId?: string; targetStateId?: string }) => {
+      void startPlayWithWitness(target);
+    },
+    [startPlayWithWitness],
+  );
+
+  const handleRunVacuityAudit = useCallback(() => {
+    if (!snapshot || !apiClient.runVacuityAudit) {
+      return;
+    }
+    const seq = auditSeqRef.current + 1;
+    auditSeqRef.current = seq;
+    setAuditLoading(true);
+    setAuditError(null);
+
+    void apiClient
+      .runVacuityAudit(snapshot.modelId)
+      .then((result) => {
+        if (auditSeqRef.current === seq && isMountedRef.current) {
+          setAuditResult(result);
+          setAuditLoading(false);
+        }
+      })
+      .catch((err: unknown) => {
+        if (auditSeqRef.current === seq && isMountedRef.current) {
+          setAuditError(err instanceof Error ? err.message : String(err));
+          setAuditLoading(false);
+        }
+      });
+  }, [snapshot, apiClient]);
+
   const playModeCanvasState = useMemo<PlayModeCanvasState>(
     () => ({
       active: playActive,
@@ -1400,11 +1484,19 @@ export function FlowStudioApp({
         activeTraceInvariant={activeTraceInvariant}
         hasViewFile={hasViewFile}
         isProjectionOverridden={projectionOverridden}
+        modelHealth={modelHealth}
+        modelHealthLoading={modelHealthLoading}
+        modelHealthError={modelHealthError}
+        auditResult={auditResult}
+        auditLoading={auditLoading}
+        auditError={auditError}
         onSelectModel={handleSelectModel}
         onToggleCollapse={() => setSidebarCollapsed((c) => !c)}
         onSelectInvariant={handleSelectInvariant}
         onToggleVariable={handleToggleVariable}
         onResetProjection={handleResetProjection}
+        onShowWitnessTrace={handleShowWitnessTrace}
+        onRunVacuityAudit={apiClient.runVacuityAudit ? handleRunVacuityAudit : undefined}
       />
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
         <WorkspaceToolbar

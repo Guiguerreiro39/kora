@@ -151,3 +151,110 @@ export interface ViewActorDefinition {
   label: string;
   tone?: PhaseTone;
 }
+
+export type ScenarioKind = "steps" | "reach";
+
+export type ScenarioStatus = "pass" | "fail" | "bounded" | "error";
+
+export interface ScenarioWitnessStep {
+  action: string;
+  signature: string;
+  concreteStateId: string;
+  quotientNodeId: string;
+}
+
+export interface ScenarioResult {
+  name: string;
+  description?: string;
+  kind: ScenarioKind;
+  status: ScenarioStatus;
+  passed: boolean;
+  boundedIncomplete: boolean;
+  steps?: string[];
+  expectBucket?: string;
+  reason?: string;
+  witness?: {
+    targetStateId: string;
+    targetBucketId: string;
+    steps: ScenarioWitnessStep[];
+  };
+}
+
+export type ActionHealthStatus = "healthy" | "bfs_shadowed" | "stuttering" | "dead";
+
+export interface ActionHealthItem {
+  action: string;
+  totalTransitions: number;
+  nonStutteringTransitions: number;
+  coverageGenerated?: number;
+  coverageDistinct?: number;
+  status: ActionHealthStatus;
+}
+
+export interface ImplicationCoverageItem {
+  invariantName: string;
+  antecedent: string;
+  consequent: string;
+  antecedentReached: boolean | null;
+  matchedStates: number;
+  vacuouslyTrue: boolean;
+  boundedIncomplete: boolean;
+}
+
+export interface TerminalOutcomeItem {
+  bucketId: string;
+  concreteStateCount: number;
+  deadlockStateCount: number;
+  selfLoopOnlyCount: number;
+  targetBucketId: string;
+  targetStateId: string;
+}
+
+export interface ModelHealthReport {
+  modelId: string;
+  boundedIncomplete: boolean;
+  truncated: boolean;
+  capReason?: "state_limit" | "timeout";
+  hasScenarios: boolean;
+  scenarios: ScenarioResult[];
+  scenariosError?: string;
+  actions: ActionHealthItem[];
+  implicationCoverage: ImplicationCoverageItem[];
+  terminalOutcomes: TerminalOutcomeItem[];
+}
+
+export type MutantStatus = "killed" | "survived" | "error";
+
+export type MutantKind =
+  | "drop_guard"
+  | "replace_guard_true"
+  | "flip_guard"
+  | "weaken_assignment"
+  | "disable_early_return"
+  | "flip_literal";
+
+export interface MutantKillRecord {
+  mutantId: string;
+  description: string;
+  mutationKind: MutantKind;
+  target: string;
+  status: MutantStatus;
+  killedByInvariants: string[];
+  error?: string;
+}
+
+export interface SurvivingInvariantWarning {
+  name: string;
+  warning: string;
+}
+
+export interface MutantAuditResult {
+  modelId: string;
+  mutants: MutantKillRecord[];
+  killedCount: number;
+  survivedCount: number;
+  errorCount: number;
+  survivingInvariants: SurvivingInvariantWarning[];
+  boundedIncomplete: boolean;
+  durationMs: number;
+}

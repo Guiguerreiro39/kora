@@ -1,8 +1,11 @@
 import type {
   DiscoveredModel,
   FlowModelSnapshot,
+  ModelHealthReport,
+  MutantAuditResult,
   SnapshotInvariant,
 } from "../../shared/snapshot.ts";
+import { ScenariosHealthPanel } from "./scenarios-health-panel.tsx";
 
 export interface ModelRunSummary {
   status: "idle" | "checking" | "pass" | "fail" | "error";
@@ -20,11 +23,19 @@ export interface ModelSidebarProps {
   activeTraceInvariant?: string | null;
   hasViewFile?: boolean;
   isProjectionOverridden?: boolean;
+  modelHealth?: ModelHealthReport | null;
+  modelHealthLoading?: boolean;
+  modelHealthError?: string | null;
+  auditResult?: MutantAuditResult | null;
+  auditLoading?: boolean;
+  auditError?: string | null;
   onSelectModel: (modelId: string) => void;
   onToggleCollapse: () => void;
   onSelectInvariant?: (invariant: SnapshotInvariant) => void;
   onToggleVariable?: (variableName: string) => void;
   onResetProjection?: () => void;
+  onShowWitnessTrace?: (target: { targetBucketId?: string; targetStateId?: string }) => void;
+  onRunVacuityAudit?: () => void;
 }
 
 function StatusDot({ status }: { status: ModelRunSummary["status"] }) {
@@ -78,11 +89,19 @@ export function ModelSidebar({
   activeTraceInvariant = null,
   hasViewFile = false,
   isProjectionOverridden = false,
+  modelHealth = null,
+  modelHealthLoading = false,
+  modelHealthError = null,
+  auditResult = null,
+  auditLoading = false,
+  auditError = null,
   onSelectModel,
   onToggleCollapse,
   onSelectInvariant,
   onToggleVariable,
   onResetProjection,
+  onShowWitnessTrace,
+  onRunVacuityAudit,
 }: ModelSidebarProps) {
   if (collapsed) {
     return (
@@ -281,6 +300,19 @@ export function ModelSidebar({
               })}
             </ul>
           </section>
+        ) : null}
+
+        {snapshot ? (
+          <ScenariosHealthPanel
+            health={modelHealth}
+            healthLoading={modelHealthLoading}
+            healthError={modelHealthError}
+            auditResult={auditResult}
+            auditLoading={auditLoading}
+            auditError={auditError}
+            onShowWitnessTrace={onShowWitnessTrace}
+            onRunVacuityAudit={onRunVacuityAudit}
+          />
         ) : null}
 
         {snapshot && snapshot.projection.availableVariables.length > 0 ? (

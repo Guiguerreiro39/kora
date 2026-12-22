@@ -7,7 +7,9 @@ import type {
   FileReadResponse,
   FileWriteRequest,
   FileWriteResponse,
+  ModelHealthReport,
   ModelsResponse,
+  MutantAuditResult,
   PlayInitialStatesResponse,
   PlayStepResponse,
   WitnessRequest,
@@ -52,6 +54,8 @@ export interface FlowStudioApiClient {
   fetchPlayInitial?(modelId: string): Promise<PlayInitialStatesResponse>;
   fetchPlayStep?(modelId: string, stateId: string): Promise<PlayStepResponse>;
   findWitness?(modelId: string, request: WitnessRequest): Promise<WitnessResponse>;
+  fetchModelHealth?(modelId: string): Promise<ModelHealthReport>;
+  runVacuityAudit?(modelId: string): Promise<MutantAuditResult>;
 }
 
 async function readErrorMessage(response: Response, fallback: string): Promise<string> {
@@ -192,6 +196,32 @@ export function createApiClient(baseUrl = ""): Required<FlowStudioApiClient> {
         );
       }
       return (await response.json()) as WitnessResponse;
+    },
+
+    async fetchModelHealth(modelId: string): Promise<ModelHealthReport> {
+      const response = await fetch(`${baseUrl}/api/models/${encodeURIComponent(modelId)}/health`);
+      if (!response.ok) {
+        throw new Error(
+          await readErrorMessage(response, `Failed to load model health (${response.status})`),
+        );
+      }
+      return (await response.json()) as ModelHealthReport;
+    },
+
+    async runVacuityAudit(modelId: string): Promise<MutantAuditResult> {
+      const response = await fetch(
+        `${baseUrl}/api/models/${encodeURIComponent(modelId)}/audit-vacuity`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+        },
+      );
+      if (!response.ok) {
+        throw new Error(
+          await readErrorMessage(response, `Failed to run vacuity audit (${response.status})`),
+        );
+      }
+      return (await response.json()) as MutantAuditResult;
     },
   };
 }
