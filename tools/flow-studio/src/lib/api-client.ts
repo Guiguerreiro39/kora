@@ -1,4 +1,7 @@
 import type {
+  AcpProvidersResponse,
+  ArchitectSessionState,
+  ArchitectStreamEvent,
   BucketStatesResponse,
   CheckCancelledResponse,
   CheckRequest,
@@ -7,6 +10,7 @@ import type {
   FileReadResponse,
   FileWriteRequest,
   FileWriteResponse,
+  FlowBriefPatch,
   ModelHealthReport,
   ModelsResponse,
   MutantAuditResult,
@@ -17,6 +21,7 @@ import type {
   PreviewEvaluateResponse,
   TddKitRequest,
   TddKitResponse,
+  TddKitTier,
   TraceEnrichResponse,
   WitnessRequest,
   WitnessResponse,
@@ -68,6 +73,20 @@ export interface FlowStudioApiClient {
   fetchModelHealth?(modelId: string): Promise<ModelHealthReport>;
   runVacuityAudit?(modelId: string): Promise<MutantAuditResult>;
   generateTddKit?(modelId: string, request?: TddKitRequest): Promise<TddKitResponse>;
+  fetchAgentProviders?(): Promise<AcpProvidersResponse>;
+  createAgentSession?(options?: {
+    providerId?: string;
+    tier?: TddKitTier;
+    brief?: FlowBriefPatch;
+  }): Promise<ArchitectSessionState>;
+  updateAgentBrief?(sessionId: string, patch: FlowBriefPatch): Promise<ArchitectSessionState>;
+  sendAgentMessage?(
+    sessionId: string,
+    request: { text: string; mode?: "chat" | "generate_draft" },
+    onEvent: (event: ArchitectStreamEvent) => void,
+    signal?: AbortSignal,
+  ): Promise<void>;
+  cancelAgentTurn?(sessionId: string): Promise<void>;
 }
 
 async function readErrorMessage(response: Response, fallback: string): Promise<string> {
@@ -282,6 +301,109 @@ export function createApiClient(baseUrl = ""): Required<FlowStudioApiClient> {
         );
       }
       return (await response.json()) as TddKitResponse;
+    },
+
+    async fetchAgentProviders(): Promise<AcpProvidersResponse> {
+      const response = await fetch(`${baseUrl}/api/agent/providers`);
+      if (!response.ok) {
+        throw new Error(
+          await readErrorMessage(response, `Failed to load ACP providers (${response.status})`),
+        );
+      }
+      return (await response.json()) as AcpProvidersResponse;
+    },
+
+    async createAgentSession(options?: {
+      providerId?: string;
+      tier?: TddKitTier;
+      brief?: FlowBriefPatch;
+    }): Promise<ArchitectSessionState> {
+      const response = await fetch(`${baseUrl}/api/agent/sessions`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(options ?? {}),
+      });
+      if (!response.ok) {
+        throw new Error(
+          await readErrorMessage(
+            response,
+            `Failed to start Architect session (${response.status})`,
+          ),
+        );
+      }
+      return (await response.json()) as ArchitectSessionState;
+    },
+
+    async updateAgentBrief(
+      sessionId: string,
+      patch: FlowBriefPatch,
+    ): Promise<ArchitectSessionState> {
+      const response = await fetch(
+        `${baseUrl}/api/agent/sessions/${encodeURIComponent(sessionId)}/brief`,
+        {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(patch),
+        },
+      );
+      if (!response.ok) {
+        throw new Error(
+          await readErrorMessage(response, `Failed to update Flow Brief (${response.status})`),
+        );
+      }
+      return (await response.json()) as ArchitectSessionState;
+    },
+
+    async sendAgentMessage(
+      sessionId: string,
+      request: { text: string; mode?: "chat" | "generate_draft" },
+      onEvent: (event: ArchitectStreamEvent) => void,
+      signal?: AbortSignal,
+    ): Promise<void> {
+      const response = await fetch(
+        `${baseUrl}/api/agent/sessions/${encodeURIComponent(sessionId)}/message`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(request),
+          signal,
+        },
+      );
+      if (!response.ok) {
+        throw new Error(
+          await readErrorMessage(response, `Architect message failed (${response.status})`),
+        );
+      }
+      if (!response.body) {
+        return;
+      }
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) {
+          break;
+        }
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split("\n");
+        buffer = lines.pop() ?? "";
+        for (const line of lines) {
+          const trimmed = line.trim();
+          if (trimmed.startsWith("data: ")) {
+            onEvent(JSON.parse(trimmed.slice(6)) as ArchitectStreamEvent);
+          }
+        }
+      }
+      if (buffer.trim().startsWith("data: ")) {
+        onEvent(JSON.parse(buffer.trim().slice(6)) as ArchitectStreamEvent);
+      }
+    },
+
+    async cancelAgentTurn(sessionId: string): Promise<void> {
+      await fetch(`${baseUrl}/api/agent/sessions/${encodeURIComponent(sessionId)}/cancel`, {
+        method: "POST",
+      });
     },
   };
 }

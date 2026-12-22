@@ -10,6 +10,7 @@ import {
   useState,
 } from "react";
 import type {
+  ArchitectDraftCheckResult,
   CheckDiagnostic,
   CheckRequest,
   ConcreteActionTransition,
@@ -35,6 +36,7 @@ import {
   CodeEditorPane,
   type EditorTab,
 } from "./components/code-editor-pane.tsx";
+import { FlowArchitectPane } from "./components/flow-architect-pane.tsx";
 import { GraphCanvas, type PlayModeCanvasState } from "./components/graph-canvas.tsx";
 import { type ModelRunSummary, ModelSidebar } from "./components/model-sidebar.tsx";
 import {
@@ -180,6 +182,7 @@ export function FlowStudioApp({
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
 
   const [layoutMode, setLayoutMode] = useState<WorkspaceLayoutMode>("split");
+  const [leftPaneTab, setLeftPaneTab] = useState<"code" | "architect">("code");
   const [editorWidthPct, setEditorWidthPct] = useState(DEFAULT_EDITOR_WIDTH_PCT);
   const [autoRun, setAutoRun] = useState(true);
   const [maxStates, setMaxStates] = useState(DEFAULT_MAX_STATES);
@@ -1249,6 +1252,35 @@ export function FlowStudioApp({
     setActiveStepIndex(0);
   }, []);
 
+  const handleArchitectDraftChecked = useCallback(
+    async (draft: ArchitectDraftCheckResult) => {
+      const laidOut = await layoutGraph(draft.snapshot);
+      if (!isMountedRef.current) {
+        return;
+      }
+      setSnapshot(draft.snapshot);
+      setCompiledTla(draft.compiledTla);
+      setNodes(laidOut.nodes);
+      setEdges(laidOut.edges);
+      setDiagnostics(draft.diagnostics);
+      if (draft.health) {
+        setModelHealth(draft.health);
+      }
+    },
+    [layoutGraph],
+  );
+
+  const handleArchitectFilesWritten = useCallback(async () => {
+    try {
+      const refreshed = await apiClient.fetchModels();
+      if (isMountedRef.current) {
+        setModels(refreshed.models);
+      }
+    } catch {
+      // Ignore refresh failures cleanly
+    }
+  }, [apiClient]);
+
   const handleSelectDeckStep = useCallback(
     (stepIndex: number) => {
       if (activeTrace) {
@@ -1689,42 +1721,79 @@ export function FlowStudioApp({
                   : "flex h-full min-w-0 flex-1 flex-col overflow-hidden"
               }
             >
-              <CodeEditorPane
-                tabs={tabs}
-                activeTabId={activeTabId}
-                activeValue={activeValue}
-                activeLanguage={activeLanguage}
-                activeReadOnly={isViewingCompiledTla}
-                editorFiles={editorFiles}
-                diagnostics={diagnostics}
-                isScratch={isScratch}
-                canSave={canSave}
-                canRevert={canRevert}
-                saving={saving}
-                saveStatusMessage={saveStatusMessage}
-                saveError={saveError}
-                conflict={conflict}
-                saveAsOpen={saveAsOpen}
-                saveAsDefaultPath={saveAsDefaultPath}
-                onSelectTab={setActiveTabId}
-                onChangeValue={handleChangeValue}
-                onSave={() => void handleSave()}
-                onRevert={handleRevert}
-                onNewScratchFlow={handleNewScratchFlow}
-                onOpenSaveAs={() => {
-                  setSaveError(null);
-                  setSaveAsOpen(true);
-                }}
-                onCloseSaveAs={() => {
-                  setSaveError(null);
-                  setSaveAsOpen(false);
-                }}
-                onConfirmSaveAs={(targetPath) => void handleConfirmSaveAs(targetPath)}
-                onReloadFromDisk={handleReloadFromDisk}
-                onForceOverwrite={() => void handleForceOverwrite()}
-                onRunCheck={() => runCurrentCheck()}
-                EditorSurface={EditorSurface}
-              />
+              <div
+                role="tablist"
+                aria-label="Left workspace mode"
+                data-slot="left-pane-mode-tabs"
+                className="border-rule bg-paper-2 flex shrink-0 items-center gap-1 border-b px-2 py-1"
+              >
+                {(["code", "architect"] as const).map((tab) => {
+                  const selected = leftPaneTab === tab;
+                  return (
+                    <button
+                      key={tab}
+                      type="button"
+                      role="tab"
+                      aria-selected={selected}
+                      onClick={() => setLeftPaneTab(tab)}
+                      className={`rounded-md border px-2.5 py-1 text-xs font-medium transition-[background-color,border-color,color] duration-150 ${
+                        selected
+                          ? "border-accent-border bg-accent-wash text-ink"
+                          : "text-graphite hover:text-ink border-transparent"
+                      }`}
+                    >
+                      {tab === "code" ? "Code" : "Architect"}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="min-h-0 flex-1 overflow-hidden">
+                {leftPaneTab === "architect" ? (
+                  <FlowArchitectPane
+                    apiClient={apiClient}
+                    onDraftChecked={(draft) => void handleArchitectDraftChecked(draft)}
+                    onFilesWritten={() => void handleArchitectFilesWritten()}
+                  />
+                ) : (
+                  <CodeEditorPane
+                    tabs={tabs}
+                    activeTabId={activeTabId}
+                    activeValue={activeValue}
+                    activeLanguage={activeLanguage}
+                    activeReadOnly={isViewingCompiledTla}
+                    editorFiles={editorFiles}
+                    diagnostics={diagnostics}
+                    isScratch={isScratch}
+                    canSave={canSave}
+                    canRevert={canRevert}
+                    saving={saving}
+                    saveStatusMessage={saveStatusMessage}
+                    saveError={saveError}
+                    conflict={conflict}
+                    saveAsOpen={saveAsOpen}
+                    saveAsDefaultPath={saveAsDefaultPath}
+                    onSelectTab={setActiveTabId}
+                    onChangeValue={handleChangeValue}
+                    onSave={() => void handleSave()}
+                    onRevert={handleRevert}
+                    onNewScratchFlow={handleNewScratchFlow}
+                    onOpenSaveAs={() => {
+                      setSaveError(null);
+                      setSaveAsOpen(true);
+                    }}
+                    onCloseSaveAs={() => {
+                      setSaveError(null);
+                      setSaveAsOpen(false);
+                    }}
+                    onConfirmSaveAs={(targetPath) => void handleConfirmSaveAs(targetPath)}
+                    onReloadFromDisk={handleReloadFromDisk}
+                    onForceOverwrite={() => void handleForceOverwrite()}
+                    onRunCheck={() => runCurrentCheck()}
+                    EditorSurface={EditorSurface}
+                  />
+                )}
+              </div>
             </div>
           ) : null}
 
