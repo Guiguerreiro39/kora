@@ -17,7 +17,7 @@ EOF
 
 link_node_modules() {
   local target_dir="$1"
-  for pkg in api web e2e; do
+  for pkg in api web e2e tools/flow-studio; do
     if [[ -d "${REPO_ROOT}/${pkg}/node_modules" && -d "${target_dir}/${pkg}" && ! -e "${target_dir}/${pkg}/node_modules" ]]; then
       ln -s "${REPO_ROOT}/${pkg}/node_modules" "${target_dir}/${pkg}/node_modules"
     fi
