@@ -10,16 +10,26 @@ import {
   useState,
 } from "react";
 import type {
+  ArchitectDraftCheckResult,
   CheckDiagnostic,
   CheckRequest,
+  ConcreteActionTransition,
   DiscoveredModel,
   FileConflictResponse,
   FlowModelSnapshot,
   ModelFileRole,
+  ModelHealthReport,
+  MutantAuditResult,
+  PlayableTrace,
+  PlayableTraceStep,
+  PlayInitialStateItem,
+  PlayStepResponse,
   ProjectionRequest,
   QuotientEdge,
   QuotientNode,
   SnapshotInvariant,
+  TlcCrossCheckResponse,
+  ViewActorDefinition,
 } from "../shared/snapshot.ts";
 import type { SelectedInspection } from "./components/bucket-inspector-drawer.tsx";
 import {
@@ -27,7 +37,8 @@ import {
   CodeEditorPane,
   type EditorTab,
 } from "./components/code-editor-pane.tsx";
-import { GraphCanvas } from "./components/graph-canvas.tsx";
+import { FlowArchitectPane } from "./components/flow-architect-pane.tsx";
+import { GraphCanvas, type PlayModeCanvasState } from "./components/graph-canvas.tsx";
 import { type ModelRunSummary, ModelSidebar } from "./components/model-sidebar.tsx";
 import {
   type EditorFileDocument,
@@ -35,6 +46,8 @@ import {
   type EditorSurfaceProps,
   MonacoSurface,
 } from "./components/monaco-surface.tsx";
+import { PromoteTddModal } from "./components/promote-tdd-modal.tsx";
+import { TraceValidateModal } from "./components/trace-validate-modal.tsx";
 import { type WorkspaceLayoutMode, WorkspaceToolbar } from "./components/workspace-toolbar.tsx";
 import {
   CheckCancelledClientError,
@@ -171,6 +184,7 @@ export function FlowStudioApp({
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
 
   const [layoutMode, setLayoutMode] = useState<WorkspaceLayoutMode>("split");
+  const [leftPaneTab, setLeftPaneTab] = useState<"code" | "architect">("code");
   const [editorWidthPct, setEditorWidthPct] = useState(DEFAULT_EDITOR_WIDTH_PCT);
   const [autoRun, setAutoRun] = useState(true);
   const [maxStates, setMaxStates] = useState(DEFAULT_MAX_STATES);
@@ -193,11 +207,47 @@ export function FlowStudioApp({
   const [saveError, setSaveError] = useState<string | null>(null);
   const [conflict, setConflict] = useState<FileConflictResponse | null>(null);
   const [saveAsOpen, setSaveAsOpen] = useState(false);
+  const [promoteOpen, setPromoteOpen] = useState(false);
 
   const [selectedInspection, setSelectedInspection] = useState<SelectedInspection | null>(null);
   const [activeTraceInvariant, setActiveTraceInvariant] = useState<string | null>(null);
   const [activeStepIndex, setActiveStepIndex] = useState(0);
   const [projectionOverridden, setProjectionOverridden] = useState(false);
+  const [tlcCrossCheck, setTlcCrossCheck] = useState<TlcCrossCheckResponse | null>(null);
+  const [tlcCrossCheckLoading, setTlcCrossCheckLoading] = useState(false);
+  const [externalDeckTrace, setExternalDeckTrace] = useState<PlayableTrace | null>(null);
+  const [externalDeckStepIndex, setExternalDeckStepIndex] = useState(0);
+  const [traceValidateOpen, setTraceValidateOpen] = useState(false);
+
+  const [playActive, setPlayActive] = useState(false);
+  const [playInitialStates, setPlayInitialStates] = useState<PlayInitialStateItem[]>([]);
+  const [playSelectedInitialId, setPlaySelectedInitialId] = useState<string | null>(null);
+  const [playHistory, setPlayHistory] = useState<PlayableTraceStep[]>([]);
+  const [playCurrentStep, setPlayCurrentStep] = useState<PlayStepResponse | null>(null);
+  const [playLoading, setPlayLoading] = useState(false);
+  const [playError, setPlayError] = useState<string | null>(null);
+  const [playActiveStepIndex, setPlayActiveStepIndex] = useState<number | null>(null);
+  const [playDeckDismissed, setPlayDeckDismissed] = useState(false);
+  const [playWitnessMeta, setPlayWitnessMeta] = useState<{
+    id: string;
+    title: string;
+    actors?: ViewActorDefinition[];
+  } | null>(null);
+  const [enrichedTraceState, setEnrichedTraceState] = useState<{
+    key: string;
+    trace: PlayableTrace;
+  } | null>(null);
+  const enrichSeqRef = useRef(0);
+  const playSeqRef = useRef(0);
+
+  const [modelHealth, setModelHealth] = useState<ModelHealthReport | null>(null);
+  const [modelHealthLoading, setModelHealthLoading] = useState(false);
+  const [modelHealthError, setModelHealthError] = useState<string | null>(null);
+  const [auditResult, setAuditResult] = useState<MutantAuditResult | null>(null);
+  const [auditLoading, setAuditLoading] = useState(false);
+  const [auditError, setAuditError] = useState<string | null>(null);
+  const healthSeqRef = useRef(0);
+  const auditSeqRef = useRef(0);
 
   const checkSequenceRef = useRef(0);
   const fileLoadSeqRef = useRef(0);
@@ -281,6 +331,55 @@ export function FlowStudioApp({
         setEdges(laidOut.edges);
         setDiagnostics(response.diagnostics);
         setSelectedInspection(null);
+        setTlcCrossCheck(null);
+        setTlcCrossCheckLoading(false);
+        setExternalDeckTrace(null);
+        setExternalDeckStepIndex(0);
+        playSeqRef.current += 1;
+        setPlayActive(false);
+        setPlayInitialStates([]);
+        setPlaySelectedInitialId(null);
+        setPlayHistory([]);
+        setPlayCurrentStep(null);
+        setPlayError(null);
+        setPlayLoading(false);
+        setPlayActiveStepIndex(null);
+        setPlayDeckDismissed(false);
+        setPlayWitnessMeta(null);
+        setEnrichedTraceState(null);
+        setAuditResult(null);
+        setAuditError(null);
+        setAuditLoading(false);
+        auditSeqRef.current += 1;
+
+        if (apiClient.fetchModelHealth && response.snapshot.stats.distinctStates > 0) {
+          const healthSeq = healthSeqRef.current + 1;
+          healthSeqRef.current = healthSeq;
+          setModelHealthLoading(true);
+          setModelHealthError(null);
+          void apiClient
+            .fetchModelHealth(response.snapshot.modelId)
+            .then((report) => {
+              if (healthSeqRef.current === healthSeq && isMountedRef.current) {
+                setModelHealth(report);
+                setModelHealthLoading(false);
+              }
+            })
+            .catch((healthErr: unknown) => {
+              if (healthSeqRef.current === healthSeq && isMountedRef.current) {
+                setModelHealth(null);
+                setModelHealthError(
+                  healthErr instanceof Error ? healthErr.message : String(healthErr),
+                );
+                setModelHealthLoading(false);
+              }
+            });
+        } else {
+          healthSeqRef.current += 1;
+          setModelHealth(null);
+          setModelHealthError(null);
+          setModelHealthLoading(false);
+        }
         setActiveTraceInvariant((prevInv) => {
           if (!prevInv) {
             return null;
@@ -423,11 +522,36 @@ export function FlowStudioApp({
       setSaveError(null);
       setSaveStatusMessage(null);
       setSaveAsOpen(false);
+      setPromoteOpen(false);
       setCompiledTla(undefined);
       setSelectedInspection(null);
       setActiveTraceInvariant(null);
       setActiveStepIndex(0);
       setProjectionOverridden(false);
+      setTlcCrossCheck(null);
+      setTlcCrossCheckLoading(false);
+      setExternalDeckTrace(null);
+      setExternalDeckStepIndex(0);
+      playSeqRef.current += 1;
+      setPlayActive(false);
+      setPlayInitialStates([]);
+      setPlaySelectedInitialId(null);
+      setPlayHistory([]);
+      setPlayCurrentStep(null);
+      setPlayError(null);
+      setPlayLoading(false);
+      setPlayActiveStepIndex(null);
+      setPlayDeckDismissed(false);
+      setPlayWitnessMeta(null);
+      setEnrichedTraceState(null);
+      healthSeqRef.current += 1;
+      setModelHealth(null);
+      setModelHealthError(null);
+      setModelHealthLoading(false);
+      auditSeqRef.current += 1;
+      setAuditResult(null);
+      setAuditError(null);
+      setAuditLoading(false);
 
       void loadFilesForModel(model, seeded);
 
@@ -522,6 +646,86 @@ export function FlowStudioApp({
     );
     return found?.counterexample ?? null;
   }, [snapshot, activeTraceInvariant]);
+
+  const baseDeckTrace = useMemo<PlayableTrace | null>(() => {
+    if (activeTrace && activeTrace.steps.length > 0) {
+      return {
+        id: `counterexample:${activeTrace.invariantName}`,
+        title: activeTrace.invariantName,
+        tone: "counterexample",
+        invariantName: activeTrace.invariantName,
+        ...(activeTrace.loopStartIndex !== undefined
+          ? { loopStartIndex: activeTrace.loopStartIndex }
+          : {}),
+        steps: activeTrace.steps,
+      };
+    }
+    if (playActive && playHistory.length > 0 && !playDeckDismissed) {
+      if (playWitnessMeta) {
+        return {
+          id: playWitnessMeta.id,
+          title: playWitnessMeta.title,
+          tone: "witness",
+          ...(playWitnessMeta.actors ? { actors: playWitnessMeta.actors } : {}),
+          steps: playHistory,
+        };
+      }
+      return {
+        id: `play:${snapshot?.modelId ?? "session"}`,
+        title: "Play Mode trace",
+        tone: "interactive",
+        steps: playHistory,
+      };
+    }
+    return null;
+  }, [activeTrace, playActive, playHistory, playDeckDismissed, playWitnessMeta, snapshot?.modelId]);
+
+  const deckEnrichKey = useMemo(() => {
+    if (!snapshot || !baseDeckTrace) {
+      return null;
+    }
+    const stepSig = baseDeckTrace.steps
+      .map((s) => `${s.stepIndex}:${s.concreteStateId}:${s.signature ?? s.action}`)
+      .join("|");
+    return `${snapshot.modelId}::${baseDeckTrace.id}::${baseDeckTrace.tone}::${stepSig}`;
+  }, [snapshot, baseDeckTrace]);
+
+  useEffect(() => {
+    if (!snapshot || !baseDeckTrace || !deckEnrichKey || !apiClient.enrichTrace) {
+      return;
+    }
+    if (enrichedTraceState?.key === deckEnrichKey) {
+      return;
+    }
+    const seq = enrichSeqRef.current + 1;
+    enrichSeqRef.current = seq;
+    void apiClient
+      .enrichTrace(snapshot.modelId, baseDeckTrace)
+      .then((res) => {
+        if (!isMountedRef.current || enrichSeqRef.current !== seq) {
+          return;
+        }
+        setEnrichedTraceState({ key: deckEnrichKey, trace: res.trace });
+      })
+      .catch(() => {
+        // Fall back cleanly to client-side diff narration & derived lanes
+      });
+  }, [snapshot, baseDeckTrace, deckEnrichKey, apiClient, enrichedTraceState?.key]);
+
+  const effectiveDeckTrace =
+    deckEnrichKey && enrichedTraceState?.key === deckEnrichKey
+      ? enrichedTraceState.trace
+      : baseDeckTrace;
+
+  const effectiveDeckStepIndex = useMemo(() => {
+    if (activeTrace) {
+      return activeStepIndex;
+    }
+    if (playActive && playHistory.length > 0) {
+      return playActiveStepIndex ?? playHistory.length - 1;
+    }
+    return 0;
+  }, [activeTrace, activeStepIndex, playActive, playHistory.length, playActiveStepIndex]);
 
   const handleSelectModel = useCallback(
     (modelId: string) => {
@@ -1063,6 +1267,440 @@ export function FlowStudioApp({
     setActiveStepIndex(0);
   }, []);
 
+  const handleArchitectDraftChecked = useCallback(
+    async (draft: ArchitectDraftCheckResult) => {
+      const laidOut = await layoutGraph(draft.snapshot);
+      if (!isMountedRef.current) {
+        return;
+      }
+      setSnapshot(draft.snapshot);
+      setCompiledTla(draft.compiledTla);
+      setNodes(laidOut.nodes);
+      setEdges(laidOut.edges);
+      setDiagnostics(draft.diagnostics);
+      if (draft.health) {
+        setModelHealth(draft.health);
+      }
+    },
+    [layoutGraph],
+  );
+
+  const handleRunTlcCrossCheck = useCallback(async () => {
+    if (snapshot?.sourceKind !== "tla" || !apiClient.runTlcCrossCheck) {
+      return;
+    }
+    setTlcCrossCheckLoading(true);
+    try {
+      const res = await apiClient.runTlcCrossCheck(snapshot.modelId);
+      if (isMountedRef.current) {
+        setTlcCrossCheck(res);
+      }
+    } catch (err) {
+      if (isMountedRef.current) {
+        setTlcCrossCheck({
+          modelId: snapshot.modelId,
+          status: "error",
+          comparison: "error",
+          tlaTsDistinctStates: snapshot.stats.distinctStates,
+          tlaTsBrokenInvariants: [],
+          tlcBrokenInvariants: [],
+          mismatchReasons: [],
+          diagnostic: err instanceof Error ? err.message : String(err),
+          durationMs: 0,
+        });
+      }
+    } finally {
+      if (isMountedRef.current) {
+        setTlcCrossCheckLoading(false);
+      }
+    }
+  }, [snapshot, apiClient]);
+
+  const handleOpenExternalTrace = useCallback((trace: PlayableTrace, initialStep = 0) => {
+    setActiveTraceInvariant(null);
+    setPlayDeckDismissed(false);
+    setExternalDeckTrace(trace);
+    setExternalDeckStepIndex(initialStep);
+  }, []);
+
+  const handleArchitectFilesWritten = useCallback(async () => {
+    try {
+      const refreshed = await apiClient.fetchModels();
+      if (isMountedRef.current) {
+        setModels(refreshed.models);
+      }
+    } catch {
+      // Ignore refresh failures cleanly
+    }
+  }, [apiClient]);
+
+  const handleSelectDeckStep = useCallback(
+    (stepIndex: number) => {
+      if (activeTrace) {
+        setActiveStepIndex(stepIndex);
+        return;
+      }
+      if (playActive) {
+        setPlayActiveStepIndex(stepIndex);
+      }
+    },
+    [activeTrace, playActive],
+  );
+
+  const handleCloseDeck = useCallback(() => {
+    if (activeTrace) {
+      handleCloseTrace();
+      return;
+    }
+    if (playActive) {
+      setPlayDeckDismissed(true);
+    }
+  }, [activeTrace, playActive, handleCloseTrace]);
+
+  const loadPlayStep = useCallback(
+    async (modelId: string, stateId: string) => {
+      if (!apiClient.fetchPlayStep) {
+        setPlayError("Play Mode step endpoint is not configured.");
+        return null;
+      }
+      const seq = playSeqRef.current + 1;
+      playSeqRef.current = seq;
+      setPlayLoading(true);
+      setPlayError(null);
+      try {
+        const detail = await apiClient.fetchPlayStep(modelId, stateId);
+        if (!isMountedRef.current || playSeqRef.current !== seq) {
+          return null;
+        }
+        setPlayCurrentStep(detail);
+        setPlayLoading(false);
+        return detail;
+      } catch (err) {
+        if (!isMountedRef.current || playSeqRef.current !== seq) {
+          return null;
+        }
+        setPlayError(err instanceof Error ? err.message : String(err));
+        setPlayLoading(false);
+        return null;
+      }
+    },
+    [apiClient],
+  );
+
+  const startPlayAtInitial = useCallback(
+    async (modelId: string, preferredStateId?: string) => {
+      if (!apiClient.fetchPlayInitial || !apiClient.fetchPlayStep) {
+        setPlayError("Play Mode endpoints are not configured.");
+        return;
+      }
+      const seq = playSeqRef.current + 1;
+      playSeqRef.current = seq;
+      setPlayActive(true);
+      setPlayLoading(true);
+      setPlayError(null);
+      setPlayActiveStepIndex(null);
+      setPlayDeckDismissed(false);
+      setPlayWitnessMeta(null);
+      setActiveTraceInvariant(null);
+
+      try {
+        const initialRes = await apiClient.fetchPlayInitial(modelId);
+        if (!isMountedRef.current || playSeqRef.current !== seq) {
+          return;
+        }
+        setPlayInitialStates(initialRes.initialStates);
+        const chosen =
+          (preferredStateId
+            ? initialRes.initialStates.find((s) => s.stateId === preferredStateId)
+            : undefined) ?? initialRes.initialStates[0];
+
+        if (!chosen) {
+          setPlaySelectedInitialId(null);
+          setPlayHistory([]);
+          setPlayCurrentStep(null);
+          setPlayError(
+            initialRes.truncated
+              ? "No initial states indexed (exploration was truncated)."
+              : "No initial states available for Play Mode.",
+          );
+          setPlayLoading(false);
+          return;
+        }
+
+        setPlaySelectedInitialId(chosen.stateId);
+        setPlayHistory([
+          {
+            stepIndex: 0,
+            action: "Init",
+            signature: "Init",
+            label: "Initial state",
+            quotientNodeId: chosen.bucketId,
+            concreteStateId: chosen.stateId,
+            vars: chosen.vars,
+            changedVars: [],
+          },
+        ]);
+
+        const detail = await apiClient.fetchPlayStep(modelId, chosen.stateId);
+        if (!isMountedRef.current || playSeqRef.current !== seq) {
+          return;
+        }
+        setPlayCurrentStep(detail);
+        setPlayLoading(false);
+      } catch (err) {
+        if (!isMountedRef.current || playSeqRef.current !== seq) {
+          return;
+        }
+        setPlayError(err instanceof Error ? err.message : String(err));
+        setPlayLoading(false);
+      }
+    },
+    [apiClient],
+  );
+
+  const handleTogglePlayMode = useCallback(() => {
+    if (playActive) {
+      playSeqRef.current += 1;
+      setPlayActive(false);
+      setPlayError(null);
+      return;
+    }
+    if (!snapshot) {
+      return;
+    }
+    void startPlayAtInitial(snapshot.modelId);
+  }, [playActive, snapshot, startPlayAtInitial]);
+
+  const handleSelectInitialState = useCallback(
+    (stateId: string) => {
+      if (!snapshot) {
+        return;
+      }
+      const chosen = playInitialStates.find((s) => s.stateId === stateId);
+      setPlaySelectedInitialId(stateId);
+      setPlayActiveStepIndex(null);
+      setPlayDeckDismissed(false);
+      setPlayWitnessMeta(null);
+      if (chosen) {
+        setPlayHistory([
+          {
+            stepIndex: 0,
+            action: "Init",
+            signature: "Init",
+            label: "Initial state",
+            quotientNodeId: chosen.bucketId,
+            concreteStateId: chosen.stateId,
+            vars: chosen.vars,
+            changedVars: [],
+          },
+        ]);
+      }
+      void loadPlayStep(snapshot.modelId, stateId);
+    },
+    [snapshot, playInitialStates, loadPlayStep],
+  );
+
+  const handleTakePlayAction = useCallback(
+    (transition: ConcreteActionTransition) => {
+      if (!snapshot || !playCurrentStep) {
+        return;
+      }
+      const nextStepIndex = playHistory.length;
+      const nextVars: Record<string, unknown> = { ...playCurrentStep.vars };
+      for (const [key, diff] of Object.entries(transition.previewDiff)) {
+        nextVars[key] = diff.after;
+      }
+      const nextEntry: PlayableTraceStep = {
+        stepIndex: nextStepIndex,
+        action: transition.action,
+        signature: transition.signature,
+        label: transition.label,
+        actor: transition.actor,
+        quotientNodeId: transition.toBucketId,
+        concreteStateId: transition.toStateId,
+        vars: nextVars,
+        changedVars: transition.changedVars,
+      };
+      setPlayHistory((prev) => [...prev, nextEntry]);
+      setPlayActiveStepIndex(null);
+      setPlayDeckDismissed(false);
+      setPlayWitnessMeta(null);
+      void loadPlayStep(snapshot.modelId, transition.toStateId);
+    },
+    [snapshot, playCurrentStep, playHistory.length, loadPlayStep],
+  );
+
+  const handlePlayJumpToStep = useCallback(
+    (stepIndex: number) => {
+      if (!snapshot) {
+        return;
+      }
+      const target = playHistory[stepIndex];
+      if (!target) {
+        return;
+      }
+      setPlayHistory((prev) => prev.slice(0, stepIndex + 1));
+      setPlayActiveStepIndex(null);
+      setPlayWitnessMeta(null);
+      void loadPlayStep(snapshot.modelId, target.concreteStateId);
+    },
+    [snapshot, playHistory, loadPlayStep],
+  );
+
+  const handlePlayUndo = useCallback(() => {
+    if (playHistory.length <= 1) {
+      return;
+    }
+    handlePlayJumpToStep(playHistory.length - 2);
+  }, [playHistory.length, handlePlayJumpToStep]);
+
+  const handlePlayReset = useCallback(() => {
+    if (!snapshot) {
+      return;
+    }
+    void startPlayAtInitial(snapshot.modelId, playSelectedInitialId ?? undefined);
+  }, [snapshot, playSelectedInitialId, startPlayAtInitial]);
+
+  const startPlayWithWitness = useCallback(
+    async (request: { targetBucketId?: string; targetStateId?: string }) => {
+      if (!snapshot || !apiClient.findWitness || !apiClient.fetchPlayStep) {
+        return;
+      }
+      const seq = playSeqRef.current + 1;
+      playSeqRef.current = seq;
+      setPlayActive(true);
+      setPlayLoading(true);
+      setPlayError(null);
+      setPlayActiveStepIndex(null);
+      setPlayDeckDismissed(false);
+      setActiveTraceInvariant(null);
+
+      try {
+        const [initialRes, witnessRes] = await Promise.all([
+          apiClient.fetchPlayInitial
+            ? apiClient.fetchPlayInitial(snapshot.modelId)
+            : Promise.resolve(null),
+          apiClient.findWitness(snapshot.modelId, request),
+        ]);
+        if (!isMountedRef.current || playSeqRef.current !== seq) {
+          return;
+        }
+        if (initialRes) {
+          setPlayInitialStates(initialRes.initialStates);
+        }
+        if (!witnessRes.found || !witnessRes.trace || witnessRes.trace.steps.length === 0) {
+          setPlayHistory([]);
+          setPlayCurrentStep(null);
+          setPlayWitnessMeta(null);
+          setPlayError(witnessRes.reason ?? "No witness path found.");
+          setPlayLoading(false);
+          return;
+        }
+        const steps = witnessRes.trace.steps;
+        setPlaySelectedInitialId(steps[0].concreteStateId);
+        setPlayHistory(steps);
+        setPlayWitnessMeta({
+          id: witnessRes.trace.id,
+          title: witnessRes.trace.title,
+          ...(witnessRes.trace.actors ? { actors: witnessRes.trace.actors } : {}),
+        });
+        const endStep = steps[steps.length - 1];
+        const detail = await apiClient.fetchPlayStep(snapshot.modelId, endStep.concreteStateId);
+        if (!isMountedRef.current || playSeqRef.current !== seq) {
+          return;
+        }
+        setPlayCurrentStep(detail);
+        setPlayLoading(false);
+      } catch (err) {
+        if (!isMountedRef.current || playSeqRef.current !== seq) {
+          return;
+        }
+        setPlayError(err instanceof Error ? err.message : String(err));
+        setPlayLoading(false);
+      }
+    },
+    [snapshot, apiClient],
+  );
+
+  const handleWalkShortestPath = useCallback(
+    (bucketId: string) => {
+      void startPlayWithWitness({ targetBucketId: bucketId });
+    },
+    [startPlayWithWitness],
+  );
+
+  const handlePlayFromState = useCallback(
+    (stateId: string) => {
+      void startPlayWithWitness({ targetStateId: stateId });
+    },
+    [startPlayWithWitness],
+  );
+
+  const handleShowWitnessTrace = useCallback(
+    (target: { targetBucketId?: string; targetStateId?: string }) => {
+      void startPlayWithWitness(target);
+    },
+    [startPlayWithWitness],
+  );
+
+  const handleRunVacuityAudit = useCallback(() => {
+    if (!snapshot || !apiClient.runVacuityAudit) {
+      return;
+    }
+    const seq = auditSeqRef.current + 1;
+    auditSeqRef.current = seq;
+    setAuditLoading(true);
+    setAuditError(null);
+
+    void apiClient
+      .runVacuityAudit(snapshot.modelId)
+      .then((result) => {
+        if (auditSeqRef.current === seq && isMountedRef.current) {
+          setAuditResult(result);
+          setAuditLoading(false);
+        }
+      })
+      .catch((err: unknown) => {
+        if (auditSeqRef.current === seq && isMountedRef.current) {
+          setAuditError(err instanceof Error ? err.message : String(err));
+          setAuditLoading(false);
+        }
+      });
+  }, [snapshot, apiClient]);
+
+  const playModeCanvasState = useMemo<PlayModeCanvasState>(
+    () => ({
+      active: playActive,
+      initialStates: playInitialStates,
+      selectedInitialStateId: playSelectedInitialId,
+      history: playHistory,
+      currentStep: playCurrentStep,
+      loading: playLoading,
+      error: playError,
+      onSelectInitialState: handleSelectInitialState,
+      onTakeAction: handleTakePlayAction,
+      onUndo: handlePlayUndo,
+      onJumpToStep: handlePlayJumpToStep,
+      onReset: handlePlayReset,
+      onClose: handleTogglePlayMode,
+    }),
+    [
+      playActive,
+      playInitialStates,
+      playSelectedInitialId,
+      playHistory,
+      playCurrentStep,
+      playLoading,
+      playError,
+      handleSelectInitialState,
+      handleTakePlayAction,
+      handlePlayUndo,
+      handlePlayJumpToStep,
+      handlePlayReset,
+      handleTogglePlayMode,
+    ],
+  );
+
   return (
     <div
       data-slot="flow-studio-shell"
@@ -1078,11 +1716,19 @@ export function FlowStudioApp({
         activeTraceInvariant={activeTraceInvariant}
         hasViewFile={hasViewFile}
         isProjectionOverridden={projectionOverridden}
+        modelHealth={modelHealth}
+        modelHealthLoading={modelHealthLoading}
+        modelHealthError={modelHealthError}
+        auditResult={auditResult}
+        auditLoading={auditLoading}
+        auditError={auditError}
         onSelectModel={handleSelectModel}
         onToggleCollapse={() => setSidebarCollapsed((c) => !c)}
         onSelectInvariant={handleSelectInvariant}
         onToggleVariable={handleToggleVariable}
         onResetProjection={handleResetProjection}
+        onShowWitnessTrace={handleShowWitnessTrace}
+        onRunVacuityAudit={apiClient.runVacuityAudit ? handleRunVacuityAudit : undefined}
       />
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
         <WorkspaceToolbar
@@ -1103,6 +1749,10 @@ export function FlowStudioApp({
           }}
           layoutMode={layoutMode}
           onChangeLayoutMode={setLayoutMode}
+          playMode={playActive}
+          onTogglePlayMode={handleTogglePlayMode}
+          canPromoteToTdd={Boolean(snapshot && !loading)}
+          onPromoteToTdd={apiClient.generateTddKit ? () => setPromoteOpen(true) : undefined}
           truncated={snapshot?.stats.truncated}
           capReason={snapshot?.stats.capReason}
           distinctStates={snapshot?.stats.distinctStates}
@@ -1124,42 +1774,79 @@ export function FlowStudioApp({
                   : "flex h-full min-w-0 flex-1 flex-col overflow-hidden"
               }
             >
-              <CodeEditorPane
-                tabs={tabs}
-                activeTabId={activeTabId}
-                activeValue={activeValue}
-                activeLanguage={activeLanguage}
-                activeReadOnly={isViewingCompiledTla}
-                editorFiles={editorFiles}
-                diagnostics={diagnostics}
-                isScratch={isScratch}
-                canSave={canSave}
-                canRevert={canRevert}
-                saving={saving}
-                saveStatusMessage={saveStatusMessage}
-                saveError={saveError}
-                conflict={conflict}
-                saveAsOpen={saveAsOpen}
-                saveAsDefaultPath={saveAsDefaultPath}
-                onSelectTab={setActiveTabId}
-                onChangeValue={handleChangeValue}
-                onSave={() => void handleSave()}
-                onRevert={handleRevert}
-                onNewScratchFlow={handleNewScratchFlow}
-                onOpenSaveAs={() => {
-                  setSaveError(null);
-                  setSaveAsOpen(true);
-                }}
-                onCloseSaveAs={() => {
-                  setSaveError(null);
-                  setSaveAsOpen(false);
-                }}
-                onConfirmSaveAs={(targetPath) => void handleConfirmSaveAs(targetPath)}
-                onReloadFromDisk={handleReloadFromDisk}
-                onForceOverwrite={() => void handleForceOverwrite()}
-                onRunCheck={() => runCurrentCheck()}
-                EditorSurface={EditorSurface}
-              />
+              <div
+                role="tablist"
+                aria-label="Left workspace mode"
+                data-slot="left-pane-mode-tabs"
+                className="border-rule bg-paper-2 flex shrink-0 items-center gap-1 border-b px-2 py-1"
+              >
+                {(["code", "architect"] as const).map((tab) => {
+                  const selected = leftPaneTab === tab;
+                  return (
+                    <button
+                      key={tab}
+                      type="button"
+                      role="tab"
+                      aria-selected={selected}
+                      onClick={() => setLeftPaneTab(tab)}
+                      className={`rounded-md border px-2.5 py-1 text-xs font-medium transition-[background-color,border-color,color] duration-150 ${
+                        selected
+                          ? "border-accent-border bg-accent-wash text-ink"
+                          : "text-graphite hover:text-ink border-transparent"
+                      }`}
+                    >
+                      {tab === "code" ? "Code" : "Architect"}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="min-h-0 flex-1 overflow-hidden">
+                {leftPaneTab === "architect" ? (
+                  <FlowArchitectPane
+                    apiClient={apiClient}
+                    onDraftChecked={(draft) => void handleArchitectDraftChecked(draft)}
+                    onFilesWritten={() => void handleArchitectFilesWritten()}
+                  />
+                ) : (
+                  <CodeEditorPane
+                    tabs={tabs}
+                    activeTabId={activeTabId}
+                    activeValue={activeValue}
+                    activeLanguage={activeLanguage}
+                    activeReadOnly={isViewingCompiledTla}
+                    editorFiles={editorFiles}
+                    diagnostics={diagnostics}
+                    isScratch={isScratch}
+                    canSave={canSave}
+                    canRevert={canRevert}
+                    saving={saving}
+                    saveStatusMessage={saveStatusMessage}
+                    saveError={saveError}
+                    conflict={conflict}
+                    saveAsOpen={saveAsOpen}
+                    saveAsDefaultPath={saveAsDefaultPath}
+                    onSelectTab={setActiveTabId}
+                    onChangeValue={handleChangeValue}
+                    onSave={() => void handleSave()}
+                    onRevert={handleRevert}
+                    onNewScratchFlow={handleNewScratchFlow}
+                    onOpenSaveAs={() => {
+                      setSaveError(null);
+                      setSaveAsOpen(true);
+                    }}
+                    onCloseSaveAs={() => {
+                      setSaveError(null);
+                      setSaveAsOpen(false);
+                    }}
+                    onConfirmSaveAs={(targetPath) => void handleConfirmSaveAs(targetPath)}
+                    onReloadFromDisk={handleReloadFromDisk}
+                    onForceOverwrite={() => void handleForceOverwrite()}
+                    onRunCheck={() => runCurrentCheck()}
+                    EditorSurface={EditorSurface}
+                  />
+                )}
+              </div>
             </div>
           ) : null}
 
@@ -1194,18 +1881,57 @@ export function FlowStudioApp({
                 selectedInspection={selectedInspection}
                 activeTrace={activeTrace}
                 activeStepIndex={activeStepIndex}
+                deckTrace={externalDeckTrace ?? effectiveDeckTrace}
+                deckActiveStepIndex={
+                  externalDeckTrace ? externalDeckStepIndex : effectiveDeckStepIndex
+                }
+                playMode={playModeCanvasState}
                 onRecheck={() => runCurrentCheck()}
                 onSelectNode={handleSelectNode}
                 onSelectEdge={handleSelectEdge}
                 onCloseInspection={handleCloseInspection}
                 onSelectTraceStep={setActiveStepIndex}
                 onCloseTrace={handleCloseTrace}
+                onSelectDeckStep={
+                  externalDeckTrace ? setExternalDeckStepIndex : handleSelectDeckStep
+                }
+                onCloseDeck={externalDeckTrace ? () => setExternalDeckTrace(null) : handleCloseDeck}
                 onInspectInvariant={handleInspectInvariantByName}
+                onWalkShortestPath={handleWalkShortestPath}
+                onPlayFromState={handlePlayFromState}
+                tlcCrossCheck={tlcCrossCheck}
+                tlcCrossCheckLoading={tlcCrossCheckLoading}
+                onRunTlcCrossCheck={
+                  apiClient.runTlcCrossCheck ? () => void handleRunTlcCrossCheck() : undefined
+                }
+                onOpenTlcCounterexample={(trace) => handleOpenExternalTrace(trace, 0)}
+                onOpenTraceValidate={
+                  apiClient.validateRuntimeTrace ? () => setTraceValidateOpen(true) : undefined
+                }
               />
             </div>
           ) : null}
         </div>
       </div>
+
+      {snapshot && apiClient.generateTddKit ? (
+        <PromoteTddModal
+          open={promoteOpen}
+          snapshot={snapshot}
+          apiClient={apiClient}
+          onClose={() => setPromoteOpen(false)}
+        />
+      ) : null}
+
+      {snapshot && snapshot.sourceKind === "tla" && apiClient.validateRuntimeTrace ? (
+        <TraceValidateModal
+          open={traceValidateOpen}
+          modelId={snapshot.modelId}
+          apiClient={apiClient}
+          onClose={() => setTraceValidateOpen(false)}
+          onOpenTrace={(trace, stepIdx) => handleOpenExternalTrace(trace, stepIdx)}
+        />
+      ) : null}
     </div>
   );
 }

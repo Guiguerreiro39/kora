@@ -24,20 +24,33 @@ const STATUS_BADGE: Record<InvariantBucketStatus, { label: string; className: st
 };
 
 export function QuotientNodeCard({ data, selected }: NodeProps) {
-  const { node, traceHighlight, traceStepIndex } = data as QuotientNodeData;
+  const {
+    node,
+    traceHighlight,
+    traceTone = "counterexample",
+    traceStepIndex,
+  } = data as QuotientNodeData;
   const badge = STATUS_BADGE[node.invariantStatus];
+  const isAccentTrace = traceTone === "interactive" || traceTone === "witness";
 
   let frameClass: string;
   if (traceHighlight === "active") {
-    frameClass = "bg-alarm-wash border-alarm ring-1 ring-alarm";
+    frameClass = isAccentTrace
+      ? "bg-accent-wash border-accent ring-1 ring-accent"
+      : "bg-alarm-wash border-alarm ring-1 ring-alarm";
   } else if (selected) {
     frameClass =
       node.invariantStatus === "breaks"
         ? "bg-alarm-wash border-alarm ring-1 ring-alarm"
         : "bg-accent-wash border-accent ring-1 ring-accent";
   } else if (traceHighlight === "path") {
-    frameClass =
-      node.invariantStatus === "breaks" ? "bg-alarm-wash border-alarm" : "bg-paper border-alarm/75";
+    frameClass = isAccentTrace
+      ? node.invariantStatus === "breaks"
+        ? "bg-alarm-wash border-alarm"
+        : "bg-paper border-accent-border"
+      : node.invariantStatus === "breaks"
+        ? "bg-alarm-wash border-alarm"
+        : "bg-paper border-alarm/75";
   } else {
     frameClass = STATUS_FRAME[node.invariantStatus];
   }
@@ -70,7 +83,7 @@ export function QuotientNodeCard({ data, selected }: NodeProps) {
             {traceHighlight === "active" && traceStepIndex !== undefined ? (
               <span
                 data-slot="trace-step-badge"
-                className="bg-alarm text-paper rounded-[3px] px-1.5 py-0.5 font-mono text-xs leading-none font-semibold tabular-nums"
+                className={`${isAccentTrace ? "bg-accent text-on-accent" : "bg-alarm text-paper"} rounded-[3px] px-1.5 py-0.5 font-mono text-xs leading-none font-semibold tabular-nums`}
               >
                 Step {traceStepIndex}
               </span>

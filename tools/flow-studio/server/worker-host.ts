@@ -7,12 +7,14 @@ import type {
   ModelSourceKind,
   ProjectionRequest,
 } from "../shared/snapshot.ts";
+import { ConcreteGraphIndex } from "./concrete-graph.ts";
 import { projectToSnapshotWithIndex, type RawWorkerCheckOutput } from "./projector.ts";
 
 export interface WorkerCheckIndexedResult {
   response: CheckResponse;
   raw: RawWorkerCheckOutput | null;
   bucketStates: Map<string, ConcreteStateItem[]>;
+  graphIndex: ConcreteGraphIndex | null;
 }
 
 export interface WorkerCheckJob {
@@ -165,6 +167,7 @@ export class WorkerHost {
       },
       raw: null,
       bucketStates: new Map(),
+      graphIndex: null,
     };
   }
 
@@ -269,10 +272,12 @@ export class WorkerHost {
           return;
         }
 
-        const { snapshot, bucketStates } = projectToSnapshotWithIndex(msg.output.raw, {
-          requestedMode: job.projection?.mode,
-          requestedVariables: job.projection?.variables,
-        });
+        const { snapshot, bucketStates, stateBucketMap, brokenByStateId } =
+          projectToSnapshotWithIndex(msg.output.raw, {
+            requestedMode: job.projection?.mode,
+            requestedVariables: job.projection?.variables,
+          });
+        const graphIndex = new ConcreteGraphIndex(msg.output.raw, stateBucketMap, brokenByStateId);
 
         resolve({
           response: {
@@ -284,6 +289,7 @@ export class WorkerHost {
           },
           raw: msg.output.raw,
           bucketStates,
+          graphIndex,
         });
       };
 

@@ -12,10 +12,17 @@ import {
 import { useCallback, useEffect, useMemo } from "react";
 import type {
   CheckDiagnostic,
+  ConcreteActionTransition,
   CounterexampleTrace,
   FlowModelSnapshot,
+  PlayableTrace,
+  PlayableTraceStep,
+  PlayInitialStateItem,
+  PlayStepResponse,
   QuotientEdge,
   QuotientNode,
+  TlcCrossCheckResponse,
+  TraceTone,
 } from "../../shared/snapshot.ts";
 import type { FlowStudioApiClient } from "../lib/api-client.ts";
 import type {
@@ -26,8 +33,9 @@ import type {
 import { BucketInspectorDrawer, type SelectedInspection } from "./bucket-inspector-drawer.tsx";
 import { OrthogonalEdge } from "./orthogonal-edge.tsx";
 import { PhaseGroupNode } from "./phase-group-node.tsx";
+import { PlayModeDrawer } from "./play-mode-drawer.tsx";
 import { QuotientNodeCard } from "./quotient-node.tsx";
-import { TraceScrubber } from "./trace-scrubber.tsx";
+import { TracePlayDeck } from "./trace-play-deck.tsx";
 
 const NODE_TYPES: NodeTypes = {
   phaseGroup: PhaseGroupNode,
@@ -37,6 +45,22 @@ const NODE_TYPES: NodeTypes = {
 const EDGE_TYPES: EdgeTypes = {
   orthogonalEdge: OrthogonalEdge,
 };
+
+export interface PlayModeCanvasState {
+  active: boolean;
+  initialStates: PlayInitialStateItem[];
+  selectedInitialStateId: string | null;
+  history: PlayableTraceStep[];
+  currentStep: PlayStepResponse | null;
+  loading: boolean;
+  error: string | null;
+  onSelectInitialState: (stateId: string) => void;
+  onTakeAction: (transition: ConcreteActionTransition) => void;
+  onUndo: () => void;
+  onJumpToStep: (stepIndex: number) => void;
+  onReset: () => void;
+  onClose: () => void;
+}
 
 export interface GraphCanvasProps {
   snapshot: FlowModelSnapshot | null;
@@ -49,13 +73,25 @@ export interface GraphCanvasProps {
   selectedInspection: SelectedInspection | null;
   activeTrace: CounterexampleTrace | null;
   activeStepIndex: number;
+  deckTrace?: PlayableTrace | null;
+  deckActiveStepIndex?: number;
+  playMode?: PlayModeCanvasState;
   onRecheck: () => void;
   onSelectNode: (node: QuotientNode) => void;
   onSelectEdge: (edge: QuotientEdge) => void;
   onCloseInspection: () => void;
   onSelectTraceStep: (stepIndex: number) => void;
   onCloseTrace: () => void;
+  onSelectDeckStep?: (stepIndex: number) => void;
+  onCloseDeck?: () => void;
   onInspectInvariant: (invariantName: string) => void;
+  onWalkShortestPath?: (bucketId: string) => void;
+  onPlayFromState?: (stateId: string) => void;
+  tlcCrossCheck?: TlcCrossCheckResponse | null;
+  tlcCrossCheckLoading?: boolean;
+  onRunTlcCrossCheck?: () => void;
+  onOpenTlcCounterexample?: (trace: PlayableTrace) => void;
+  onOpenTraceValidate?: () => void;
 }
 
 function GraphCanvasInner({
@@ -69,13 +105,25 @@ function GraphCanvasInner({
   selectedInspection,
   activeTrace,
   activeStepIndex,
+  deckTrace,
+  deckActiveStepIndex,
+  playMode,
   onRecheck,
   onSelectNode,
   onSelectEdge,
   onCloseInspection,
   onSelectTraceStep,
   onCloseTrace,
+  onSelectDeckStep,
+  onCloseDeck,
   onInspectInvariant,
+  onWalkShortestPath,
+  onPlayFromState,
+  tlcCrossCheck = null,
+  tlcCrossCheckLoading = false,
+  onRunTlcCrossCheck,
+  onOpenTlcCounterexample,
+  onOpenTraceValidate,
 }: GraphCanvasProps) {
   const { fitView } = useReactFlow();
 
@@ -100,11 +148,72 @@ function GraphCanvasInner({
     return undefined;
   }, [nodes, fitView, getFitViewDuration]);
 
+  const resolvedDeckTrace = useMemo<PlayableTrace | null>(() => {
+    if (deckTrace && deckTrace.steps.length > 0) {
+      return deckTrace;
+    }
+    if (activeTrace && activeTrace.steps.length > 0) {
+      return {
+        id: `counterexample:${activeTrace.invariantName}`,
+        title: activeTrace.invariantName,
+        tone: "counterexample",
+        invariantName: activeTrace.invariantName,
+        ...(activeTrace.loopStartIndex !== undefined
+          ? { loopStartIndex: activeTrace.loopStartIndex }
+          : {}),
+        steps: activeTrace.steps,
+      };
+    }
+    if (playMode?.active && playMode.history.length > 0) {
+      return {
+        id: `play:${snapshot?.modelId ?? "session"}`,
+        title: "Play Mode trace",
+        tone: "interactive",
+        steps: playMode.history,
+      };
+    }
+    return null;
+  }, [deckTrace, activeTrace, playMode, snapshot?.modelId]);
+
+  const resolvedDeckStepIndex = useMemo(() => {
+    if (!resolvedDeckTrace || resolvedDeckTrace.steps.length === 0) {
+      return 0;
+    }
+    const raw =
+      deckActiveStepIndex !== undefined
+        ? deckActiveStepIndex
+        : activeTrace
+          ? activeStepIndex
+          : resolvedDeckTrace.steps.length - 1;
+    return Math.max(0, Math.min(raw, resolvedDeckTrace.steps.length - 1));
+  }, [resolvedDeckTrace, deckActiveStepIndex, activeTrace, activeStepIndex]);
+
   const decoratedNodes = useMemo(() => {
     const selectedNodeId = selectedInspection?.kind === "node" ? selectedInspection.node.id : null;
+    const isPlayHighlighting = Boolean(
+      !activeTrace && playMode?.active && playMode.history.length > 0,
+    );
     const activeStep = activeTrace?.steps[activeStepIndex];
     const traceNodeIds = activeTrace
       ? new Set(activeTrace.steps.map((step) => step.quotientNodeId))
+      : null;
+
+    const playSteps = isPlayHighlighting && playMode ? playMode.history : [];
+    const playHighlightIdx =
+      playSteps.length > 0
+        ? deckActiveStepIndex !== undefined
+          ? Math.max(0, Math.min(deckActiveStepIndex, playSteps.length - 1))
+          : playSteps.length - 1
+        : 0;
+    const playActiveStep = playSteps.length > 0 ? playSteps[playHighlightIdx] : undefined;
+    const playNodeIds = isPlayHighlighting
+      ? new Set(playSteps.map((step) => step.quotientNodeId))
+      : null;
+    const nonPlayDeck =
+      !activeTrace && !isPlayHighlighting && resolvedDeckTrace ? resolvedDeckTrace : null;
+    const deckActiveStep = nonPlayDeck?.steps[resolvedDeckStepIndex];
+    const deckNodeIds = nonPlayDeck
+      ? new Set(nonPlayDeck.steps.map((step) => step.quotientNodeId))
       : null;
 
     return nodes.map((node) => {
@@ -113,13 +222,35 @@ function GraphCanvasInner({
       }
       const baseData = node.data as QuotientNodeData;
       let traceHighlight: TraceHighlightState | undefined;
+      let traceTone: TraceTone | undefined;
       let traceStepIndex: number | undefined;
 
       if (activeTrace && activeStep && traceNodeIds) {
+        traceTone = "counterexample";
         if (activeStep.quotientNodeId === node.id) {
           traceHighlight = "active";
           traceStepIndex = activeStep.stepIndex;
         } else if (traceNodeIds.has(node.id)) {
+          traceHighlight = "path";
+        } else {
+          traceHighlight = "dimmed";
+        }
+      } else if (isPlayHighlighting && playActiveStep && playNodeIds) {
+        traceTone = resolvedDeckTrace?.tone === "witness" ? "witness" : "interactive";
+        if (playActiveStep.quotientNodeId === node.id) {
+          traceHighlight = "active";
+          traceStepIndex = playActiveStep.stepIndex;
+        } else if (playNodeIds.has(node.id)) {
+          traceHighlight = "path";
+        } else {
+          traceHighlight = "dimmed";
+        }
+      } else if (nonPlayDeck && deckActiveStep && deckNodeIds) {
+        traceTone = nonPlayDeck.tone;
+        if (deckActiveStep.quotientNodeId === node.id) {
+          traceHighlight = "active";
+          traceStepIndex = deckActiveStep.stepIndex;
+        } else if (deckNodeIds.has(node.id)) {
           traceHighlight = "path";
         } else {
           traceHighlight = "dimmed";
@@ -132,17 +263,48 @@ function GraphCanvasInner({
         data: {
           ...baseData,
           traceHighlight,
+          traceTone,
           traceStepIndex,
         },
       };
     });
-  }, [nodes, selectedInspection, activeTrace, activeStepIndex]);
+  }, [
+    nodes,
+    selectedInspection,
+    activeTrace,
+    activeStepIndex,
+    playMode,
+    deckActiveStepIndex,
+    resolvedDeckTrace,
+    resolvedDeckStepIndex,
+  ]);
 
   const decoratedEdges = useMemo(() => {
     const selectedEdgeId = selectedInspection?.kind === "edge" ? selectedInspection.edge.id : null;
+    const isPlayHighlighting = Boolean(
+      !activeTrace && playMode?.active && playMode.history.length > 0,
+    );
     const activeStep = activeTrace?.steps[activeStepIndex];
     const prevStep =
       activeTrace && activeStepIndex > 0 ? activeTrace.steps[activeStepIndex - 1] : undefined;
+
+    const playEdgePairs = new Set<string>();
+    const playSteps = isPlayHighlighting && playMode ? playMode.history : [];
+    for (let i = 1; i < playSteps.length; i += 1) {
+      const from = playSteps[i - 1];
+      const to = playSteps[i];
+      if (from && to && from.quotientNodeId !== to.quotientNodeId) {
+        playEdgePairs.add(`${from.quotientNodeId}\0${to.quotientNodeId}`);
+      }
+    }
+    const playHighlightIdx =
+      playSteps.length > 0
+        ? deckActiveStepIndex !== undefined
+          ? Math.max(0, Math.min(deckActiveStepIndex, playSteps.length - 1))
+          : playSteps.length - 1
+        : 0;
+    const playPrev = playHighlightIdx >= 1 ? playSteps[playHighlightIdx - 1] : undefined;
+    const playCurr = playSteps.length >= 1 ? playSteps[playHighlightIdx] : undefined;
 
     return edges.map((edge) => {
       const baseData = edge.data as OrthogonalEdgeData | undefined;
@@ -151,8 +313,10 @@ function GraphCanvasInner({
       }
       const qEdge = baseData.edge;
       let traceHighlight: TraceHighlightState | undefined;
+      let traceTone: TraceTone | undefined;
 
       if (activeTrace) {
+        traceTone = "counterexample";
         const isOnTrace = qEdge.onCounterexampleOf.includes(activeTrace.invariantName);
         const isEnteringActive = Boolean(
           prevStep &&
@@ -172,6 +336,23 @@ function GraphCanvasInner({
         } else {
           traceHighlight = "dimmed";
         }
+      } else if (isPlayHighlighting) {
+        traceTone = resolvedDeckTrace?.tone === "witness" ? "witness" : "interactive";
+        const pairKey = `${qEdge.source}\0${qEdge.target}`;
+        const isEnteringPlay = Boolean(
+          playPrev &&
+            playCurr &&
+            playPrev.quotientNodeId !== playCurr.quotientNodeId &&
+            qEdge.source === playPrev.quotientNodeId &&
+            qEdge.target === playCurr.quotientNodeId,
+        );
+        if (isEnteringPlay) {
+          traceHighlight = "active";
+        } else if (playEdgePairs.has(pairKey)) {
+          traceHighlight = "path";
+        } else {
+          traceHighlight = "dimmed";
+        }
       }
 
       return {
@@ -180,11 +361,21 @@ function GraphCanvasInner({
         data: {
           ...baseData,
           traceHighlight,
+          traceTone,
           onSelectEdge,
         },
       };
     });
-  }, [edges, selectedInspection, activeTrace, activeStepIndex, onSelectEdge]);
+  }, [
+    edges,
+    selectedInspection,
+    activeTrace,
+    activeStepIndex,
+    playMode,
+    deckActiveStepIndex,
+    resolvedDeckTrace,
+    onSelectEdge,
+  ]);
 
   const brokenInvariants = snapshot?.invariants.filter((inv) => inv.outcome === "broken") ?? [];
   const totalInvariants = snapshot?.invariants.length ?? 0;
@@ -241,6 +432,31 @@ function GraphCanvasInner({
             </span>
           ) : null}
 
+          {snapshot?.sourceKind === "tla" && onRunTlcCrossCheck ? (
+            <button
+              type="button"
+              onClick={onRunTlcCrossCheck}
+              disabled={tlcCrossCheckLoading || loading}
+              aria-busy={tlcCrossCheckLoading}
+              data-slot="tlc-crosscheck-button"
+              className="border-rule-strong bg-paper text-graphite hover:border-accent hover:text-accent rounded-md border px-2.5 py-1 text-xs font-medium whitespace-nowrap transition-[border-color,color] duration-150 disabled:opacity-45"
+            >
+              {tlcCrossCheckLoading ? "Running TLC…" : "Java TLC Cross-Check"}
+            </button>
+          ) : null}
+
+          {snapshot?.sourceKind === "tla" && onOpenTraceValidate ? (
+            <button
+              type="button"
+              onClick={onOpenTraceValidate}
+              disabled={loading}
+              data-slot="trace-validate-button"
+              className="border-rule-strong bg-paper text-graphite hover:border-accent hover:text-accent rounded-md border px-2.5 py-1 text-xs font-medium whitespace-nowrap transition-[border-color,color] duration-150 disabled:opacity-45"
+            >
+              Validate Trace
+            </button>
+          ) : null}
+
           <button
             type="button"
             onClick={() => void fitView({ padding: 0.14, duration: getFitViewDuration() })}
@@ -262,6 +478,48 @@ function GraphCanvasInner({
         </div>
       </header>
 
+      {tlcCrossCheck ? (
+        <div
+          data-slot="tlc-crosscheck-banner"
+          data-comparison={tlcCrossCheck.comparison}
+          className={`flex flex-wrap items-center justify-between gap-2 border-b px-4 py-2 text-xs ${
+            tlcCrossCheck.comparison === "match"
+              ? "border-accent-border bg-accent-wash text-accent"
+              : tlcCrossCheck.comparison === "mismatch" || tlcCrossCheck.comparison === "error"
+                ? "border-alarm bg-alarm-wash text-alarm"
+                : "border-rule bg-paper-2 text-graphite"
+          }`}
+        >
+          <div className="flex flex-wrap items-center gap-3">
+            <span className="font-mono font-semibold">TLC: {tlcCrossCheck.comparison}</span>
+            <span className="font-mono tabular-nums">
+              tla-ts={tlcCrossCheck.tlaTsDistinctStates.toLocaleString()}
+              {tlcCrossCheck.tlcDistinctStates !== undefined
+                ? ` vs TLC=${tlcCrossCheck.tlcDistinctStates.toLocaleString()}`
+                : ""}
+            </span>
+            {tlcCrossCheck.diagnostic ? <span>{tlcCrossCheck.diagnostic}</span> : null}
+            {tlcCrossCheck.mismatchReasons.length > 0 ? (
+              <span>{tlcCrossCheck.mismatchReasons.join(" ")}</span>
+            ) : null}
+          </div>
+          {tlcCrossCheck.counterexample && onOpenTlcCounterexample ? (
+            <button
+              type="button"
+              onClick={() => {
+                if (tlcCrossCheck.counterexample) {
+                  onOpenTlcCounterexample(tlcCrossCheck.counterexample);
+                }
+              }}
+              data-slot="open-tlc-trace-button"
+              className="border-alarm bg-paper text-alarm rounded-md border px-2 py-0.5 font-medium"
+            >
+              Open TLC Trace
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+
       {error ? (
         <div
           role="alert"
@@ -281,7 +539,7 @@ function GraphCanvasInner({
               key={`${diag.file ?? "diag"}-${diag.line ?? 0}-${diag.column ?? 0}-${diag.severity}-${diag.message}`}
               className={diag.severity === "error" ? "text-alarm" : "text-graphite"}
             >
-              <span className="font-mono uppercase">{diag.severity}</span>: {diag.message}
+              <span className="font-mono">{diag.severity}</span>: {diag.message}
             </div>
           ))}
         </div>
@@ -380,23 +638,44 @@ function GraphCanvasInner({
             )}
           </div>
 
-          {activeTrace ? (
-            <TraceScrubber
-              trace={activeTrace}
-              activeStepIndex={activeStepIndex}
-              onSelectStep={onSelectTraceStep}
-              onClose={onCloseTrace}
+          {resolvedDeckTrace ? (
+            <TracePlayDeck
+              trace={resolvedDeckTrace}
+              activeStepIndex={resolvedDeckStepIndex}
+              onSelectStep={onSelectDeckStep ?? onSelectTraceStep}
+              onClose={onCloseDeck ?? onCloseTrace}
+              modelId={snapshot?.modelId}
+              apiClient={apiClient}
             />
           ) : null}
         </div>
 
-        {snapshot && selectedInspection ? (
+        {snapshot && playMode?.active ? (
+          <PlayModeDrawer
+            initialStates={playMode.initialStates}
+            selectedInitialStateId={playMode.selectedInitialStateId}
+            history={playMode.history}
+            currentStep={playMode.currentStep}
+            loading={playMode.loading}
+            error={playMode.error}
+            truncated={snapshot.stats.truncated}
+            capReason={snapshot.stats.capReason}
+            onSelectInitialState={playMode.onSelectInitialState}
+            onTakeAction={playMode.onTakeAction}
+            onUndo={playMode.onUndo}
+            onJumpToStep={playMode.onJumpToStep}
+            onReset={playMode.onReset}
+            onClose={playMode.onClose}
+          />
+        ) : snapshot && selectedInspection ? (
           <BucketInspectorDrawer
             snapshot={snapshot}
             selection={selectedInspection}
             apiClient={apiClient}
             onClose={onCloseInspection}
             onInspectInvariant={onInspectInvariant}
+            onWalkShortestPath={onWalkShortestPath}
+            onPlayFromState={onPlayFromState}
           />
         ) : null}
       </div>

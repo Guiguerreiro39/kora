@@ -29,10 +29,15 @@ export function OrthogonalEdge({
   const qEdge = edgeData?.edge;
   const points = edgeData?.points ?? [];
   const traceHighlight = edgeData?.traceHighlight;
+  const traceTone = edgeData?.traceTone ?? "counterexample";
+  const isAccentTrace =
+    (traceHighlight === "active" || traceHighlight === "path") &&
+    (traceTone === "interactive" || traceTone === "witness");
   const isCounterexample =
-    traceHighlight === "active" ||
-    traceHighlight === "path" ||
-    (traceHighlight === undefined && (qEdge?.onCounterexampleOf.length ?? 0) > 0);
+    !isAccentTrace &&
+    (traceHighlight === "active" ||
+      traceHighlight === "path" ||
+      (traceHighlight === undefined && (qEdge?.onCounterexampleOf.length ?? 0) > 0));
   const isDimmed = traceHighlight === "dimmed";
 
   let edgePath: string;
@@ -65,17 +70,18 @@ export function OrthogonalEdge({
 
   const strokeColor = isCounterexample
     ? "var(--alarm)"
-    : selected
+    : isAccentTrace || selected
       ? "var(--accent)"
       : "var(--rule-strong)";
 
   const markerId = isCounterexample
     ? "url(#flow-arrow-alarm)"
-    : selected
+    : isAccentTrace || selected
       ? "url(#flow-arrow-accent)"
       : "url(#flow-arrow-default)";
 
-  const strokeWidth = traceHighlight === "active" ? 2.75 : isCounterexample || selected ? 2 : 1.25;
+  const strokeWidth =
+    traceHighlight === "active" ? 2.75 : isCounterexample || isAccentTrace || selected ? 2 : 1.25;
 
   return (
     <>
@@ -111,11 +117,11 @@ export function OrthogonalEdge({
             className={`nodrag nopan inline-flex max-w-[240px] cursor-pointer items-center gap-1.5 rounded-md border px-2 py-0.5 text-xs transition-[border-color,background-color,opacity] duration-150 ${
               isCounterexample
                 ? "border-alarm bg-alarm-wash text-alarm"
-                : selected
+                : isAccentTrace || selected
                   ? "border-accent-border bg-accent-wash text-ink"
                   : "border-rule bg-paper text-graphite hover:border-rule-strong hover:text-ink"
             }`}
-            title={`${qEdge.label} (${qEdge.actions.join(", ")} · ${qEdge.transitionCount} transitions)`}
+            title={`${qEdge.label} (${qEdge.actions.join(", ")}, ${qEdge.transitionCount} transitions)`}
           >
             <span className="truncate">{qEdge.label}</span>
             <span className="text-pencil shrink-0 font-mono tabular-nums">

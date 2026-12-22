@@ -18,6 +18,8 @@ export interface BucketInspectorDrawerProps {
   apiClient: FlowStudioApiClient;
   onClose: () => void;
   onInspectInvariant?: (invariantName: string) => void;
+  onWalkShortestPath?: (bucketId: string) => void;
+  onPlayFromState?: (stateId: string) => void;
 }
 
 const PAGE_SIZE = 20;
@@ -43,6 +45,8 @@ export function BucketInspectorDrawer({
   apiClient,
   onClose,
   onInspectInvariant,
+  onWalkShortestPath,
+  onPlayFromState,
 }: BucketInspectorDrawerProps) {
   const [offset, setOffset] = useState(0);
   const [pageData, setPageData] = useState<BucketStatesResponse | null>(null);
@@ -316,6 +320,16 @@ export function BucketInspectorDrawer({
             {node.concreteStateCount.toLocaleString()}
           </span>
         </div>
+        {onWalkShortestPath ? (
+          <button
+            type="button"
+            onClick={() => onWalkShortestPath(node.id)}
+            data-slot="walk-shortest-path-button"
+            className="border-accent-border bg-accent-wash text-accent hover:border-accent mt-2 w-full rounded-md border px-2.5 py-1.5 text-xs font-medium transition-[border-color,background-color] duration-150"
+          >
+            Walk shortest path here
+          </button>
+        ) : null}
         {node.brokenConcreteStateCount > 0 ? (
           <div className="mt-1.5 flex flex-col gap-1.5">
             <div className="flex items-center justify-between">
@@ -440,11 +454,23 @@ export function BucketInspectorDrawer({
                           </span>
                         ) : null}
                       </div>
-                      {isBroken ? (
-                        <span className="text-alarm truncate font-mono text-xs">
-                          breaks {item.brokenInvariants.join(", ")}
-                        </span>
-                      ) : null}
+                      <div className="flex items-center gap-1.5">
+                        {isBroken ? (
+                          <span className="text-alarm truncate font-mono text-xs">
+                            breaks {item.brokenInvariants.join(", ")}
+                          </span>
+                        ) : null}
+                        {onPlayFromState ? (
+                          <button
+                            type="button"
+                            onClick={() => onPlayFromState(item.id)}
+                            data-slot="play-from-here-button"
+                            className="border-rule-strong bg-paper text-graphite hover:border-accent hover:text-accent shrink-0 rounded-[3px] border px-1.5 py-0.5 font-sans text-xs transition-[border-color,color] duration-150"
+                          >
+                            Play from here
+                          </button>
+                        ) : null}
+                      </div>
                     </div>
                     <dl className="flex flex-col gap-0.5 font-mono text-xs">
                       {entries.map(([key, value]) => (

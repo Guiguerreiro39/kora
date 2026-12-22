@@ -78,9 +78,18 @@ function loadViewModule(viewSource) {
   }
 
   const wrapped = `"use strict";\n(() => {\n${transformed}\nconst __exports = Object.create(null);\n${exportLines.join("\n")}\nreturn __exports;\n})()`;
-  const sandbox = Object.create(null);
+  const context = vm.createContext(Object.create(null), {
+    codeGeneration: { strings: false, wasm: false },
+  });
   const script = new vm.Script(wrapped, { filename: "flow-studio-view.mjs" });
-  return script.runInNewContext(sandbox, { timeout: VIEW_EVAL_TIMEOUT_MS });
+  const exportsObj = script.runInContext(context, { timeout: VIEW_EVAL_TIMEOUT_MS });
+  Object.defineProperty(context, "__flowStudioExports", {
+    value: exportsObj,
+    enumerable: false,
+    writable: false,
+    configurable: false,
+  });
+  return context;
 }
 
 function extractCompiledTla(compiled) {
@@ -317,6 +326,7 @@ async function runCheckJob(_requestId, payload) {
       config: checkConfig,
       loadModule,
       preparedModules,
+      coverage: 1,
       isContinued: true,
       isFingerprintDistanceSkipped: true,
       stateGraph: {
@@ -336,6 +346,7 @@ async function runCheckJob(_requestId, payload) {
             from: fromState.id,
             to: toState.id,
             action: actionName,
+            signature: action?.signature ?? actionName,
             actionLabel: action?.label ?? actionName,
           });
         },
@@ -400,35 +411,59 @@ async function runCheckJob(_requestId, payload) {
 
   if (typeof payload.viewSource === "string" && payload.viewSource.trim().length > 0) {
     try {
-      const viewMod = loadViewModule(payload.viewSource);
+      const viewContext = loadViewModule(payload.viewSource);
       viewMeta.hasView = true;
-      if (typeof viewMod.title === "string") {
-        viewMeta.title = viewMod.title;
+      const metaRaw = vm.runInContext(
+        '"use strict"; JSON.stringify({ title: typeof __flowStudioExports.title === "string" ? __flowStudioExports.title : undefined, colors: (__flowStudioExports.colors && typeof __flowStudioExports.colors === "object") ? __flowStudioExports.colors : undefined, hasState: typeof __flowStudioExports.state === "function", hasGroup: typeof __flowStudioExports.group === "function", hasStep: typeof __flowStudioExports.step === "function" })',
+        viewContext,
+        { timeout: VIEW_EVAL_TIMEOUT_MS },
+      );
+      const parsedMeta = JSON.parse(String(metaRaw));
+      if (typeof parsedMeta.title === "string") {
+        viewMeta.title = parsedMeta.title;
       }
-      if (viewMod.colors && typeof viewMod.colors === "object") {
-        viewMeta.colors = { ...viewMod.colors };
+      if (parsedMeta.colors && typeof parsedMeta.colors === "object") {
+        viewMeta.colors = { ...parsedMeta.colors };
       }
 
-      if (typeof viewMod.state === "function") {
-        for (const state of states) {
-          state.viewBucket = normalizeViewStateLabel(viewMod.state(state.vars));
-          if (typeof viewMod.group === "function") {
-            const g = viewMod.group(state.vars);
-            if (g !== undefined && g !== null && String(g).length > 0) {
-              state.viewGroup = String(g);
-            }
+      if (parsedMeta.hasState) {
+        const statesPayloadLit = JSON.stringify(JSON.stringify(states.map((state) => state.vars)));
+        const stateLabelsRaw = vm.runInContext(
+          `"use strict"; (() => { const __list = JSON.parse(${statesPayloadLit}); return JSON.stringify(__list.map((v) => ({ bucket: __flowStudioExports.state(v), group: ${parsedMeta.hasGroup ? "__flowStudioExports.group(v)" : "undefined"} }))); })()`,
+          viewContext,
+          { timeout: VIEW_EVAL_TIMEOUT_MS },
+        );
+        const projected = JSON.parse(String(stateLabelsRaw));
+        for (let i = 0; i < states.length; i += 1) {
+          const item = projected[i];
+          states[i].viewBucket = normalizeViewStateLabel(item?.bucket);
+          if (item?.group !== undefined && item?.group !== null && String(item.group).length > 0) {
+            states[i].viewGroup = String(item.group);
           }
         }
       }
 
-      if (typeof viewMod.step === "function") {
-        for (const tr of transitions) {
+      if (parsedMeta.hasStep) {
+        const trInput = [];
+        const trIndices = [];
+        for (let i = 0; i < transitions.length; i += 1) {
+          const tr = transitions[i];
           const fromState = statesById.get(tr.from);
           const toState = statesById.get(tr.to);
           if (fromState && toState) {
-            const lbl = viewMod.step(tr.action, fromState.vars, toState.vars);
-            tr.viewLabel = lbl !== undefined && lbl !== null ? String(lbl) : tr.action;
+            trIndices.push(i);
+            trInput.push({ action: tr.action, from: fromState.vars, to: toState.vars });
           }
+        }
+        const trPayloadLit = JSON.stringify(JSON.stringify(trInput));
+        const trLabelsRaw = vm.runInContext(
+          `"use strict"; (() => { const __list = JSON.parse(${trPayloadLit}); return JSON.stringify(__list.map((t) => { const lbl = __flowStudioExports.step(t.action, t.from, t.to); return lbl !== undefined && lbl !== null ? String(lbl) : t.action; })); })()`,
+          viewContext,
+          { timeout: VIEW_EVAL_TIMEOUT_MS },
+        );
+        const labels = JSON.parse(String(trLabelsRaw));
+        for (let j = 0; j < trIndices.length; j += 1) {
+          transitions[trIndices[j]].viewLabel = String(labels[j]);
         }
       }
     } catch (viewErr) {
@@ -442,6 +477,19 @@ async function runCheckJob(_requestId, payload) {
   }
 
   const durationMs = Math.max(1, Math.round(performance.now() - startedAt));
+  const coverageRelations = Array.isArray(checkResult?.coverage?.relations)
+    ? checkResult.coverage.relations.map((rel) => {
+        const label = typeof rel.label === "string" ? rel.label : String(rel.kind ?? "unknown");
+        const nameMatch = /^([A-Za-z_$][\w$]*)\b/.exec(label);
+        return {
+          kind: typeof rel.kind === "string" ? rel.kind : "next",
+          name: nameMatch?.[1] ?? label,
+          label,
+          distinct: typeof rel.distinct === "number" ? rel.distinct : 0,
+          generated: typeof rel.generated === "number" ? rel.generated : 0,
+        };
+      })
+    : undefined;
 
   return {
     raw: {
@@ -462,6 +510,7 @@ async function runCheckJob(_requestId, payload) {
       transitions,
       violations,
       viewMeta,
+      ...(coverageRelations ? { coverage: { relations: coverageRelations } } : {}),
       ...(compiledTla !== undefined ? { compiledTla } : {}),
     },
     diagnostics,

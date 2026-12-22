@@ -113,8 +113,108 @@ describe("check:models CLI seam", () => {
     expect(result.exitCode).toBe(0);
     expect(result.stdout).toContain("IntakeGeneration.tla");
     expect(result.stdout).toContain("3,169 states");
+    expect(result.stdout).toContain("3/3 scenarios pass");
     expect(result.stdout).toContain("step-note-autosave.tla.ts");
     expect(result.stdout).toContain("84 states");
     expect(result.stdout).toContain("4/4 invariants hold");
+  }, 30_000);
+
+  it("exits 1 when a named positive scenario fails", async () => {
+    const tmp = await makeTempDir();
+    const modelDir = path.join(tmp, "web/src/features/demo/model");
+    await fs.mkdir(modelDir, { recursive: true });
+    await fs.writeFile(
+      path.join(modelDir, "flow.tla.ts"),
+      [
+        `let mode: "idle" | "done" = "idle";`,
+        "export function finish(): void {",
+        `  if (mode === "idle") mode = "done";`,
+        "}",
+        "export function ValidMode(): boolean {",
+        `  return mode === "idle" || mode === "done";`,
+        "}",
+      ].join("\n"),
+      "utf8",
+    );
+    await fs.writeFile(
+      path.join(modelDir, "flow.view.mjs"),
+      [
+        `export const title = "Scenario Fail Fixture";`,
+        "export const state = (v) => v.mode;",
+        "export const scenarios = [",
+        `  { name: "Unreachable approval", reach: (v) => v.mode === "approved" },`,
+        "];",
+      ].join("\n"),
+      "utf8",
+    );
+
+    const result = await invokeCli(["--root", tmp]);
+    expect(result.exitCode).toBe(1);
+    expect(result.stderr).toContain("[FAIL]");
+    expect(result.stderr).toContain("Unreachable approval");
+  }, 30_000);
+
+  it("exits 1 when an action is dead (coverage generated === 0)", async () => {
+    const tmp = await makeTempDir();
+    const modelDir = path.join(tmp, ".agents/skills/verify-dead/model");
+    await fs.mkdir(modelDir, { recursive: true });
+    await fs.writeFile(
+      path.join(modelDir, "DeadAction.tla"),
+      [
+        "---- MODULE DeadAction ----",
+        "VARIABLE s",
+        `Init == s = "idle"`,
+        `Start == s = "idle" /\\ s' = "done"`,
+        `NeverEnabled == s = "impossible" /\\ s' = "done"`,
+        "Next == Start \\/ NeverEnabled",
+        `Valid == s \\in {"idle", "done"}`,
+        "====",
+      ].join("\n"),
+      "utf8",
+    );
+    await fs.writeFile(
+      path.join(modelDir, "DeadAction.cfg"),
+      ["INIT Init", "NEXT Next", "INVARIANT Valid", "CHECK_DEADLOCK FALSE"].join("\n"),
+      "utf8",
+    );
+
+    const result = await invokeCli(["--root", tmp]);
+    expect(result.exitCode).toBe(1);
+    expect(result.stderr).toContain("[FAIL]");
+    expect(result.stderr).toContain("dead action");
+    expect(result.stderr).toContain("NeverEnabled");
+  }, 30_000);
+
+  it("exits 0 with [WARN] on stuttering and BFS-shadowed actions", async () => {
+    const tmp = await makeTempDir();
+    const modelDir = path.join(tmp, ".agents/skills/verify-warn/model");
+    await fs.mkdir(modelDir, { recursive: true });
+    await fs.writeFile(
+      path.join(modelDir, "WarnAction.tla"),
+      [
+        "---- MODULE WarnAction ----",
+        "VARIABLE s",
+        `Init == s = "a"`,
+        `Direct == s = "a" /\\ s' = "b"`,
+        `Shadow == s = "a" /\\ s' = "b"`,
+        `Stutter == s = "b" /\\ UNCHANGED s`,
+        "Next == Direct \\/ Shadow \\/ Stutter",
+        `Valid == s \\in {"a", "b"}`,
+        "====",
+      ].join("\n"),
+      "utf8",
+    );
+    await fs.writeFile(
+      path.join(modelDir, "WarnAction.cfg"),
+      ["INIT Init", "NEXT Next", "INVARIANT Valid"].join("\n"),
+      "utf8",
+    );
+
+    const result = await invokeCli(["--root", tmp]);
+    expect(result.exitCode).toBe(0);
+    expect(result.stdout).toContain("[PASS]");
+    expect(result.stdout).toContain("[WARN]");
+    expect(result.stdout).toContain("Stutter");
+    expect(result.stdout).toContain("Shadow");
   }, 30_000);
 });
