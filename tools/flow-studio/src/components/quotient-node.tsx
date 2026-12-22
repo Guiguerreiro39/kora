@@ -24,13 +24,25 @@ const STATUS_BADGE: Record<InvariantBucketStatus, { label: string; className: st
 };
 
 export function QuotientNodeCard({ data, selected }: NodeProps) {
-  const { node } = data as QuotientNodeData;
+  const { node, traceHighlight, traceStepIndex } = data as QuotientNodeData;
   const badge = STATUS_BADGE[node.invariantStatus];
-  const frameClass = selected
-    ? node.invariantStatus === "breaks"
-      ? "bg-alarm-wash border-alarm ring-1 ring-alarm"
-      : "bg-accent-wash border-accent ring-1 ring-accent"
-    : STATUS_FRAME[node.invariantStatus];
+
+  let frameClass: string;
+  if (traceHighlight === "active") {
+    frameClass = "bg-alarm-wash border-alarm ring-1 ring-alarm";
+  } else if (selected) {
+    frameClass =
+      node.invariantStatus === "breaks"
+        ? "bg-alarm-wash border-alarm ring-1 ring-alarm"
+        : "bg-accent-wash border-accent ring-1 ring-accent";
+  } else if (traceHighlight === "path") {
+    frameClass =
+      node.invariantStatus === "breaks" ? "bg-alarm-wash border-alarm" : "bg-paper border-alarm/75";
+  } else {
+    frameClass = STATUS_FRAME[node.invariantStatus];
+  }
+
+  const dimClass = traceHighlight === "dimmed" ? "opacity-40" : "";
 
   const visibleLoops = node.selfLoopActions.slice(0, 2);
   const hiddenLoopCount = Math.max(0, node.selfLoopActions.length - visibleLoops.length);
@@ -47,13 +59,22 @@ export function QuotientNodeCard({ data, selected }: NodeProps) {
       data-slot="quotient-node"
       data-node-id={node.id}
       data-invariant-status={node.invariantStatus}
-      className={`flex h-full w-full flex-col justify-between rounded-md border px-3 py-2.5 transition-[border-color,background-color] duration-150 ${frameClass}`}
+      data-trace-highlight={traceHighlight ?? "none"}
+      className={`flex h-full w-full cursor-pointer flex-col justify-between rounded-md border px-3 py-2.5 transition-[border-color,background-color,opacity] duration-150 ${frameClass} ${dimClass}`}
     >
       <Handle type="target" position={Position.Left} className="!border-rule-strong !bg-paper" />
 
       <div>
         <div className="mb-1.5 flex items-center justify-between gap-1.5">
           <div className="flex items-center gap-1">
+            {traceHighlight === "active" && traceStepIndex !== undefined ? (
+              <span
+                data-slot="trace-step-badge"
+                className="bg-alarm text-paper rounded-[3px] px-1.5 py-0.5 font-mono text-xs leading-none font-semibold tabular-nums"
+              >
+                Step {traceStepIndex}
+              </span>
+            ) : null}
             {node.isInitial ? (
               <span
                 data-slot="initial-badge"

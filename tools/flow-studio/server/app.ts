@@ -17,11 +17,13 @@ import {
   readAllowedFile,
   writeAllowedFile,
 } from "./files.ts";
+import { StateStore } from "./state-store.ts";
 import { CheckCancelledError, type WorkerCheckJob, WorkerHost } from "./worker-host.ts";
 
 export interface FlowStudioAppOptions {
   repoRoot?: string;
   workerHost?: WorkerHost;
+  stateStore?: StateStore;
   distDir?: string;
 }
 
@@ -153,9 +155,11 @@ async function resolveCheckJob(body: CheckRequest, repoRoot: string): Promise<Wo
 export function createFlowStudioApp(options: FlowStudioAppOptions = {}): {
   app: Hono;
   workerHost: WorkerHost;
+  stateStore: StateStore;
 } {
   const repoRoot = path.resolve(options.repoRoot ?? DEFAULT_REPO_ROOT);
   const workerHost = options.workerHost ?? new WorkerHost();
+  const stateStore = options.stateStore ?? new StateStore();
   const distDir = options.distDir ?? path.resolve(import.meta.dirname, "../dist");
 
   const app = new Hono();
@@ -226,9 +230,17 @@ export function createFlowStudioApp(options: FlowStudioAppOptions = {}): {
 
     try {
       const job = await resolveCheckJob(body, repoRoot);
-      const response = await workerHost.runCheck(job, {
+      const { response, raw, bucketStates } = await workerHost.runCheckWithIndex(job, {
         cancelPrevious: body.supersede !== false,
       });
+      if (raw) {
+        stateStore.set({
+          modelId: response.snapshot.modelId,
+          raw,
+          snapshot: response.snapshot,
+          bucketStates,
+        });
+      }
       return c.json(response);
     } catch (err) {
       if (err instanceof CheckCancelledError) {
@@ -246,6 +258,30 @@ export function createFlowStudioApp(options: FlowStudioAppOptions = {}): {
           : 500;
       return c.json({ error: message }, status);
     }
+  });
+
+  app.get("/api/models/:id/buckets/:bucketId/states", (c) => {
+    const modelId = c.req.param("id");
+    const bucketId = c.req.param("bucketId");
+    const offsetParam = c.req.query("offset");
+    const limitParam = c.req.query("limit");
+
+    const parsedOffset = offsetParam !== undefined ? Number.parseInt(offsetParam, 10) : 0;
+    const parsedLimit = limitParam !== undefined ? Number.parseInt(limitParam, 10) : 20;
+
+    const result = stateStore.getBucketStates(modelId, bucketId, {
+      offset: Number.isNaN(parsedOffset) ? 0 : parsedOffset,
+      limit: Number.isNaN(parsedLimit) ? 20 : parsedLimit,
+    });
+
+    if (!result) {
+      return c.json(
+        { error: `No concrete states indexed for model "${modelId}" bucket "${bucketId}".` },
+        404,
+      );
+    }
+
+    return c.json(result);
   });
 
   // Static production UI fallback when dist/ exists
@@ -282,5 +318,5 @@ export function createFlowStudioApp(options: FlowStudioAppOptions = {}): {
     }
   });
 
-  return { app, workerHost };
+  return { app, workerHost, stateStore };
 }

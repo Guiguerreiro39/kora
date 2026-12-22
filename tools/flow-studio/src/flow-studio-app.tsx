@@ -16,7 +16,12 @@ import type {
   FileConflictResponse,
   FlowModelSnapshot,
   ModelFileRole,
+  ProjectionRequest,
+  QuotientEdge,
+  QuotientNode,
+  SnapshotInvariant,
 } from "../shared/snapshot.ts";
+import type { SelectedInspection } from "./components/bucket-inspector-drawer.tsx";
 import {
   COMPILED_TLA_TAB_ID,
   CodeEditorPane,
@@ -103,6 +108,7 @@ function buildCheckRequest(
   buffers: OpenFileBuffer[],
   maxStates: number,
   timeoutMs: number,
+  projection?: ProjectionRequest,
 ): CheckRequest | null {
   const hasCustomLimits = maxStates !== DEFAULT_MAX_STATES || timeoutMs !== DEFAULT_TIMEOUT_MS;
   const limits = hasCustomLimits ? { maxStates, timeoutMs } : undefined;
@@ -120,6 +126,7 @@ function buildCheckRequest(
       entryPath: entry.path,
       sourceKind: "tla-ts",
       files,
+      ...(projection ? { projection } : {}),
       ...(limits ? { limits } : {}),
     };
   }
@@ -131,7 +138,7 @@ function buildCheckRequest(
   const hasDirty = buffers.some(
     (buf) => buf.diskContent !== null && buf.content !== buf.diskContent,
   );
-  if (!hasDirty && !hasCustomLimits) {
+  if (!hasDirty && !hasCustomLimits && !projection) {
     return { modelId: model.id };
   }
 
@@ -145,6 +152,7 @@ function buildCheckRequest(
   return {
     modelId: model.id,
     ...(hasDirty ? { files } : {}),
+    ...(projection ? { projection } : {}),
     ...(limits ? { limits } : {}),
   };
 }
@@ -186,15 +194,22 @@ export function FlowStudioApp({
   const [conflict, setConflict] = useState<FileConflictResponse | null>(null);
   const [saveAsOpen, setSaveAsOpen] = useState(false);
 
+  const [selectedInspection, setSelectedInspection] = useState<SelectedInspection | null>(null);
+  const [activeTraceInvariant, setActiveTraceInvariant] = useState<string | null>(null);
+  const [activeStepIndex, setActiveStepIndex] = useState(0);
+  const [projectionOverridden, setProjectionOverridden] = useState(false);
+
   const checkSequenceRef = useRef(0);
   const fileLoadSeqRef = useRef(0);
   const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const splitContainerRef = useRef<HTMLDivElement | null>(null);
+  const activeProjectionRef = useRef<ProjectionRequest | undefined>(undefined);
 
   const selectedModel = useMemo(
     () => (isScratch ? null : (models.find((m) => m.id === selectedModelId) ?? null)),
     [models, selectedModelId, isScratch],
   );
+  const hasViewFile = Boolean(selectedModel?.viewPath);
 
   // Refs for latest state in event listeners & debounce timers
   const buffersRef = useRef(buffers);
@@ -223,6 +238,7 @@ export function FlowStudioApp({
     async (request: CheckRequest, summaryKey: string) => {
       const seq = checkSequenceRef.current + 1;
       checkSequenceRef.current = seq;
+      activeProjectionRef.current = request.projection;
 
       setLoading(true);
       setError(null);
@@ -252,6 +268,17 @@ export function FlowStudioApp({
         setNodes(laidOut.nodes);
         setEdges(laidOut.edges);
         setDiagnostics(response.diagnostics);
+        setSelectedInspection(null);
+        setActiveTraceInvariant((prevInv) => {
+          if (!prevInv) {
+            return null;
+          }
+          const stillBroken = response.snapshot.invariants.some(
+            (inv) => inv.name === prevInv && inv.outcome === "broken" && inv.counterexample,
+          );
+          return stillBroken ? prevInv : null;
+        });
+        setActiveStepIndex(0);
         setSummaries((prev) => ({
           ...prev,
           [summaryKey]: {
@@ -375,6 +402,11 @@ export function FlowStudioApp({
       setSaveStatusMessage(null);
       setSaveAsOpen(false);
       setCompiledTla(undefined);
+      setSelectedInspection(null);
+      setActiveTraceInvariant(null);
+      setActiveStepIndex(0);
+      setProjectionOverridden(false);
+      activeProjectionRef.current = undefined;
 
       void loadFilesForModel(model, seeded);
 
@@ -420,17 +452,22 @@ export function FlowStudioApp({
   }, [apiClient, openDiscoveredModel, clearDebounce]);
 
   const runCurrentCheck = useCallback(
-    (overrideBuffers?: OpenFileBuffer[]) => {
+    (overrideBuffers?: OpenFileBuffer[], overrideProjection?: ProjectionRequest | null) => {
       clearDebounce();
       const targetBuffers = overrideBuffers ?? buffersRef.current;
       const scratch = isScratchRef.current;
       const model = selectedModelRef.current;
+      const projection =
+        overrideProjection === null
+          ? undefined
+          : (overrideProjection ?? activeProjectionRef.current);
       const req = buildCheckRequest(
         model,
         scratch,
         targetBuffers,
         maxStatesRef.current,
         timeoutMsRef.current,
+        projection,
       );
       if (!req) {
         return;
@@ -455,6 +492,16 @@ export function FlowStudioApp({
     [clearDebounce, debounceMs, runCurrentCheck],
   );
 
+  const activeTrace = useMemo(() => {
+    if (!snapshot || !activeTraceInvariant) {
+      return null;
+    }
+    const found = snapshot.invariants.find(
+      (inv) => inv.name === activeTraceInvariant && inv.outcome === "broken",
+    );
+    return found?.counterexample ?? null;
+  }, [snapshot, activeTraceInvariant]);
+
   const handleSelectModel = useCallback(
     (modelId: string) => {
       const target = models.find((m) => m.id === modelId);
@@ -475,6 +522,11 @@ export function FlowStudioApp({
     setSaveStatusMessage("Unsaved scratch flow");
     setSaveAsOpen(false);
     setCompiledTla(undefined);
+    setSelectedInspection(null);
+    setActiveTraceInvariant(null);
+    setActiveStepIndex(0);
+    setProjectionOverridden(false);
+    activeProjectionRef.current = undefined;
 
     const scratchBuffers: OpenFileBuffer[] = [
       {
@@ -858,6 +910,85 @@ export function FlowStudioApp({
 
   const hasActiveModel = isScratch || Boolean(selectedModel);
 
+  const handleSelectInvariant = useCallback((invariant: SnapshotInvariant) => {
+    if (invariant.outcome !== "broken" || !invariant.counterexample) {
+      return;
+    }
+    setActiveTraceInvariant((prev) => (prev === invariant.name ? null : invariant.name));
+    setActiveStepIndex(0);
+  }, []);
+
+  const handleInspectInvariantByName = useCallback(
+    (invariantName: string) => {
+      const found = snapshot?.invariants.find(
+        (inv) => inv.name === invariantName && inv.outcome === "broken" && inv.counterexample,
+      );
+      if (!found) {
+        return;
+      }
+      setActiveTraceInvariant(found.name);
+      setActiveStepIndex(0);
+    },
+    [snapshot],
+  );
+
+  const handleToggleVariable = useCallback(
+    (varName: string) => {
+      if ((!selectedModelId && !isScratch) || !snapshot) {
+        return;
+      }
+      const currentSelected =
+        snapshot.projection.mode === "variables" ? snapshot.projection.activeVariables : [];
+      const nextSelected = currentSelected.includes(varName)
+        ? currentSelected.filter((v) => v !== varName)
+        : [...currentSelected, varName];
+
+      if (nextSelected.length > 0) {
+        setProjectionOverridden(true);
+        runCurrentCheck(undefined, {
+          mode: "variables",
+          variables: nextSelected,
+        });
+        return;
+      }
+
+      setProjectionOverridden(false);
+      if (hasViewFile) {
+        runCurrentCheck(undefined, { mode: "view" });
+      } else if (snapshot.stats.distinctStates <= 60) {
+        runCurrentCheck(undefined, { mode: "raw" });
+      } else {
+        runCurrentCheck(undefined, null);
+      }
+    },
+    [selectedModelId, isScratch, snapshot, hasViewFile, runCurrentCheck],
+  );
+
+  const handleResetProjection = useCallback(() => {
+    if (!selectedModelId && !isScratch) {
+      return;
+    }
+    setProjectionOverridden(false);
+    runCurrentCheck(undefined, hasViewFile ? { mode: "view" } : null);
+  }, [selectedModelId, isScratch, hasViewFile, runCurrentCheck]);
+
+  const handleSelectNode = useCallback((node: QuotientNode) => {
+    setSelectedInspection({ kind: "node", node });
+  }, []);
+
+  const handleSelectEdge = useCallback((edge: QuotientEdge) => {
+    setSelectedInspection({ kind: "edge", edge });
+  }, []);
+
+  const handleCloseInspection = useCallback(() => {
+    setSelectedInspection(null);
+  }, []);
+
+  const handleCloseTrace = useCallback(() => {
+    setActiveTraceInvariant(null);
+    setActiveStepIndex(0);
+  }, []);
+
   return (
     <div
       data-slot="flow-studio-shell"
@@ -868,10 +999,17 @@ export function FlowStudioApp({
         selectedModelId={isScratch ? null : selectedModelId}
         collapsed={sidebarCollapsed}
         summaries={summaries}
+        snapshot={snapshot}
+        loading={loading}
+        activeTraceInvariant={activeTraceInvariant}
+        hasViewFile={hasViewFile}
+        isProjectionOverridden={projectionOverridden}
         onSelectModel={handleSelectModel}
         onToggleCollapse={() => setSidebarCollapsed((c) => !c)}
+        onSelectInvariant={handleSelectInvariant}
+        onToggleVariable={handleToggleVariable}
+        onResetProjection={handleResetProjection}
       />
-
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
         <WorkspaceToolbar
           autoRun={autoRun}
@@ -978,7 +1116,17 @@ export function FlowStudioApp({
                 diagnostics={diagnostics}
                 loading={loading}
                 error={error}
+                apiClient={apiClient}
+                selectedInspection={selectedInspection}
+                activeTrace={activeTrace}
+                activeStepIndex={activeStepIndex}
                 onRecheck={() => runCurrentCheck()}
+                onSelectNode={handleSelectNode}
+                onSelectEdge={handleSelectEdge}
+                onCloseInspection={handleCloseInspection}
+                onSelectTraceStep={setActiveStepIndex}
+                onCloseTrace={handleCloseTrace}
+                onInspectInvariant={handleInspectInvariantByName}
               />
             </div>
           ) : null}
