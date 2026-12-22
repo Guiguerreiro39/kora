@@ -152,3 +152,19 @@ export interface CheckResponse {
   compiledTla?: string;
   diagnostics: CheckDiagnostic[];
 }
+
+export interface ConcreteStateItem {
+  id: string;
+  isInitial: boolean;
+  vars: Record<string, unknown>;
+  brokenInvariants: string[];
+}
+
+export interface BucketStatesResponse {
+  modelId: string;
+  bucketId: string;
+  total: number;
+  offset: number;
+  limit: number;
+  states: ConcreteStateItem[];
+}

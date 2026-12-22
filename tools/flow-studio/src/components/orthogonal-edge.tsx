@@ -28,7 +28,12 @@ export function OrthogonalEdge({
   const edgeData = data as OrthogonalEdgeData | undefined;
   const qEdge = edgeData?.edge;
   const points = edgeData?.points ?? [];
-  const isCounterexample = (qEdge?.onCounterexampleOf.length ?? 0) > 0;
+  const traceHighlight = edgeData?.traceHighlight;
+  const isCounterexample =
+    traceHighlight === "active" ||
+    traceHighlight === "path" ||
+    (traceHighlight === undefined && (qEdge?.onCounterexampleOf.length ?? 0) > 0);
+  const isDimmed = traceHighlight === "dimmed";
 
   let edgePath: string;
   let labelX: number;
@@ -70,6 +75,8 @@ export function OrthogonalEdge({
       ? "url(#flow-arrow-accent)"
       : "url(#flow-arrow-default)";
 
+  const strokeWidth = traceHighlight === "active" ? 2.75 : isCounterexample || selected ? 2 : 1.25;
+
   return (
     <>
       <BaseEdge
@@ -78,27 +85,35 @@ export function OrthogonalEdge({
         markerEnd={markerId}
         style={{
           stroke: strokeColor,
-          strokeWidth: isCounterexample || selected ? 2 : 1.25,
+          strokeWidth,
+          opacity: isDimmed ? 0.25 : 1,
         }}
       />
 
       {qEdge ? (
         <EdgeLabelRenderer>
-          <div
+          <button
+            type="button"
+            onClick={(event) => {
+              event.stopPropagation();
+              edgeData?.onSelectEdge?.(qEdge);
+            }}
             data-slot="edge-label"
             data-edge-id={qEdge.id}
             data-counterexample={isCounterexample ? "true" : "false"}
+            data-trace-highlight={traceHighlight ?? "none"}
             style={{
               position: "absolute",
               transform: `translate(-50%, -50%) translate(${labelX}px, ${labelY}px)`,
               pointerEvents: "all",
+              opacity: isDimmed ? 0.35 : 1,
             }}
-            className={`inline-flex max-w-[240px] items-center gap-1.5 rounded-md border px-2 py-0.5 text-xs ${
+            className={`nodrag nopan inline-flex max-w-[240px] cursor-pointer items-center gap-1.5 rounded-md border px-2 py-0.5 text-xs transition-[border-color,background-color,opacity] duration-150 ${
               isCounterexample
                 ? "border-alarm bg-alarm-wash text-alarm"
                 : selected
                   ? "border-accent-border bg-accent-wash text-ink"
-                  : "border-rule bg-paper text-graphite"
+                  : "border-rule bg-paper text-graphite hover:border-rule-strong hover:text-ink"
             }`}
             title={`${qEdge.label} (${qEdge.actions.join(", ")} · ${qEdge.transitionCount} transitions)`}
           >
@@ -106,7 +121,7 @@ export function OrthogonalEdge({
             <span className="text-pencil shrink-0 font-mono tabular-nums">
               {qEdge.transitionCount}
             </span>
-          </div>
+          </button>
         </EdgeLabelRenderer>
       ) : null}
     </>

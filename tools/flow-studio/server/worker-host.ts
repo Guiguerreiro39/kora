@@ -3,10 +3,17 @@ import type {
   CheckDiagnostic,
   CheckLimits,
   CheckResponse,
+  ConcreteStateItem,
   ModelSourceKind,
   ProjectionRequest,
 } from "../shared/snapshot.ts";
-import { projectToSnapshot, type RawWorkerCheckOutput } from "./projector.ts";
+import { projectToSnapshotWithIndex, type RawWorkerCheckOutput } from "./projector.ts";
+
+export interface WorkerCheckIndexedResult {
+  response: CheckResponse;
+  raw: RawWorkerCheckOutput | null;
+  bucketStates: Map<string, ConcreteStateItem[]>;
+}
 
 export interface WorkerCheckJob {
   modelId: string;
@@ -74,6 +81,11 @@ export class WorkerHost {
   }
 
   async runCheck(job: WorkerCheckJob): Promise<CheckResponse> {
+    const result = await this.runCheckWithIndex(job);
+    return result.response;
+  }
+
+  async runCheckWithIndex(job: WorkerCheckJob): Promise<WorkerCheckIndexedResult> {
     let releaseQueue: () => void = () => {};
     const prev = this.tail;
     this.tail = new Promise<void>((resolve) => {
@@ -88,7 +100,7 @@ export class WorkerHost {
     }
   }
 
-  private async executeSingle(job: WorkerCheckJob): Promise<CheckResponse> {
+  private async executeSingle(job: WorkerCheckJob): Promise<WorkerCheckIndexedResult> {
     const worker = this.ensureWorker();
     const requestId = this.nextId;
     this.nextId += 1;
@@ -97,7 +109,7 @@ export class WorkerHost {
     const maxStates = Math.max(1, Number(job.limits?.maxStates ?? DEFAULT_MAX_STATES));
     const startedAt = performance.now();
 
-    return new Promise<CheckResponse>((resolve, reject) => {
+    return new Promise<WorkerCheckIndexedResult>((resolve, reject) => {
       let settled = false;
 
       const cleanup = () => {
@@ -116,49 +128,57 @@ export class WorkerHost {
 
         if (!msg.ok) {
           resolve({
-            snapshot: {
-              schemaVersion: 1,
-              modelId: job.modelId,
-              title: job.title,
-              engine: "tla-ts",
-              sourceKind: job.sourceKind,
-              stats: {
-                distinctStates: 0,
-                totalTransitions: 0,
-                initialStates: 0,
-                maxDepth: 0,
-                durationMs: Math.max(1, Math.round(performance.now() - startedAt)),
-                truncated: false,
+            response: {
+              snapshot: {
+                schemaVersion: 1,
+                modelId: job.modelId,
+                title: job.title,
+                engine: "tla-ts",
+                sourceKind: job.sourceKind,
+                stats: {
+                  distinctStates: 0,
+                  totalTransitions: 0,
+                  initialStates: 0,
+                  maxDepth: 0,
+                  durationMs: Math.max(1, Math.round(performance.now() - startedAt)),
+                  truncated: false,
+                },
+                projection: {
+                  mode: "raw",
+                  availableVariables: [],
+                  activeVariables: [],
+                },
+                invariants: [],
+                groups: [],
+                quotientNodes: [],
+                quotientEdges: [],
               },
-              projection: {
-                mode: "raw",
-                availableVariables: [],
-                activeVariables: [],
-              },
-              invariants: [],
-              groups: [],
-              quotientNodes: [],
-              quotientEdges: [],
+              diagnostics:
+                msg.diagnostics.length > 0
+                  ? msg.diagnostics
+                  : [{ severity: "error", message: msg.error, file: job.entryPath }],
             },
-            diagnostics:
-              msg.diagnostics.length > 0
-                ? msg.diagnostics
-                : [{ severity: "error", message: msg.error, file: job.entryPath }],
+            raw: null,
+            bucketStates: new Map(),
           });
           return;
         }
 
-        const snapshot = projectToSnapshot(msg.output.raw, {
+        const { snapshot, bucketStates } = projectToSnapshotWithIndex(msg.output.raw, {
           requestedMode: job.projection?.mode,
           requestedVariables: job.projection?.variables,
         });
 
         resolve({
-          snapshot,
-          ...(msg.output.raw.compiledTla !== undefined
-            ? { compiledTla: msg.output.raw.compiledTla }
-            : {}),
-          diagnostics: msg.output.diagnostics,
+          response: {
+            snapshot,
+            ...(msg.output.raw.compiledTla !== undefined
+              ? { compiledTla: msg.output.raw.compiledTla }
+              : {}),
+            diagnostics: msg.output.diagnostics,
+          },
+          raw: msg.output.raw,
+          bucketStates,
         });
       };
 
@@ -190,38 +210,42 @@ export class WorkerHost {
         cleanup();
         void this.killWorker();
         resolve({
-          snapshot: {
-            schemaVersion: 1,
-            modelId: job.modelId,
-            title: job.title,
-            engine: "tla-ts",
-            sourceKind: job.sourceKind,
-            stats: {
-              distinctStates: 0,
-              totalTransitions: 0,
-              initialStates: 0,
-              maxDepth: 0,
-              durationMs: Math.max(1, Math.round(performance.now() - startedAt)),
-              truncated: true,
-              capReason: "timeout",
+          response: {
+            snapshot: {
+              schemaVersion: 1,
+              modelId: job.modelId,
+              title: job.title,
+              engine: "tla-ts",
+              sourceKind: job.sourceKind,
+              stats: {
+                distinctStates: 0,
+                totalTransitions: 0,
+                initialStates: 0,
+                maxDepth: 0,
+                durationMs: Math.max(1, Math.round(performance.now() - startedAt)),
+                truncated: true,
+                capReason: "timeout",
+              },
+              projection: {
+                mode: "raw",
+                availableVariables: [],
+                activeVariables: [],
+              },
+              invariants: [],
+              groups: [],
+              quotientNodes: [],
+              quotientEdges: [],
             },
-            projection: {
-              mode: "raw",
-              availableVariables: [],
-              activeVariables: [],
-            },
-            invariants: [],
-            groups: [],
-            quotientNodes: [],
-            quotientEdges: [],
+            diagnostics: [
+              {
+                severity: "error",
+                message: `Model check timed out after ${timeoutMs}ms and was terminated.`,
+                file: job.entryPath,
+              },
+            ],
           },
-          diagnostics: [
-            {
-              severity: "error",
-              message: `Model check timed out after ${timeoutMs}ms and was terminated.`,
-              file: job.entryPath,
-            },
-          ],
+          raw: null,
+          bucketStates: new Map(),
         });
       }, timeoutMs);
 

@@ -9,11 +9,25 @@ import {
   ReactFlowProvider,
   useReactFlow,
 } from "@xyflow/react";
-import { useEffect } from "react";
-import type { CheckDiagnostic, FlowModelSnapshot } from "../../shared/snapshot.ts";
+import { useEffect, useMemo } from "react";
+import type {
+  CheckDiagnostic,
+  CounterexampleTrace,
+  FlowModelSnapshot,
+  QuotientEdge,
+  QuotientNode,
+} from "../../shared/snapshot.ts";
+import type { FlowStudioApiClient } from "../lib/api-client.ts";
+import type {
+  OrthogonalEdgeData,
+  QuotientNodeData,
+  TraceHighlightState,
+} from "../lib/elk-layout.ts";
+import { BucketInspectorDrawer, type SelectedInspection } from "./bucket-inspector-drawer.tsx";
 import { OrthogonalEdge } from "./orthogonal-edge.tsx";
 import { PhaseGroupNode } from "./phase-group-node.tsx";
 import { QuotientNodeCard } from "./quotient-node.tsx";
+import { TraceScrubber } from "./trace-scrubber.tsx";
 
 const NODE_TYPES: NodeTypes = {
   phaseGroup: PhaseGroupNode,
@@ -31,7 +45,17 @@ export interface GraphCanvasProps {
   diagnostics: CheckDiagnostic[];
   loading: boolean;
   error: string | null;
+  apiClient: FlowStudioApiClient;
+  selectedInspection: SelectedInspection | null;
+  activeTrace: CounterexampleTrace | null;
+  activeStepIndex: number;
   onRecheck: () => void;
+  onSelectNode: (node: QuotientNode) => void;
+  onSelectEdge: (edge: QuotientEdge) => void;
+  onCloseInspection: () => void;
+  onSelectTraceStep: (stepIndex: number) => void;
+  onCloseTrace: () => void;
+  onInspectInvariant: (invariantName: string) => void;
 }
 
 function GraphCanvasInner({
@@ -41,7 +65,17 @@ function GraphCanvasInner({
   diagnostics,
   loading,
   error,
+  apiClient,
+  selectedInspection,
+  activeTrace,
+  activeStepIndex,
   onRecheck,
+  onSelectNode,
+  onSelectEdge,
+  onCloseInspection,
+  onSelectTraceStep,
+  onCloseTrace,
+  onInspectInvariant,
 }: GraphCanvasProps) {
   const { fitView } = useReactFlow();
 
@@ -54,6 +88,92 @@ function GraphCanvasInner({
     }
     return undefined;
   }, [nodes, fitView]);
+
+  const decoratedNodes = useMemo(() => {
+    const selectedNodeId = selectedInspection?.kind === "node" ? selectedInspection.node.id : null;
+    const activeStep = activeTrace?.steps[activeStepIndex];
+    const traceNodeIds = activeTrace
+      ? new Set(activeTrace.steps.map((step) => step.quotientNodeId))
+      : null;
+
+    return nodes.map((node) => {
+      if (node.type !== "quotientStage") {
+        return node;
+      }
+      const baseData = node.data as QuotientNodeData;
+      let traceHighlight: TraceHighlightState | undefined;
+      let traceStepIndex: number | undefined;
+
+      if (activeTrace && activeStep && traceNodeIds) {
+        if (activeStep.quotientNodeId === node.id) {
+          traceHighlight = "active";
+          traceStepIndex = activeStep.stepIndex;
+        } else if (traceNodeIds.has(node.id)) {
+          traceHighlight = "path";
+        } else {
+          traceHighlight = "dimmed";
+        }
+      }
+
+      return {
+        ...node,
+        selected: selectedNodeId === node.id,
+        data: {
+          ...baseData,
+          traceHighlight,
+          traceStepIndex,
+        },
+      };
+    });
+  }, [nodes, selectedInspection, activeTrace, activeStepIndex]);
+
+  const decoratedEdges = useMemo(() => {
+    const selectedEdgeId = selectedInspection?.kind === "edge" ? selectedInspection.edge.id : null;
+    const activeStep = activeTrace?.steps[activeStepIndex];
+    const prevStep =
+      activeTrace && activeStepIndex > 0 ? activeTrace.steps[activeStepIndex - 1] : undefined;
+
+    return edges.map((edge) => {
+      const baseData = edge.data as OrthogonalEdgeData | undefined;
+      if (!baseData?.edge) {
+        return edge;
+      }
+      const qEdge = baseData.edge;
+      let traceHighlight: TraceHighlightState | undefined;
+
+      if (activeTrace) {
+        const isOnTrace = qEdge.onCounterexampleOf.includes(activeTrace.invariantName);
+        const isEnteringActive = Boolean(
+          prevStep &&
+            activeStep &&
+            prevStep.quotientNodeId !== activeStep.quotientNodeId &&
+            qEdge.source === prevStep.quotientNodeId &&
+            qEdge.target === activeStep.quotientNodeId &&
+            (qEdge.actions.includes(activeStep.action) ||
+              qEdge.label === activeStep.label ||
+              isOnTrace),
+        );
+
+        if (isEnteringActive) {
+          traceHighlight = "active";
+        } else if (isOnTrace) {
+          traceHighlight = "path";
+        } else {
+          traceHighlight = "dimmed";
+        }
+      }
+
+      return {
+        ...edge,
+        selected: selectedEdgeId === edge.id,
+        data: {
+          ...baseData,
+          traceHighlight,
+          onSelectEdge,
+        },
+      };
+    });
+  }, [edges, selectedInspection, activeTrace, activeStepIndex, onSelectEdge]);
 
   const brokenInvariants = snapshot?.invariants.filter((inv) => inv.outcome === "broken") ?? [];
   const totalInvariants = snapshot?.invariants.length ?? 0;
@@ -165,79 +285,118 @@ function GraphCanvasInner({
         </div>
       ) : null}
 
-      <div className="relative min-h-0 flex-1">
-        <div
-          aria-hidden="true"
-          className="kora-drafting-grid-soft pointer-events-none absolute inset-0"
-        />
-
-        {loading && nodes.length === 0 ? (
-          <div className="relative z-10 flex h-full items-center justify-center">
-            <div className="border-rule-strong bg-paper rounded-md border px-5 py-3 text-sm text-graphite">
-              Model checking state space…
-            </div>
-          </div>
-        ) : nodes.length === 0 ? (
-          <div className="relative z-10 flex h-full items-center justify-center">
-            <div className="border-rule bg-paper rounded-md border px-5 py-3 text-sm text-pencil">
-              No quotient stages to render.
-            </div>
-          </div>
-        ) : (
-          <ReactFlow
-            nodes={nodes}
-            edges={edges}
-            nodeTypes={NODE_TYPES}
-            edgeTypes={EDGE_TYPES}
-            fitView
-            minZoom={0.2}
-            maxZoom={2}
-            proOptions={{ hideAttribution: true }}
-          >
-            <svg width="0" height="0" aria-hidden="true" className="absolute">
-              <defs>
-                <marker
-                  id="flow-arrow-default"
-                  viewBox="0 0 10 10"
-                  refX="8"
-                  refY="5"
-                  markerWidth="6"
-                  markerHeight="6"
-                  orient="auto-start-reverse"
-                >
-                  <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="var(--rule-strong)" />
-                </marker>
-                <marker
-                  id="flow-arrow-accent"
-                  viewBox="0 0 10 10"
-                  refX="8"
-                  refY="5"
-                  markerWidth="6"
-                  markerHeight="6"
-                  orient="auto-start-reverse"
-                >
-                  <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="var(--accent)" />
-                </marker>
-                <marker
-                  id="flow-arrow-alarm"
-                  viewBox="0 0 10 10"
-                  refX="8"
-                  refY="5"
-                  markerWidth="6"
-                  markerHeight="6"
-                  orient="auto-start-reverse"
-                >
-                  <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="var(--alarm)" />
-                </marker>
-              </defs>
-            </svg>
-            <Controls showInteractive={false} />
-            <MiniMap
-              nodeColor={(n) => (n.type === "phaseGroup" ? "transparent" : "var(--rule-strong)")}
-              maskColor="color-mix(in srgb, var(--paper) 78%, transparent)"
+      <div className="flex min-h-0 flex-1 overflow-hidden">
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+          <div className="relative min-h-0 flex-1">
+            <div
+              aria-hidden="true"
+              className="kora-drafting-grid-soft pointer-events-none absolute inset-0"
             />
-          </ReactFlow>
-        )}
+
+            {loading && nodes.length === 0 ? (
+              <div className="relative z-10 flex h-full items-center justify-center">
+                <div className="border-rule-strong bg-paper rounded-md border px-5 py-3 text-sm text-graphite">
+                  Model checking state space…
+                </div>
+              </div>
+            ) : nodes.length === 0 ? (
+              <div className="relative z-10 flex h-full items-center justify-center">
+                <div className="border-rule bg-paper rounded-md border px-5 py-3 text-sm text-pencil">
+                  No quotient stages to render.
+                </div>
+              </div>
+            ) : (
+              <ReactFlow
+                nodes={decoratedNodes}
+                edges={decoratedEdges}
+                nodeTypes={NODE_TYPES}
+                edgeTypes={EDGE_TYPES}
+                nodesDraggable={false}
+                nodesConnectable={false}
+                onNodeClick={(_event, node) => {
+                  if (node.type === "quotientStage") {
+                    const nodeData = node.data as QuotientNodeData;
+                    onSelectNode(nodeData.node);
+                  }
+                }}
+                onEdgeClick={(_event, edge) => {
+                  const edgeData = edge.data as OrthogonalEdgeData | undefined;
+                  if (edgeData?.edge) {
+                    onSelectEdge(edgeData.edge);
+                  }
+                }}
+                fitView
+                minZoom={0.2}
+                maxZoom={2}
+                proOptions={{ hideAttribution: true }}
+              >
+                <svg width="0" height="0" aria-hidden="true" className="absolute">
+                  <defs>
+                    <marker
+                      id="flow-arrow-default"
+                      viewBox="0 0 10 10"
+                      refX="8"
+                      refY="5"
+                      markerWidth="6"
+                      markerHeight="6"
+                      orient="auto-start-reverse"
+                    >
+                      <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="var(--rule-strong)" />
+                    </marker>
+                    <marker
+                      id="flow-arrow-accent"
+                      viewBox="0 0 10 10"
+                      refX="8"
+                      refY="5"
+                      markerWidth="6"
+                      markerHeight="6"
+                      orient="auto-start-reverse"
+                    >
+                      <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="var(--accent)" />
+                    </marker>
+                    <marker
+                      id="flow-arrow-alarm"
+                      viewBox="0 0 10 10"
+                      refX="8"
+                      refY="5"
+                      markerWidth="6"
+                      markerHeight="6"
+                      orient="auto-start-reverse"
+                    >
+                      <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="var(--alarm)" />
+                    </marker>
+                  </defs>
+                </svg>
+                <Controls showInteractive={false} />
+                <MiniMap
+                  nodeColor={(n) =>
+                    n.type === "phaseGroup" ? "transparent" : "var(--rule-strong)"
+                  }
+                  maskColor="color-mix(in srgb, var(--paper) 78%, transparent)"
+                />
+              </ReactFlow>
+            )}
+          </div>
+
+          {activeTrace ? (
+            <TraceScrubber
+              trace={activeTrace}
+              activeStepIndex={activeStepIndex}
+              onSelectStep={onSelectTraceStep}
+              onClose={onCloseTrace}
+            />
+          ) : null}
+        </div>
+
+        {snapshot && selectedInspection ? (
+          <BucketInspectorDrawer
+            snapshot={snapshot}
+            selection={selectedInspection}
+            apiClient={apiClient}
+            onClose={onCloseInspection}
+            onInspectInvariant={onInspectInvariant}
+          />
+        ) : null}
       </div>
     </main>
   );

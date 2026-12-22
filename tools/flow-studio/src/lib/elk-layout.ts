@@ -9,8 +9,12 @@ import type {
   SnapshotGroup,
 } from "../../shared/snapshot.ts";
 
+export type TraceHighlightState = "active" | "path" | "dimmed";
+
 export interface QuotientNodeData extends Record<string, unknown> {
   node: QuotientNode;
+  traceHighlight?: TraceHighlightState;
+  traceStepIndex?: number;
 }
 
 export interface PhaseGroupNodeData extends Record<string, unknown> {
@@ -25,6 +29,8 @@ export interface OrthogonalEdgeData extends Record<string, unknown> {
   labelPosition?: ElkPoint;
   parallelIndex: number;
   parallelTotal: number;
+  traceHighlight?: TraceHighlightState;
+  onSelectEdge?: (edge: QuotientEdge) => void;
 }
 
 export interface LayoutResult {
