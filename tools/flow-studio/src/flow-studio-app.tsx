@@ -28,6 +28,7 @@ import type {
   QuotientEdge,
   QuotientNode,
   SnapshotInvariant,
+  TlcCrossCheckResponse,
   ViewActorDefinition,
 } from "../shared/snapshot.ts";
 import type { SelectedInspection } from "./components/bucket-inspector-drawer.tsx";
@@ -211,6 +212,10 @@ export function FlowStudioApp({
   const [activeTraceInvariant, setActiveTraceInvariant] = useState<string | null>(null);
   const [activeStepIndex, setActiveStepIndex] = useState(0);
   const [projectionOverridden, setProjectionOverridden] = useState(false);
+  const [tlcCrossCheck, setTlcCrossCheck] = useState<TlcCrossCheckResponse | null>(null);
+  const [tlcCrossCheckLoading, setTlcCrossCheckLoading] = useState(false);
+  const [externalDeckTrace, setExternalDeckTrace] = useState<PlayableTrace | null>(null);
+  const [externalDeckStepIndex, setExternalDeckStepIndex] = useState(0);
 
   const [playActive, setPlayActive] = useState(false);
   const [playInitialStates, setPlayInitialStates] = useState<PlayInitialStateItem[]>([]);
@@ -324,6 +329,10 @@ export function FlowStudioApp({
         setEdges(laidOut.edges);
         setDiagnostics(response.diagnostics);
         setSelectedInspection(null);
+        setTlcCrossCheck(null);
+        setTlcCrossCheckLoading(false);
+        setExternalDeckTrace(null);
+        setExternalDeckStepIndex(0);
         playSeqRef.current += 1;
         setPlayActive(false);
         setPlayInitialStates([]);
@@ -517,6 +526,10 @@ export function FlowStudioApp({
       setActiveTraceInvariant(null);
       setActiveStepIndex(0);
       setProjectionOverridden(false);
+      setTlcCrossCheck(null);
+      setTlcCrossCheckLoading(false);
+      setExternalDeckTrace(null);
+      setExternalDeckStepIndex(0);
       playSeqRef.current += 1;
       setPlayActive(false);
       setPlayInitialStates([]);
@@ -1270,6 +1283,44 @@ export function FlowStudioApp({
     [layoutGraph],
   );
 
+  const handleRunTlcCrossCheck = useCallback(async () => {
+    if (snapshot?.sourceKind !== "tla" || !apiClient.runTlcCrossCheck) {
+      return;
+    }
+    setTlcCrossCheckLoading(true);
+    try {
+      const res = await apiClient.runTlcCrossCheck(snapshot.modelId);
+      if (isMountedRef.current) {
+        setTlcCrossCheck(res);
+      }
+    } catch (err) {
+      if (isMountedRef.current) {
+        setTlcCrossCheck({
+          modelId: snapshot.modelId,
+          status: "error",
+          comparison: "error",
+          tlaTsDistinctStates: snapshot.stats.distinctStates,
+          tlaTsBrokenInvariants: [],
+          tlcBrokenInvariants: [],
+          mismatchReasons: [],
+          diagnostic: err instanceof Error ? err.message : String(err),
+          durationMs: 0,
+        });
+      }
+    } finally {
+      if (isMountedRef.current) {
+        setTlcCrossCheckLoading(false);
+      }
+    }
+  }, [snapshot, apiClient]);
+
+  const handleOpenExternalTrace = useCallback((trace: PlayableTrace, initialStep = 0) => {
+    setActiveTraceInvariant(null);
+    setPlayDeckDismissed(false);
+    setExternalDeckTrace(trace);
+    setExternalDeckStepIndex(initialStep);
+  }, []);
+
   const handleArchitectFilesWritten = useCallback(async () => {
     try {
       const refreshed = await apiClient.fetchModels();
@@ -1828,8 +1879,10 @@ export function FlowStudioApp({
                 selectedInspection={selectedInspection}
                 activeTrace={activeTrace}
                 activeStepIndex={activeStepIndex}
-                deckTrace={effectiveDeckTrace}
-                deckActiveStepIndex={effectiveDeckStepIndex}
+                deckTrace={externalDeckTrace ?? effectiveDeckTrace}
+                deckActiveStepIndex={
+                  externalDeckTrace ? externalDeckStepIndex : effectiveDeckStepIndex
+                }
                 playMode={playModeCanvasState}
                 onRecheck={() => runCurrentCheck()}
                 onSelectNode={handleSelectNode}
@@ -1837,11 +1890,19 @@ export function FlowStudioApp({
                 onCloseInspection={handleCloseInspection}
                 onSelectTraceStep={setActiveStepIndex}
                 onCloseTrace={handleCloseTrace}
-                onSelectDeckStep={handleSelectDeckStep}
-                onCloseDeck={handleCloseDeck}
+                onSelectDeckStep={
+                  externalDeckTrace ? setExternalDeckStepIndex : handleSelectDeckStep
+                }
+                onCloseDeck={externalDeckTrace ? () => setExternalDeckTrace(null) : handleCloseDeck}
                 onInspectInvariant={handleInspectInvariantByName}
                 onWalkShortestPath={handleWalkShortestPath}
                 onPlayFromState={handlePlayFromState}
+                tlcCrossCheck={tlcCrossCheck}
+                tlcCrossCheckLoading={tlcCrossCheckLoading}
+                onRunTlcCrossCheck={
+                  apiClient.runTlcCrossCheck ? () => void handleRunTlcCrossCheck() : undefined
+                }
+                onOpenTlcCounterexample={(trace) => handleOpenExternalTrace(trace, 0)}
               />
             </div>
           ) : null}

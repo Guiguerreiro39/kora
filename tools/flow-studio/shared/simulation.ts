@@ -334,3 +334,33 @@ export interface TddKitResponse {
   coveringTraces: TddKitCoveringTraceSummary[];
   handoffMarkdown: string;
 }
+
+export type TlcCrossCheckVerdict = "match" | "mismatch" | "unavailable" | "error";
+
+export interface TlcCrossCheckResponse {
+  modelId: string;
+  status: "holds" | "broken" | "unavailable" | "error";
+  comparison: TlcCrossCheckVerdict;
+  tlaTsDistinctStates: number;
+  tlcDistinctStates?: number;
+  tlcGeneratedStates?: number;
+  tlcDepth?: number;
+  tlaTsBrokenInvariants: string[];
+  tlcBrokenInvariants: string[];
+  mismatchReasons: string[];
+  diagnostic?: string;
+  durationMs: number;
+  counterexample?: PlayableTrace;
+}
+
+export interface TraceValidationResponse {
+  modelId: string;
+  status: "valid" | "diverged" | "unavailable" | "error";
+  totalSteps: number;
+  matchedSteps: number;
+  divergingStepIndex?: number;
+  reason?: string;
+  diagnostic?: string;
+  durationMs: number;
+  trace?: PlayableTrace;
+}

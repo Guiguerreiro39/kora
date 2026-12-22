@@ -3,6 +3,7 @@ import type {
   ConcreteStateItem,
   FlowModelSnapshot,
   ModelSourceKind,
+  TlcCrossCheckResponse,
 } from "../shared/snapshot.ts";
 import type { ConcreteGraphIndex } from "./concrete-graph.ts";
 
@@ -23,6 +24,7 @@ export interface StoredModelCheck {
   bucketStates: Map<string, ConcreteStateItem[]>;
   graphIndex?: ConcreteGraphIndex;
   jobContext?: StoredJobContext;
+  lastTlcCrossCheck?: TlcCrossCheckResponse;
   storedAt: number;
 }
 

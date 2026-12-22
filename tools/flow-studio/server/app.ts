@@ -34,6 +34,7 @@ import { evaluateStatePreview, validatePlainJsonObject } from "./preview-evaluat
 import { computeModelHealthReport } from "./scenarios-health.ts";
 import { StateStore } from "./state-store.ts";
 import { BadTddKitRequestError, generateTddKit } from "./tdd-kit.ts";
+import { JavaTlcRunner, type TlcRunner } from "./tlc-runner.ts";
 import { createFlowStudioToolCore, type FlowStudioToolCore } from "./tool-core.ts";
 import { enrichTraceWithView, extractViewActors } from "./view-sandbox.ts";
 import { CheckCancelledError, type WorkerCheckJob, WorkerHost } from "./worker-host.ts";
@@ -87,6 +88,7 @@ export interface FlowStudioAppOptions {
   stateStore?: StateStore;
   distDir?: string;
   agentRunner?: AgentRunner;
+  tlcRunner?: TlcRunner;
   mcpUrl?: string;
   env?: NodeJS.ProcessEnv;
   whichFn?: (binary: string, env: NodeJS.ProcessEnv) => string | null;
@@ -457,6 +459,7 @@ export function createFlowStudioApp(options: FlowStudioAppOptions = {}): {
   const workerHost = options.workerHost ?? new WorkerHost();
   const stateStore = options.stateStore ?? new StateStore();
   const distDir = options.distDir ?? path.resolve(import.meta.dirname, "../dist");
+  const tlcRunner = options.tlcRunner ?? new JavaTlcRunner({ env: options.env });
   const mcpUrl = options.mcpUrl ?? "http://127.0.0.1:4310/mcp";
   let defaultAcpRunner: AcpAgentRunner | null = null;
   const toolCore = createFlowStudioToolCore({
@@ -1017,6 +1020,32 @@ export function createFlowStudioApp(options: FlowStudioAppOptions = {}): {
       declaredInvariants,
       workerHost,
     });
+    return c.json(result);
+  });
+
+  app.post("/api/models/:id/tlc-crosscheck", async (c) => {
+    const modelId = c.req.param("id");
+    const entry = stateStore.get(modelId);
+    if (!entry?.jobContext) {
+      return c.json({ error: `No model context indexed for model "${modelId}".` }, 404);
+    }
+    if (entry.jobContext.sourceKind !== "tla") {
+      return c.json(
+        { error: "Java TLC cross-check is only supported for Tier B (.tla) models." },
+        400,
+      );
+    }
+    const tlaTsBrokenInvariants = entry.snapshot.invariants
+      .filter((inv) => inv.outcome === "broken")
+      .map((inv) => inv.name)
+      .sort();
+    const result = await tlcRunner.runCrossCheck({
+      modelId,
+      jobContext: entry.jobContext,
+      tlaTsDistinctStates: entry.snapshot.stats.distinctStates,
+      tlaTsBrokenInvariants,
+    });
+    entry.lastTlcCrossCheck = result;
     return c.json(result);
   });
 

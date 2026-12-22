@@ -22,7 +22,9 @@ import type {
   TddKitRequest,
   TddKitResponse,
   TddKitTier,
+  TlcCrossCheckResponse,
   TraceEnrichResponse,
+  TraceValidationResponse,
   WitnessRequest,
   WitnessResponse,
 } from "../../shared/snapshot.ts";
@@ -87,6 +89,8 @@ export interface FlowStudioApiClient {
     signal?: AbortSignal,
   ): Promise<void>;
   cancelAgentTurn?(sessionId: string): Promise<void>;
+  runTlcCrossCheck?(modelId: string): Promise<TlcCrossCheckResponse>;
+  validateRuntimeTrace?(modelId: string, ndjson: string): Promise<TraceValidationResponse>;
 }
 
 async function readErrorMessage(response: Response, fallback: string): Promise<string> {
@@ -404,6 +408,39 @@ export function createApiClient(baseUrl = ""): Required<FlowStudioApiClient> {
       await fetch(`${baseUrl}/api/agent/sessions/${encodeURIComponent(sessionId)}/cancel`, {
         method: "POST",
       });
+    },
+
+    async runTlcCrossCheck(modelId: string): Promise<TlcCrossCheckResponse> {
+      const response = await fetch(
+        `${baseUrl}/api/models/${encodeURIComponent(modelId)}/tlc-crosscheck`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+        },
+      );
+      if (!response.ok) {
+        throw new Error(
+          await readErrorMessage(response, `Java TLC cross-check failed (${response.status})`),
+        );
+      }
+      return (await response.json()) as TlcCrossCheckResponse;
+    },
+
+    async validateRuntimeTrace(modelId: string, ndjson: string): Promise<TraceValidationResponse> {
+      const response = await fetch(
+        `${baseUrl}/api/models/${encodeURIComponent(modelId)}/trace-validate`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ ndjson }),
+        },
+      );
+      if (!response.ok) {
+        throw new Error(
+          await readErrorMessage(response, `Runtime trace validation failed (${response.status})`),
+        );
+      }
+      return (await response.json()) as TraceValidationResponse;
     },
   };
 }

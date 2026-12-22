@@ -21,6 +21,7 @@ import type {
   PlayStepResponse,
   QuotientEdge,
   QuotientNode,
+  TlcCrossCheckResponse,
   TraceTone,
 } from "../../shared/snapshot.ts";
 import type { FlowStudioApiClient } from "../lib/api-client.ts";
@@ -86,6 +87,11 @@ export interface GraphCanvasProps {
   onInspectInvariant: (invariantName: string) => void;
   onWalkShortestPath?: (bucketId: string) => void;
   onPlayFromState?: (stateId: string) => void;
+  tlcCrossCheck?: TlcCrossCheckResponse | null;
+  tlcCrossCheckLoading?: boolean;
+  onRunTlcCrossCheck?: () => void;
+  onOpenTlcCounterexample?: (trace: PlayableTrace) => void;
+  onOpenTraceValidate?: () => void;
 }
 
 function GraphCanvasInner({
@@ -113,6 +119,11 @@ function GraphCanvasInner({
   onInspectInvariant,
   onWalkShortestPath,
   onPlayFromState,
+  tlcCrossCheck = null,
+  tlcCrossCheckLoading = false,
+  onRunTlcCrossCheck,
+  onOpenTlcCounterexample,
+  onOpenTraceValidate,
 }: GraphCanvasProps) {
   const { fitView } = useReactFlow();
 
@@ -421,6 +432,31 @@ function GraphCanvasInner({
             </span>
           ) : null}
 
+          {snapshot?.sourceKind === "tla" && onRunTlcCrossCheck ? (
+            <button
+              type="button"
+              onClick={onRunTlcCrossCheck}
+              disabled={tlcCrossCheckLoading || loading}
+              aria-busy={tlcCrossCheckLoading}
+              data-slot="tlc-crosscheck-button"
+              className="border-rule-strong bg-paper text-graphite hover:border-accent hover:text-accent rounded-md border px-2.5 py-1 text-xs font-medium whitespace-nowrap transition-[border-color,color] duration-150 disabled:opacity-45"
+            >
+              {tlcCrossCheckLoading ? "Running TLC…" : "Java TLC Cross-Check"}
+            </button>
+          ) : null}
+
+          {snapshot?.sourceKind === "tla" && onOpenTraceValidate ? (
+            <button
+              type="button"
+              onClick={onOpenTraceValidate}
+              disabled={loading}
+              data-slot="trace-validate-button"
+              className="border-rule-strong bg-paper text-graphite hover:border-accent hover:text-accent rounded-md border px-2.5 py-1 text-xs font-medium whitespace-nowrap transition-[border-color,color] duration-150 disabled:opacity-45"
+            >
+              Validate Trace
+            </button>
+          ) : null}
+
           <button
             type="button"
             onClick={() => void fitView({ padding: 0.14, duration: getFitViewDuration() })}
@@ -441,6 +477,50 @@ function GraphCanvasInner({
           </button>
         </div>
       </header>
+
+      {tlcCrossCheck ? (
+        <div
+          data-slot="tlc-crosscheck-banner"
+          data-comparison={tlcCrossCheck.comparison}
+          className={`flex flex-wrap items-center justify-between gap-2 border-b px-4 py-2 text-xs ${
+            tlcCrossCheck.comparison === "match"
+              ? "border-accent-border bg-accent-wash text-accent"
+              : tlcCrossCheck.comparison === "mismatch" || tlcCrossCheck.comparison === "error"
+                ? "border-alarm bg-alarm-wash text-alarm"
+                : "border-rule bg-paper-2 text-graphite"
+          }`}
+        >
+          <div className="flex flex-wrap items-center gap-3">
+            <span className="font-mono font-semibold uppercase">
+              TLC: {tlcCrossCheck.comparison}
+            </span>
+            <span className="font-mono tabular-nums">
+              tla-ts={tlcCrossCheck.tlaTsDistinctStates.toLocaleString()}
+              {tlcCrossCheck.tlcDistinctStates !== undefined
+                ? ` vs TLC=${tlcCrossCheck.tlcDistinctStates.toLocaleString()}`
+                : ""}
+            </span>
+            {tlcCrossCheck.diagnostic ? <span>{tlcCrossCheck.diagnostic}</span> : null}
+            {tlcCrossCheck.mismatchReasons.length > 0 ? (
+              <span>{tlcCrossCheck.mismatchReasons.join(" ")}</span>
+            ) : null}
+          </div>
+          {tlcCrossCheck.counterexample && onOpenTlcCounterexample ? (
+            <button
+              type="button"
+              onClick={() => {
+                if (tlcCrossCheck.counterexample) {
+                  onOpenTlcCounterexample(tlcCrossCheck.counterexample);
+                }
+              }}
+              data-slot="open-tlc-trace-button"
+              className="border-alarm bg-paper text-alarm rounded-md border px-2 py-0.5 font-medium"
+            >
+              Open TLC Trace
+            </button>
+          ) : null}
+        </div>
+      ) : null}
 
       {error ? (
         <div
