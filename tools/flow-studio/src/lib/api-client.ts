@@ -13,6 +13,8 @@ import type {
   PlayableTrace,
   PlayInitialStatesResponse,
   PlayStepResponse,
+  TddKitRequest,
+  TddKitResponse,
   TraceEnrichResponse,
   WitnessRequest,
   WitnessResponse,
@@ -59,6 +61,7 @@ export interface FlowStudioApiClient {
   enrichTrace?(modelId: string, trace: PlayableTrace): Promise<TraceEnrichResponse>;
   fetchModelHealth?(modelId: string): Promise<ModelHealthReport>;
   runVacuityAudit?(modelId: string): Promise<MutantAuditResult>;
+  generateTddKit?(modelId: string, request?: TddKitRequest): Promise<TddKitResponse>;
 }
 
 async function readErrorMessage(response: Response, fallback: string): Promise<string> {
@@ -242,6 +245,20 @@ export function createApiClient(baseUrl = ""): Required<FlowStudioApiClient> {
         );
       }
       return (await response.json()) as MutantAuditResult;
+    },
+
+    async generateTddKit(modelId: string, request: TddKitRequest = {}): Promise<TddKitResponse> {
+      const response = await fetch(`${baseUrl}/api/models/${encodeURIComponent(modelId)}/tdd-kit`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(request),
+      });
+      if (!response.ok) {
+        throw new Error(
+          await readErrorMessage(response, `Failed to generate TDD kit (${response.status})`),
+        );
+      }
+      return (await response.json()) as TddKitResponse;
     },
   };
 }

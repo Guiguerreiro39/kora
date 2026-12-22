@@ -43,6 +43,7 @@ import {
   type EditorSurfaceProps,
   MonacoSurface,
 } from "./components/monaco-surface.tsx";
+import { PromoteTddModal } from "./components/promote-tdd-modal.tsx";
 import { type WorkspaceLayoutMode, WorkspaceToolbar } from "./components/workspace-toolbar.tsx";
 import {
   CheckCancelledClientError,
@@ -201,6 +202,7 @@ export function FlowStudioApp({
   const [saveError, setSaveError] = useState<string | null>(null);
   const [conflict, setConflict] = useState<FileConflictResponse | null>(null);
   const [saveAsOpen, setSaveAsOpen] = useState(false);
+  const [promoteOpen, setPromoteOpen] = useState(false);
 
   const [selectedInspection, setSelectedInspection] = useState<SelectedInspection | null>(null);
   const [activeTraceInvariant, setActiveTraceInvariant] = useState<string | null>(null);
@@ -506,6 +508,7 @@ export function FlowStudioApp({
       setSaveError(null);
       setSaveStatusMessage(null);
       setSaveAsOpen(false);
+      setPromoteOpen(false);
       setCompiledTla(undefined);
       setSelectedInspection(null);
       setActiveTraceInvariant(null);
@@ -1663,6 +1666,8 @@ export function FlowStudioApp({
           onChangeLayoutMode={setLayoutMode}
           playMode={playActive}
           onTogglePlayMode={handleTogglePlayMode}
+          canPromoteToTdd={Boolean(snapshot && !loading)}
+          onPromoteToTdd={apiClient.generateTddKit ? () => setPromoteOpen(true) : undefined}
           truncated={snapshot?.stats.truncated}
           capReason={snapshot?.stats.capReason}
           distinctStates={snapshot?.stats.distinctStates}
@@ -1773,6 +1778,15 @@ export function FlowStudioApp({
           ) : null}
         </div>
       </div>
+
+      {snapshot && apiClient.generateTddKit ? (
+        <PromoteTddModal
+          open={promoteOpen}
+          snapshot={snapshot}
+          apiClient={apiClient}
+          onClose={() => setPromoteOpen(false)}
+        />
+      ) : null}
     </div>
   );
 }

@@ -268,3 +268,58 @@ export interface MutantAuditResult {
   boundedIncomplete: boolean;
   durationMs: number;
 }
+
+export type TddKitTier = "A" | "B";
+
+export interface TddKitRequest {
+  tier?: TddKitTier;
+  targetDir?: string;
+  baseName?: string;
+  includePropertyAdapter?: boolean;
+}
+
+export type TddKitFileRole =
+  "machine" | "tla-ts" | "tla" | "cfg" | "view" | "test" | "covering-traces";
+
+export interface TddKitFileProposal {
+  path: string;
+  role: TddKitFileRole;
+  label: string;
+  content: string;
+  diff: string;
+  existsOnDisk: boolean;
+  writable: boolean;
+  exportOnly?: boolean;
+  writeRestrictionReason?: string;
+}
+
+export type CoveringTraceKind = "bucket" | "action" | "scenario" | "counterexample";
+
+export interface TddKitCoveringTraceSummary {
+  id: string;
+  title: string;
+  kind: CoveringTraceKind;
+  stepCount: number;
+  actions: string[];
+  targetBucketId?: string;
+  targetAction?: string;
+  invariantName?: string;
+  scenarioName?: string;
+  steps: PlayableTraceStep[];
+}
+
+export interface TddKitResponse {
+  modelId: string;
+  title: string;
+  tier: TddKitTier;
+  sourceKind: "tla-ts" | "tla";
+  targetDir: string;
+  baseName: string;
+  includePropertyAdapter: boolean;
+  boundedIncomplete: boolean;
+  truncated: boolean;
+  capReason?: "state_limit" | "timeout";
+  files: TddKitFileProposal[];
+  coveringTraces: TddKitCoveringTraceSummary[];
+  handoffMarkdown: string;
+}
