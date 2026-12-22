@@ -23,6 +23,8 @@ import {
   writeAllowedFile,
 } from "./files.ts";
 import { explainDisabledActions } from "./guard-extractor.ts";
+import { runMutantAudit } from "./mutant-audit.ts";
+import { computeModelHealthReport } from "./scenarios-health.ts";
 import { StateStore } from "./state-store.ts";
 import { enrichTraceWithView, extractViewActors } from "./view-sandbox.ts";
 import { CheckCancelledError, type WorkerCheckJob, WorkerHost } from "./worker-host.ts";
@@ -760,6 +762,34 @@ export function createFlowStudioApp(options: FlowStudioAppOptions = {}): {
       const message = err instanceof Error ? err.message : String(err);
       return c.json({ error: message }, 500);
     }
+  });
+
+  app.get("/api/models/:id/health", (c) => {
+    const modelId = c.req.param("id");
+    const entry = stateStore.get(modelId);
+    if (!entry?.graphIndex) {
+      return c.json({ error: `No concrete graph indexed for model "${modelId}".` }, 404);
+    }
+    return c.json(computeModelHealthReport(entry.graphIndex, entry.jobContext));
+  });
+
+  app.post("/api/models/:id/audit-vacuity", async (c) => {
+    const modelId = c.req.param("id");
+    const entry = stateStore.get(modelId);
+    if (!entry?.jobContext) {
+      return c.json({ error: `No model context indexed for model "${modelId}".` }, 404);
+    }
+    const declaredInvariants = entry.snapshot.invariants
+      .filter((inv) => inv.kind === "invariant")
+      .map((inv) => inv.name);
+    const result = await runMutantAudit({
+      modelId,
+      title: entry.snapshot.title,
+      jobContext: entry.jobContext,
+      declaredInvariants,
+      workerHost,
+    });
+    return c.json(result);
   });
 
   // Static production UI fallback when dist/ exists

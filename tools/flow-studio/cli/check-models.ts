@@ -2,8 +2,15 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { resolveCheckJob } from "../server/app.ts";
 import { discoverModels } from "../server/discovery.ts";
+import { computeActionHealth, evaluateViewScenarios } from "../server/scenarios-health.ts";
 import { WorkerHost } from "../server/worker-host.ts";
-import type { CheckLimits, CheckResponse, CounterexampleTrace } from "../shared/snapshot.ts";
+import type {
+  ActionHealthItem,
+  CheckLimits,
+  CheckResponse,
+  CounterexampleTrace,
+  ScenarioResult,
+} from "../shared/snapshot.ts";
 
 export interface CheckModelsCliOptions {
   repoRoot: string;
@@ -55,13 +62,26 @@ function formatTraceLines(trace: CounterexampleTrace): string[] {
   return lines;
 }
 
-function evaluateModelResult(response: CheckResponse): {
+function evaluateModelResult(
+  response: CheckResponse,
+  scenarios: ScenarioResult[],
+  scenariosError: string | undefined,
+  actions: ActionHealthItem[],
+): {
   passed: boolean;
   reasons: string[];
+  failedScenarios: ScenarioResult[];
+  deadActions: ActionHealthItem[];
+  stutteringActions: ActionHealthItem[];
+  bfsShadowedActions: ActionHealthItem[];
 } {
   const reasons: string[] = [];
   const broken = response.snapshot.invariants.filter((inv) => inv.outcome === "broken");
   const errorDiags = response.diagnostics.filter((diag) => diag.severity === "error");
+  const failedScenarios = scenarios.filter((s) => !s.passed);
+  const deadActions = actions.filter((a) => a.status === "dead");
+  const stutteringActions = actions.filter((a) => a.status === "stuttering");
+  const bfsShadowedActions = actions.filter((a) => a.status === "bfs_shadowed");
 
   if (response.snapshot.stats.truncated) {
     reasons.push(`truncated (${response.snapshot.stats.capReason ?? "limit"})`);
@@ -72,10 +92,27 @@ function evaluateModelResult(response: CheckResponse): {
   if (broken.length > 0) {
     reasons.push(`${broken.length} broken invariant(s): ${broken.map((b) => b.name).join(", ")}`);
   }
+  if (scenariosError) {
+    reasons.push(`scenario evaluation error: ${scenariosError}`);
+  }
+  if (failedScenarios.length > 0) {
+    reasons.push(
+      `${failedScenarios.length} failed scenario(s): ${failedScenarios.map((s) => s.name).join(", ")}`,
+    );
+  }
+  if (deadActions.length > 0) {
+    reasons.push(
+      `${deadActions.length} dead action(s): ${deadActions.map((a) => a.action).join(", ")}`,
+    );
+  }
 
   return {
     passed: reasons.length === 0,
     reasons,
+    failedScenarios,
+    deadActions,
+    stutteringActions,
+    bfsShadowedActions,
   };
 }
 
@@ -107,9 +144,19 @@ export async function runCheckModelsCli(
         },
         repoRoot,
       );
-      const response = await workerHost.runCheck(job, { cancelPrevious: false });
+      const indexed = await workerHost.runCheckWithIndex(job, { cancelPrevious: false });
+      const { response, graphIndex } = indexed;
       const { snapshot, diagnostics } = response;
-      const evaluation = evaluateModelResult(response);
+      const scenarioEval = graphIndex
+        ? evaluateViewScenarios(graphIndex, job.viewSource)
+        : { hasScenarios: false, scenarios: [] as ScenarioResult[] };
+      const actionHealth = graphIndex ? computeActionHealth(graphIndex) : [];
+      const evaluation = evaluateModelResult(
+        response,
+        scenarioEval.scenarios,
+        scenarioEval.error,
+        actionHealth,
+      );
 
       const totalInvariants = snapshot.invariants.length;
       const holdingInvariants = snapshot.invariants.filter((inv) => inv.outcome === "holds").length;
@@ -117,11 +164,14 @@ export async function runCheckModelsCli(
         totalInvariants > 0
           ? `${holdingInvariants}/${totalInvariants} invariants hold`
           : "no invariants declared";
+      const scenarioSummary = scenarioEval.hasScenarios
+        ? `, ${scenarioEval.scenarios.filter((s) => s.passed).length}/${scenarioEval.scenarios.length} scenarios pass`
+        : "";
 
       if (evaluation.passed) {
         passedCount += 1;
         out(
-          `[PASS] ${snapshot.title} (${model.entryPath}) — ${snapshot.stats.distinctStates.toLocaleString("en-US")} states, ${snapshot.stats.totalTransitions.toLocaleString("en-US")} transitions, ${snapshot.stats.durationMs}ms (${invariantSummary})`,
+          `[PASS] ${snapshot.title} (${model.entryPath}) — ${snapshot.stats.distinctStates.toLocaleString("en-US")} states, ${snapshot.stats.totalTransitions.toLocaleString("en-US")} transitions, ${snapshot.stats.durationMs}ms (${invariantSummary}${scenarioSummary})`,
         );
       } else {
         failedCount += 1;
@@ -143,6 +193,27 @@ export async function runCheckModelsCli(
             err(`    Broken ${inv.kind}: ${inv.name}`);
           }
         }
+
+        for (const sc of evaluation.failedScenarios) {
+          err(`    Failed scenario "${sc.name}": ${sc.reason ?? sc.status}`);
+        }
+
+        for (const act of evaluation.deadActions) {
+          err(
+            `    Dead action: ${act.action} (generated=${act.coverageGenerated ?? act.totalTransitions}, transitions=${act.totalTransitions})`,
+          );
+        }
+      }
+
+      for (const act of evaluation.stutteringActions) {
+        out(
+          `[WARN] ${snapshot.title}: action "${act.action}" only stutters (${act.totalTransitions} self-loop transition(s), 0 non-stuttering).`,
+        );
+      }
+      for (const act of evaluation.bfsShadowedActions) {
+        out(
+          `[WARN] ${snapshot.title}: action "${act.action}" is BFS-shadowed (${act.nonStutteringTransitions} non-stuttering transition(s), coverage.distinct=0, coverage.generated=${act.coverageGenerated ?? "?"}).`,
+        );
       }
     }
   } finally {

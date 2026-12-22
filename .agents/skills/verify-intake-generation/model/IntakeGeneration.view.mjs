@@ -237,3 +237,45 @@ export const narrate = (action, from, to, signature) => {
       return `${action} executed (${signature ?? action}).`;
   }
 };
+export const scenarios = [
+  {
+    name: "Happy path to Path started",
+    description:
+      "Learner reserves quota, worker generates and saves a Draft Path, Learner starts the Path, and post-commit abort settles.",
+    steps: [
+      "ReserveQuota",
+      "ClaimGenerationSuccess",
+      "RegisterWorker",
+      "VerifyRunActive",
+      "WorkerFinishPipeline",
+      "WorkerCompleteDb",
+      "StartPathValidate",
+      "StartPathCommit",
+      "TerminalAbort",
+    ],
+    expectBucket: "Path started",
+    expect: (v) => v.dbStatus === "completed" && v.pathsCreated === 1 && !v.terminalPendingAbort,
+  },
+  {
+    name: "Discard and recovery journey",
+    description:
+      "Active generation is discarded by the Learner, post-commit abort marks the worker aborted, and the worker settles without leaving quota leaked.",
+    steps: [
+      "ReserveQuota",
+      "ClaimGenerationSuccess",
+      "RegisterWorker",
+      "VerifyRunActive",
+      "DiscardDb",
+      "TerminalAbort",
+      "WorkerAbortOrFail",
+      "WorkerSettleFail",
+    ],
+    expectBucket: "Intake discarded",
+    expect: (v) => v.dbStatus === "discarded" && v.runAborted[1] === "discard" && v.regRunId === 0,
+  },
+  {
+    name: "Stale recovery reachable",
+    description: "Stale generation recovery can mark an orphaned run failed and settle cleanly.",
+    reach: (v) => v.dbGenStatus === "failed" && v.recoveryCutoffTs === 0 && v.dbStatus === "in_progress",
+  },
+];

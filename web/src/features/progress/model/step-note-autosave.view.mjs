@@ -174,3 +174,23 @@ export const narrate = (action, from, to, signature) => {
       return `${action} executed (${signature ?? action}).`;
   }
 };
+
+export const scenarios = [
+  {
+    name: "Edit, debounce fire, and save succeeds",
+    description: "Learner edits a note, the debounce timer fires, and the server confirms save.",
+    steps: ['edit("v1")', "timerFire", "saveSucceeded"],
+    expect: (v) => v.status === "saved" && v.draft === v.lastSaved && v.inFlight === null,
+  },
+  {
+    name: "Save failure and retry recovery",
+    description: "An in-flight save fails into error status and Learner retries until saved.",
+    steps: ['edit("v1")', "timerFire", "saveFailed", "retry", "saveSucceeded"],
+    expect: (v) => v.status === "saved" && v.lastSaved === "v1" && v.inFlight === null,
+  },
+  {
+    name: "Unmount while dirty clears pending timer",
+    description: "Unmounting mid-debounce cancels the pending timer cleanly.",
+    reach: (v) => v.unmounted === true && v.timerPending === false,
+  },
+];
