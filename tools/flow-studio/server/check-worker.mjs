@@ -1,0 +1,384 @@
+import { parentPort } from "node:worker_threads";
+import { check, compile, parseConfig } from "tla";
+import { canonicalJson, decodeTlaRecord } from "./tla-value.mjs";
+
+const DEFAULT_MAX_STATES = 10_000;
+
+class StateLimitReachedError extends Error {
+  constructor(limit) {
+    super(`State exploration capped at ${limit} distinct states`);
+    this.name = "StateLimitReachedError";
+  }
+}
+
+function normalizeViewStateLabel(result) {
+  if (typeof result === "string") {
+    return result;
+  }
+  if (Array.isArray(result)) {
+    return result.map((part) => String(part)).join(" / ");
+  }
+  if (result && typeof result === "object") {
+    return Object.entries(result)
+      .map(([k, v]) => `${k}=${String(v)}`)
+      .join(", ");
+  }
+  return String(result ?? "State");
+}
+
+async function loadViewModule(viewSource, nonce) {
+  const stamped = `${viewSource}\n// flow-studio-cache-bust:${nonce}\n`;
+  const dataUrl = `data:text/javascript;base64,${Buffer.from(stamped, "utf8").toString("base64")}`;
+  return import(dataUrl);
+}
+
+function extractCompiledTla(compiled) {
+  const programCode = compiled.preparedModules?.find((mod) => mod.name === "ProgramCode")?.text;
+  if (programCode && compiled.source) {
+    return `${compiled.source}\n\n${programCode}`;
+  }
+  return programCode ?? compiled.source;
+}
+
+function createModuleLoader(extraFiles) {
+  if (!extraFiles || typeof extraFiles !== "object") {
+    return undefined;
+  }
+  const byModuleName = new Map();
+  for (const [filePath, content] of Object.entries(extraFiles)) {
+    if (filePath.endsWith(".tla")) {
+      const base = filePath
+        .split("/")
+        .pop()
+        ?.replace(/\.tla$/, "");
+      if (base) {
+        byModuleName.set(base, content);
+      }
+    }
+  }
+  if (byModuleName.size === 0) {
+    return undefined;
+  }
+  return (name) => byModuleName.get(name);
+}
+
+function normalizeViolationKind(status) {
+  if (status === "deadlock") {
+    return "deadlock";
+  }
+  if (status === "liveness-violation" || status === "property-violation") {
+    return "temporal";
+  }
+  return "invariant";
+}
+
+function buildViolationRecord(status, violation) {
+  const kind = normalizeViolationKind(status);
+  const name =
+    kind === "deadlock" ? "Deadlock" : violation.name || violation.properties?.[0] || "Invariant";
+  const trace = (violation.trace ?? []).map((step, index) => {
+    const vars = decodeTlaRecord(step.state);
+    const action = step.action ?? (index === 0 ? "Init" : "Step");
+    return {
+      action,
+      label: step.action ?? step.label ?? action,
+      vars,
+      varsKey: canonicalJson(vars),
+    };
+  });
+  const last = trace[trace.length - 1];
+  return {
+    name,
+    kind,
+    violatingVarsKey: last ? last.varsKey : "",
+    trace,
+    ...(violation.loopStart !== undefined ? { loopStartIndex: violation.loopStart } : {}),
+  };
+}
+
+function extractErrorDiagnostics(err, entryPath) {
+  const diagnostics = [];
+  const message = err instanceof Error ? err.message : String(err);
+
+  if (err && typeof err === "object" && err.sany && Array.isArray(err.sany.errors)) {
+    for (const sanyErr of err.sany.errors) {
+      diagnostics.push({
+        severity: "error",
+        message: `${sanyErr.location ? `${sanyErr.location}: ` : ""}${sanyErr.message}`,
+        file: entryPath,
+      });
+    }
+  }
+
+  if (diagnostics.length === 0) {
+    const failure = err && typeof err === "object" ? err.failure : undefined;
+    diagnostics.push({
+      severity: "error",
+      message,
+      file: entryPath,
+      ...(failure && typeof failure.line === "number" ? { line: failure.line } : {}),
+      ...(failure && typeof failure.column === "number" ? { column: failure.column } : {}),
+    });
+  }
+
+  return diagnostics;
+}
+
+async function runCheckJob(requestId, payload) {
+  const startedAt = performance.now();
+  const maxStates = Math.max(1, Number(payload.limits?.maxStates ?? DEFAULT_MAX_STATES));
+  const diagnostics = [];
+
+  let checkSource;
+  let checkConfig;
+  let loadModule;
+  let preparedModules;
+  let compiledTla;
+
+  if (payload.sourceKind === "tla-ts") {
+    const filesMap = new Map();
+    if (payload.extraFiles && typeof payload.extraFiles === "object") {
+      for (const [relPath, content] of Object.entries(payload.extraFiles)) {
+        filesMap.set(relPath, content);
+      }
+    }
+    const compiled = await compile({
+      source: payload.entrySource,
+      fileName: payload.entryPath,
+      files: filesMap,
+    });
+    checkSource = compiled.source;
+    checkConfig = compiled.config;
+    loadModule = compiled.loadModule;
+    preparedModules = compiled.preparedModules;
+    compiledTla = extractCompiledTla(compiled);
+  } else {
+    checkSource = payload.entrySource;
+    checkConfig = payload.configSource ?? "";
+    loadModule = createModuleLoader(payload.extraFiles);
+  }
+
+  let declaredInvariants = [];
+  let declaredProperties = [];
+  let checkDeadlock = true;
+  if (typeof checkConfig === "string" && checkConfig.trim().length > 0) {
+    try {
+      const parsedCfg = parseConfig(checkConfig);
+      declaredInvariants = [...(parsedCfg.invariants ?? [])];
+      declaredProperties = [...(parsedCfg.properties ?? [])];
+      checkDeadlock = parsedCfg.checkDeadlock ?? true;
+    } catch {
+      // Let tla.check surface config parse errors cleanly
+    }
+  }
+
+  const statesById = new Map();
+  const transitions = [];
+  const violations = [];
+  let initialStatesCount = 0;
+  let maxDepth = 0;
+  let truncated = false;
+  let capReason;
+
+  const ensureState = (graphState, isInitial) => {
+    const id = String(graphState.fingerprint);
+    let existing = statesById.get(id);
+    if (!existing) {
+      if (statesById.size >= maxStates) {
+        truncated = true;
+        capReason = "state_limit";
+        throw new StateLimitReachedError(maxStates);
+      }
+      const rawRecord = graphState.getAlias() ?? graphState.getRecord();
+      const vars = decodeTlaRecord(rawRecord);
+      const level = typeof graphState.level === "number" ? graphState.level : 0;
+      if (level > maxDepth) {
+        maxDepth = level;
+      }
+      existing = {
+        id,
+        vars,
+        varsKey: canonicalJson(vars),
+        isInitial: Boolean(isInitial),
+        level,
+      };
+      statesById.set(id, existing);
+      if (isInitial) {
+        initialStatesCount += 1;
+      }
+    } else if (isInitial && !existing.isInitial) {
+      existing.isInitial = true;
+      initialStatesCount += 1;
+    }
+    return existing;
+  };
+
+  let checkResult;
+  try {
+    checkResult = await check({
+      source: checkSource,
+      config: checkConfig,
+      loadModule,
+      preparedModules,
+      isContinued: true,
+      isFingerprintDistanceSkipped: true,
+      stateGraph: {
+        addInitialState(st) {
+          ensureState(st, true);
+        },
+        addStep(from, to, action) {
+          const fromState = ensureState(from, false);
+          const toState = ensureState(to, false);
+          const actionName = action?.name ?? "Step";
+          transitions.push({
+            from: fromState.id,
+            to: toState.id,
+            action: actionName,
+            actionLabel: action?.label ?? actionName,
+          });
+        },
+      },
+      onProgress(progress) {
+        if (progress.kind === "violation" && progress.violation) {
+          violations.push(buildViolationRecord(progress.status, progress.violation));
+        } else if (progress.kind === "warning") {
+          diagnostics.push({
+            severity: "warning",
+            message: progress.text,
+            file: payload.entryPath,
+          });
+        } else if (progress.kind === "failure" && progress.failure) {
+          diagnostics.push({
+            severity: "error",
+            message: progress.failure.message,
+            file: payload.entryPath,
+          });
+        }
+      },
+    });
+  } catch (err) {
+    if (!(err instanceof StateLimitReachedError)) {
+      throw err;
+    }
+    diagnostics.push({
+      severity: "warning",
+      message: `Exploration stopped at ${maxStates.toLocaleString()} distinct states (cap reached).`,
+      file: payload.entryPath,
+    });
+  }
+
+  if (checkResult) {
+    if (checkResult.violation) {
+      const rec = buildViolationRecord(checkResult.status, checkResult.violation);
+      const dup = violations.some(
+        (v) => v.name === rec.name && v.violatingVarsKey === rec.violatingVarsKey,
+      );
+      if (!dup) {
+        violations.push(rec);
+      }
+    }
+    if (checkResult.additionalViolation) {
+      const rec = buildViolationRecord("liveness-violation", checkResult.additionalViolation);
+      violations.push(rec);
+    }
+    if (checkResult.failure) {
+      diagnostics.push({
+        severity: "error",
+        message: checkResult.failure.message,
+        file: payload.entryPath,
+      });
+    }
+    if (typeof checkResult.depth === "number" && checkResult.depth > maxDepth) {
+      maxDepth = checkResult.depth;
+    }
+  }
+
+  const states = [...statesById.values()];
+  const viewMeta = { hasView: false };
+
+  if (typeof payload.viewSource === "string" && payload.viewSource.trim().length > 0) {
+    try {
+      const viewMod = await loadViewModule(payload.viewSource, `${requestId}-${Date.now()}`);
+      viewMeta.hasView = true;
+      if (typeof viewMod.title === "string") {
+        viewMeta.title = viewMod.title;
+      }
+      if (viewMod.colors && typeof viewMod.colors === "object") {
+        viewMeta.colors = { ...viewMod.colors };
+      }
+
+      if (typeof viewMod.state === "function") {
+        for (const state of states) {
+          state.viewBucket = normalizeViewStateLabel(viewMod.state(state.vars));
+          if (typeof viewMod.group === "function") {
+            const g = viewMod.group(state.vars);
+            if (g !== undefined && g !== null && String(g).length > 0) {
+              state.viewGroup = String(g);
+            }
+          }
+        }
+      }
+
+      if (typeof viewMod.step === "function") {
+        for (const tr of transitions) {
+          const fromState = statesById.get(tr.from);
+          const toState = statesById.get(tr.to);
+          if (fromState && toState) {
+            const lbl = viewMod.step(tr.action, fromState.vars, toState.vars);
+            tr.viewLabel = lbl !== undefined && lbl !== null ? String(lbl) : tr.action;
+          }
+        }
+      }
+    } catch (viewErr) {
+      viewMeta.hasView = false;
+      diagnostics.push({
+        severity: "error",
+        message: `View projection error: ${viewErr instanceof Error ? viewErr.message : String(viewErr)}`,
+        file: payload.viewPath ?? payload.entryPath,
+      });
+    }
+  }
+
+  const durationMs = Math.max(1, Math.round(performance.now() - startedAt));
+
+  return {
+    raw: {
+      modelId: payload.modelId,
+      title: payload.title,
+      sourceKind: payload.sourceKind,
+      distinctStates: truncated ? states.length : (checkResult?.distinctStates ?? states.length),
+      totalTransitions: transitions.length,
+      initialStates: checkResult?.initialStates?.distinct ?? initialStatesCount,
+      maxDepth,
+      durationMs,
+      truncated,
+      ...(capReason ? { capReason } : {}),
+      declaredInvariants,
+      declaredProperties,
+      checkDeadlock,
+      states,
+      transitions,
+      violations,
+      viewMeta,
+      ...(compiledTla !== undefined ? { compiledTla } : {}),
+    },
+    diagnostics,
+  };
+}
+
+if (parentPort) {
+  parentPort.on("message", async (message) => {
+    const { id, payload } = message;
+    try {
+      const output = await runCheckJob(id, payload);
+      parentPort.postMessage({ id, ok: true, output });
+    } catch (err) {
+      parentPort.postMessage({
+        id,
+        ok: false,
+        error: err instanceof Error ? err.message : String(err),
+        diagnostics: extractErrorDiagnostics(err, payload?.entryPath),
+      });
+    }
+  });
+}
