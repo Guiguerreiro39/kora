@@ -170,6 +170,45 @@ jobs:
         working-directory: .
         run: docker compose -f docker-compose.e2e.yml down -v
 
+  flow-studio:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: tools/flow-studio
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          package_json_file: tools/flow-studio/package.json
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: pnpm
+          cache-dependency-path: tools/flow-studio/pnpm-lock.yaml
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      - name: Lint
+        run: pnpm lint
+
+      - name: Unit & Server Tests
+        run: pnpm test
+
+      - name: Build Production Bundle
+        run: pnpm build
+
+      - name: Verify All Formal Models
+        run: pnpm check:models
+
   contract-drift:
     runs-on: ubuntu-latest
     steps:

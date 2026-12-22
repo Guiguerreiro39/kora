@@ -1,0 +1,152 @@
+import type {
+  BucketStatesResponse,
+  CheckCancelledResponse,
+  CheckRequest,
+  CheckResponse,
+  FileConflictResponse,
+  FileReadResponse,
+  FileWriteRequest,
+  FileWriteResponse,
+  ModelsResponse,
+} from "../../shared/snapshot.ts";
+
+export interface FetchBucketStatesOptions {
+  offset?: number;
+  limit?: number;
+}
+
+export class CheckCancelledClientError extends Error {
+  readonly cancelled = true as const;
+
+  constructor(message = "Check superseded by newer edit") {
+    super(message);
+    this.name = "CheckCancelledClientError";
+  }
+}
+
+export class FileConflictClientError extends Error {
+  readonly status = 409 as const;
+  readonly conflict: FileConflictResponse;
+
+  constructor(conflict: FileConflictResponse) {
+    super(conflict.error);
+    this.name = "FileConflictClientError";
+    this.conflict = conflict;
+  }
+}
+
+export interface FlowStudioApiClient {
+  fetchModels(): Promise<ModelsResponse>;
+  runCheck(request: CheckRequest): Promise<CheckResponse>;
+  readFile?(filePath: string): Promise<FileReadResponse>;
+  saveFile?(request: FileWriteRequest): Promise<FileWriteResponse>;
+  fetchBucketStates?(
+    modelId: string,
+    bucketId: string,
+    options?: FetchBucketStatesOptions,
+  ): Promise<BucketStatesResponse>;
+}
+
+async function readErrorMessage(response: Response, fallback: string): Promise<string> {
+  try {
+    const payload = (await response.json()) as { error?: string };
+    if (payload.error) {
+      return payload.error;
+    }
+  } catch {
+    // Fall back to default status message
+  }
+  return fallback;
+}
+
+export function createApiClient(baseUrl = ""): Required<FlowStudioApiClient> {
+  return {
+    async fetchModels(): Promise<ModelsResponse> {
+      const response = await fetch(`${baseUrl}/api/models`);
+      if (!response.ok) {
+        const text = await response.text();
+        throw new Error(`Failed to load models (${response.status}): ${text}`);
+      }
+      return (await response.json()) as ModelsResponse;
+    },
+
+    async runCheck(request: CheckRequest): Promise<CheckResponse> {
+      const response = await fetch(`${baseUrl}/api/check`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(request),
+      });
+      if (!response.ok) {
+        let message = `Model check failed (${response.status})`;
+        try {
+          const payload = (await response.json()) as Partial<CheckCancelledResponse> & {
+            error?: string;
+          };
+          if (response.status === 409 && payload.cancelled === true) {
+            throw new CheckCancelledClientError(payload.error);
+          }
+          if (payload.error) {
+            message = payload.error;
+          }
+        } catch (err) {
+          if (err instanceof CheckCancelledClientError) {
+            throw err;
+          }
+        }
+        throw new Error(message);
+      }
+      return (await response.json()) as CheckResponse;
+    },
+
+    async readFile(filePath: string): Promise<FileReadResponse> {
+      const response = await fetch(`${baseUrl}/api/files?path=${encodeURIComponent(filePath)}`);
+      if (!response.ok) {
+        throw new Error(
+          await readErrorMessage(response, `Failed to read file (${response.status})`),
+        );
+      }
+      return (await response.json()) as FileReadResponse;
+    },
+
+    async saveFile(request: FileWriteRequest): Promise<FileWriteResponse> {
+      const response = await fetch(`${baseUrl}/api/files`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(request),
+      });
+      if (response.status === 409) {
+        const payload = (await response.json()) as FileConflictResponse;
+        throw new FileConflictClientError(payload);
+      }
+      if (!response.ok) {
+        throw new Error(
+          await readErrorMessage(response, `Failed to save file (${response.status})`),
+        );
+      }
+      return (await response.json()) as FileWriteResponse;
+    },
+
+    async fetchBucketStates(
+      modelId: string,
+      bucketId: string,
+      options: FetchBucketStatesOptions = {},
+    ): Promise<BucketStatesResponse> {
+      const params = new URLSearchParams();
+      if (options.offset !== undefined) {
+        params.set("offset", String(options.offset));
+      }
+      if (options.limit !== undefined) {
+        params.set("limit", String(options.limit));
+      }
+      const query = params.toString();
+      const url = `${baseUrl}/api/models/${encodeURIComponent(modelId)}/buckets/${encodeURIComponent(bucketId)}/states${query ? `?${query}` : ""}`;
+      const response = await fetch(url);
+      if (!response.ok) {
+        throw new Error(
+          await readErrorMessage(response, `Failed to load concrete states (${response.status})`),
+        );
+      }
+      return (await response.json()) as BucketStatesResponse;
+    },
+  };
+}

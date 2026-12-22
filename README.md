@@ -26,6 +26,7 @@ Multi-user AI learning tracker that turns any topic into a structured **Path** w
 - `api/`: Hono OpenAPI backend (`kora-api`, independent pnpm project)
 - `web/`: TanStack Start frontend (`kora-web`, independent pnpm project)
 - `e2e/`: Playwright end-to-end suite (`kora-e2e`, independent pnpm project)
+- `tools/flow-studio/`: Standalone dev-only formal flow studio (`kora-flow-studio`, excluded from production Docker images) for `tla-ts` / TLA+ model checking and interactive graph visualization
 - `docs/`: Architecture Decision Records (`docs/adr/`), deployment runbook, agent guides, and archived v1 snapshots (`docs/archive/`)
 - `docker-compose.coolify.yml`: Production Coolify Compose stack (`migrate`, `api`, `web`)
 - `docker-compose.e2e.yml`: Playwright E2E stack backed by PostgreSQL 17 (`AI_MODE=fake`)
@@ -56,6 +57,7 @@ Serves `http://localhost:3001` and proxies `/api` to `:9999`.
 - `api/`: `pnpm typecheck && pnpm lint && pnpm test && pnpm build`
 - `web/`: `pnpm typecheck && pnpm biome ci . && pnpm test && pnpm build`
 - `e2e/`: `docker compose -f docker-compose.e2e.yml up -d --build --wait` then `pnpm --dir e2e exec playwright test`, with `E2E_LEARNER_EMAIL` and `E2E_LEARNER_PASSWORD` set (any password of 12+ characters) and `docker compose -f docker-compose.e2e.yml down -v` afterwards
+- `tools/flow-studio/`: `pnpm typecheck && pnpm lint && pnpm test && pnpm build && pnpm check:models` (start locally with `pnpm --dir tools/flow-studio dev`)
 
 ## Deploy
 

@@ -1,0 +1,79 @@
+@import "tailwindcss";
+@import "../../../../web/src/styles/theme.css";
+@import "@xyflow/react/dist/style.css";
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+    width: 100%;
+    overflow: hidden;
+  }
+}
+
+/* React Flow architectural drafting overrides (zero drop shadows, 1px rules, 6px radius). */
+.react-flow {
+  background-color: var(--paper);
+  font-family: var(--font-ui);
+}
+
+.react-flow__node {
+  box-shadow: none;
+}
+
+.react-flow__node-group {
+  background: transparent;
+  border: none;
+  padding: 0;
+}
+
+.react-flow__controls {
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--radius);
+  background: var(--paper);
+  box-shadow: none;
+  overflow: hidden;
+}
+
+.react-flow__controls-button {
+  background: var(--paper);
+  color: var(--graphite);
+  border-bottom: 1px solid var(--rule);
+  width: 30px;
+  height: 30px;
+  transition:
+    background-color var(--t-press) var(--ease-out),
+    color var(--t-press) var(--ease-out);
+}
+
+.react-flow__controls-button:hover {
+  background: var(--paper-2);
+  color: var(--ink);
+}
+
+.react-flow__controls-button:last-child {
+  border-bottom: none;
+}
+
+.react-flow__controls-button svg {
+  fill: currentColor;
+}
+
+.react-flow__minimap {
+  background: var(--paper-2);
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--radius);
+  box-shadow: none;
+}
+
+.react-flow__attribution {
+  display: none;
+}
+
+.react-flow__handle {
+  width: 6px;
+  height: 6px;
+  border: 1px solid var(--rule-strong);
+  background: var(--paper);
+}
