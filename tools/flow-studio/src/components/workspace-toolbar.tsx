@@ -14,6 +14,8 @@ export interface WorkspaceToolbarProps {
   onChangeLayoutMode: (mode: WorkspaceLayoutMode) => void;
   playMode?: boolean;
   onTogglePlayMode?: () => void;
+  canPromoteToTdd?: boolean;
+  onPromoteToTdd?: () => void;
   truncated?: boolean;
   capReason?: "state_limit" | "timeout";
   distinctStates?: number;
@@ -33,6 +35,8 @@ export function WorkspaceToolbar({
   onChangeLayoutMode,
   playMode = false,
   onTogglePlayMode,
+  canPromoteToTdd = false,
+  onPromoteToTdd,
   truncated = false,
   capReason,
   distinctStates,
@@ -118,8 +122,20 @@ export function WorkspaceToolbar({
           </label>
         </div>
 
-        {/* Right: Play toggle + Layout mode switcher */}
+        {/* Right: Promote to TDD + Play toggle + Layout mode switcher */}
         <div className="flex items-center gap-2">
+          {onPromoteToTdd ? (
+            <button
+              type="button"
+              onClick={onPromoteToTdd}
+              disabled={!canPromoteToTdd}
+              data-slot="promote-to-tdd-button"
+              className="border-rule-strong bg-paper text-ink hover:border-accent hover:text-accent rounded-md border px-2.5 py-1 text-xs font-medium whitespace-nowrap transition-[background-color,border-color,color] duration-150 disabled:opacity-45"
+            >
+              Promote to TDD
+            </button>
+          ) : null}
+
           {onTogglePlayMode ? (
             <button
               type="button"

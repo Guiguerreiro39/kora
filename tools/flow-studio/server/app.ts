@@ -10,6 +10,8 @@ import type {
   ModelsResponse,
   PlayableTrace,
   PlayableTraceStep,
+  TddKitRequest,
+  TddKitTier,
   TraceTone,
   WitnessRequest,
 } from "../shared/snapshot.ts";
@@ -26,6 +28,7 @@ import { explainDisabledActions } from "./guard-extractor.ts";
 import { runMutantAudit } from "./mutant-audit.ts";
 import { computeModelHealthReport } from "./scenarios-health.ts";
 import { StateStore } from "./state-store.ts";
+import { BadTddKitRequestError, generateTddKit } from "./tdd-kit.ts";
 import { enrichTraceWithView, extractViewActors } from "./view-sandbox.ts";
 import { CheckCancelledError, type WorkerCheckJob, WorkerHost } from "./worker-host.ts";
 
@@ -790,6 +793,77 @@ export function createFlowStudioApp(options: FlowStudioAppOptions = {}): {
       workerHost,
     });
     return c.json(result);
+  });
+
+  app.post("/api/models/:id/tdd-kit", async (c) => {
+    const contentType = c.req.header("content-type");
+    if (contentType !== undefined && !isJsonContentType(contentType)) {
+      return c.json({ error: "Content-Type must be application/json." }, 415);
+    }
+
+    let request: TddKitRequest = {};
+    const rawText = await c.req.text();
+    if (rawText.trim().length > 0) {
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(rawText);
+      } catch {
+        return c.json({ error: "Invalid JSON body" }, 400);
+      }
+      if (!isPlainObject(parsed)) {
+        return c.json({ error: "POST /api/models/:id/tdd-kit body must be a JSON object." }, 400);
+      }
+      if (parsed.tier !== undefined && parsed.tier !== "A" && parsed.tier !== "B") {
+        return c.json({ error: "`tier` must be 'A' or 'B'." }, 400);
+      }
+      if (parsed.targetDir !== undefined && typeof parsed.targetDir !== "string") {
+        return c.json({ error: "`targetDir` must be a string." }, 400);
+      }
+      if (parsed.baseName !== undefined && typeof parsed.baseName !== "string") {
+        return c.json({ error: "`baseName` must be a string." }, 400);
+      }
+      if (
+        parsed.includePropertyAdapter !== undefined &&
+        typeof parsed.includePropertyAdapter !== "boolean"
+      ) {
+        return c.json({ error: "`includePropertyAdapter` must be a boolean." }, 400);
+      }
+      request = {
+        ...(parsed.tier !== undefined ? { tier: parsed.tier as TddKitTier } : {}),
+        ...(parsed.targetDir !== undefined ? { targetDir: parsed.targetDir } : {}),
+        ...(parsed.baseName !== undefined ? { baseName: parsed.baseName } : {}),
+        ...(parsed.includePropertyAdapter !== undefined
+          ? { includePropertyAdapter: parsed.includePropertyAdapter }
+          : {}),
+      };
+    }
+
+    const modelId = c.req.param("id");
+    const entry = stateStore.get(modelId);
+    if (!entry?.graphIndex) {
+      return c.json({ error: `No concrete graph indexed for model "${modelId}".` }, 404);
+    }
+
+    try {
+      const kit = await generateTddKit({
+        repoRoot,
+        modelId,
+        snapshot: entry.snapshot,
+        graphIndex: entry.graphIndex,
+        jobContext: entry.jobContext,
+        request,
+      });
+      return c.json(kit);
+    } catch (err) {
+      if (err instanceof BadTddKitRequestError) {
+        return c.json({ error: err.message }, 400);
+      }
+      if (err instanceof FileAccessDeniedError) {
+        return c.json({ error: err.message }, 403);
+      }
+      const message = err instanceof Error ? err.message : String(err);
+      return c.json({ error: message }, 500);
+    }
   });
 
   // Static production UI fallback when dist/ exists

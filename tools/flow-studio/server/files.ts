@@ -17,6 +17,10 @@ export const ALLOWED_DIRECTORIES = [
 
 export const ALLOWED_EXTENSIONS = [".tla.ts", ".machine.ts", ".tla", ".cfg", ".view.mjs"] as const;
 
+export const TEST_ALLOWED_DIRECTORIES = ["api/src", "web/src"] as const;
+
+export const TEST_ALLOWED_EXTENSIONS = [".machine.test.ts", ".model.test.ts"] as const;
+
 export class FileAccessDeniedError extends Error {
   readonly status = 403 as const;
 
@@ -50,16 +54,59 @@ function toPosixPath(filePath: string): string {
   return filePath.split(path.sep).join("/");
 }
 
-function isInAllowedDirectory(posixRelPath: string): boolean {
-  return ALLOWED_DIRECTORIES.some((dir) => posixRelPath.startsWith(`${dir}/`));
+function isInDirectoryList(posixRelPath: string, dirs: readonly string[]): boolean {
+  return dirs.some((dir) => posixRelPath.startsWith(`${dir}/`));
 }
 
-function hasAllowedExtension(posixRelPath: string): boolean {
-  const baseName = path.posix.basename(posixRelPath);
+function matchesExtensionList(baseName: string, extensions: readonly string[]): boolean {
   if (!baseName || baseName.startsWith(".")) {
     return false;
   }
-  return ALLOWED_EXTENSIONS.some((ext) => baseName.endsWith(ext) && baseName.length > ext.length);
+  return extensions.some((ext) => baseName.endsWith(ext) && baseName.length > ext.length);
+}
+
+function isAllowedTestFile(posixRelPath: string): boolean {
+  const baseName = path.posix.basename(posixRelPath);
+  return (
+    matchesExtensionList(baseName, TEST_ALLOWED_EXTENSIONS) &&
+    isInDirectoryList(posixRelPath, TEST_ALLOWED_DIRECTORIES)
+  );
+}
+
+function isAllowedModelFile(posixRelPath: string): boolean {
+  const baseName = path.posix.basename(posixRelPath);
+  return (
+    matchesExtensionList(baseName, ALLOWED_EXTENSIONS) &&
+    isInDirectoryList(posixRelPath, ALLOWED_DIRECTORIES)
+  );
+}
+
+function validateAllowedTarget(posixRelPath: string, contextLabel: string): void {
+  const baseName = path.posix.basename(posixRelPath);
+  const isTestExt = matchesExtensionList(baseName, TEST_ALLOWED_EXTENSIONS);
+  if (isTestExt) {
+    if (!isInDirectoryList(posixRelPath, TEST_ALLOWED_DIRECTORIES)) {
+      throw new FileAccessDeniedError(
+        `${contextLabel} targets a disallowed directory for test files (${TEST_ALLOWED_DIRECTORIES.join(", ")}): ${posixRelPath}`,
+      );
+    }
+    return;
+  }
+
+  if (!isInDirectoryList(posixRelPath, ALLOWED_DIRECTORIES)) {
+    throw new FileAccessDeniedError(
+      `${contextLabel} targets a disallowed directory (${ALLOWED_DIRECTORIES.join(", ")}): ${posixRelPath}`,
+    );
+  }
+  if (!matchesExtensionList(baseName, ALLOWED_EXTENSIONS)) {
+    throw new FileAccessDeniedError(
+      `${contextLabel} targets a disallowed file extension (${[...ALLOWED_EXTENSIONS, ...TEST_ALLOWED_EXTENSIONS].join(", ")}): ${posixRelPath}`,
+    );
+  }
+}
+
+export function isAllowedRepoFilePath(posixRelPath: string): boolean {
+  return isAllowedModelFile(posixRelPath) || isAllowedTestFile(posixRelPath);
 }
 
 function normalizeAndValidateRawPath(rawPath: string): string {
@@ -96,17 +143,7 @@ function normalizeAndValidateRawPath(rawPath: string): string {
     throw new FileAccessDeniedError(`Path escapes repository root: ${rawPath}`);
   }
 
-  if (!isInAllowedDirectory(normalized)) {
-    throw new FileAccessDeniedError(
-      `Directory is outside the allowed Flow Studio roots (${ALLOWED_DIRECTORIES.join(", ")}): ${normalized}`,
-    );
-  }
-
-  if (!hasAllowedExtension(normalized)) {
-    throw new FileAccessDeniedError(
-      `File extension is not allowed (${ALLOWED_EXTENSIONS.join(", ")}): ${normalized}`,
-    );
-  }
+  validateAllowedTarget(normalized, "Path");
 
   return normalized;
 }
@@ -165,14 +202,7 @@ export async function resolveAllowedRepoFile(
   }
 
   const effectiveRelPosix = toPosixPath(path.relative(realRepoRoot, effectiveRealPath));
-  if (!isInAllowedDirectory(effectiveRelPosix)) {
-    throw new FileAccessDeniedError(`Resolved symlink targets a disallowed directory: ${rawPath}`);
-  }
-  if (!hasAllowedExtension(effectiveRelPosix)) {
-    throw new FileAccessDeniedError(
-      `Resolved symlink targets a disallowed file extension: ${rawPath}`,
-    );
-  }
+  validateAllowedTarget(effectiveRelPosix, "Resolved symlink");
 
   return { normalizedPath, fullPath: effectiveRealPath };
 }
