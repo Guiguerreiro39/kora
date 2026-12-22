@@ -1,6 +1,14 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import * as React from "react";
 import {
+  createInitialNoteAutosaveState,
+  type NoteAutosaveEvent,
+  type NoteAutosaveMachineState,
+  type NoteSaveStatus,
+  shouldWarnBeforeUnload,
+  transitionNoteAutosave,
+} from "@/features/progress/model/step-note-autosave.machine";
+import {
   getGetApiV1HomeQueryKey,
   getGetApiV1PathsPathIdNotesQueryKey,
   getGetApiV1StepsStepIdNoteQueryKey,
@@ -10,13 +18,18 @@ import type { StepNoteResponse } from "@/shared/api/generated/models/stepNoteRes
 
 export const NOTE_AUTOSAVE_DEBOUNCE_MS = 800;
 
-export type NoteSaveStatus = "idle" | "saving" | "saved" | "error";
+export type { NoteSaveStatus };
 
 export interface UseStepNoteAutosaveOptions {
   pathId: string;
   stepId: string;
   initialContent: string;
   debounceMs?: number;
+}
+
+interface EffectContext {
+  response?: StepNoteResponse;
+  previousCached?: StepNoteResponse;
 }
 
 /**
@@ -31,14 +44,12 @@ export function useStepNoteAutosave({
   debounceMs = NOTE_AUTOSAVE_DEBOUNCE_MS,
 }: UseStepNoteAutosaveOptions) {
   const queryClient = useQueryClient();
-  const [draft, setDraftState] = React.useState(initialContent);
-  const [status, setStatus] = React.useState<NoteSaveStatus>("idle");
+  const [snapshot, setSnapshot] = React.useState<NoteAutosaveMachineState>(() =>
+    createInitialNoteAutosaveState(initialContent),
+  );
 
-  const draftRef = React.useRef(initialContent);
-  const lastSavedRef = React.useRef(initialContent);
+  const stateRef = React.useRef<NoteAutosaveMachineState>(snapshot);
   const lastConfirmedCacheRef = React.useRef<StepNoteResponse | undefined>(undefined);
-  const inFlightRef = React.useRef(false);
-  const unmountedRef = React.useRef(false);
   const timerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const mutation = useMutation({
@@ -98,7 +109,6 @@ export function useStepNoteAutosave({
 
   const flushDirect = React.useCallback(
     (content: string) => {
-      lastSavedRef.current = content;
       const previousCached = cacheOptimisticNote(content);
       void putApiV1StepsStepIdNote(stepId, { contentMarkdown: content })
         .then((response) => {
@@ -128,105 +138,106 @@ export function useStepNoteAutosave({
     }
   }, []);
 
-  const save = React.useCallback(async () => {
-    clearTimer();
-    if (inFlightRef.current) return;
-
-    const content = draftRef.current;
-    if (content === lastSavedRef.current) {
-      setStatus((current) => (current === "error" || current === "saving" ? "idle" : current));
-      return;
-    }
-
-    inFlightRef.current = true;
-    setStatus("saving");
-    const previousCached = cacheOptimisticNote(content);
-    try {
-      const response = await mutateAsync(content);
-      lastSavedRef.current = content;
-      // Preserve a newer optimistic cache entry (e.g. from flush() while this PUT was in flight)
-      cacheSavedNote(response, draftRef.current === content);
-      inFlightRef.current = false;
-      if (unmountedRef.current) {
-        if (draftRef.current !== lastSavedRef.current) {
-          flushDirect(draftRef.current);
-        }
-        return;
-      }
-      if (draftRef.current === lastSavedRef.current) {
-        setStatus("saved");
-      } else {
-        timerRef.current = setTimeout(() => void save(), debounceMs);
-      }
-    } catch {
-      inFlightRef.current = false;
-      if (unmountedRef.current) {
-        rollbackOptimisticNote(previousCached);
-        if (draftRef.current !== content && draftRef.current !== lastSavedRef.current) {
-          flushDirect(draftRef.current);
-        } else {
-          void queryClient.invalidateQueries({
-            queryKey: noteQueryKey,
-          });
-        }
-        return;
-      }
-      rollbackOptimisticNote(previousCached);
-      if (draftRef.current === lastSavedRef.current) {
-        setStatus("idle");
-        return;
-      }
-      if (draftRef.current !== content) {
-        timerRef.current = setTimeout(() => void save(), debounceMs);
-      }
-      setStatus("error");
-    }
-  }, [
-    cacheOptimisticNote,
-    cacheSavedNote,
-    clearTimer,
-    debounceMs,
-    flushDirect,
-    mutateAsync,
-    noteQueryKey,
-    queryClient,
-    rollbackOptimisticNote,
-  ]);
-
-  const setDraft = React.useCallback(
-    (next: string) => {
-      draftRef.current = next;
-      setDraftState(next);
-      clearTimer();
-      if (inFlightRef.current) return;
-      if (next === lastSavedRef.current) {
-        setStatus((current) => (current === "saving" ? current : "idle"));
-        return;
-      }
-      setStatus("idle");
-      timerRef.current = setTimeout(() => void save(), debounceMs);
-    },
-    [clearTimer, debounceMs, save],
+  const dispatchRef = React.useRef<(event: NoteAutosaveEvent, context?: EffectContext) => void>(
+    () => {},
   );
 
-  const flush = React.useCallback(() => {
-    clearTimer();
-    const pending = draftRef.current;
-    if (pending === lastSavedRef.current) {
-      return;
-    }
-    if (inFlightRef.current) {
-      cacheOptimisticNote(pending);
-      return;
-    }
-    void save();
-  }, [cacheOptimisticNote, clearTimer, save]);
+  const dispatch = React.useCallback(
+    (event: NoteAutosaveEvent, context?: EffectContext) => {
+      const prevState = stateRef.current;
+      const { state: nextState, effects } = transitionNoteAutosave(prevState, event);
+      stateRef.current = nextState;
 
-  const shouldWarnBeforeUnload =
-    status === "saving" || status === "error" || draft !== lastSavedRef.current;
+      if (
+        !nextState.unmounted &&
+        (nextState.draft !== prevState.draft ||
+          nextState.status !== prevState.status ||
+          nextState.lastSaved !== prevState.lastSaved)
+      ) {
+        setSnapshot(nextState);
+      }
+
+      for (const effect of effects) {
+        switch (effect.type) {
+          case "clearTimer": {
+            clearTimer();
+            break;
+          }
+          case "scheduleTimer": {
+            timerRef.current = setTimeout(() => {
+              dispatchRef.current({ type: "timerFire" });
+            }, debounceMs);
+            break;
+          }
+          case "startSave": {
+            const previousCached = cacheOptimisticNote(effect.content);
+            void mutateAsync(effect.content)
+              .then((response) => {
+                dispatchRef.current({ type: "saveSucceeded" }, { response });
+              })
+              .catch(() => {
+                dispatchRef.current({ type: "saveFailed" }, { previousCached });
+              });
+            break;
+          }
+          case "cacheOptimisticNote": {
+            cacheOptimisticNote(effect.content);
+            break;
+          }
+          case "cacheSavedNote": {
+            if (context?.response !== undefined) {
+              cacheSavedNote(context.response, effect.updateNoteCache);
+            }
+            break;
+          }
+          case "rollbackOptimisticNote": {
+            rollbackOptimisticNote(context?.previousCached);
+            break;
+          }
+          case "invalidateNoteQuery": {
+            void queryClient.invalidateQueries({
+              queryKey: noteQueryKey,
+            });
+            break;
+          }
+          case "flushDirect": {
+            flushDirect(effect.content);
+            break;
+          }
+        }
+      }
+    },
+    [
+      cacheOptimisticNote,
+      cacheSavedNote,
+      clearTimer,
+      debounceMs,
+      flushDirect,
+      mutateAsync,
+      noteQueryKey,
+      queryClient,
+      rollbackOptimisticNote,
+    ],
+  );
+
+  dispatchRef.current = dispatch;
+
+  const setDraft = React.useCallback((next: string) => {
+    dispatchRef.current({ type: "edit", next });
+  }, []);
+
+  const retry = React.useCallback(() => {
+    dispatchRef.current({ type: "retry" });
+  }, []);
+
+  const flush = React.useCallback(() => {
+    dispatchRef.current({ type: "flush" });
+  }, []);
+
+  const warnBeforeUnload = shouldWarnBeforeUnload(snapshot);
 
   React.useEffect(() => {
-    if (!shouldWarnBeforeUnload) {
+    if (!warnBeforeUnload) {
       return;
     }
     const handleBeforeUnload = (event: BeforeUnloadEvent) => {
@@ -237,18 +248,14 @@ export function useStepNoteAutosave({
     return () => {
       window.removeEventListener("beforeunload", handleBeforeUnload);
     };
-  }, [shouldWarnBeforeUnload]);
+  }, [warnBeforeUnload]);
 
   React.useEffect(() => {
-    unmountedRef.current = false;
+    stateRef.current = { ...stateRef.current, unmounted: false };
     return () => {
-      unmountedRef.current = true;
-      clearTimer();
-      const pending = draftRef.current;
-      if (pending === lastSavedRef.current || inFlightRef.current) return;
-      flushDirect(pending);
+      dispatchRef.current({ type: "unmount" });
     };
-  }, [clearTimer, flushDirect]);
+  }, []);
 
-  return { draft, setDraft, status, retry: save, flush };
+  return { draft: snapshot.draft, setDraft, status: snapshot.status, retry, flush };
 }
