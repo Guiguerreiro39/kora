@@ -26,12 +26,13 @@ Multi-user AI learning tracker that turns any topic into a structured **Path** w
 - `api/`: Hono OpenAPI backend (`kora-api`, independent pnpm project)
 - `web/`: TanStack Start frontend (`kora-web`, independent pnpm project)
 - `e2e/`: Playwright end-to-end suite (`kora-e2e`, independent pnpm project)
-- `tools/flow-studio/`: Standalone dev-only formal flow studio (`kora-flow-studio`, excluded from production Docker images) for `tla-ts` / TLA+ model checking and interactive graph visualization
+- `tools/flow-studio/`: Standalone dev-only formal flow studio (`kora-flow-studio`, excluded from production Docker images) for `tla-ts` / TLA+ model checking, interactive simulation, and graph visualization
 - `docs/`: Architecture Decision Records (`docs/adr/`), deployment runbook, agent guides, and archived v1 snapshots (`docs/archive/`)
 - `docker-compose.coolify.yml`: Production Coolify Compose stack (`migrate`, `api`, `web`)
 - `docker-compose.e2e.yml`: Playwright E2E stack backed by PostgreSQL 17 (`AI_MODE=fake`)
 - [GLOSSARY.md](./GLOSSARY.md): Canonical Kora product and domain vocabulary
 - [DESIGN.md](./DESIGN.md): Canonical hairline ledger design system
+- [docs/flow-studio-guide.md](./docs/flow-studio-guide.md): Plain-English guide to viewing, simulating, and creating flows in Kora Flow Studio
 - [docs/deploy.md](./docs/deploy.md): One-time Coolify/PostgreSQL 17 setup, GHCR cutover, and release operations
 
 ## Run Locally
