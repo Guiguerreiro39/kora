@@ -1,25 +1,176 @@
 import type { Edge, Node } from "@xyflow/react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { CheckDiagnostic, DiscoveredModel, FlowModelSnapshot } from "../shared/snapshot.ts";
+import {
+  type ComponentType,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type PointerEvent as ReactPointerEvent,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import type {
+  CheckDiagnostic,
+  CheckRequest,
+  DiscoveredModel,
+  FileConflictResponse,
+  FlowModelSnapshot,
+  ModelFileRole,
+} from "../shared/snapshot.ts";
+import {
+  COMPILED_TLA_TAB_ID,
+  CodeEditorPane,
+  type EditorTab,
+} from "./components/code-editor-pane.tsx";
 import { GraphCanvas } from "./components/graph-canvas.tsx";
 import { type ModelRunSummary, ModelSidebar } from "./components/model-sidebar.tsx";
-import { createApiClient, type FlowStudioApiClient } from "./lib/api-client.ts";
+import {
+  type EditorFileDocument,
+  type EditorLanguage,
+  type EditorSurfaceProps,
+  MonacoSurface,
+} from "./components/monaco-surface.tsx";
+import { type WorkspaceLayoutMode, WorkspaceToolbar } from "./components/workspace-toolbar.tsx";
+import {
+  CheckCancelledClientError,
+  createApiClient,
+  FileConflictClientError,
+  type FlowStudioApiClient,
+} from "./lib/api-client.ts";
 import { type GraphLayoutFn, layoutSnapshotGraph } from "./lib/elk-layout.ts";
+import {
+  SCRATCH_ENTRY_PATH,
+  SCRATCH_MODEL_ID,
+  SCRATCH_STARTER_SOURCE,
+} from "./lib/scratch-template.ts";
+
+const DEFAULT_MAX_STATES = 10_000;
+const DEFAULT_TIMEOUT_MS = 10_000;
+const DEFAULT_DEBOUNCE_MS = 500;
+const DEFAULT_EDITOR_WIDTH_PCT = 44;
+const MIN_EDITOR_WIDTH_PCT = 22;
+const MAX_EDITOR_WIDTH_PCT = 78;
+
+interface OpenFileBuffer {
+  path: string;
+  role: ModelFileRole;
+  content: string;
+  diskContent: string | null;
+  mtimeMs: number | null;
+  language: EditorLanguage;
+}
 
 export interface FlowStudioAppProps {
   apiClient?: FlowStudioApiClient;
   layoutGraph?: GraphLayoutFn;
+  EditorSurface?: ComponentType<EditorSurfaceProps>;
+  debounceMs?: number;
+}
+
+function languageForPath(filePath: string): EditorLanguage {
+  if (filePath.endsWith(".tla") || filePath.endsWith(".cfg")) {
+    return "tla";
+  }
+  if (filePath.endsWith(".mjs") || filePath.endsWith(".js")) {
+    return "javascript";
+  }
+  return "typescript";
+}
+
+function basenameOf(filePath: string): string {
+  return filePath.split("/").pop() ?? filePath;
+}
+
+function clampEditorWidth(pct: number): number {
+  return Math.min(MAX_EDITOR_WIDTH_PCT, Math.max(MIN_EDITOR_WIDTH_PCT, Math.round(pct * 10) / 10));
+}
+
+function isCancelledError(err: unknown): boolean {
+  if (err instanceof CheckCancelledClientError) {
+    return true;
+  }
+  return (
+    typeof err === "object" &&
+    err !== null &&
+    "cancelled" in err &&
+    (err as { cancelled?: unknown }).cancelled === true
+  );
+}
+
+function buildCheckRequest(
+  model: DiscoveredModel | null,
+  isScratch: boolean,
+  buffers: OpenFileBuffer[],
+  maxStates: number,
+  timeoutMs: number,
+): CheckRequest | null {
+  const hasCustomLimits = maxStates !== DEFAULT_MAX_STATES || timeoutMs !== DEFAULT_TIMEOUT_MS;
+  const limits = hasCustomLimits ? { maxStates, timeoutMs } : undefined;
+
+  if (isScratch) {
+    const entry = buffers[0];
+    if (!entry) {
+      return null;
+    }
+    const files: Record<string, string> = {};
+    for (const buf of buffers) {
+      files[buf.path] = buf.content;
+    }
+    return {
+      entryPath: entry.path,
+      sourceKind: "tla-ts",
+      files,
+      ...(limits ? { limits } : {}),
+    };
+  }
+
+  if (!model) {
+    return null;
+  }
+
+  const hasDirty = buffers.some(
+    (buf) => buf.diskContent !== null && buf.content !== buf.diskContent,
+  );
+  if (!hasDirty && !hasCustomLimits) {
+    return { modelId: model.id };
+  }
+
+  const files: Record<string, string> = {};
+  if (hasDirty) {
+    for (const buf of buffers) {
+      files[buf.path] = buf.content;
+    }
+  }
+
+  return {
+    modelId: model.id,
+    ...(hasDirty ? { files } : {}),
+    ...(limits ? { limits } : {}),
+  };
 }
 
 export function FlowStudioApp({
   apiClient: injectedApiClient,
   layoutGraph = layoutSnapshotGraph,
+  EditorSurface = MonacoSurface,
+  debounceMs = DEFAULT_DEBOUNCE_MS,
 }: FlowStudioAppProps = {}) {
   const apiClient = useMemo(() => injectedApiClient ?? createApiClient(), [injectedApiClient]);
 
   const [models, setModels] = useState<DiscoveredModel[]>([]);
   const [selectedModelId, setSelectedModelId] = useState<string | null>(null);
+  const [isScratch, setIsScratch] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+
+  const [layoutMode, setLayoutMode] = useState<WorkspaceLayoutMode>("split");
+  const [editorWidthPct, setEditorWidthPct] = useState(DEFAULT_EDITOR_WIDTH_PCT);
+  const [autoRun, setAutoRun] = useState(true);
+  const [maxStates, setMaxStates] = useState(DEFAULT_MAX_STATES);
+  const [timeoutMs, setTimeoutMs] = useState(DEFAULT_TIMEOUT_MS);
+
+  const [buffers, setBuffers] = useState<OpenFileBuffer[]>([]);
+  const [activeTabId, setActiveTabId] = useState<string>("");
+  const [compiledTla, setCompiledTla] = useState<string | undefined>(undefined);
 
   const [snapshot, setSnapshot] = useState<FlowModelSnapshot | null>(null);
   const [nodes, setNodes] = useState<Node[]>([]);
@@ -29,10 +180,47 @@ export function FlowStudioApp({
   const [error, setError] = useState<string | null>(null);
   const [summaries, setSummaries] = useState<Record<string, ModelRunSummary>>({});
 
-  const checkSequenceRef = useRef(0);
+  const [saving, setSaving] = useState(false);
+  const [saveStatusMessage, setSaveStatusMessage] = useState<string | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [conflict, setConflict] = useState<FileConflictResponse | null>(null);
+  const [saveAsOpen, setSaveAsOpen] = useState(false);
 
-  const runModelCheck = useCallback(
-    async (modelId: string) => {
+  const checkSequenceRef = useRef(0);
+  const fileLoadSeqRef = useRef(0);
+  const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const splitContainerRef = useRef<HTMLDivElement | null>(null);
+
+  const selectedModel = useMemo(
+    () => (isScratch ? null : (models.find((m) => m.id === selectedModelId) ?? null)),
+    [models, selectedModelId, isScratch],
+  );
+
+  // Refs for latest state in event listeners & debounce timers
+  const buffersRef = useRef(buffers);
+  buffersRef.current = buffers;
+  const activeTabIdRef = useRef(activeTabId);
+  activeTabIdRef.current = activeTabId;
+  const selectedModelRef = useRef(selectedModel);
+  selectedModelRef.current = selectedModel;
+  const isScratchRef = useRef(isScratch);
+  isScratchRef.current = isScratch;
+  const maxStatesRef = useRef(maxStates);
+  maxStatesRef.current = maxStates;
+  const timeoutMsRef = useRef(timeoutMs);
+  timeoutMsRef.current = timeoutMs;
+  const autoRunRef = useRef(autoRun);
+  autoRunRef.current = autoRun;
+
+  const clearDebounce = useCallback(() => {
+    if (debounceTimerRef.current !== null) {
+      clearTimeout(debounceTimerRef.current);
+      debounceTimerRef.current = null;
+    }
+  }, []);
+
+  const executeCheck = useCallback(
+    async (request: CheckRequest, summaryKey: string) => {
       const seq = checkSequenceRef.current + 1;
       checkSequenceRef.current = seq;
 
@@ -40,11 +228,11 @@ export function FlowStudioApp({
       setError(null);
       setSummaries((prev) => ({
         ...prev,
-        [modelId]: { ...prev[modelId], status: "checking" },
+        [summaryKey]: { ...prev[summaryKey], status: "checking" },
       }));
 
       try {
-        const response = await apiClient.runCheck({ modelId });
+        const response = await apiClient.runCheck(request);
         if (checkSequenceRef.current !== seq) {
           return;
         }
@@ -60,26 +248,27 @@ export function FlowStudioApp({
         const hasErrorDiag = response.diagnostics.some((d) => d.severity === "error");
 
         setSnapshot(response.snapshot);
+        setCompiledTla(response.compiledTla);
         setNodes(laidOut.nodes);
         setEdges(laidOut.edges);
         setDiagnostics(response.diagnostics);
         setSummaries((prev) => ({
           ...prev,
-          [modelId]: {
+          [summaryKey]: {
             status: hasErrorDiag ? "error" : brokenCount > 0 ? "fail" : "pass",
             distinctStates: response.snapshot.stats.distinctStates,
             brokenCount,
           },
         }));
       } catch (err) {
-        if (checkSequenceRef.current !== seq) {
+        if (checkSequenceRef.current !== seq || isCancelledError(err)) {
           return;
         }
         const message = err instanceof Error ? err.message : String(err);
         setError(message);
         setSummaries((prev) => ({
           ...prev,
-          [modelId]: { ...prev[modelId], status: "error" },
+          [summaryKey]: { ...prev[summaryKey], status: "error" },
         }));
       } finally {
         if (checkSequenceRef.current === seq) {
@@ -90,6 +279,114 @@ export function FlowStudioApp({
     [apiClient, layoutGraph],
   );
 
+  const loadFilesForModel = useCallback(
+    async (model: DiscoveredModel, seeded?: { path: string; content: string; mtimeMs: number }) => {
+      const loadSeq = fileLoadSeqRef.current + 1;
+      fileLoadSeqRef.current = loadSeq;
+
+      const initialBuffers: OpenFileBuffer[] = model.files.map((file) => {
+        if (seeded && file.path === seeded.path) {
+          return {
+            path: file.path,
+            role: file.role,
+            content: seeded.content,
+            diskContent: seeded.content,
+            mtimeMs: seeded.mtimeMs,
+            language: languageForPath(file.path),
+          };
+        }
+        return {
+          path: file.path,
+          role: file.role,
+          content: "",
+          diskContent: null,
+          mtimeMs: null,
+          language: languageForPath(file.path),
+        };
+      });
+
+      setBuffers(initialBuffers);
+      setActiveTabId(seeded?.path ?? model.entryPath);
+
+      if (!apiClient.readFile) {
+        return;
+      }
+
+      const loaded = await Promise.all(
+        model.files.map(async (file): Promise<OpenFileBuffer> => {
+          if (seeded && file.path === seeded.path) {
+            return {
+              path: file.path,
+              role: file.role,
+              content: seeded.content,
+              diskContent: seeded.content,
+              mtimeMs: seeded.mtimeMs,
+              language: languageForPath(file.path),
+            };
+          }
+          try {
+            const res = await apiClient.readFile?.(file.path);
+            if (!res) {
+              return {
+                path: file.path,
+                role: file.role,
+                content: "",
+                diskContent: null,
+                mtimeMs: null,
+                language: languageForPath(file.path),
+              };
+            }
+            return {
+              path: file.path,
+              role: file.role,
+              content: res.content,
+              diskContent: res.content,
+              mtimeMs: res.mtimeMs,
+              language: languageForPath(file.path),
+            };
+          } catch {
+            return {
+              path: file.path,
+              role: file.role,
+              content: "",
+              diskContent: null,
+              mtimeMs: null,
+              language: languageForPath(file.path),
+            };
+          }
+        }),
+      );
+
+      if (fileLoadSeqRef.current !== loadSeq) {
+        return;
+      }
+      setBuffers(loaded);
+    },
+    [apiClient],
+  );
+
+  const openDiscoveredModel = useCallback(
+    (model: DiscoveredModel, seeded?: { path: string; content: string; mtimeMs: number }) => {
+      clearDebounce();
+      setIsScratch(false);
+      setSelectedModelId(model.id);
+      setConflict(null);
+      setSaveError(null);
+      setSaveStatusMessage(null);
+      setSaveAsOpen(false);
+      setCompiledTla(undefined);
+
+      void loadFilesForModel(model, seeded);
+
+      const req = buildCheckRequest(model, false, [], maxStatesRef.current, timeoutMsRef.current);
+      if (req) {
+        void executeCheck(req, model.id);
+      }
+    },
+    [clearDebounce, loadFilesForModel, executeCheck],
+  );
+
+  // Initial model discovery
   useEffect(() => {
     let active = true;
     setLoading(true);
@@ -103,9 +400,7 @@ export function FlowStudioApp({
         }
         setModels(res.models);
         if (res.models.length > 0) {
-          const firstId = res.models[0].id;
-          setSelectedModelId(firstId);
-          void runModelCheck(firstId);
+          openDiscoveredModel(res.models[0]);
         } else {
           setLoading(false);
         }
@@ -120,22 +415,448 @@ export function FlowStudioApp({
 
     return () => {
       active = false;
+      clearDebounce();
     };
-  }, [apiClient, runModelCheck]);
+  }, [apiClient, openDiscoveredModel, clearDebounce]);
+
+  const runCurrentCheck = useCallback(
+    (overrideBuffers?: OpenFileBuffer[]) => {
+      clearDebounce();
+      const targetBuffers = overrideBuffers ?? buffersRef.current;
+      const scratch = isScratchRef.current;
+      const model = selectedModelRef.current;
+      const req = buildCheckRequest(
+        model,
+        scratch,
+        targetBuffers,
+        maxStatesRef.current,
+        timeoutMsRef.current,
+      );
+      if (!req) {
+        return;
+      }
+      const summaryKey = scratch ? SCRATCH_MODEL_ID : (model?.id ?? SCRATCH_MODEL_ID);
+      void executeCheck(req, summaryKey);
+    },
+    [clearDebounce, executeCheck],
+  );
+
+  const scheduleDebouncedCheck = useCallback(
+    (nextBuffers: OpenFileBuffer[]) => {
+      clearDebounce();
+      if (!autoRunRef.current) {
+        return;
+      }
+      debounceTimerRef.current = setTimeout(() => {
+        debounceTimerRef.current = null;
+        runCurrentCheck(nextBuffers);
+      }, debounceMs);
+    },
+    [clearDebounce, debounceMs, runCurrentCheck],
+  );
 
   const handleSelectModel = useCallback(
     (modelId: string) => {
-      setSelectedModelId(modelId);
-      void runModelCheck(modelId);
+      const target = models.find((m) => m.id === modelId);
+      if (target) {
+        openDiscoveredModel(target);
+      }
     },
-    [runModelCheck],
+    [models, openDiscoveredModel],
   );
 
-  const handleRecheck = useCallback(() => {
-    if (selectedModelId) {
-      void runModelCheck(selectedModelId);
+  const handleNewScratchFlow = useCallback(() => {
+    clearDebounce();
+    fileLoadSeqRef.current += 1;
+    setIsScratch(true);
+    setSelectedModelId(null);
+    setConflict(null);
+    setSaveError(null);
+    setSaveStatusMessage("Unsaved scratch flow");
+    setSaveAsOpen(false);
+    setCompiledTla(undefined);
+
+    const scratchBuffers: OpenFileBuffer[] = [
+      {
+        path: SCRATCH_ENTRY_PATH,
+        role: "entry",
+        content: SCRATCH_STARTER_SOURCE,
+        diskContent: null,
+        mtimeMs: null,
+        language: "typescript",
+      },
+    ];
+    buffersRef.current = scratchBuffers;
+    isScratchRef.current = true;
+    selectedModelRef.current = null;
+
+    setBuffers(scratchBuffers);
+    setActiveTabId(SCRATCH_ENTRY_PATH);
+
+    const req = buildCheckRequest(
+      null,
+      true,
+      scratchBuffers,
+      maxStatesRef.current,
+      timeoutMsRef.current,
+    );
+    if (req) {
+      void executeCheck(req, SCRATCH_MODEL_ID);
     }
-  }, [selectedModelId, runModelCheck]);
+  }, [clearDebounce, executeCheck]);
+
+  const handleChangeValue = useCallback(
+    (nextValue: string) => {
+      const currentTab = activeTabIdRef.current;
+      if (currentTab === COMPILED_TLA_TAB_ID) {
+        return;
+      }
+      const nextBuffers = buffersRef.current.map((buf) =>
+        buf.path === currentTab ? { ...buf, content: nextValue } : buf,
+      );
+      buffersRef.current = nextBuffers;
+      setBuffers(nextBuffers);
+      setSaveStatusMessage(null);
+      setSaveError(null);
+      scheduleDebouncedCheck(nextBuffers);
+    },
+    [scheduleDebouncedCheck],
+  );
+
+  const handleRevert = useCallback(() => {
+    const currentTab = activeTabIdRef.current;
+    if (currentTab === COMPILED_TLA_TAB_ID) {
+      return;
+    }
+    const target = buffersRef.current.find((b) => b.path === currentTab);
+    if (!target || target.diskContent === null || target.content === target.diskContent) {
+      return;
+    }
+    const restoredContent = target.diskContent;
+    const nextBuffers = buffersRef.current.map((buf) =>
+      buf.path === currentTab ? { ...buf, content: restoredContent } : buf,
+    );
+    buffersRef.current = nextBuffers;
+    setBuffers(nextBuffers);
+    setConflict(null);
+    setSaveError(null);
+    setSaveStatusMessage("Reverted");
+
+    if (autoRunRef.current) {
+      runCurrentCheck(nextBuffers);
+    }
+  }, [runCurrentCheck]);
+
+  const handleSave = useCallback(async () => {
+    const currentTab = activeTabIdRef.current;
+    if (currentTab === COMPILED_TLA_TAB_ID) {
+      return;
+    }
+    const target = buffersRef.current.find((b) => b.path === currentTab);
+    if (!target) {
+      return;
+    }
+
+    if (isScratchRef.current || target.diskContent === null) {
+      setSaveError(null);
+      setSaveAsOpen(true);
+      return;
+    }
+
+    if (target.content === target.diskContent) {
+      return;
+    }
+
+    if (!apiClient.saveFile) {
+      setSaveError("Saving files is unavailable in this client.");
+      return;
+    }
+
+    setSaving(true);
+    setSaveError(null);
+    setConflict(null);
+
+    try {
+      const saved = await apiClient.saveFile({
+        path: target.path,
+        content: target.content,
+        expectedMtimeMs: target.mtimeMs,
+      });
+
+      const nextBuffers = buffersRef.current.map((buf) =>
+        buf.path === target.path
+          ? { ...buf, diskContent: target.content, mtimeMs: saved.mtimeMs }
+          : buf,
+      );
+      buffersRef.current = nextBuffers;
+      setBuffers(nextBuffers);
+      setSaveStatusMessage("Saved");
+    } catch (err) {
+      if (err instanceof FileConflictClientError) {
+        setConflict(err.conflict);
+      } else {
+        setSaveError(err instanceof Error ? err.message : String(err));
+      }
+    } finally {
+      setSaving(false);
+    }
+  }, [apiClient]);
+
+  const handleReloadFromDisk = useCallback(() => {
+    if (!conflict) {
+      return;
+    }
+    const nextBuffers = buffersRef.current.map((buf) =>
+      buf.path === conflict.path
+        ? {
+            ...buf,
+            content: conflict.diskContent,
+            diskContent: conflict.diskContent,
+            mtimeMs: conflict.diskMtimeMs,
+          }
+        : buf,
+    );
+    buffersRef.current = nextBuffers;
+    setBuffers(nextBuffers);
+    setConflict(null);
+    setSaveError(null);
+    setSaveStatusMessage("Reloaded from disk");
+
+    if (autoRunRef.current) {
+      runCurrentCheck(nextBuffers);
+    }
+  }, [conflict, runCurrentCheck]);
+
+  const handleForceOverwrite = useCallback(async () => {
+    if (!conflict || !apiClient.saveFile) {
+      return;
+    }
+    const target = buffersRef.current.find((b) => b.path === conflict.path);
+    if (!target) {
+      return;
+    }
+
+    setSaving(true);
+    setSaveError(null);
+
+    try {
+      const saved = await apiClient.saveFile({
+        path: target.path,
+        content: target.content,
+        force: true,
+      });
+      const nextBuffers = buffersRef.current.map((buf) =>
+        buf.path === target.path
+          ? { ...buf, diskContent: target.content, mtimeMs: saved.mtimeMs }
+          : buf,
+      );
+      buffersRef.current = nextBuffers;
+      setBuffers(nextBuffers);
+      setConflict(null);
+      setSaveStatusMessage("Saved (overwrote disk)");
+    } catch (err) {
+      setSaveError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setSaving(false);
+    }
+  }, [conflict, apiClient]);
+
+  const handleConfirmSaveAs = useCallback(
+    async (targetPath: string) => {
+      if (!apiClient.saveFile) {
+        setSaveError("Saving files is unavailable in this client.");
+        return;
+      }
+      const currentTab = activeTabIdRef.current;
+      const target = buffersRef.current.find((b) => b.path === currentTab) ?? buffersRef.current[0];
+      if (!target) {
+        return;
+      }
+
+      setSaving(true);
+      setSaveError(null);
+      setConflict(null);
+
+      try {
+        const saved = await apiClient.saveFile({
+          path: targetPath,
+          content: target.content,
+          create: true,
+        });
+
+        setSaveAsOpen(false);
+
+        const refreshed = await apiClient.fetchModels();
+        setModels(refreshed.models);
+
+        const matchedModel = refreshed.models.find(
+          (m) => m.entryPath === saved.path || m.files.some((f) => f.path === saved.path),
+        );
+
+        if (matchedModel) {
+          openDiscoveredModel(matchedModel, {
+            path: saved.path,
+            content: target.content,
+            mtimeMs: saved.mtimeMs,
+          });
+          setSaveStatusMessage("Saved");
+        } else {
+          setIsScratch(false);
+          const nextBuffers = buffersRef.current.map((buf) =>
+            buf.path === target.path
+              ? {
+                  ...buf,
+                  path: saved.path,
+                  diskContent: target.content,
+                  mtimeMs: saved.mtimeMs,
+                  language: languageForPath(saved.path),
+                }
+              : buf,
+          );
+          buffersRef.current = nextBuffers;
+          setBuffers(nextBuffers);
+          setActiveTabId(saved.path);
+          setSaveStatusMessage("Saved");
+        }
+      } catch (err) {
+        setSaveError(err instanceof Error ? err.message : String(err));
+      } finally {
+        setSaving(false);
+      }
+    },
+    [apiClient, openDiscoveredModel],
+  );
+
+  // Global keyboard shortcuts: Cmd/Ctrl+S and Cmd/Ctrl+Enter
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || !(event.metaKey || event.ctrlKey)) {
+        return;
+      }
+      if (event.key.toLowerCase() === "s") {
+        event.preventDefault();
+        void handleSave();
+      } else if (event.key === "Enter") {
+        event.preventDefault();
+        runCurrentCheck();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [handleSave, runCurrentCheck]);
+
+  // Resizable split divider drag handler
+  const handleDividerPointerDown = useCallback((event: ReactPointerEvent<HTMLHRElement>) => {
+    event.preventDefault();
+    const container = splitContainerRef.current;
+    if (!container) {
+      return;
+    }
+
+    const onPointerMove = (moveEvent: PointerEvent) => {
+      const rect = container.getBoundingClientRect();
+      if (rect.width <= 0) {
+        return;
+      }
+      const nextPct = ((moveEvent.clientX - rect.left) / rect.width) * 100;
+      setEditorWidthPct(clampEditorWidth(nextPct));
+    };
+
+    const onPointerUp = () => {
+      window.removeEventListener("pointermove", onPointerMove);
+      window.removeEventListener("pointerup", onPointerUp);
+    };
+
+    window.addEventListener("pointermove", onPointerMove);
+    window.addEventListener("pointerup", onPointerUp);
+  }, []);
+
+  const handleDividerKeyDown = useCallback((event: ReactKeyboardEvent<HTMLHRElement>) => {
+    if (event.key === "ArrowLeft") {
+      event.preventDefault();
+      setEditorWidthPct((prev) => clampEditorWidth(prev - 2));
+    } else if (event.key === "ArrowRight") {
+      event.preventDefault();
+      setEditorWidthPct((prev) => clampEditorWidth(prev + 2));
+    }
+  }, []);
+
+  const showCompiledTlaTab = isScratch || selectedModel?.sourceKind === "tla-ts";
+
+  const tabs = useMemo<EditorTab[]>(() => {
+    const fileTabs: EditorTab[] = buffers.map((buf) => ({
+      id: buf.path,
+      label: basenameOf(buf.path),
+      path: buf.path,
+      language: buf.language,
+      dirty: isScratch || (buf.diskContent !== null && buf.content !== buf.diskContent),
+      readOnly: false,
+    }));
+    if (showCompiledTlaTab && fileTabs.length > 0) {
+      fileTabs.push({
+        id: COMPILED_TLA_TAB_ID,
+        label: "Compiled TLA+",
+        path: COMPILED_TLA_TAB_ID,
+        language: "tla",
+        dirty: false,
+        readOnly: true,
+      });
+    }
+    return fileTabs;
+  }, [buffers, isScratch, showCompiledTlaTab]);
+
+  const activeBuffer = useMemo(
+    () => buffers.find((buf) => buf.path === activeTabId) ?? null,
+    [buffers, activeTabId],
+  );
+
+  const isViewingCompiledTla = activeTabId === COMPILED_TLA_TAB_ID && showCompiledTlaTab;
+
+  const activeValue = isViewingCompiledTla
+    ? (compiledTla ?? "\\* Run model check to inspect compiled TLA+ output.")
+    : (activeBuffer?.content ?? "");
+
+  const activeLanguage: EditorLanguage = isViewingCompiledTla
+    ? "tla"
+    : (activeBuffer?.language ?? "typescript");
+
+  const editorFiles = useMemo<EditorFileDocument[]>(() => {
+    const docs: EditorFileDocument[] = buffers.map((buf) => ({
+      path: buf.path,
+      content: buf.content,
+      language: buf.language,
+      readOnly: false,
+    }));
+    if (showCompiledTlaTab) {
+      docs.push({
+        path: COMPILED_TLA_TAB_ID,
+        content: compiledTla ?? "\\* Run model check to inspect compiled TLA+ output.",
+        language: "tla",
+        readOnly: true,
+      });
+    }
+    return docs;
+  }, [buffers, showCompiledTlaTab, compiledTla]);
+
+  const activeTabIsDirty = Boolean(
+    activeBuffer &&
+      (isScratch ||
+        (activeBuffer.diskContent !== null && activeBuffer.content !== activeBuffer.diskContent)),
+  );
+  const canSave = !isViewingCompiledTla && Boolean(activeBuffer) && activeTabIsDirty;
+  const canRevert =
+    !isViewingCompiledTla &&
+    Boolean(
+      activeBuffer &&
+        activeBuffer.diskContent !== null &&
+        activeBuffer.content !== activeBuffer.diskContent,
+    );
+
+  const saveAsDefaultPath = isScratch
+    ? SCRATCH_ENTRY_PATH
+    : (activeBuffer?.path ?? SCRATCH_ENTRY_PATH);
+
+  const hasActiveModel = isScratch || Boolean(selectedModel);
 
   return (
     <div
@@ -144,21 +865,125 @@ export function FlowStudioApp({
     >
       <ModelSidebar
         models={models}
-        selectedModelId={selectedModelId}
+        selectedModelId={isScratch ? null : selectedModelId}
         collapsed={sidebarCollapsed}
         summaries={summaries}
         onSelectModel={handleSelectModel}
         onToggleCollapse={() => setSidebarCollapsed((c) => !c)}
       />
-      <GraphCanvas
-        snapshot={snapshot}
-        nodes={nodes}
-        edges={edges}
-        diagnostics={diagnostics}
-        loading={loading}
-        error={error}
-        onRecheck={handleRecheck}
-      />
+
+      <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+        <WorkspaceToolbar
+          autoRun={autoRun}
+          onToggleAutoRun={() => setAutoRun((prev) => !prev)}
+          onRunCheck={() => runCurrentCheck()}
+          loading={loading}
+          hasActiveModel={hasActiveModel}
+          maxStates={maxStates}
+          timeoutMs={timeoutMs}
+          onChangeMaxStates={(next) => {
+            maxStatesRef.current = next;
+            setMaxStates(next);
+          }}
+          onChangeTimeoutMs={(next) => {
+            timeoutMsRef.current = next;
+            setTimeoutMs(next);
+          }}
+          layoutMode={layoutMode}
+          onChangeLayoutMode={setLayoutMode}
+          truncated={snapshot?.stats.truncated}
+          capReason={snapshot?.stats.capReason}
+          distinctStates={snapshot?.stats.distinctStates}
+        />
+
+        <div
+          ref={splitContainerRef}
+          data-slot="workspace-panes"
+          data-layout-mode={layoutMode}
+          className="flex min-h-0 flex-1 overflow-hidden"
+        >
+          {layoutMode !== "graph" ? (
+            <div
+              data-slot="editor-pane-wrapper"
+              style={layoutMode === "split" ? { width: `${editorWidthPct}%` } : undefined}
+              className={
+                layoutMode === "split"
+                  ? "flex h-full min-w-0 shrink-0 flex-col overflow-hidden"
+                  : "flex h-full min-w-0 flex-1 flex-col overflow-hidden"
+              }
+            >
+              <CodeEditorPane
+                tabs={tabs}
+                activeTabId={activeTabId}
+                activeValue={activeValue}
+                activeLanguage={activeLanguage}
+                activeReadOnly={isViewingCompiledTla}
+                editorFiles={editorFiles}
+                diagnostics={diagnostics}
+                isScratch={isScratch}
+                canSave={canSave}
+                canRevert={canRevert}
+                saving={saving}
+                saveStatusMessage={saveStatusMessage}
+                saveError={saveError}
+                conflict={conflict}
+                saveAsOpen={saveAsOpen}
+                saveAsDefaultPath={saveAsDefaultPath}
+                onSelectTab={setActiveTabId}
+                onChangeValue={handleChangeValue}
+                onSave={() => void handleSave()}
+                onRevert={handleRevert}
+                onNewScratchFlow={handleNewScratchFlow}
+                onOpenSaveAs={() => {
+                  setSaveError(null);
+                  setSaveAsOpen(true);
+                }}
+                onCloseSaveAs={() => {
+                  setSaveError(null);
+                  setSaveAsOpen(false);
+                }}
+                onConfirmSaveAs={(targetPath) => void handleConfirmSaveAs(targetPath)}
+                onReloadFromDisk={handleReloadFromDisk}
+                onForceOverwrite={() => void handleForceOverwrite()}
+                onRunCheck={() => runCurrentCheck()}
+                EditorSurface={EditorSurface}
+              />
+            </div>
+          ) : null}
+
+          {layoutMode === "split" ? (
+            <hr
+              aria-orientation="vertical"
+              aria-label="Resize editor and graph panes"
+              aria-valuemin={MIN_EDITOR_WIDTH_PCT}
+              aria-valuemax={MAX_EDITOR_WIDTH_PCT}
+              aria-valuenow={Math.round(editorWidthPct)}
+              tabIndex={0}
+              data-slot="pane-resizer"
+              onPointerDown={handleDividerPointerDown}
+              onKeyDown={handleDividerKeyDown}
+              className="border-rule bg-paper-2 hover:bg-accent-wash focus-visible:bg-accent-wash m-0 h-full w-1.5 shrink-0 cursor-col-resize border-0 border-x transition-[background-color] duration-150 outline-none"
+            />
+          ) : null}
+
+          {layoutMode !== "code" ? (
+            <div
+              data-slot="graph-pane-wrapper"
+              className="flex h-full min-w-0 flex-1 flex-col overflow-hidden"
+            >
+              <GraphCanvas
+                snapshot={snapshot}
+                nodes={nodes}
+                edges={edges}
+                diagnostics={diagnostics}
+                loading={loading}
+                error={error}
+                onRecheck={() => runCurrentCheck()}
+              />
+            </div>
+          ) : null}
+        </div>
+      </div>
     </div>
   );
 }

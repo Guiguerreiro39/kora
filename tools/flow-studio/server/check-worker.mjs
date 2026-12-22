@@ -33,11 +33,20 @@ async function loadViewModule(viewSource, nonce) {
 }
 
 function extractCompiledTla(compiled) {
-  const programCode = compiled.preparedModules?.find((mod) => mod.name === "ProgramCode")?.text;
-  if (programCode && compiled.source) {
-    return `${compiled.source}\n\n${programCode}`;
+  const sections = [];
+  if (compiled.source) {
+    sections.push(compiled.source.trim());
   }
-  return programCode ?? compiled.source;
+  if (typeof compiled.config === "string" && compiled.config.trim().length > 0) {
+    sections.push(`\\* --- Generated Config (.cfg) ---\n${compiled.config.trim()}`);
+  }
+  const programCode =
+    compiled.preparedModules?.find((mod) => mod.name === "ProgramCode")?.text ??
+    (typeof compiled.loadModule === "function" ? compiled.loadModule("ProgramCode") : undefined);
+  if (typeof programCode === "string" && programCode.trim().length > 0) {
+    sections.push(programCode.trim());
+  }
+  return sections.length > 0 ? sections.join("\n\n") : undefined;
 }
 
 function createModuleLoader(extraFiles) {
@@ -96,28 +105,60 @@ function buildViolationRecord(status, violation) {
   };
 }
 
+function parseLocationFromText(text) {
+  if (typeof text !== "string") {
+    return {};
+  }
+  // Format 1: TypeScript / tla-ts compiler ("path/to/file.tla.ts:12:5 Expression expected.")
+  const tsMatch = /^([^\s:][^:\n]*):(\d+):(\d+)\s+([\s\S]+)$/.exec(text.trim());
+  if (tsMatch) {
+    return {
+      file: tsMatch[1],
+      line: Number(tsMatch[2]),
+      column: Number(tsMatch[3]),
+      cleanedMessage: tsMatch[4].trim(),
+    };
+  }
+  // Format 2: TLA+ SANY ("... at line 4, column 6" or "line 4, col 6")
+  const sanyMatch = /line\s+(\d+),\s*col(?:umn)?\s+(\d+)/i.exec(text);
+  if (sanyMatch) {
+    return {
+      line: Number(sanyMatch[1]),
+      column: Number(sanyMatch[2]),
+    };
+  }
+  return {};
+}
+
 function extractErrorDiagnostics(err, entryPath) {
   const diagnostics = [];
   const message = err instanceof Error ? err.message : String(err);
 
   if (err && typeof err === "object" && err.sany && Array.isArray(err.sany.errors)) {
     for (const sanyErr of err.sany.errors) {
+      const locText = typeof sanyErr.location === "string" ? sanyErr.location : "";
+      const parsed = parseLocationFromText(`${locText} ${sanyErr.message ?? ""}`);
       diagnostics.push({
         severity: "error",
-        message: `${sanyErr.location ? `${sanyErr.location}: ` : ""}${sanyErr.message}`,
+        message: `${locText ? `${locText}: ` : ""}${sanyErr.message}`,
         file: entryPath,
+        ...(parsed.line !== undefined ? { line: parsed.line } : {}),
+        ...(parsed.column !== undefined ? { column: parsed.column } : {}),
       });
     }
   }
 
   if (diagnostics.length === 0) {
     const failure = err && typeof err === "object" ? err.failure : undefined;
+    const parsed = parseLocationFromText(message);
+    const line = failure && typeof failure.line === "number" ? failure.line : parsed.line;
+    const column = failure && typeof failure.column === "number" ? failure.column : parsed.column;
     diagnostics.push({
       severity: "error",
-      message,
-      file: entryPath,
-      ...(failure && typeof failure.line === "number" ? { line: failure.line } : {}),
-      ...(failure && typeof failure.column === "number" ? { column: failure.column } : {}),
+      message: parsed.cleanedMessage ?? message,
+      file: parsed.file ?? entryPath,
+      ...(line !== undefined ? { line } : {}),
+      ...(column !== undefined ? { column } : {}),
     });
   }
 

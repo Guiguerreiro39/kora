@@ -22,6 +22,19 @@ export interface WorkerCheckJob {
   limits?: CheckLimits;
 }
 
+export interface RunCheckOptions {
+  cancelPrevious?: boolean;
+}
+
+export class CheckCancelledError extends Error {
+  readonly cancelled = true as const;
+
+  constructor(message = "Check superseded by newer edit") {
+    super(message);
+    this.name = "CheckCancelledError";
+  }
+}
+
 interface WorkerSuccessMessage {
   id: number;
   ok: true;
@@ -46,6 +59,8 @@ const DEFAULT_MAX_STATES = 10_000;
 export class WorkerHost {
   private worker: Worker | null = null;
   private nextId = 1;
+  private generation = 0;
+  private activeCancel: (() => void) | null = null;
   private tail: Promise<void> = Promise.resolve();
   private disposed = false;
 
@@ -73,7 +88,14 @@ export class WorkerHost {
     }
   }
 
-  async runCheck(job: WorkerCheckJob): Promise<CheckResponse> {
+  async runCheck(job: WorkerCheckJob, options: RunCheckOptions = {}): Promise<CheckResponse> {
+    const cancelPrevious = options.cancelPrevious ?? true;
+    if (cancelPrevious) {
+      this.generation += 1;
+      this.activeCancel?.();
+    }
+    const myGeneration = this.generation;
+
     let releaseQueue: () => void = () => {};
     const prev = this.tail;
     this.tail = new Promise<void>((resolve) => {
@@ -82,6 +104,12 @@ export class WorkerHost {
 
     await prev;
     try {
+      if (this.disposed) {
+        throw new Error("WorkerHost has been disposed");
+      }
+      if (cancelPrevious && myGeneration < this.generation) {
+        throw new CheckCancelledError();
+      }
       return await this.executeSingle(job);
     } finally {
       releaseQueue();
@@ -93,7 +121,7 @@ export class WorkerHost {
     const requestId = this.nextId;
     this.nextId += 1;
 
-    const timeoutMs = Math.max(100, Number(job.limits?.timeoutMs ?? DEFAULT_TIMEOUT_MS));
+    const timeoutMs = Math.max(20, Number(job.limits?.timeoutMs ?? DEFAULT_TIMEOUT_MS));
     const maxStates = Math.max(1, Number(job.limits?.maxStates ?? DEFAULT_MAX_STATES));
     const startedAt = performance.now();
 
@@ -102,10 +130,26 @@ export class WorkerHost {
 
       const cleanup = () => {
         clearTimeout(timer);
+        if (this.activeCancel === cancelActive) {
+          this.activeCancel = null;
+        }
         worker.off("message", onMessage);
         worker.off("error", onError);
         worker.off("exit", onExit);
       };
+
+      const cancelActive = () => {
+        if (settled) {
+          return;
+        }
+        settled = true;
+        cleanup();
+        void this.killWorker().finally(() => {
+          reject(new CheckCancelledError());
+        });
+      };
+
+      this.activeCancel = cancelActive;
 
       const onMessage = (msg: WorkerResponseMessage) => {
         if (msg.id !== requestId || settled) {
@@ -168,8 +212,9 @@ export class WorkerHost {
         }
         settled = true;
         cleanup();
-        void this.killWorker();
-        reject(err);
+        void this.killWorker().finally(() => {
+          reject(err);
+        });
       };
 
       const onExit = (code: number) => {
@@ -188,8 +233,7 @@ export class WorkerHost {
         }
         settled = true;
         cleanup();
-        void this.killWorker();
-        resolve({
+        const timeoutResponse: CheckResponse = {
           snapshot: {
             schemaVersion: 1,
             modelId: job.modelId,
@@ -222,6 +266,9 @@ export class WorkerHost {
               file: job.entryPath,
             },
           ],
+        };
+        void this.killWorker().finally(() => {
+          resolve(timeoutResponse);
         });
       }, timeoutMs);
 
@@ -249,6 +296,7 @@ export class WorkerHost {
 
   async dispose(): Promise<void> {
     this.disposed = true;
+    this.activeCancel?.();
     await this.killWorker();
   }
 }

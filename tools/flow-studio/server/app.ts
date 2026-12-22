@@ -2,13 +2,22 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { Hono } from "hono";
 import type {
+  CheckCancelledResponse,
   CheckRequest,
   DiscoveredModel,
+  FileWriteRequest,
   ModelSourceKind,
   ModelsResponse,
 } from "../shared/snapshot.ts";
 import { discoverModels, resolveSafeRepoPath } from "./discovery.ts";
-import { type WorkerCheckJob, WorkerHost } from "./worker-host.ts";
+import {
+  FileAccessDeniedError,
+  FileConflictError,
+  FileNotFoundError,
+  readAllowedFile,
+  writeAllowedFile,
+} from "./files.ts";
+import { CheckCancelledError, type WorkerCheckJob, WorkerHost } from "./worker-host.ts";
 
 export interface FlowStudioAppOptions {
   repoRoot?: string;
@@ -114,9 +123,11 @@ async function resolveCheckJob(body: CheckRequest, repoRoot: string): Promise<Wo
     }
     if (sourceKind === "tla" && relPath.endsWith(".cfg")) {
       configSource = content;
-    } else if (relPath.endsWith(".view.mjs") && viewSource === undefined) {
-      viewSource = content;
-      viewPath = relPath;
+    } else if (relPath.endsWith(".view.mjs")) {
+      if (viewSource === undefined) {
+        viewSource = content;
+        viewPath = relPath;
+      }
     } else {
       extraFiles[relPath] = content;
     }
@@ -157,6 +168,54 @@ export function createFlowStudioApp(options: FlowStudioAppOptions = {}): {
     return c.json(response);
   });
 
+  app.get("/api/files", async (c) => {
+    const filePath = c.req.query("path");
+    if (!filePath) {
+      return c.json({ error: "Missing required `path` query parameter." }, 400);
+    }
+
+    try {
+      const result = await readAllowedFile(repoRoot, filePath);
+      return c.json(result);
+    } catch (err) {
+      if (err instanceof FileAccessDeniedError) {
+        return c.json({ error: err.message }, 403);
+      }
+      if (err instanceof FileNotFoundError) {
+        return c.json({ error: err.message }, 404);
+      }
+      const message = err instanceof Error ? err.message : String(err);
+      return c.json({ error: message }, 500);
+    }
+  });
+
+  app.put("/api/files", async (c) => {
+    let body: FileWriteRequest;
+    try {
+      body = (await c.req.json()) as FileWriteRequest;
+    } catch {
+      return c.json({ error: "Invalid JSON body" }, 400);
+    }
+
+    if (typeof body.path !== "string" || typeof body.content !== "string") {
+      return c.json({ error: "PUT /api/files requires string `path` and `content`." }, 400);
+    }
+
+    try {
+      const result = await writeAllowedFile(repoRoot, body);
+      return c.json(result);
+    } catch (err) {
+      if (err instanceof FileAccessDeniedError) {
+        return c.json({ error: err.message }, 403);
+      }
+      if (err instanceof FileConflictError) {
+        return c.json(err.conflict, 409);
+      }
+      const message = err instanceof Error ? err.message : String(err);
+      return c.json({ error: message }, 500);
+    }
+  });
+
   app.post("/api/check", async (c) => {
     let body: CheckRequest;
     try {
@@ -167,11 +226,24 @@ export function createFlowStudioApp(options: FlowStudioAppOptions = {}): {
 
     try {
       const job = await resolveCheckJob(body, repoRoot);
-      const response = await workerHost.runCheck(job);
+      const response = await workerHost.runCheck(job, {
+        cancelPrevious: body.supersede !== false,
+      });
       return c.json(response);
     } catch (err) {
+      if (err instanceof CheckCancelledError) {
+        const cancelledBody: CheckCancelledResponse = {
+          cancelled: true,
+          error: err.message,
+        };
+        return c.json(cancelledBody, 409);
+      }
       const message = err instanceof Error ? err.message : String(err);
-      const status = message.includes("not found") || message.includes("must specify") ? 400 : 500;
+      const status = message.includes("escapes repository root")
+        ? 403
+        : message.includes("not found") || message.includes("must specify")
+          ? 400
+          : 500;
       return c.json({ error: message }, status);
     }
   });

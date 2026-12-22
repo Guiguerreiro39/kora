@@ -137,6 +137,7 @@ export interface CheckRequest {
   viewSource?: string | null;
   projection?: ProjectionRequest;
   limits?: CheckLimits;
+  supersede?: boolean;
 }
 
 export interface CheckDiagnostic {
@@ -151,4 +152,35 @@ export interface CheckResponse {
   snapshot: FlowModelSnapshot;
   compiledTla?: string;
   diagnostics: CheckDiagnostic[];
+}
+
+export interface CheckCancelledResponse {
+  cancelled: true;
+  error: string;
+}
+
+export interface FileReadResponse {
+  path: string;
+  content: string;
+  mtimeMs: number;
+}
+
+export interface FileWriteRequest {
+  path: string;
+  content: string;
+  expectedMtimeMs?: number | null;
+  force?: boolean;
+  create?: boolean;
+}
+
+export interface FileWriteResponse {
+  path: string;
+  mtimeMs: number;
+}
+
+export interface FileConflictResponse {
+  error: string;
+  path: string;
+  diskContent: string;
+  diskMtimeMs: number;
 }
