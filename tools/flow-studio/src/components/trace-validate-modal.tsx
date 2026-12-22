@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { PlayableTrace, TraceValidationResponse } from "../../shared/snapshot.ts";
 import type { FlowStudioApiClient } from "../lib/api-client.ts";
 
@@ -21,6 +21,28 @@ export function TraceValidateModal({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<TraceValidationResponse | null>(null);
+  const mountedRef = useRef(true);
+  const requestSeqRef = useRef(0);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      requestSeqRef.current += 1;
+    };
+  }, []);
+
+  const prevModelIdRef = useRef(modelId);
+  useEffect(() => {
+    if (prevModelIdRef.current !== modelId) {
+      prevModelIdRef.current = modelId;
+      requestSeqRef.current += 1;
+      setNdjson("");
+      setError(null);
+      setResult(null);
+      setLoading(false);
+    }
+  }, [modelId]);
 
   useEffect(() => {
     if (!open) {
@@ -44,7 +66,12 @@ export function TraceValidateModal({
     if (!file) {
       return;
     }
+    const seq = requestSeqRef.current + 1;
+    requestSeqRef.current = seq;
     const text = await file.text();
+    if (!mountedRef.current || requestSeqRef.current !== seq) {
+      return;
+    }
     setNdjson(text);
     setError(null);
     setResult(null);
@@ -59,19 +86,29 @@ export function TraceValidateModal({
       setError("Paste or load an NDJSON runtime trace first.");
       return;
     }
+    const seq = requestSeqRef.current + 1;
+    requestSeqRef.current = seq;
     setLoading(true);
     setError(null);
     setResult(null);
     try {
       const response = await apiClient.validateRuntimeTrace(modelId, ndjson);
+      if (!mountedRef.current || requestSeqRef.current !== seq) {
+        return;
+      }
       setResult(response);
       if (response.trace) {
         onOpenTrace(response.trace, response.divergingStepIndex ?? 0);
       }
     } catch (err) {
+      if (!mountedRef.current || requestSeqRef.current !== seq) {
+        return;
+      }
       setError(err instanceof Error ? err.message : String(err));
     } finally {
-      setLoading(false);
+      if (mountedRef.current && requestSeqRef.current === seq) {
+        setLoading(false);
+      }
     }
   };
 
@@ -81,7 +118,7 @@ export function TraceValidateModal({
       aria-modal="true"
       aria-label="Validate NDJSON runtime trace"
       data-slot="trace-validate-modal"
-      className="bg-ink/45 fixed inset-0 z-50 flex items-center justify-center p-4"
+      className="bg-ink/35 fixed inset-0 z-50 flex items-center justify-center p-4"
     >
       <div className="border-rule-strong bg-paper flex max-h-[85vh] w-full max-w-2xl flex-col overflow-hidden rounded-md border">
         <div className="border-rule bg-paper-2 flex items-center justify-between border-b px-4 py-3">
@@ -146,13 +183,11 @@ export function TraceValidateModal({
                     : "border-rule bg-paper-2 text-graphite"
               }`}
             >
-              <div className="font-mono font-semibold uppercase">
-                Trace validation: {result.status}
-              </div>
+              <div className="font-mono font-semibold">Trace validation: {result.status}</div>
               <div className="mt-1 font-mono tabular-nums">
                 Matched {result.matchedSteps}/{result.totalSteps} step(s)
                 {result.divergingStepIndex !== undefined
-                  ? ` · diverged at step ${result.divergingStepIndex}`
+                  ? `, diverged at step ${result.divergingStepIndex}`
                   : ""}
               </div>
               {result.diagnostic ? <p className="mt-1">{result.diagnostic}</p> : null}

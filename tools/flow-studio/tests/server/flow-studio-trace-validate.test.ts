@@ -41,8 +41,18 @@ describe("Flow Studio Tier B NDJSON trace validation & handoff polish (#208)", (
     expect(spec.wrapperName).toBe("IntakeGenerationTraceCheck");
     expect(spec.wrapperTla).toContain("EXTENDS IntakeGeneration, Naturals, Sequences");
     expect(spec.wrapperTla).toContain("traceLog ==");
+    expect(spec.wrapperTla).not.toContain("TraceNotFinished");
     expect(spec.wrapperCfg).toContain("INIT TraceInit");
     expect(spec.wrapperCfg).toContain("NEXT TraceNext");
+
+    const singularSpec = buildTraceValidationSpec({
+      moduleName: "Demo",
+      configSource: "CONSTANT\n  Limit = 3\nCHECK_DEADLOCK FALSE\nINIT Init",
+      entries,
+    });
+    expect(singularSpec.wrapperCfg).toContain("CONSTANT\n  Limit = 3");
+    expect(singularSpec.wrapperCfg).toContain("CHECK_DEADLOCK FALSE");
+    expect(singularSpec.wrapperCfg.match(/CHECK_DEADLOCK/g)).toHaveLength(1);
   });
 
   it("validates NDJSON traces via injectable tlcRunner and includes cross-check status in Tier B handoff Markdown", async () => {

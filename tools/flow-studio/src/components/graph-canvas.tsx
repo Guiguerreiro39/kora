@@ -491,9 +491,7 @@ function GraphCanvasInner({
           }`}
         >
           <div className="flex flex-wrap items-center gap-3">
-            <span className="font-mono font-semibold uppercase">
-              TLC: {tlcCrossCheck.comparison}
-            </span>
+            <span className="font-mono font-semibold">TLC: {tlcCrossCheck.comparison}</span>
             <span className="font-mono tabular-nums">
               tla-ts={tlcCrossCheck.tlaTsDistinctStates.toLocaleString()}
               {tlcCrossCheck.tlcDistinctStates !== undefined
@@ -541,7 +539,7 @@ function GraphCanvasInner({
               key={`${diag.file ?? "diag"}-${diag.line ?? 0}-${diag.column ?? 0}-${diag.severity}-${diag.message}`}
               className={diag.severity === "error" ? "text-alarm" : "text-graphite"}
             >
-              <span className="font-mono uppercase">{diag.severity}</span>: {diag.message}
+              <span className="font-mono">{diag.severity}</span>: {diag.message}
             </div>
           ))}
         </div>

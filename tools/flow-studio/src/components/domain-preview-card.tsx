@@ -84,7 +84,7 @@ export function DomainPreviewCard({
                 key={`${badge.tone}-${badge.label}`}
                 data-slot="domain-preview-badge"
                 data-tone={badge.tone}
-                className={`rounded-[3px] border px-1.5 py-0.5 font-mono text-[11px] leading-none font-medium ${BADGE_TONE_CLASSES[badge.tone]}`}
+                className={`rounded-md border px-1.5 py-0.5 font-mono text-xs leading-none font-medium ${BADGE_TONE_CLASSES[badge.tone]}`}
               >
                 {badge.label}
               </span>
@@ -96,7 +96,7 @@ export function DomainPreviewCard({
           <p
             role="status"
             data-slot="domain-preview-warning"
-            className="border-alarm bg-alarm-wash text-alarm rounded-md border px-2 py-1 text-[11px] leading-snug"
+            className="border-alarm bg-alarm-wash text-alarm rounded-md border px-2 py-1 text-xs leading-snug"
           >
             {warning}
           </p>
@@ -124,14 +124,14 @@ export function DomainPreviewCard({
                 <div className="mb-1.5 flex items-baseline justify-between gap-2">
                   <h4 className="text-ink truncate text-xs font-semibold">{card.title}</h4>
                   {card.subtitle ? (
-                    <span className="text-pencil shrink-0 truncate font-mono text-[11px]">
+                    <span className="text-pencil shrink-0 truncate font-mono text-xs">
                       {card.subtitle}
                     </span>
                   ) : null}
                 </div>
 
                 {card.fields.length > 0 ? (
-                  <dl className="flex flex-col gap-1 font-mono text-[11px]">
+                  <dl className="flex flex-col gap-1 font-mono text-xs">
                     {card.fields.map((field) => {
                       const valTone = field.tone ?? "neutral";
                       return (
@@ -175,7 +175,7 @@ export function DomainPreviewCard({
                               : "Blocked — click to inspect guard"
                           }
                           onClick={() => onFireAction?.(action, matched)}
-                          className={`rounded-[3px] border px-1.5 py-0.5 font-mono text-[11px] leading-tight transition-[border-color,background-color,color] duration-150 ${
+                          className={`rounded-md border px-1.5 py-0.5 font-mono text-xs leading-tight transition-[border-color,background-color,color] duration-150 ${
                             isEnabled
                               ? ENABLED_BUTTON_TONE_CLASSES[tone]
                               : "border-rule bg-paper text-pencil border-dashed hover:border-rule-strong hover:text-graphite"

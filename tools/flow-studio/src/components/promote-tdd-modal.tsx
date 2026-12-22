@@ -374,7 +374,7 @@ export function PromoteTddModal({
   return (
     <div
       data-slot="promote-tdd-backdrop"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-ink/35 p-4"
     >
       <div
         role="dialog"
@@ -587,7 +587,7 @@ export function PromoteTddModal({
                               {fileName}
                             </span>
                             <span
-                              className={`shrink-0 rounded-[3px] border px-1 py-0.5 font-mono text-[10px] leading-none ${badge.className}`}
+                              className={`shrink-0 rounded-md border px-1 py-0.5 font-mono text-xs leading-none ${badge.className}`}
                             >
                               {badge.label}
                             </span>

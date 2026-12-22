@@ -327,12 +327,12 @@ export function TracePlayDeck({
               className="text-ink hover:text-accent flex w-full items-center justify-between gap-2 text-left text-xs font-semibold transition-[color] duration-150"
             >
               <span className="flex items-center gap-1.5">
-                <span aria-hidden="true" className="text-pencil font-mono text-[11px]">
+                <span aria-hidden="true" className="text-pencil font-mono text-xs">
                   {previewOpen ? "▾" : "▸"}
                 </span>
                 <span>Domain Preview</span>
               </span>
-              <span className="text-pencil font-mono text-[11px] font-normal">
+              <span className="text-pencil font-mono text-xs font-normal">
                 {previewOpen && activePreview.source === "view"
                   ? "view"
                   : `step ${currentStep.stepIndex}`}

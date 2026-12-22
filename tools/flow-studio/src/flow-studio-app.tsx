@@ -1369,14 +1369,14 @@ export function FlowStudioApp({
       setPlayError(null);
       try {
         const detail = await apiClient.fetchPlayStep(modelId, stateId);
-        if (playSeqRef.current !== seq) {
+        if (!isMountedRef.current || playSeqRef.current !== seq) {
           return null;
         }
         setPlayCurrentStep(detail);
         setPlayLoading(false);
         return detail;
       } catch (err) {
-        if (playSeqRef.current !== seq) {
+        if (!isMountedRef.current || playSeqRef.current !== seq) {
           return null;
         }
         setPlayError(err instanceof Error ? err.message : String(err));
@@ -1405,7 +1405,7 @@ export function FlowStudioApp({
 
       try {
         const initialRes = await apiClient.fetchPlayInitial(modelId);
-        if (playSeqRef.current !== seq) {
+        if (!isMountedRef.current || playSeqRef.current !== seq) {
           return;
         }
         setPlayInitialStates(initialRes.initialStates);
@@ -1442,13 +1442,13 @@ export function FlowStudioApp({
         ]);
 
         const detail = await apiClient.fetchPlayStep(modelId, chosen.stateId);
-        if (playSeqRef.current !== seq) {
+        if (!isMountedRef.current || playSeqRef.current !== seq) {
           return;
         }
         setPlayCurrentStep(detail);
         setPlayLoading(false);
       } catch (err) {
-        if (playSeqRef.current !== seq) {
+        if (!isMountedRef.current || playSeqRef.current !== seq) {
           return;
         }
         setPlayError(err instanceof Error ? err.message : String(err));
@@ -1582,7 +1582,7 @@ export function FlowStudioApp({
             : Promise.resolve(null),
           apiClient.findWitness(snapshot.modelId, request),
         ]);
-        if (playSeqRef.current !== seq) {
+        if (!isMountedRef.current || playSeqRef.current !== seq) {
           return;
         }
         if (initialRes) {
@@ -1606,13 +1606,13 @@ export function FlowStudioApp({
         });
         const endStep = steps[steps.length - 1];
         const detail = await apiClient.fetchPlayStep(snapshot.modelId, endStep.concreteStateId);
-        if (playSeqRef.current !== seq) {
+        if (!isMountedRef.current || playSeqRef.current !== seq) {
           return;
         }
         setPlayCurrentStep(detail);
         setPlayLoading(false);
       } catch (err) {
-        if (playSeqRef.current !== seq) {
+        if (!isMountedRef.current || playSeqRef.current !== seq) {
           return;
         }
         setPlayError(err instanceof Error ? err.message : String(err));

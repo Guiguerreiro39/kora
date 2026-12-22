@@ -393,7 +393,7 @@ export function buildTraceValidationSpec(opts: {
     .map((name) => `${name} = traceLog[traceIdx].${name}`)
     .join(" /\\ ");
   const constantsBlock =
-    /CONSTANTS[\s\S]*?(?=\n(?:INVARIANT|INVARIANTS|SPECIFICATION|INIT|NEXT|PROPERTY|PROPERTIES|$))/i.exec(
+    /\bCONSTANTS?\b[\s\S]*?(?=\n(?:INVARIANT|INVARIANTS|SPECIFICATION|INIT|NEXT|PROPERTY|PROPERTIES|CHECK_DEADLOCK|CONSTRAINT|ACTION_CONSTRAINT|$))/i.exec(
       opts.configSource,
     )?.[0];
 
@@ -408,7 +408,6 @@ export function buildTraceValidationSpec(opts: {
     "  /\\ Next",
     "  /\\ traceIdx' = traceIdx + 1",
     `  /\\ ${varNames.map((name) => `${name}' = traceLog[traceIdx + 1].${name}`).join(" /\\ ") || "TRUE"}`,
-    "TraceNotFinished == traceIdx <= Len(traceLog)",
     "====",
   ].join("\n");
 
@@ -476,6 +475,53 @@ async function resolveJavaAndJar(env: NodeJS.ProcessEnv): Promise<
   return { javaBin, tlcJar };
 }
 
+async function runTlcProcess(opts: {
+  javaBin: string;
+  tlcJar: string;
+  workDir: string;
+  cfgFile: string;
+  specFile: string;
+  env: NodeJS.ProcessEnv;
+  timeoutMs: number;
+}): Promise<{ stdout: string; stderr: string }> {
+  try {
+    const res = await execFileAsync(
+      opts.javaBin,
+      [
+        "-XX:+UseParallelGC",
+        "-cp",
+        opts.tlcJar,
+        "tlc2.TLC",
+        "-workers",
+        "1",
+        "-fp",
+        "0",
+        "-metadir",
+        path.join(opts.workDir, "states"),
+        "-config",
+        opts.cfgFile,
+        opts.specFile,
+      ],
+      { cwd: opts.workDir, env: opts.env, timeout: opts.timeoutMs, maxBuffer: 8 * 1024 * 1024 },
+    );
+    return { stdout: res.stdout, stderr: res.stderr };
+  } catch (err) {
+    const execErr = err as { stdout?: string; stderr?: string; message?: string };
+    return { stdout: execErr.stdout ?? "", stderr: execErr.stderr ?? execErr.message ?? "" };
+  }
+}
+
+async function writeExtraTlaFiles(
+  workDir: string,
+  extraFiles: Record<string, string>,
+): Promise<void> {
+  for (const [relPath, content] of Object.entries(extraFiles)) {
+    if (relPath.endsWith(".tla")) {
+      await fs.writeFile(path.join(workDir, path.posix.basename(relPath)), content, "utf8");
+    }
+  }
+}
+
 export class JavaTlcRunner implements TlcRunner {
   private readonly env: NodeJS.ProcessEnv;
   private readonly timeoutMs: number;
@@ -509,41 +555,17 @@ export class JavaTlcRunner implements TlcRunner {
       const cfgFile = path.join(workDir, `${moduleName}.cfg`);
       await fs.writeFile(specFile, input.jobContext.entrySource, "utf8");
       await fs.writeFile(cfgFile, input.jobContext.configSource ?? "", "utf8");
-      for (const [relPath, content] of Object.entries(input.jobContext.extraFiles)) {
-        if (relPath.endsWith(".tla")) {
-          await fs.writeFile(path.join(workDir, path.posix.basename(relPath)), content, "utf8");
-        }
-      }
+      await writeExtraTlaFiles(workDir, input.jobContext.extraFiles);
 
-      let stdout = "";
-      let stderr = "";
-      try {
-        const res = await execFileAsync(
-          resolved.javaBin,
-          [
-            "-XX:+UseParallelGC",
-            "-cp",
-            resolved.tlcJar,
-            "tlc2.TLC",
-            "-workers",
-            "1",
-            "-fp",
-            "0",
-            "-metadir",
-            path.join(workDir, "states"),
-            "-config",
-            cfgFile,
-            specFile,
-          ],
-          { cwd: workDir, env: this.env, timeout: this.timeoutMs, maxBuffer: 8 * 1024 * 1024 },
-        );
-        stdout = res.stdout;
-        stderr = res.stderr;
-      } catch (err) {
-        const execErr = err as { stdout?: string; stderr?: string; message?: string };
-        stdout = execErr.stdout ?? "";
-        stderr = execErr.stderr ?? execErr.message ?? "";
-      }
+      const { stdout, stderr } = await runTlcProcess({
+        javaBin: resolved.javaBin,
+        tlcJar: resolved.tlcJar,
+        workDir,
+        cfgFile,
+        specFile,
+        env: this.env,
+        timeoutMs: this.timeoutMs,
+      });
 
       const parsed = parseTlcOutput(stdout, stderr, moduleName);
       return compareCrossCheck(
@@ -584,48 +606,35 @@ export class JavaTlcRunner implements TlcRunner {
         input.jobContext.entrySource,
         "utf8",
       );
-      await fs.writeFile(path.join(workDir, `${wrapperName}.tla`), wrapperTla, "utf8");
-      await fs.writeFile(path.join(workDir, `${wrapperName}.cfg`), wrapperCfg, "utf8");
+      await writeExtraTlaFiles(workDir, input.jobContext.extraFiles);
+      const specFile = path.join(workDir, `${wrapperName}.tla`);
+      const cfgFile = path.join(workDir, `${wrapperName}.cfg`);
+      await fs.writeFile(specFile, wrapperTla, "utf8");
+      await fs.writeFile(cfgFile, wrapperCfg, "utf8");
 
-      let stdout = "";
-      let stderr = "";
-      try {
-        const res = await execFileAsync(
-          resolved.javaBin,
-          [
-            "-XX:+UseParallelGC",
-            "-cp",
-            resolved.tlcJar,
-            "tlc2.TLC",
-            "-workers",
-            "1",
-            "-fp",
-            "0",
-            "-metadir",
-            path.join(workDir, "states"),
-            "-config",
-            path.join(workDir, `${wrapperName}.cfg`),
-            path.join(workDir, `${wrapperName}.tla`),
-          ],
-          { cwd: workDir, env: this.env, timeout: this.timeoutMs, maxBuffer: 8 * 1024 * 1024 },
-        );
-        stdout = res.stdout;
-        stderr = res.stderr;
-      } catch (err) {
-        const execErr = err as { stdout?: string; stderr?: string; message?: string };
-        stdout = execErr.stdout ?? "";
-        stderr = execErr.stderr ?? execErr.message ?? "";
-      }
+      const { stdout, stderr } = await runTlcProcess({
+        javaBin: resolved.javaBin,
+        tlcJar: resolved.tlcJar,
+        workDir,
+        cfgFile,
+        specFile,
+        env: this.env,
+        timeoutMs: this.timeoutMs,
+      });
 
       const parsed = parseTlcOutput(stdout, stderr, wrapperName);
       const reachedDepth = parsed.depth ?? 0;
+      const isError = parsed.status === "error";
       const valid = parsed.status === "holds" && reachedDepth >= entries.length;
-      const divergingStepIndex = valid
-        ? undefined
-        : Math.min(entries.length - 1, Math.max(0, reachedDepth));
+      const divergingStepIndex =
+        valid || isError ? undefined : Math.min(entries.length - 1, Math.max(0, reachedDepth));
       const trace = buildTraceFromSteps(
         `trace-val:${input.modelId}`,
-        valid ? "Validated runtime trace" : `Trace diverged at step ${divergingStepIndex}`,
+        valid
+          ? "Validated runtime trace"
+          : isError
+            ? "Trace validation error"
+            : `Trace diverged at step ${divergingStepIndex}`,
         valid ? "witness" : "counterexample",
         entries.map((entry, idx) => ({
           stepIndex: idx,
@@ -638,16 +647,18 @@ export class JavaTlcRunner implements TlcRunner {
 
       return {
         modelId: input.modelId,
-        status: valid ? "valid" : parsed.status === "error" ? "error" : "diverged",
+        status: valid ? "valid" : isError ? "error" : "diverged",
         totalSteps: entries.length,
-        matchedSteps: valid ? entries.length : (divergingStepIndex ?? 0),
+        matchedSteps: valid ? entries.length : isError ? 0 : (divergingStepIndex ?? 0),
         ...(divergingStepIndex !== undefined ? { divergingStepIndex } : {}),
         ...(valid
           ? {}
           : {
               reason:
                 parsed.errorMessage ??
-                `Runtime trace diverged from ${moduleName} at step ${divergingStepIndex}.`,
+                (isError
+                  ? `Java TLC encountered an error while validating the trace against ${moduleName}.`
+                  : `Runtime trace diverged from ${moduleName} at step ${divergingStepIndex}.`),
             }),
         durationMs: Math.max(1, Math.round(performance.now() - startedAt)),
         trace,

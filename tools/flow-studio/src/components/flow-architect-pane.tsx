@@ -334,7 +334,8 @@ export function FlowArchitectPane({
   }, [proposal, apiClient, onFilesWritten]);
 
   const hasAvailableProvider = providersResp?.hasAvailableProvider ?? false;
-  const hasVacuityWarning = audit !== null && !audit.passed;
+  const auditMissing = proposal !== null && audit === null;
+  const hasVacuityWarning = (audit !== null && !audit.passed) || auditMissing;
   const canOpenDiff = Boolean(proposal) && (!hasVacuityWarning || overrideVacuity);
 
   return (
@@ -502,14 +503,14 @@ export function FlowArchitectPane({
               {proposal.contracts.map((item) => (
                 <li key={`${item.kind}-${item.name}`} className="py-1.5 first:pt-0 last:pb-0">
                   <div className="flex items-center gap-1.5">
-                    <span className="border-rule bg-paper-2 text-graphite rounded-[3px] border px-1 py-0.5 font-mono text-[11px] uppercase">
+                    <span className="border-rule bg-paper-2 text-graphite rounded-md border px-1 py-0.5 font-mono text-xs">
                       {item.kind}
                     </span>
                     <span className="text-ink font-mono font-medium">{item.name}</span>
                   </div>
                   <p className="text-graphite mt-0.5">{item.claim}</p>
                   {item.expression ? (
-                    <code className="text-pencil mt-0.5 block font-mono text-[11px]">
+                    <code className="text-pencil mt-0.5 block font-mono text-xs">
                       {item.expression}
                     </code>
                   ) : null}
@@ -520,7 +521,7 @@ export function FlowArchitectPane({
         ) : null}
 
         {/* 5-Layer Anti-Vacuity Gate */}
-        {audit ? (
+        {audit || auditMissing ? (
           <section
             aria-label="Anti-vacuity audit gate"
             data-slot="anti-vacuity-gate"
@@ -532,28 +533,38 @@ export function FlowArchitectPane({
           >
             <div className="mb-2 flex items-center justify-between gap-2">
               <h2 className={`font-semibold ${hasVacuityWarning ? "text-alarm" : "text-accent"}`}>
-                Anti-Vacuity Gate ({audit.passed ? "PASS" : "WARNINGS"})
+                Anti-Vacuity Gate ({audit?.passed ? "Pass" : auditMissing ? "Missing" : "Warnings"})
               </h2>
-              <span className="text-graphite font-mono">
-                {audit.layers.filter((l) => l.status === "pass").length}/{audit.layers.length} pass
-              </span>
+              {audit ? (
+                <span className="text-graphite font-mono">
+                  {audit.layers.filter((l) => l.status === "pass").length}/{audit.layers.length}{" "}
+                  pass
+                </span>
+              ) : null}
             </div>
-            <ul className="space-y-1">
-              {audit.layers.map((layer) => (
-                <li key={layer.layer} className="flex items-start justify-between gap-2">
-                  <span className="text-ink font-medium">{layer.summary}</span>
-                  <span
-                    className={`shrink-0 rounded-[3px] border px-1 py-0.5 font-mono text-[11px] uppercase ${
-                      layer.status === "pass"
-                        ? "border-accent-border bg-paper text-accent"
-                        : "border-alarm bg-paper text-alarm"
-                    }`}
-                  >
-                    {layer.status}
-                  </span>
-                </li>
-              ))}
-            </ul>
+            {audit ? (
+              <ul className="space-y-1">
+                {audit.layers.map((layer) => (
+                  <li key={layer.layer} className="flex items-start justify-between gap-2">
+                    <span className="text-ink font-medium">{layer.summary}</span>
+                    <span
+                      className={`shrink-0 rounded-md border px-1 py-0.5 font-mono text-xs ${
+                        layer.status === "pass"
+                          ? "border-accent-border bg-paper text-accent"
+                          : "border-alarm bg-paper text-alarm"
+                      }`}
+                    >
+                      {layer.status}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="text-alarm">
+                No anti-vacuity audit ran for this proposal yet. Ask the Flow Architect to run
+                audit_draft_vacuity before saving.
+              </p>
+            )}
 
             {hasVacuityWarning ? (
               <div className="border-alarm/40 mt-2.5 border-t pt-2">
@@ -599,7 +610,7 @@ export function FlowArchitectPane({
         {permissions.length > 0 ? (
           <div className="border-rule bg-paper-2 rounded-md border px-2.5 py-2 text-xs">
             <div className="text-pencil mb-1 font-medium">Sandbox permissions</div>
-            <ul className="space-y-1 font-mono text-[11px]">
+            <ul className="space-y-1 font-mono text-xs">
               {permissions.map((perm) => (
                 <li key={perm.id} className="flex items-center justify-between gap-2">
                   <span className="text-ink truncate">{perm.toolName}</span>
@@ -613,7 +624,7 @@ export function FlowArchitectPane({
         ) : null}
 
         {thoughts.length > 0 ? (
-          <div className="border-rule bg-paper-2 text-pencil rounded-md border px-2.5 py-2 font-mono text-[11px]">
+          <div className="border-rule bg-paper-2 text-pencil rounded-md border px-2.5 py-2 font-mono text-xs">
             {thoughts[thoughts.length - 1]}
           </div>
         ) : null}
@@ -629,7 +640,7 @@ export function FlowArchitectPane({
                     : "border-rule bg-paper-2 text-ink"
                 }`}
               >
-                <div className="text-pencil mb-0.5 font-mono text-[10px] uppercase">
+                <div className="text-pencil mb-0.5 font-mono text-xs">
                   {msg.role === "user" ? "You" : "Flow Architect"}
                 </div>
                 {msg.text || (streaming && msg.role === "assistant" ? "Thinking…" : "")}
@@ -690,14 +701,14 @@ export function FlowArchitectPane({
           aria-modal="true"
           aria-label="Review proposed model and TDD kit diffs"
           data-slot="architect-diff-modal"
-          className="bg-ink/45 fixed inset-0 z-50 flex items-center justify-center p-4"
+          className="bg-ink/35 fixed inset-0 z-50 flex items-center justify-center p-4"
         >
           <div className="border-rule-strong bg-paper flex max-h-[85vh] w-full max-w-3xl flex-col overflow-hidden rounded-md border">
             <div className="border-rule bg-paper-2 flex items-center justify-between border-b px-4 py-3">
               <div>
                 <h3 className="text-ink text-sm font-semibold">Approve Proposed Files</h3>
                 <p className="text-pencil text-xs">
-                  Tier {proposal.tier} · Non-overwrite creation (create: true)
+                  Tier {proposal.tier}, non-overwrite creation (create: true)
                 </p>
               </div>
               <button
@@ -723,11 +734,11 @@ export function FlowArchitectPane({
                 <div key={file.path} className="border-rule overflow-hidden rounded-md border">
                   <div className="border-rule bg-paper-2 flex items-center justify-between border-b px-3 py-1.5">
                     <span className="text-ink font-mono">{file.path}</span>
-                    <span className="text-pencil font-mono text-[11px]">
+                    <span className="text-pencil font-mono text-xs">
                       {file.exportOnly ? "EXPORT-ONLY" : file.writable ? "WRITABLE" : "READ-ONLY"}
                     </span>
                   </div>
-                  <pre className="bg-paper text-ink overflow-x-auto p-2.5 font-mono text-[11px] leading-relaxed">
+                  <pre className="bg-paper text-ink overflow-x-auto p-2.5 font-mono text-xs leading-relaxed">
                     {file.diff || file.content}
                   </pre>
                 </div>

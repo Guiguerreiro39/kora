@@ -348,7 +348,7 @@ export function PlayModeDrawer({
                 <div className="flex flex-col gap-3">
                   {currentStep.enabledByActor.map((group) => (
                     <div key={group.actor} data-slot="play-actor-group" data-actor={group.actor}>
-                      <div className="text-pencil mb-1 font-mono text-[11px] font-medium uppercase tracking-wider">
+                      <div className="text-pencil mb-1 font-mono text-xs font-medium">
                         {group.actor}
                       </div>
                       <ul className="flex flex-col gap-1.5">
@@ -369,7 +369,7 @@ export function PlayModeDrawer({
                                 <span className="text-ink truncate font-mono text-xs font-medium">
                                   {tr.signature}
                                 </span>
-                                <span className="text-pencil shrink-0 text-[11px]">
+                                <span className="text-pencil shrink-0 text-xs">
                                   → {tr.toBucketId}
                                 </span>
                               </div>
@@ -377,11 +377,11 @@ export function PlayModeDrawer({
                                 <div className="text-graphite truncate text-xs">{tr.label}</div>
                               ) : null}
                               {tr.changedVars.length > 0 ? (
-                                <div className="text-pencil font-mono text-[11px]">
+                                <div className="text-pencil font-mono text-xs">
                                   changes: {tr.changedVars.join(", ")}
                                 </div>
                               ) : (
-                                <div className="text-pencil font-mono text-[11px]">
+                                <div className="text-pencil font-mono text-xs">
                                   stutter (no var change)
                                 </div>
                               )}
@@ -450,12 +450,12 @@ export function PlayModeDrawer({
                   className="text-ink hover:text-accent flex w-full items-center justify-between gap-2 text-left text-xs font-semibold transition-[color] duration-150"
                 >
                   <span className="flex items-center gap-1.5">
-                    <span aria-hidden="true" className="text-pencil font-mono text-[11px]">
+                    <span aria-hidden="true" className="text-pencil font-mono text-xs">
                       {whyBlockedOpen ? "▾" : "▸"}
                     </span>
                     <span>Why blocked?</span>
                   </span>
-                  <span className="border-rule bg-paper-2 text-graphite rounded-[3px] border px-1.5 py-0.5 font-mono text-[11px] leading-none tabular-nums">
+                  <span className="border-rule bg-paper-2 text-graphite rounded-md border px-1.5 py-0.5 font-mono text-xs leading-none tabular-nums">
                     {disabledActions.length}
                   </span>
                 </button>
@@ -481,7 +481,7 @@ export function PlayModeDrawer({
                               {item.action}
                             </span>
                             {item.actor ? (
-                              <span className="text-pencil shrink-0 font-mono text-[11px]">
+                              <span className="text-pencil shrink-0 font-mono text-xs">
                                 {item.actor}
                               </span>
                             ) : null}
@@ -526,17 +526,17 @@ export function PlayModeDrawer({
                                     className="border-rule border-t pt-1.5 first:border-t-0 first:pt-0"
                                   >
                                     <div className="flex items-start justify-between gap-2">
-                                      <code className="text-ink break-all font-mono text-[11px] leading-snug">
+                                      <code className="text-ink break-all font-mono text-xs leading-snug">
                                         {guard.expression}
                                       </code>
                                       <span
-                                        className={`shrink-0 rounded-[3px] border px-1.5 py-0.5 font-mono text-[11px] leading-none font-medium ${badge.className}`}
+                                        className={`shrink-0 rounded-md border px-1.5 py-0.5 font-mono text-xs leading-none font-medium ${badge.className}`}
                                       >
                                         {badge.label}
                                       </span>
                                     </div>
                                     {liveEntries.length > 0 ? (
-                                      <div className="text-pencil mt-1 flex flex-wrap gap-x-2 gap-y-0.5 font-mono text-[11px]">
+                                      <div className="text-pencil mt-1 flex flex-wrap gap-x-2 gap-y-0.5 font-mono text-xs">
                                         {liveEntries.map(([key, value]) => (
                                           <span key={key} className="break-all">
                                             {key}={formatStateValue(value)}
@@ -549,7 +549,7 @@ export function PlayModeDrawer({
                               })}
                             </ul>
                           ) : !item.customReason ? (
-                            <p className="text-pencil mt-1 text-[11px]">
+                            <p className="text-pencil mt-1 text-xs">
                               No guard predicates extracted.
                             </p>
                           ) : null}
