@@ -49,7 +49,10 @@ async function readTextIfExists(fullPath: string): Promise<string | undefined> {
   }
 }
 
-async function resolveCheckJob(body: CheckRequest, repoRoot: string): Promise<WorkerCheckJob> {
+export async function resolveCheckJob(
+  body: CheckRequest,
+  repoRoot: string,
+): Promise<WorkerCheckJob> {
   const overrideFiles = body.files ?? {};
   const discovered = await discoverModels(repoRoot);
 

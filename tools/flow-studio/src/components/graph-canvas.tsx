@@ -223,11 +223,11 @@ function GraphCanvasInner({
           ) : null}
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {snapshot && totalInvariants > 0 ? (
             <span
               data-slot="invariant-summary"
-              className={`rounded-md border px-2.5 py-1 font-mono text-xs tabular-nums ${
+              className={`rounded-md border px-2.5 py-1 font-mono text-xs whitespace-nowrap tabular-nums ${
                 brokenInvariants.length > 0
                   ? "border-alarm bg-alarm-wash text-alarm"
                   : "border-accent-border bg-accent-wash text-accent"
@@ -243,7 +243,7 @@ function GraphCanvasInner({
             type="button"
             onClick={() => void fitView({ padding: 0.14, duration: 180 })}
             disabled={nodes.length === 0}
-            className="border-rule-strong text-graphite hover:border-ink hover:text-ink rounded-md border px-2.5 py-1 text-xs font-medium transition-[border-color,color] duration-150 disabled:opacity-45"
+            className="border-rule-strong text-graphite hover:border-ink hover:text-ink rounded-md border px-2.5 py-1 text-xs font-medium whitespace-nowrap transition-[border-color,color] duration-150 disabled:opacity-45"
           >
             Fit view
           </button>
@@ -253,7 +253,7 @@ function GraphCanvasInner({
             onClick={onRecheck}
             disabled={loading || !snapshot}
             aria-busy={loading}
-            className="bg-accent text-on-accent hover:bg-accent-hover rounded-md px-3 py-1 text-xs font-medium transition-[background-color] duration-150 disabled:opacity-45"
+            className="border-rule-strong text-graphite hover:border-ink hover:text-ink rounded-md border px-2.5 py-1 text-xs font-medium whitespace-nowrap transition-[border-color,color] duration-150 disabled:opacity-45"
           >
             {loading ? "Checking…" : "Re-check"}
           </button>

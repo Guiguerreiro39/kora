@@ -105,14 +105,14 @@ export function CodeEditorPane({
           <button
             type="button"
             onClick={onNewScratchFlow}
-            className="border-rule-strong text-graphite hover:border-ink hover:text-ink rounded-md border px-2.5 py-1 text-xs font-medium transition-[border-color,color] duration-150"
+            className="border-rule-strong text-graphite hover:border-ink hover:text-ink rounded-md border px-2.5 py-1 text-xs font-medium whitespace-nowrap transition-[border-color,color] duration-150"
           >
             + New Scratch Flow
           </button>
           {isScratch ? (
             <span
               data-slot="scratch-badge"
-              className="border-accent-border bg-accent-wash text-accent rounded-[3px] border px-1.5 py-0.5 font-mono text-[11px]"
+              className="border-accent-border bg-accent-wash text-accent rounded-[3px] border px-1.5 py-0.5 font-mono text-[11px] whitespace-nowrap"
             >
               Scratch (in memory)
             </span>
@@ -124,7 +124,7 @@ export function CodeEditorPane({
             type="button"
             onClick={onRevert}
             disabled={!canRevert || saving}
-            className="border-rule-strong text-graphite hover:border-ink hover:text-ink rounded-md border px-2.5 py-1 text-xs font-medium transition-[border-color,color] duration-150 disabled:opacity-45"
+            className="border-rule-strong text-graphite hover:border-ink hover:text-ink rounded-md border px-2.5 py-1 text-xs font-medium whitespace-nowrap transition-[border-color,color] duration-150 disabled:opacity-45"
           >
             Revert
           </button>
@@ -133,7 +133,7 @@ export function CodeEditorPane({
             type="button"
             onClick={onOpenSaveAs}
             disabled={saving || activeReadOnly || tabs.length === 0}
-            className="border-rule-strong text-graphite hover:border-ink hover:text-ink rounded-md border px-2.5 py-1 text-xs font-medium transition-[border-color,color] duration-150 disabled:opacity-45"
+            className="border-rule-strong text-graphite hover:border-ink hover:text-ink rounded-md border px-2.5 py-1 text-xs font-medium whitespace-nowrap transition-[border-color,color] duration-150 disabled:opacity-45"
           >
             Save As…
           </button>
@@ -144,7 +144,7 @@ export function CodeEditorPane({
             disabled={!canSave || saving}
             aria-busy={saving}
             title="Save to disk (Cmd/Ctrl+S)"
-            className={`rounded-md border px-2.5 py-1 text-xs font-medium transition-[background-color,border-color,color] duration-150 disabled:opacity-45 ${
+            className={`rounded-md border px-2.5 py-1 text-xs font-medium whitespace-nowrap transition-[background-color,border-color,color] duration-150 disabled:opacity-45 ${
               canSave
                 ? "border-accent-border bg-accent-wash text-accent hover:border-accent"
                 : "border-rule text-pencil"
