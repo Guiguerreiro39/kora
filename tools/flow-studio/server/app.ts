@@ -1,0 +1,214 @@
+import fs from "node:fs/promises";
+import path from "node:path";
+import { Hono } from "hono";
+import type {
+  CheckRequest,
+  DiscoveredModel,
+  ModelSourceKind,
+  ModelsResponse,
+} from "../shared/snapshot.ts";
+import { discoverModels, resolveSafeRepoPath } from "./discovery.ts";
+import { type WorkerCheckJob, WorkerHost } from "./worker-host.ts";
+
+export interface FlowStudioAppOptions {
+  repoRoot?: string;
+  workerHost?: WorkerHost;
+  distDir?: string;
+}
+
+const DEFAULT_REPO_ROOT = path.resolve(import.meta.dirname, "../../..");
+
+const MIME_TYPES: Record<string, string> = {
+  ".html": "text/html; charset=utf-8",
+  ".js": "text/javascript; charset=utf-8",
+  ".mjs": "text/javascript; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".json": "application/json; charset=utf-8",
+  ".svg": "image/svg+xml",
+  ".woff2": "font/woff2",
+  ".png": "image/png",
+  ".ico": "image/x-icon",
+};
+
+async function readTextIfExists(fullPath: string): Promise<string | undefined> {
+  try {
+    return await fs.readFile(fullPath, "utf8");
+  } catch {
+    return undefined;
+  }
+}
+
+async function resolveCheckJob(body: CheckRequest, repoRoot: string): Promise<WorkerCheckJob> {
+  const overrideFiles = body.files ?? {};
+  const discovered = await discoverModels(repoRoot);
+
+  let model: DiscoveredModel | undefined;
+  if (body.modelId) {
+    model = discovered.find((m) => m.id === body.modelId || m.entryPath === body.modelId);
+  } else if (body.entryPath) {
+    model = discovered.find((m) => m.entryPath === body.entryPath);
+  }
+
+  const entryPath = body.entryPath ?? model?.entryPath;
+  if (!entryPath) {
+    throw new Error("Check request must specify a valid modelId or entryPath.");
+  }
+
+  const sourceKind: ModelSourceKind =
+    body.sourceKind ?? model?.sourceKind ?? (entryPath.endsWith(".tla.ts") ? "tla-ts" : "tla");
+
+  const readFileContent = async (relPath: string): Promise<string | undefined> => {
+    if (Object.hasOwn(overrideFiles, relPath)) {
+      return overrideFiles[relPath];
+    }
+    const safePath = resolveSafeRepoPath(repoRoot, relPath);
+    return readTextIfExists(safePath);
+  };
+
+  const entrySource = await readFileContent(entryPath);
+  if (entrySource === undefined) {
+    throw new Error(`Model entry file not found: ${entryPath}`);
+  }
+
+  const extraFiles: Record<string, string> = {};
+  let configSource: string | undefined;
+  let viewSource: string | null | undefined = body.viewSource;
+  let viewPath = model?.viewPath;
+
+  if (model) {
+    for (const file of model.files) {
+      if (file.role === "entry") {
+        continue;
+      }
+      const content = await readFileContent(file.path);
+      if (content === undefined) {
+        continue;
+      }
+      if (file.role === "config") {
+        configSource = content;
+      } else if (file.role === "view") {
+        if (viewSource === undefined) {
+          viewSource = content;
+        }
+      } else if (file.role === "machine") {
+        extraFiles[file.path] = content;
+      }
+    }
+  } else if (sourceKind === "tla") {
+    const inferredCfg = entryPath.replace(/\.tla$/, ".cfg");
+    configSource = await readFileContent(inferredCfg);
+    if (viewSource === undefined) {
+      const inferredView = entryPath.replace(/\.tla$/, ".view.mjs");
+      const foundView = await readFileContent(inferredView);
+      if (foundView !== undefined) {
+        viewSource = foundView;
+        viewPath = inferredView;
+      }
+    }
+  }
+
+  // Merge any additional override files passed in the request
+  for (const [relPath, content] of Object.entries(overrideFiles)) {
+    if (relPath === entryPath) {
+      continue;
+    }
+    if (sourceKind === "tla" && relPath.endsWith(".cfg")) {
+      configSource = content;
+    } else if (relPath.endsWith(".view.mjs") && viewSource === undefined) {
+      viewSource = content;
+      viewPath = relPath;
+    } else {
+      extraFiles[relPath] = content;
+    }
+  }
+
+  const title = model?.title ?? path.posix.basename(entryPath).replace(/(\.tla\.ts|\.tla)$/, "");
+
+  return {
+    modelId: model?.id ?? body.modelId ?? entryPath,
+    title,
+    sourceKind,
+    entryPath,
+    entrySource,
+    configSource,
+    extraFiles,
+    viewPath,
+    viewSource: viewSource === null ? null : viewSource,
+    projection: body.projection,
+    limits: body.limits,
+  };
+}
+
+export function createFlowStudioApp(options: FlowStudioAppOptions = {}): {
+  app: Hono;
+  workerHost: WorkerHost;
+} {
+  const repoRoot = path.resolve(options.repoRoot ?? DEFAULT_REPO_ROOT);
+  const workerHost = options.workerHost ?? new WorkerHost();
+  const distDir = options.distDir ?? path.resolve(import.meta.dirname, "../dist");
+
+  const app = new Hono();
+
+  app.get("/api/health", (c) => c.json({ status: "ok" }));
+
+  app.get("/api/models", async (c) => {
+    const models = await discoverModels(repoRoot);
+    const response: ModelsResponse = { models };
+    return c.json(response);
+  });
+
+  app.post("/api/check", async (c) => {
+    let body: CheckRequest;
+    try {
+      body = (await c.req.json()) as CheckRequest;
+    } catch {
+      return c.json({ error: "Invalid JSON body" }, 400);
+    }
+
+    try {
+      const job = await resolveCheckJob(body, repoRoot);
+      const response = await workerHost.runCheck(job);
+      return c.json(response);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      const status = message.includes("not found") || message.includes("must specify") ? 400 : 500;
+      return c.json({ error: message }, status);
+    }
+  });
+
+  // Static production UI fallback when dist/ exists
+  app.get("*", async (c) => {
+    if (c.req.path.startsWith("/api/")) {
+      return c.json({ error: "Not found" }, 404);
+    }
+    const cleanPath = c.req.path === "/" ? "index.html" : c.req.path.replace(/^\/+/, "");
+    const resolvedDist = path.resolve(distDir);
+    const candidate = path.resolve(resolvedDist, cleanPath);
+    if (!candidate.startsWith(`${resolvedDist}${path.sep}`)) {
+      return c.text("Forbidden", 403);
+    }
+
+    try {
+      const stat = await fs.stat(candidate);
+      if (stat.isFile()) {
+        const data = await fs.readFile(candidate);
+        const ext = path.extname(candidate).toLowerCase();
+        return new Response(data, {
+          status: 200,
+          headers: { "Content-Type": MIME_TYPES[ext] ?? "application/octet-stream" },
+        });
+      }
+    } catch {
+      // Fallback to index.html for SPA routes if built
+    }
+
+    try {
+      const html = await fs.readFile(path.join(resolvedDist, "index.html"), "utf8");
+      return c.html(html);
+    } catch {
+      return c.text("Kora Flow Studio UI is not built yet. Run `pnpm dev` or `pnpm build`.", 404);
+    }
+  });
+
+  return { app, workerHost };
+}

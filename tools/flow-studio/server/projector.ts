@@ -1,0 +1,566 @@
+import type {
+  CounterexampleStep,
+  CounterexampleTrace,
+  FlowModelSnapshot,
+  InvariantBucketStatus,
+  ModelSourceKind,
+  PhaseTone,
+  ProjectionMode,
+  QuotientEdge,
+  QuotientNode,
+  SelfLoopAction,
+  SnapshotGroup,
+  SnapshotInvariant,
+} from "../shared/snapshot.ts";
+import { canonicalJson } from "./tla-value.mjs";
+
+export interface RawConcreteState {
+  id: string;
+  vars: Record<string, unknown>;
+  varsKey: string;
+  isInitial: boolean;
+  level: number;
+  viewBucket?: string;
+  viewGroup?: string;
+}
+
+export interface RawTransition {
+  from: string;
+  to: string;
+  action: string;
+  actionLabel: string;
+  viewLabel?: string;
+}
+
+export interface RawViolationTraceStep {
+  action: string;
+  label: string;
+  vars: Record<string, unknown>;
+  varsKey: string;
+}
+
+export interface RawViolationRecord {
+  name: string;
+  kind: "invariant" | "deadlock" | "temporal";
+  violatingVarsKey: string;
+  trace: RawViolationTraceStep[];
+  loopStartIndex?: number;
+}
+
+export interface RawViewMetadata {
+  title?: string;
+  colors?: Record<string, string>;
+  hasView: boolean;
+}
+
+export interface RawWorkerCheckOutput {
+  modelId: string;
+  title: string;
+  sourceKind: ModelSourceKind;
+  distinctStates: number;
+  totalTransitions: number;
+  initialStates: number;
+  maxDepth: number;
+  durationMs: number;
+  truncated: boolean;
+  capReason?: "state_limit" | "timeout";
+  declaredInvariants: string[];
+  declaredProperties: string[];
+  checkDeadlock: boolean;
+  states: RawConcreteState[];
+  transitions: RawTransition[];
+  violations: RawViolationRecord[];
+  viewMeta: RawViewMetadata;
+  compiledTla?: string;
+}
+
+export interface ProjectOptions {
+  requestedMode?: ProjectionMode;
+  requestedVariables?: string[];
+}
+
+const RAW_STATE_AUTO_THRESHOLD = 60;
+
+export function mapColorToPhaseTone(groupName: string, colorHint?: string): PhaseTone {
+  const hint = colorHint?.toLowerCase() ?? "";
+  if (hint === "pink" || hint === "red" || hint === "rose" || hint === "alarm") {
+    return "alarm";
+  }
+  if (hint === "orange" || hint === "amber" || hint === "yellow" || hint === "accent") {
+    return "accent";
+  }
+  if (
+    hint === "teal" ||
+    hint === "green" ||
+    hint === "gray" ||
+    hint === "slate" ||
+    hint === "muted"
+  ) {
+    return "muted";
+  }
+  if (hint === "blue" || hint === "neutral") {
+    return "neutral";
+  }
+
+  if (/anomaly|error|broken|fault|invalid|violation/i.test(groupName)) {
+    return "alarm";
+  }
+  if (/generat|active|running|pending|progress|refin|saving/i.test(groupName)) {
+    return "accent";
+  }
+  if (/terminal|done|complete|closed|discard|saved/i.test(groupName)) {
+    return "muted";
+  }
+  return "neutral";
+}
+
+function formatCompactValue(value: unknown): string {
+  if (value === null || value === undefined) {
+    return "null";
+  }
+  if (typeof value === "string") {
+    return value;
+  }
+  if (typeof value === "number" || typeof value === "boolean") {
+    return String(value);
+  }
+  if (Array.isArray(value)) {
+    return `[${value.map(formatCompactValue).join(",")}]`;
+  }
+  return canonicalJson(value);
+}
+
+function collectAvailableVariables(states: RawConcreteState[]): string[] {
+  const vars = new Set<string>();
+  for (const state of states) {
+    for (const key of Object.keys(state.vars)) {
+      vars.add(key);
+    }
+  }
+  return [...vars].sort();
+}
+
+function pickDefaultProjectionVariables(
+  states: RawConcreteState[],
+  availableVariables: string[],
+): string[] {
+  if (availableVariables.length <= 2) {
+    return availableVariables;
+  }
+  const scored = availableVariables.map((name) => {
+    const distinct = new Set<string>();
+    for (const state of states) {
+      distinct.add(canonicalJson(state.vars[name]));
+      if (distinct.size > 20) {
+        break;
+      }
+    }
+    return { name, cardinality: distinct.size };
+  });
+  const varying = scored
+    .filter((item) => item.cardinality > 1 && item.cardinality <= 12)
+    .sort((a, b) => a.cardinality - b.cardinality || (a.name < b.name ? -1 : 1));
+
+  if (varying.length > 0) {
+    return varying.slice(0, 2).map((item) => item.name);
+  }
+  return availableVariables.slice(0, 2);
+}
+
+function computeBucketLabelForVars(vars: Record<string, unknown>, activeVars: string[]): string {
+  if (activeVars.length === 0) {
+    return "State";
+  }
+  return activeVars.map((key) => `${key}=${formatCompactValue(vars[key])}`).join(", ");
+}
+
+function computeChangedVars(
+  prevVars: Record<string, unknown> | undefined,
+  currVars: Record<string, unknown>,
+): string[] {
+  if (!prevVars) {
+    return [];
+  }
+  const keys = new Set([...Object.keys(prevVars), ...Object.keys(currVars)]);
+  const changed: string[] = [];
+  for (const key of [...keys].sort()) {
+    if (canonicalJson(prevVars[key]) !== canonicalJson(currVars[key])) {
+      changed.push(key);
+    }
+  }
+  return changed;
+}
+
+function resolveProjectionMode(
+  raw: RawWorkerCheckOutput,
+  availableVariables: string[],
+  options: ProjectOptions,
+): { mode: ProjectionMode; activeVariables: string[] } {
+  const requested = options.requestedMode;
+
+  if (requested === "variables") {
+    const filtered = (options.requestedVariables ?? []).filter((v) =>
+      availableVariables.includes(v),
+    );
+    return {
+      mode: "variables",
+      activeVariables:
+        filtered.length > 0
+          ? filtered
+          : pickDefaultProjectionVariables(raw.states, availableVariables),
+    };
+  }
+
+  if (requested === "raw") {
+    return { mode: "raw", activeVariables: availableVariables };
+  }
+
+  if (raw.viewMeta.hasView) {
+    return { mode: "view", activeVariables: availableVariables };
+  }
+
+  if (raw.states.length <= RAW_STATE_AUTO_THRESHOLD) {
+    return { mode: "raw", activeVariables: availableVariables };
+  }
+
+  return {
+    mode: "variables",
+    activeVariables: pickDefaultProjectionVariables(raw.states, availableVariables),
+  };
+}
+
+export function projectToSnapshot(
+  raw: RawWorkerCheckOutput,
+  options: ProjectOptions = {},
+): FlowModelSnapshot {
+  const availableVariables = collectAvailableVariables(raw.states);
+  const { mode, activeVariables } = resolveProjectionMode(raw, availableVariables, options);
+
+  // Build varsKey -> concreteStateId[] lookup so violations attach to exact concrete states
+  // BEFORE any quotient bucketing happens.
+  const statesById = new Map<string, RawConcreteState>();
+  const stateIdsByVarsKey = new Map<string, string[]>();
+  const brokenByStateId = new Map<string, Set<string>>();
+
+  for (const state of raw.states) {
+    statesById.set(state.id, state);
+    const list = stateIdsByVarsKey.get(state.varsKey);
+    if (list) {
+      list.push(state.id);
+    } else {
+      stateIdsByVarsKey.set(state.varsKey, [state.id]);
+    }
+  }
+
+  const firstViolationByName = new Map<string, RawViolationRecord>();
+  const violatedNames = new Set<string>();
+
+  for (const violation of raw.violations) {
+    violatedNames.add(violation.name);
+    if (!firstViolationByName.has(violation.name)) {
+      firstViolationByName.set(violation.name, violation);
+    }
+    const matchedIds = stateIdsByVarsKey.get(violation.violatingVarsKey) ?? [];
+    for (const stateId of matchedIds) {
+      let set = brokenByStateId.get(stateId);
+      if (!set) {
+        set = new Set<string>();
+        brokenByStateId.set(stateId, set);
+      }
+      set.add(violation.name);
+    }
+  }
+
+  // Map every concrete state to a quotient bucket and optional phase group
+  const stateToBucketId = new Map<string, string>();
+  const groupOrder: string[] = [];
+  const groupMap = new Map<string, SnapshotGroup>();
+
+  interface BucketAccumulator {
+    id: string;
+    label: string;
+    groupId?: string;
+    isInitial: boolean;
+    concreteStateCount: number;
+    brokenConcreteStateCount: number;
+    brokenInvariantNames: Set<string>;
+    selfLoops: Map<string, SelfLoopAction>;
+  }
+
+  const buckets = new Map<string, BucketAccumulator>();
+
+  for (const state of raw.states) {
+    let bucketLabel: string;
+    let groupName: string | undefined;
+
+    if (mode === "view" && state.viewBucket !== undefined) {
+      bucketLabel = state.viewBucket;
+      groupName = state.viewGroup;
+    } else if (mode === "variables") {
+      bucketLabel = computeBucketLabelForVars(state.vars, activeVariables);
+    } else {
+      bucketLabel = computeBucketLabelForVars(state.vars, availableVariables);
+    }
+
+    const bucketId = bucketLabel;
+    stateToBucketId.set(state.id, bucketId);
+
+    let groupId: string | undefined;
+    if (groupName) {
+      groupId = groupName;
+      if (!groupMap.has(groupId)) {
+        groupOrder.push(groupId);
+        groupMap.set(groupId, {
+          id: groupId,
+          label: groupName,
+          tone: mapColorToPhaseTone(groupName, raw.viewMeta.colors?.[groupName]),
+        });
+      }
+    }
+
+    let acc = buckets.get(bucketId);
+    if (!acc) {
+      acc = {
+        id: bucketId,
+        label: bucketLabel,
+        groupId,
+        isInitial: false,
+        concreteStateCount: 0,
+        brokenConcreteStateCount: 0,
+        brokenInvariantNames: new Set<string>(),
+        selfLoops: new Map<string, SelfLoopAction>(),
+      };
+      buckets.set(bucketId, acc);
+    }
+
+    if (state.isInitial) {
+      acc.isInitial = true;
+    }
+    if (!acc.groupId && groupId) {
+      acc.groupId = groupId;
+    }
+
+    acc.concreteStateCount += 1;
+    const stateBroken = brokenByStateId.get(state.id);
+    if (stateBroken && stateBroken.size > 0) {
+      acc.brokenConcreteStateCount += 1;
+      for (const invName of stateBroken) {
+        acc.brokenInvariantNames.add(invName);
+      }
+    }
+  }
+
+  // Aggregate transitions: intra-bucket -> selfLoopActions, cross-bucket -> quotientEdges
+  interface EdgeAccumulator {
+    id: string;
+    source: string;
+    target: string;
+    label: string;
+    actions: Set<string>;
+    transitionCount: number;
+    onCounterexampleOf: Set<string>;
+  }
+
+  const edgeMap = new Map<string, EdgeAccumulator>();
+  const nodesWithOutgoingEdge = new Set<string>();
+
+  for (const tr of raw.transitions) {
+    const sourceBucket = stateToBucketId.get(tr.from);
+    const targetBucket = stateToBucketId.get(tr.to);
+    if (!sourceBucket || !targetBucket) {
+      continue;
+    }
+
+    const label = mode === "view" && tr.viewLabel !== undefined ? tr.viewLabel : tr.action;
+
+    if (sourceBucket === targetBucket) {
+      const bucket = buckets.get(sourceBucket);
+      if (bucket) {
+        const loopKey = `${tr.action}\0${label}`;
+        const existing = bucket.selfLoops.get(loopKey);
+        if (existing) {
+          existing.transitionCount += 1;
+        } else {
+          bucket.selfLoops.set(loopKey, {
+            action: tr.action,
+            label,
+            transitionCount: 1,
+          });
+        }
+      }
+      continue;
+    }
+
+    nodesWithOutgoingEdge.add(sourceBucket);
+    const edgeKey = `${sourceBucket}\0${targetBucket}\0${label}`;
+    let edgeAcc = edgeMap.get(edgeKey);
+    if (!edgeAcc) {
+      edgeAcc = {
+        id: `${sourceBucket}-->${targetBucket}::${label}`,
+        source: sourceBucket,
+        target: targetBucket,
+        label,
+        actions: new Set<string>(),
+        transitionCount: 0,
+        onCounterexampleOf: new Set<string>(),
+      };
+      edgeMap.set(edgeKey, edgeAcc);
+    }
+    edgeAcc.actions.add(tr.action);
+    edgeAcc.transitionCount += 1;
+  }
+
+  // Build counterexamples & annotate edges lying on counterexample paths
+  const counterexampleByInvariant = new Map<string, CounterexampleTrace>();
+
+  for (const [invName, violation] of firstViolationByName.entries()) {
+    const steps: CounterexampleStep[] = [];
+    for (let i = 0; i < violation.trace.length; i += 1) {
+      const step = violation.trace[i];
+      const matchedStateId = stateIdsByVarsKey.get(step.varsKey)?.[0] ?? `trace-${i}`;
+      const quotientNodeId =
+        stateToBucketId.get(matchedStateId) ??
+        computeBucketLabelForVars(step.vars, activeVariables);
+      const prevVars = i > 0 ? violation.trace[i - 1]?.vars : undefined;
+
+      steps.push({
+        stepIndex: i,
+        action: step.action,
+        label: step.label,
+        quotientNodeId,
+        concreteStateId: matchedStateId,
+        vars: step.vars,
+        changedVars: computeChangedVars(prevVars, step.vars),
+      });
+
+      if (i > 0) {
+        const prevStep = steps[i - 1];
+        if (prevStep && prevStep.quotientNodeId !== quotientNodeId) {
+          // Highlight matching quotient edge(s) for this trace step
+          for (const edge of edgeMap.values()) {
+            if (
+              edge.source === prevStep.quotientNodeId &&
+              edge.target === quotientNodeId &&
+              (edge.actions.has(step.action) || edge.label === step.label)
+            ) {
+              edge.onCounterexampleOf.add(invName);
+            }
+          }
+        }
+      }
+    }
+
+    counterexampleByInvariant.set(invName, {
+      invariantName: invName,
+      ...(violation.loopStartIndex !== undefined
+        ? { loopStartIndex: violation.loopStartIndex }
+        : {}),
+      steps,
+    });
+  }
+
+  // Build SnapshotInvariants preserving declared order + any extra violated names (e.g. Deadlock)
+  const invariants: SnapshotInvariant[] = [];
+  const seenInvNames = new Set<string>();
+
+  for (const invName of raw.declaredInvariants) {
+    seenInvNames.add(invName);
+    const broken = violatedNames.has(invName);
+    invariants.push({
+      name: invName,
+      kind: "invariant",
+      outcome: broken ? "broken" : "holds",
+      ...(broken ? { counterexample: counterexampleByInvariant.get(invName) } : {}),
+    });
+  }
+
+  for (const propName of raw.declaredProperties) {
+    if (seenInvNames.has(propName)) {
+      continue;
+    }
+    seenInvNames.add(propName);
+    const broken = violatedNames.has(propName);
+    invariants.push({
+      name: propName,
+      kind: "temporal",
+      outcome: broken ? "broken" : "holds",
+      ...(broken ? { counterexample: counterexampleByInvariant.get(propName) } : {}),
+    });
+  }
+
+  for (const [name, violation] of firstViolationByName.entries()) {
+    if (seenInvNames.has(name)) {
+      continue;
+    }
+    seenInvNames.add(name);
+    invariants.push({
+      name,
+      kind: violation.kind,
+      outcome: "broken",
+      counterexample: counterexampleByInvariant.get(name),
+    });
+  }
+
+  const groups: SnapshotGroup[] = groupOrder
+    .map((id) => groupMap.get(id))
+    .filter((g): g is SnapshotGroup => g !== undefined);
+
+  const quotientNodes: QuotientNode[] = [...buckets.values()].map((acc) => {
+    let invariantStatus: InvariantBucketStatus = "holds";
+    if (acc.brokenConcreteStateCount > 0) {
+      invariantStatus =
+        acc.brokenConcreteStateCount === acc.concreteStateCount ? "breaks" : "mayBreak";
+    }
+
+    return {
+      id: acc.id,
+      label: acc.label,
+      ...(acc.groupId ? { groupId: acc.groupId } : {}),
+      isInitial: acc.isInitial,
+      isTerminal: !nodesWithOutgoingEdge.has(acc.id),
+      concreteStateCount: acc.concreteStateCount,
+      selfLoopActions: [...acc.selfLoops.values()].sort(
+        (a, b) => b.transitionCount - a.transitionCount || (a.action < b.action ? -1 : 1),
+      ),
+      invariantStatus,
+      brokenInvariantNames: [...acc.brokenInvariantNames].sort(),
+      brokenConcreteStateCount: acc.brokenConcreteStateCount,
+    };
+  });
+
+  const quotientEdges: QuotientEdge[] = [...edgeMap.values()].map((edge) => ({
+    id: edge.id,
+    source: edge.source,
+    target: edge.target,
+    label: edge.label,
+    actions: [...edge.actions].sort(),
+    transitionCount: edge.transitionCount,
+    onCounterexampleOf: [...edge.onCounterexampleOf].sort(),
+  }));
+
+  return {
+    schemaVersion: 1,
+    modelId: raw.modelId,
+    title: mode === "view" && raw.viewMeta.title ? raw.viewMeta.title : raw.title,
+    engine: "tla-ts",
+    sourceKind: raw.sourceKind,
+    stats: {
+      distinctStates: raw.distinctStates,
+      totalTransitions: raw.totalTransitions,
+      initialStates: raw.initialStates,
+      maxDepth: raw.maxDepth,
+      durationMs: raw.durationMs,
+      truncated: raw.truncated,
+      ...(raw.capReason ? { capReason: raw.capReason } : {}),
+    },
+    projection: {
+      mode,
+      availableVariables,
+      activeVariables,
+    },
+    invariants,
+    groups,
+    quotientNodes,
+    quotientEdges,
+  };
+}
