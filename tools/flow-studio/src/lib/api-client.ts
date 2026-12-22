@@ -1,11 +1,42 @@
-import type { CheckRequest, CheckResponse, ModelsResponse } from "../../shared/snapshot.ts";
+import type {
+  CheckCancelledResponse,
+  CheckRequest,
+  CheckResponse,
+  FileConflictResponse,
+  FileReadResponse,
+  FileWriteRequest,
+  FileWriteResponse,
+  ModelsResponse,
+} from "../../shared/snapshot.ts";
+
+export class CheckCancelledClientError extends Error {
+  readonly cancelled = true as const;
+
+  constructor(message = "Check superseded by newer edit") {
+    super(message);
+    this.name = "CheckCancelledClientError";
+  }
+}
+
+export class FileConflictClientError extends Error {
+  readonly status = 409 as const;
+  readonly conflict: FileConflictResponse;
+
+  constructor(conflict: FileConflictResponse) {
+    super(conflict.error);
+    this.name = "FileConflictClientError";
+    this.conflict = conflict;
+  }
+}
 
 export interface FlowStudioApiClient {
   fetchModels(): Promise<ModelsResponse>;
   runCheck(request: CheckRequest): Promise<CheckResponse>;
+  readFile?(filePath: string): Promise<FileReadResponse>;
+  saveFile?(request: FileWriteRequest): Promise<FileWriteResponse>;
 }
 
-export function createApiClient(baseUrl = ""): FlowStudioApiClient {
+export function createApiClient(baseUrl = ""): Required<FlowStudioApiClient> {
   return {
     async fetchModels(): Promise<ModelsResponse> {
       const response = await fetch(`${baseUrl}/api/models`);
@@ -25,6 +56,31 @@ export function createApiClient(baseUrl = ""): FlowStudioApiClient {
       if (!response.ok) {
         let message = `Model check failed (${response.status})`;
         try {
+          const payload = (await response.json()) as Partial<CheckCancelledResponse> & {
+            error?: string;
+          };
+          if (response.status === 409 && payload.cancelled === true) {
+            throw new CheckCancelledClientError(payload.error);
+          }
+          if (payload.error) {
+            message = payload.error;
+          }
+        } catch (err) {
+          if (err instanceof CheckCancelledClientError) {
+            throw err;
+          }
+          // Use fallback status message
+        }
+        throw new Error(message);
+      }
+      return (await response.json()) as CheckResponse;
+    },
+
+    async readFile(filePath: string): Promise<FileReadResponse> {
+      const response = await fetch(`${baseUrl}/api/files?path=${encodeURIComponent(filePath)}`);
+      if (!response.ok) {
+        let message = `Failed to read file (${response.status})`;
+        try {
           const payload = (await response.json()) as { error?: string };
           if (payload.error) {
             message = payload.error;
@@ -34,7 +90,32 @@ export function createApiClient(baseUrl = ""): FlowStudioApiClient {
         }
         throw new Error(message);
       }
-      return (await response.json()) as CheckResponse;
+      return (await response.json()) as FileReadResponse;
+    },
+
+    async saveFile(request: FileWriteRequest): Promise<FileWriteResponse> {
+      const response = await fetch(`${baseUrl}/api/files`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(request),
+      });
+      if (response.status === 409) {
+        const payload = (await response.json()) as FileConflictResponse;
+        throw new FileConflictClientError(payload);
+      }
+      if (!response.ok) {
+        let message = `Failed to save file (${response.status})`;
+        try {
+          const payload = (await response.json()) as { error?: string };
+          if (payload.error) {
+            message = payload.error;
+          }
+        } catch {
+          // Use fallback status message
+        }
+        throw new Error(message);
+      }
+      return (await response.json()) as FileWriteResponse;
     },
   };
 }

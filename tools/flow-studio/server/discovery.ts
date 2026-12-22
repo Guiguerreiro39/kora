@@ -217,11 +217,14 @@ async function buildDiscoveredModel(
 
 export async function discoverModels(repoRoot: string): Promise<DiscoveredModel[]> {
   const resolvedRoot = path.resolve(repoRoot);
-  const [apiModels, webModels, skillModels] = await Promise.all([
+  const [apiModels, webModels, studioModels, skillModels] = await Promise.all([
     collectFilesRecursive(path.join(resolvedRoot, "api", "src"), (name) =>
       name.endsWith(".tla.ts"),
     ),
     collectFilesRecursive(path.join(resolvedRoot, "web", "src"), (name) =>
+      name.endsWith(".tla.ts"),
+    ),
+    collectFilesRecursive(path.join(resolvedRoot, "tools", "flow-studio"), (name) =>
       name.endsWith(".tla.ts"),
     ),
     collectSkillTlaModels(resolvedRoot),
@@ -230,6 +233,7 @@ export async function discoverModels(repoRoot: string): Promise<DiscoveredModel[
   const discovered = await Promise.all([
     ...apiModels.map((p) => buildDiscoveredModel(p, "tla-ts", resolvedRoot)),
     ...webModels.map((p) => buildDiscoveredModel(p, "tla-ts", resolvedRoot)),
+    ...studioModels.map((p) => buildDiscoveredModel(p, "tla-ts", resolvedRoot)),
     ...skillModels.map((p) => buildDiscoveredModel(p, "tla", resolvedRoot)),
   ]);
 
