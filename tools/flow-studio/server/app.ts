@@ -8,6 +8,7 @@ import type {
   FileWriteRequest,
   ModelSourceKind,
   ModelsResponse,
+  WitnessRequest,
 } from "../shared/snapshot.ts";
 import { discoverModels } from "./discovery.ts";
 import {
@@ -459,7 +460,7 @@ export function createFlowStudioApp(options: FlowStudioAppOptions = {}): {
     try {
       const body = validateCheckRequest(rawBody);
       const job = await resolveCheckJob(body, repoRoot);
-      const { response, raw, bucketStates } = await workerHost.runCheckWithIndex(job, {
+      const { response, raw, bucketStates, graphIndex } = await workerHost.runCheckWithIndex(job, {
         cancelPrevious: body.supersede !== false,
       });
       if (raw) {
@@ -467,6 +468,17 @@ export function createFlowStudioApp(options: FlowStudioAppOptions = {}): {
           modelId: response.snapshot.modelId,
           snapshot: response.snapshot,
           bucketStates,
+          ...(graphIndex ? { graphIndex } : {}),
+          jobContext: {
+            sourceKind: job.sourceKind,
+            entryPath: job.entryPath,
+            entrySource: job.entrySource,
+            configSource: job.configSource,
+            extraFiles: job.extraFiles,
+            viewPath: job.viewPath,
+            viewSource: job.viewSource,
+            compiledTla: response.compiledTla,
+          },
         });
       }
       return c.json(response);
@@ -511,6 +523,70 @@ export function createFlowStudioApp(options: FlowStudioAppOptions = {}): {
     }
 
     return c.json(result);
+  });
+
+  app.get("/api/models/:id/play/initial", (c) => {
+    const modelId = c.req.param("id");
+    const entry = stateStore.get(modelId);
+    if (!entry?.graphIndex) {
+      return c.json({ error: `No concrete graph indexed for model "${modelId}".` }, 404);
+    }
+    return c.json(entry.graphIndex.getInitialStates());
+  });
+
+  app.get("/api/models/:id/play/step/:stateId", (c) => {
+    const modelId = c.req.param("id");
+    const stateId = c.req.param("stateId");
+    const entry = stateStore.get(modelId);
+    if (!entry?.graphIndex) {
+      return c.json({ error: `No concrete graph indexed for model "${modelId}".` }, 404);
+    }
+    const detail = entry.graphIndex.getStepDetail(stateId);
+    if (!detail) {
+      return c.json(
+        { error: `Concrete state "${stateId}" not found for model "${modelId}".` },
+        404,
+      );
+    }
+    return c.json(detail);
+  });
+
+  app.post("/api/models/:id/witness", async (c) => {
+    if (!isJsonContentType(c.req.header("content-type"))) {
+      return c.json({ error: "Content-Type must be application/json." }, 415);
+    }
+    let rawBody: unknown;
+    try {
+      rawBody = await c.req.json();
+    } catch {
+      return c.json({ error: "Invalid JSON body" }, 400);
+    }
+    if (!isPlainObject(rawBody)) {
+      return c.json({ error: "POST /api/models/:id/witness body must be a JSON object." }, 400);
+    }
+    for (const key of ["fromStateId", "targetBucketId", "targetStateId", "targetAction"] as const) {
+      if (rawBody[key] !== undefined && typeof rawBody[key] !== "string") {
+        return c.json({ error: `\`${key}\` must be a string.` }, 400);
+      }
+    }
+
+    const modelId = c.req.param("id");
+    const entry = stateStore.get(modelId);
+    if (!entry?.graphIndex) {
+      return c.json({ error: `No concrete graph indexed for model "${modelId}".` }, 404);
+    }
+
+    const request: WitnessRequest = {
+      ...(typeof rawBody.fromStateId === "string" ? { fromStateId: rawBody.fromStateId } : {}),
+      ...(typeof rawBody.targetBucketId === "string"
+        ? { targetBucketId: rawBody.targetBucketId }
+        : {}),
+      ...(typeof rawBody.targetStateId === "string"
+        ? { targetStateId: rawBody.targetStateId }
+        : {}),
+      ...(typeof rawBody.targetAction === "string" ? { targetAction: rawBody.targetAction } : {}),
+    };
+    return c.json(entry.graphIndex.findShortestWitness(request));
   });
 
   // Static production UI fallback when dist/ exists

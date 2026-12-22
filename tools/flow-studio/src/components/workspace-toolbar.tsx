@@ -12,6 +12,8 @@ export interface WorkspaceToolbarProps {
   onChangeTimeoutMs: (next: number) => void;
   layoutMode: WorkspaceLayoutMode;
   onChangeLayoutMode: (mode: WorkspaceLayoutMode) => void;
+  playMode?: boolean;
+  onTogglePlayMode?: () => void;
   truncated?: boolean;
   capReason?: "state_limit" | "timeout";
   distinctStates?: number;
@@ -29,6 +31,8 @@ export function WorkspaceToolbar({
   onChangeTimeoutMs,
   layoutMode,
   onChangeLayoutMode,
+  playMode = false,
+  onTogglePlayMode,
   truncated = false,
   capReason,
   distinctStates,
@@ -114,38 +118,57 @@ export function WorkspaceToolbar({
           </label>
         </div>
 
-        {/* Right: Layout mode switcher */}
-        <fieldset
-          aria-label="Workspace layout"
-          className="border-rule-strong bg-paper m-0 inline-flex overflow-hidden rounded-md border p-0"
-        >
-          {(
-            [
-              { id: "split", label: "Split" },
-              { id: "code", label: "Focus Code" },
-              { id: "graph", label: "Focus Graph" },
-            ] as const
-          ).map((mode, idx) => {
-            const active = layoutMode === mode.id;
-            return (
-              <button
-                key={mode.id}
-                type="button"
-                aria-pressed={active}
-                onClick={() => onChangeLayoutMode(mode.id)}
-                className={`px-2.5 py-1 text-xs font-medium transition-[background-color,color] duration-150 ${
-                  idx > 0 ? "border-rule border-l" : ""
-                } ${
-                  active
-                    ? "bg-accent-wash text-accent"
-                    : "text-graphite hover:bg-paper-2 hover:text-ink"
-                }`}
-              >
-                {mode.label}
-              </button>
-            );
-          })}
-        </fieldset>
+        {/* Right: Play toggle + Layout mode switcher */}
+        <div className="flex items-center gap-2">
+          {onTogglePlayMode ? (
+            <button
+              type="button"
+              onClick={onTogglePlayMode}
+              disabled={!hasActiveModel}
+              aria-pressed={playMode}
+              data-slot="play-mode-toggle"
+              className={`rounded-md border px-2.5 py-1 text-xs font-medium whitespace-nowrap transition-[background-color,border-color,color] duration-150 disabled:opacity-45 ${
+                playMode
+                  ? "border-accent bg-accent text-on-accent"
+                  : "border-rule-strong bg-paper text-graphite hover:border-ink hover:text-ink"
+              }`}
+            >
+              {playMode ? "Exit Play" : "Play"}
+            </button>
+          ) : null}
+
+          <fieldset
+            aria-label="Workspace layout"
+            className="border-rule-strong bg-paper m-0 inline-flex overflow-hidden rounded-md border p-0"
+          >
+            {(
+              [
+                { id: "split", label: "Split" },
+                { id: "code", label: "Focus Code" },
+                { id: "graph", label: "Focus Graph" },
+              ] as const
+            ).map((mode, idx) => {
+              const active = layoutMode === mode.id;
+              return (
+                <button
+                  key={mode.id}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => onChangeLayoutMode(mode.id)}
+                  className={`px-2.5 py-1 text-xs font-medium transition-[background-color,color] duration-150 ${
+                    idx > 0 ? "border-rule border-l" : ""
+                  } ${
+                    active
+                      ? "bg-accent-wash text-accent"
+                      : "text-graphite hover:bg-paper-2 hover:text-ink"
+                  }`}
+                >
+                  {mode.label}
+                </button>
+              );
+            })}
+          </fieldset>
+        </div>
       </div>
 
       {/* Truncation guardrail banner */}

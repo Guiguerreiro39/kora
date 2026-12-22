@@ -317,6 +317,7 @@ async function runCheckJob(_requestId, payload) {
       config: checkConfig,
       loadModule,
       preparedModules,
+      coverage: 1,
       isContinued: true,
       isFingerprintDistanceSkipped: true,
       stateGraph: {
@@ -336,6 +337,7 @@ async function runCheckJob(_requestId, payload) {
             from: fromState.id,
             to: toState.id,
             action: actionName,
+            signature: action?.signature ?? actionName,
             actionLabel: action?.label ?? actionName,
           });
         },
@@ -442,6 +444,19 @@ async function runCheckJob(_requestId, payload) {
   }
 
   const durationMs = Math.max(1, Math.round(performance.now() - startedAt));
+  const coverageRelations = Array.isArray(checkResult?.coverage?.relations)
+    ? checkResult.coverage.relations.map((rel) => {
+        const label = typeof rel.label === "string" ? rel.label : String(rel.kind ?? "unknown");
+        const nameMatch = /^([A-Za-z_$][\w$]*)\b/.exec(label);
+        return {
+          kind: typeof rel.kind === "string" ? rel.kind : "next",
+          name: nameMatch?.[1] ?? label,
+          label,
+          distinct: typeof rel.distinct === "number" ? rel.distinct : 0,
+          generated: typeof rel.generated === "number" ? rel.generated : 0,
+        };
+      })
+    : undefined;
 
   return {
     raw: {
@@ -462,6 +477,7 @@ async function runCheckJob(_requestId, payload) {
       transitions,
       violations,
       viewMeta,
+      ...(coverageRelations ? { coverage: { relations: coverageRelations } } : {}),
       ...(compiledTla !== undefined ? { compiledTla } : {}),
     },
     diagnostics,

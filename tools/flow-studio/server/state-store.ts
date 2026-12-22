@@ -2,12 +2,27 @@ import type {
   BucketStatesResponse,
   ConcreteStateItem,
   FlowModelSnapshot,
+  ModelSourceKind,
 } from "../shared/snapshot.ts";
+import type { ConcreteGraphIndex } from "./concrete-graph.ts";
+
+export interface StoredJobContext {
+  sourceKind: ModelSourceKind;
+  entryPath: string;
+  entrySource: string;
+  configSource?: string;
+  extraFiles: Record<string, string>;
+  viewPath?: string;
+  viewSource?: string | null;
+  compiledTla?: string;
+}
 
 export interface StoredModelCheck {
   modelId: string;
   snapshot: FlowModelSnapshot;
   bucketStates: Map<string, ConcreteStateItem[]>;
+  graphIndex?: ConcreteGraphIndex;
+  jobContext?: StoredJobContext;
   storedAt: number;
 }
 

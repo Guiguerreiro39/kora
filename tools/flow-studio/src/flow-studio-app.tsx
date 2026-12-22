@@ -12,10 +12,14 @@ import {
 import type {
   CheckDiagnostic,
   CheckRequest,
+  ConcreteActionTransition,
   DiscoveredModel,
   FileConflictResponse,
   FlowModelSnapshot,
   ModelFileRole,
+  PlayableTraceStep,
+  PlayInitialStateItem,
+  PlayStepResponse,
   ProjectionRequest,
   QuotientEdge,
   QuotientNode,
@@ -27,7 +31,7 @@ import {
   CodeEditorPane,
   type EditorTab,
 } from "./components/code-editor-pane.tsx";
-import { GraphCanvas } from "./components/graph-canvas.tsx";
+import { GraphCanvas, type PlayModeCanvasState } from "./components/graph-canvas.tsx";
 import { type ModelRunSummary, ModelSidebar } from "./components/model-sidebar.tsx";
 import {
   type EditorFileDocument,
@@ -199,6 +203,15 @@ export function FlowStudioApp({
   const [activeStepIndex, setActiveStepIndex] = useState(0);
   const [projectionOverridden, setProjectionOverridden] = useState(false);
 
+  const [playActive, setPlayActive] = useState(false);
+  const [playInitialStates, setPlayInitialStates] = useState<PlayInitialStateItem[]>([]);
+  const [playSelectedInitialId, setPlaySelectedInitialId] = useState<string | null>(null);
+  const [playHistory, setPlayHistory] = useState<PlayableTraceStep[]>([]);
+  const [playCurrentStep, setPlayCurrentStep] = useState<PlayStepResponse | null>(null);
+  const [playLoading, setPlayLoading] = useState(false);
+  const [playError, setPlayError] = useState<string | null>(null);
+  const playSeqRef = useRef(0);
+
   const checkSequenceRef = useRef(0);
   const fileLoadSeqRef = useRef(0);
   const sessionSeqRef = useRef(0);
@@ -281,6 +294,14 @@ export function FlowStudioApp({
         setEdges(laidOut.edges);
         setDiagnostics(response.diagnostics);
         setSelectedInspection(null);
+        playSeqRef.current += 1;
+        setPlayActive(false);
+        setPlayInitialStates([]);
+        setPlaySelectedInitialId(null);
+        setPlayHistory([]);
+        setPlayCurrentStep(null);
+        setPlayError(null);
+        setPlayLoading(false);
         setActiveTraceInvariant((prevInv) => {
           if (!prevInv) {
             return null;
@@ -428,6 +449,14 @@ export function FlowStudioApp({
       setActiveTraceInvariant(null);
       setActiveStepIndex(0);
       setProjectionOverridden(false);
+      playSeqRef.current += 1;
+      setPlayActive(false);
+      setPlayInitialStates([]);
+      setPlaySelectedInitialId(null);
+      setPlayHistory([]);
+      setPlayCurrentStep(null);
+      setPlayError(null);
+      setPlayLoading(false);
 
       void loadFilesForModel(model, seeded);
 
@@ -1063,6 +1092,299 @@ export function FlowStudioApp({
     setActiveStepIndex(0);
   }, []);
 
+  const loadPlayStep = useCallback(
+    async (modelId: string, stateId: string) => {
+      if (!apiClient.fetchPlayStep) {
+        setPlayError("Play Mode step endpoint is not configured.");
+        return null;
+      }
+      const seq = playSeqRef.current + 1;
+      playSeqRef.current = seq;
+      setPlayLoading(true);
+      setPlayError(null);
+      try {
+        const detail = await apiClient.fetchPlayStep(modelId, stateId);
+        if (playSeqRef.current !== seq) {
+          return null;
+        }
+        setPlayCurrentStep(detail);
+        setPlayLoading(false);
+        return detail;
+      } catch (err) {
+        if (playSeqRef.current !== seq) {
+          return null;
+        }
+        setPlayError(err instanceof Error ? err.message : String(err));
+        setPlayLoading(false);
+        return null;
+      }
+    },
+    [apiClient],
+  );
+
+  const startPlayAtInitial = useCallback(
+    async (modelId: string, preferredStateId?: string) => {
+      if (!apiClient.fetchPlayInitial || !apiClient.fetchPlayStep) {
+        setPlayError("Play Mode endpoints are not configured.");
+        return;
+      }
+      const seq = playSeqRef.current + 1;
+      playSeqRef.current = seq;
+      setPlayActive(true);
+      setPlayLoading(true);
+      setPlayError(null);
+      setActiveTraceInvariant(null);
+
+      try {
+        const initialRes = await apiClient.fetchPlayInitial(modelId);
+        if (playSeqRef.current !== seq) {
+          return;
+        }
+        setPlayInitialStates(initialRes.initialStates);
+        const chosen =
+          (preferredStateId
+            ? initialRes.initialStates.find((s) => s.stateId === preferredStateId)
+            : undefined) ?? initialRes.initialStates[0];
+
+        if (!chosen) {
+          setPlaySelectedInitialId(null);
+          setPlayHistory([]);
+          setPlayCurrentStep(null);
+          setPlayError(
+            initialRes.truncated
+              ? "No initial states indexed (exploration was truncated)."
+              : "No initial states available for Play Mode.",
+          );
+          setPlayLoading(false);
+          return;
+        }
+
+        setPlaySelectedInitialId(chosen.stateId);
+        setPlayHistory([
+          {
+            stepIndex: 0,
+            action: "Init",
+            signature: "Init",
+            label: "Initial state",
+            quotientNodeId: chosen.bucketId,
+            concreteStateId: chosen.stateId,
+            vars: chosen.vars,
+            changedVars: [],
+          },
+        ]);
+
+        const detail = await apiClient.fetchPlayStep(modelId, chosen.stateId);
+        if (playSeqRef.current !== seq) {
+          return;
+        }
+        setPlayCurrentStep(detail);
+        setPlayLoading(false);
+      } catch (err) {
+        if (playSeqRef.current !== seq) {
+          return;
+        }
+        setPlayError(err instanceof Error ? err.message : String(err));
+        setPlayLoading(false);
+      }
+    },
+    [apiClient],
+  );
+
+  const handleTogglePlayMode = useCallback(() => {
+    if (playActive) {
+      playSeqRef.current += 1;
+      setPlayActive(false);
+      setPlayError(null);
+      return;
+    }
+    if (!snapshot) {
+      return;
+    }
+    void startPlayAtInitial(snapshot.modelId);
+  }, [playActive, snapshot, startPlayAtInitial]);
+
+  const handleSelectInitialState = useCallback(
+    (stateId: string) => {
+      if (!snapshot) {
+        return;
+      }
+      const chosen = playInitialStates.find((s) => s.stateId === stateId);
+      setPlaySelectedInitialId(stateId);
+      if (chosen) {
+        setPlayHistory([
+          {
+            stepIndex: 0,
+            action: "Init",
+            signature: "Init",
+            label: "Initial state",
+            quotientNodeId: chosen.bucketId,
+            concreteStateId: chosen.stateId,
+            vars: chosen.vars,
+            changedVars: [],
+          },
+        ]);
+      }
+      void loadPlayStep(snapshot.modelId, stateId);
+    },
+    [snapshot, playInitialStates, loadPlayStep],
+  );
+
+  const handleTakePlayAction = useCallback(
+    (transition: ConcreteActionTransition) => {
+      if (!snapshot || !playCurrentStep) {
+        return;
+      }
+      const nextStepIndex = playHistory.length;
+      const nextVars: Record<string, unknown> = { ...playCurrentStep.vars };
+      for (const [key, diff] of Object.entries(transition.previewDiff)) {
+        nextVars[key] = diff.after;
+      }
+      const nextEntry: PlayableTraceStep = {
+        stepIndex: nextStepIndex,
+        action: transition.action,
+        signature: transition.signature,
+        label: transition.label,
+        actor: transition.actor,
+        quotientNodeId: transition.toBucketId,
+        concreteStateId: transition.toStateId,
+        vars: nextVars,
+        changedVars: transition.changedVars,
+      };
+      setPlayHistory((prev) => [...prev, nextEntry]);
+      void loadPlayStep(snapshot.modelId, transition.toStateId);
+    },
+    [snapshot, playCurrentStep, playHistory.length, loadPlayStep],
+  );
+
+  const handlePlayJumpToStep = useCallback(
+    (stepIndex: number) => {
+      if (!snapshot) {
+        return;
+      }
+      const target = playHistory[stepIndex];
+      if (!target) {
+        return;
+      }
+      setPlayHistory((prev) => prev.slice(0, stepIndex + 1));
+      void loadPlayStep(snapshot.modelId, target.concreteStateId);
+    },
+    [snapshot, playHistory, loadPlayStep],
+  );
+
+  const handlePlayUndo = useCallback(() => {
+    if (playHistory.length <= 1) {
+      return;
+    }
+    handlePlayJumpToStep(playHistory.length - 2);
+  }, [playHistory.length, handlePlayJumpToStep]);
+
+  const handlePlayReset = useCallback(() => {
+    if (!snapshot) {
+      return;
+    }
+    void startPlayAtInitial(snapshot.modelId, playSelectedInitialId ?? undefined);
+  }, [snapshot, playSelectedInitialId, startPlayAtInitial]);
+
+  const startPlayWithWitness = useCallback(
+    async (request: { targetBucketId?: string; targetStateId?: string }) => {
+      if (!snapshot || !apiClient.findWitness || !apiClient.fetchPlayStep) {
+        return;
+      }
+      const seq = playSeqRef.current + 1;
+      playSeqRef.current = seq;
+      setPlayActive(true);
+      setPlayLoading(true);
+      setPlayError(null);
+      setActiveTraceInvariant(null);
+
+      try {
+        const [initialRes, witnessRes] = await Promise.all([
+          apiClient.fetchPlayInitial
+            ? apiClient.fetchPlayInitial(snapshot.modelId)
+            : Promise.resolve(null),
+          apiClient.findWitness(snapshot.modelId, request),
+        ]);
+        if (playSeqRef.current !== seq) {
+          return;
+        }
+        if (initialRes) {
+          setPlayInitialStates(initialRes.initialStates);
+        }
+        if (!witnessRes.found || !witnessRes.trace || witnessRes.trace.steps.length === 0) {
+          setPlayHistory([]);
+          setPlayCurrentStep(null);
+          setPlayError(witnessRes.reason ?? "No witness path found.");
+          setPlayLoading(false);
+          return;
+        }
+        const steps = witnessRes.trace.steps;
+        setPlaySelectedInitialId(steps[0].concreteStateId);
+        setPlayHistory(steps);
+        const endStep = steps[steps.length - 1];
+        const detail = await apiClient.fetchPlayStep(snapshot.modelId, endStep.concreteStateId);
+        if (playSeqRef.current !== seq) {
+          return;
+        }
+        setPlayCurrentStep(detail);
+        setPlayLoading(false);
+      } catch (err) {
+        if (playSeqRef.current !== seq) {
+          return;
+        }
+        setPlayError(err instanceof Error ? err.message : String(err));
+        setPlayLoading(false);
+      }
+    },
+    [snapshot, apiClient],
+  );
+
+  const handleWalkShortestPath = useCallback(
+    (bucketId: string) => {
+      void startPlayWithWitness({ targetBucketId: bucketId });
+    },
+    [startPlayWithWitness],
+  );
+
+  const handlePlayFromState = useCallback(
+    (stateId: string) => {
+      void startPlayWithWitness({ targetStateId: stateId });
+    },
+    [startPlayWithWitness],
+  );
+
+  const playModeCanvasState = useMemo<PlayModeCanvasState>(
+    () => ({
+      active: playActive,
+      initialStates: playInitialStates,
+      selectedInitialStateId: playSelectedInitialId,
+      history: playHistory,
+      currentStep: playCurrentStep,
+      loading: playLoading,
+      error: playError,
+      onSelectInitialState: handleSelectInitialState,
+      onTakeAction: handleTakePlayAction,
+      onUndo: handlePlayUndo,
+      onJumpToStep: handlePlayJumpToStep,
+      onReset: handlePlayReset,
+      onClose: handleTogglePlayMode,
+    }),
+    [
+      playActive,
+      playInitialStates,
+      playSelectedInitialId,
+      playHistory,
+      playCurrentStep,
+      playLoading,
+      playError,
+      handleSelectInitialState,
+      handleTakePlayAction,
+      handlePlayUndo,
+      handlePlayJumpToStep,
+      handlePlayReset,
+      handleTogglePlayMode,
+    ],
+  );
+
   return (
     <div
       data-slot="flow-studio-shell"
@@ -1103,6 +1425,8 @@ export function FlowStudioApp({
           }}
           layoutMode={layoutMode}
           onChangeLayoutMode={setLayoutMode}
+          playMode={playActive}
+          onTogglePlayMode={handleTogglePlayMode}
           truncated={snapshot?.stats.truncated}
           capReason={snapshot?.stats.capReason}
           distinctStates={snapshot?.stats.distinctStates}
@@ -1194,6 +1518,7 @@ export function FlowStudioApp({
                 selectedInspection={selectedInspection}
                 activeTrace={activeTrace}
                 activeStepIndex={activeStepIndex}
+                playMode={playModeCanvasState}
                 onRecheck={() => runCurrentCheck()}
                 onSelectNode={handleSelectNode}
                 onSelectEdge={handleSelectEdge}
@@ -1201,6 +1526,8 @@ export function FlowStudioApp({
                 onSelectTraceStep={setActiveStepIndex}
                 onCloseTrace={handleCloseTrace}
                 onInspectInvariant={handleInspectInvariantByName}
+                onWalkShortestPath={handleWalkShortestPath}
+                onPlayFromState={handlePlayFromState}
               />
             </div>
           ) : null}

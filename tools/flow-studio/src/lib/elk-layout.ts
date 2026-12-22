@@ -7,6 +7,7 @@ import type {
   QuotientEdge,
   QuotientNode,
   SnapshotGroup,
+  TraceTone,
 } from "../../shared/snapshot.ts";
 
 export type TraceHighlightState = "active" | "path" | "dimmed";
@@ -14,6 +15,7 @@ export type TraceHighlightState = "active" | "path" | "dimmed";
 export interface QuotientNodeData extends Record<string, unknown> {
   node: QuotientNode;
   traceHighlight?: TraceHighlightState;
+  traceTone?: TraceTone;
   traceStepIndex?: number;
 }
 
@@ -30,6 +32,7 @@ export interface OrthogonalEdgeData extends Record<string, unknown> {
   parallelIndex: number;
   parallelTotal: number;
   traceHighlight?: TraceHighlightState;
+  traceTone?: TraceTone;
   onSelectEdge?: (edge: QuotientEdge) => void;
 }
 

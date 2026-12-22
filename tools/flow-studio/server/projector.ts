@@ -2,6 +2,7 @@ import type {
   ConcreteStateItem,
   CounterexampleStep,
   CounterexampleTrace,
+  CoverageSummary,
   FlowModelSnapshot,
   InvariantBucketStatus,
   ModelSourceKind,
@@ -29,6 +30,7 @@ export interface RawTransition {
   from: string;
   to: string;
   action: string;
+  signature?: string;
   actionLabel: string;
   viewLabel?: string;
 }
@@ -72,6 +74,7 @@ export interface RawWorkerCheckOutput {
   transitions: RawTransition[];
   violations: RawViolationRecord[];
   viewMeta: RawViewMetadata;
+  coverage?: CoverageSummary;
   compiledTla?: string;
 }
 
@@ -83,6 +86,8 @@ export interface ProjectOptions {
 export interface ProjectedSnapshotResult {
   snapshot: FlowModelSnapshot;
   bucketStates: Map<string, ConcreteStateItem[]>;
+  stateBucketMap: Map<string, string>;
+  brokenByStateId: Map<string, string[]>;
 }
 
 const RAW_STATE_AUTO_THRESHOLD = 60;
@@ -666,7 +671,17 @@ export function projectToSnapshotWithIndex(
     quotientEdges,
   };
 
-  return { snapshot, bucketStates };
+  const brokenByStateList = new Map<string, string[]>();
+  for (const [stateId, set] of brokenByStateId.entries()) {
+    brokenByStateList.set(stateId, [...set].sort());
+  }
+
+  return {
+    snapshot,
+    bucketStates,
+    stateBucketMap: stateToBucketId,
+    brokenByStateId: brokenByStateList,
+  };
 }
 
 export function projectToSnapshot(

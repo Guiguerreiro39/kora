@@ -8,6 +8,10 @@ import type {
   FileWriteRequest,
   FileWriteResponse,
   ModelsResponse,
+  PlayInitialStatesResponse,
+  PlayStepResponse,
+  WitnessRequest,
+  WitnessResponse,
 } from "../../shared/snapshot.ts";
 
 export interface FetchBucketStatesOptions {
@@ -45,6 +49,9 @@ export interface FlowStudioApiClient {
     bucketId: string,
     options?: FetchBucketStatesOptions,
   ): Promise<BucketStatesResponse>;
+  fetchPlayInitial?(modelId: string): Promise<PlayInitialStatesResponse>;
+  fetchPlayStep?(modelId: string, stateId: string): Promise<PlayStepResponse>;
+  findWitness?(modelId: string, request: WitnessRequest): Promise<WitnessResponse>;
 }
 
 async function readErrorMessage(response: Response, fallback: string): Promise<string> {
@@ -147,6 +154,44 @@ export function createApiClient(baseUrl = ""): Required<FlowStudioApiClient> {
         );
       }
       return (await response.json()) as BucketStatesResponse;
+    },
+
+    async fetchPlayInitial(modelId: string): Promise<PlayInitialStatesResponse> {
+      const response = await fetch(
+        `${baseUrl}/api/models/${encodeURIComponent(modelId)}/play/initial`,
+      );
+      if (!response.ok) {
+        throw new Error(
+          await readErrorMessage(response, `Failed to load initial states (${response.status})`),
+        );
+      }
+      return (await response.json()) as PlayInitialStatesResponse;
+    },
+
+    async fetchPlayStep(modelId: string, stateId: string): Promise<PlayStepResponse> {
+      const response = await fetch(
+        `${baseUrl}/api/models/${encodeURIComponent(modelId)}/play/step/${encodeURIComponent(stateId)}`,
+      );
+      if (!response.ok) {
+        throw new Error(
+          await readErrorMessage(response, `Failed to load step transitions (${response.status})`),
+        );
+      }
+      return (await response.json()) as PlayStepResponse;
+    },
+
+    async findWitness(modelId: string, request: WitnessRequest): Promise<WitnessResponse> {
+      const response = await fetch(`${baseUrl}/api/models/${encodeURIComponent(modelId)}/witness`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(request),
+      });
+      if (!response.ok) {
+        throw new Error(
+          await readErrorMessage(response, `Failed to find witness trace (${response.status})`),
+        );
+      }
+      return (await response.json()) as WitnessResponse;
     },
   };
 }

@@ -12,10 +12,15 @@ import {
 import { useCallback, useEffect, useMemo } from "react";
 import type {
   CheckDiagnostic,
+  ConcreteActionTransition,
   CounterexampleTrace,
   FlowModelSnapshot,
+  PlayableTraceStep,
+  PlayInitialStateItem,
+  PlayStepResponse,
   QuotientEdge,
   QuotientNode,
+  TraceTone,
 } from "../../shared/snapshot.ts";
 import type { FlowStudioApiClient } from "../lib/api-client.ts";
 import type {
@@ -26,6 +31,7 @@ import type {
 import { BucketInspectorDrawer, type SelectedInspection } from "./bucket-inspector-drawer.tsx";
 import { OrthogonalEdge } from "./orthogonal-edge.tsx";
 import { PhaseGroupNode } from "./phase-group-node.tsx";
+import { PlayModeDrawer } from "./play-mode-drawer.tsx";
 import { QuotientNodeCard } from "./quotient-node.tsx";
 import { TraceScrubber } from "./trace-scrubber.tsx";
 
@@ -38,6 +44,22 @@ const EDGE_TYPES: EdgeTypes = {
   orthogonalEdge: OrthogonalEdge,
 };
 
+export interface PlayModeCanvasState {
+  active: boolean;
+  initialStates: PlayInitialStateItem[];
+  selectedInitialStateId: string | null;
+  history: PlayableTraceStep[];
+  currentStep: PlayStepResponse | null;
+  loading: boolean;
+  error: string | null;
+  onSelectInitialState: (stateId: string) => void;
+  onTakeAction: (transition: ConcreteActionTransition) => void;
+  onUndo: () => void;
+  onJumpToStep: (stepIndex: number) => void;
+  onReset: () => void;
+  onClose: () => void;
+}
+
 export interface GraphCanvasProps {
   snapshot: FlowModelSnapshot | null;
   nodes: Node[];
@@ -49,6 +71,7 @@ export interface GraphCanvasProps {
   selectedInspection: SelectedInspection | null;
   activeTrace: CounterexampleTrace | null;
   activeStepIndex: number;
+  playMode?: PlayModeCanvasState;
   onRecheck: () => void;
   onSelectNode: (node: QuotientNode) => void;
   onSelectEdge: (edge: QuotientEdge) => void;
@@ -56,6 +79,8 @@ export interface GraphCanvasProps {
   onSelectTraceStep: (stepIndex: number) => void;
   onCloseTrace: () => void;
   onInspectInvariant: (invariantName: string) => void;
+  onWalkShortestPath?: (bucketId: string) => void;
+  onPlayFromState?: (stateId: string) => void;
 }
 
 function GraphCanvasInner({
@@ -69,6 +94,7 @@ function GraphCanvasInner({
   selectedInspection,
   activeTrace,
   activeStepIndex,
+  playMode,
   onRecheck,
   onSelectNode,
   onSelectEdge,
@@ -76,6 +102,8 @@ function GraphCanvasInner({
   onSelectTraceStep,
   onCloseTrace,
   onInspectInvariant,
+  onWalkShortestPath,
+  onPlayFromState,
 }: GraphCanvasProps) {
   const { fitView } = useReactFlow();
 
@@ -102,9 +130,18 @@ function GraphCanvasInner({
 
   const decoratedNodes = useMemo(() => {
     const selectedNodeId = selectedInspection?.kind === "node" ? selectedInspection.node.id : null;
+    const isPlayHighlighting = Boolean(
+      !activeTrace && playMode?.active && playMode.history.length > 0,
+    );
     const activeStep = activeTrace?.steps[activeStepIndex];
     const traceNodeIds = activeTrace
       ? new Set(activeTrace.steps.map((step) => step.quotientNodeId))
+      : null;
+
+    const playSteps = isPlayHighlighting && playMode ? playMode.history : [];
+    const playActiveStep = playSteps.length > 0 ? playSteps[playSteps.length - 1] : undefined;
+    const playNodeIds = isPlayHighlighting
+      ? new Set(playSteps.map((step) => step.quotientNodeId))
       : null;
 
     return nodes.map((node) => {
@@ -113,13 +150,25 @@ function GraphCanvasInner({
       }
       const baseData = node.data as QuotientNodeData;
       let traceHighlight: TraceHighlightState | undefined;
+      let traceTone: TraceTone | undefined;
       let traceStepIndex: number | undefined;
 
       if (activeTrace && activeStep && traceNodeIds) {
+        traceTone = "counterexample";
         if (activeStep.quotientNodeId === node.id) {
           traceHighlight = "active";
           traceStepIndex = activeStep.stepIndex;
         } else if (traceNodeIds.has(node.id)) {
+          traceHighlight = "path";
+        } else {
+          traceHighlight = "dimmed";
+        }
+      } else if (isPlayHighlighting && playActiveStep && playNodeIds) {
+        traceTone = "interactive";
+        if (playActiveStep.quotientNodeId === node.id) {
+          traceHighlight = "active";
+          traceStepIndex = playActiveStep.stepIndex;
+        } else if (playNodeIds.has(node.id)) {
           traceHighlight = "path";
         } else {
           traceHighlight = "dimmed";
@@ -132,17 +181,33 @@ function GraphCanvasInner({
         data: {
           ...baseData,
           traceHighlight,
+          traceTone,
           traceStepIndex,
         },
       };
     });
-  }, [nodes, selectedInspection, activeTrace, activeStepIndex]);
+  }, [nodes, selectedInspection, activeTrace, activeStepIndex, playMode]);
 
   const decoratedEdges = useMemo(() => {
     const selectedEdgeId = selectedInspection?.kind === "edge" ? selectedInspection.edge.id : null;
+    const isPlayHighlighting = Boolean(
+      !activeTrace && playMode?.active && playMode.history.length > 0,
+    );
     const activeStep = activeTrace?.steps[activeStepIndex];
     const prevStep =
       activeTrace && activeStepIndex > 0 ? activeTrace.steps[activeStepIndex - 1] : undefined;
+
+    const playEdgePairs = new Set<string>();
+    const playSteps = isPlayHighlighting && playMode ? playMode.history : [];
+    for (let i = 1; i < playSteps.length; i += 1) {
+      const from = playSteps[i - 1];
+      const to = playSteps[i];
+      if (from && to && from.quotientNodeId !== to.quotientNodeId) {
+        playEdgePairs.add(`${from.quotientNodeId}\0${to.quotientNodeId}`);
+      }
+    }
+    const playPrev = playSteps.length >= 2 ? playSteps[playSteps.length - 2] : undefined;
+    const playCurr = playSteps.length >= 1 ? playSteps[playSteps.length - 1] : undefined;
 
     return edges.map((edge) => {
       const baseData = edge.data as OrthogonalEdgeData | undefined;
@@ -151,8 +216,10 @@ function GraphCanvasInner({
       }
       const qEdge = baseData.edge;
       let traceHighlight: TraceHighlightState | undefined;
+      let traceTone: TraceTone | undefined;
 
       if (activeTrace) {
+        traceTone = "counterexample";
         const isOnTrace = qEdge.onCounterexampleOf.includes(activeTrace.invariantName);
         const isEnteringActive = Boolean(
           prevStep &&
@@ -172,6 +239,23 @@ function GraphCanvasInner({
         } else {
           traceHighlight = "dimmed";
         }
+      } else if (isPlayHighlighting) {
+        traceTone = "interactive";
+        const pairKey = `${qEdge.source}\0${qEdge.target}`;
+        const isEnteringPlay = Boolean(
+          playPrev &&
+            playCurr &&
+            playPrev.quotientNodeId !== playCurr.quotientNodeId &&
+            qEdge.source === playPrev.quotientNodeId &&
+            qEdge.target === playCurr.quotientNodeId,
+        );
+        if (isEnteringPlay) {
+          traceHighlight = "active";
+        } else if (playEdgePairs.has(pairKey)) {
+          traceHighlight = "path";
+        } else {
+          traceHighlight = "dimmed";
+        }
       }
 
       return {
@@ -180,11 +264,12 @@ function GraphCanvasInner({
         data: {
           ...baseData,
           traceHighlight,
+          traceTone,
           onSelectEdge,
         },
       };
     });
-  }, [edges, selectedInspection, activeTrace, activeStepIndex, onSelectEdge]);
+  }, [edges, selectedInspection, activeTrace, activeStepIndex, playMode, onSelectEdge]);
 
   const brokenInvariants = snapshot?.invariants.filter((inv) => inv.outcome === "broken") ?? [];
   const totalInvariants = snapshot?.invariants.length ?? 0;
@@ -390,13 +475,32 @@ function GraphCanvasInner({
           ) : null}
         </div>
 
-        {snapshot && selectedInspection ? (
+        {snapshot && playMode?.active ? (
+          <PlayModeDrawer
+            initialStates={playMode.initialStates}
+            selectedInitialStateId={playMode.selectedInitialStateId}
+            history={playMode.history}
+            currentStep={playMode.currentStep}
+            loading={playMode.loading}
+            error={playMode.error}
+            truncated={snapshot.stats.truncated}
+            capReason={snapshot.stats.capReason}
+            onSelectInitialState={playMode.onSelectInitialState}
+            onTakeAction={playMode.onTakeAction}
+            onUndo={playMode.onUndo}
+            onJumpToStep={playMode.onJumpToStep}
+            onReset={playMode.onReset}
+            onClose={playMode.onClose}
+          />
+        ) : snapshot && selectedInspection ? (
           <BucketInspectorDrawer
             snapshot={snapshot}
             selection={selectedInspection}
             apiClient={apiClient}
             onClose={onCloseInspection}
             onInspectInvariant={onInspectInvariant}
+            onWalkShortestPath={onWalkShortestPath}
+            onPlayFromState={onPlayFromState}
           />
         ) : null}
       </div>
