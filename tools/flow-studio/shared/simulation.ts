@@ -29,7 +29,17 @@ export interface PlayableTrace {
   tone: TraceTone;
   invariantName?: string;
   loopStartIndex?: number;
+  actors?: ViewActorDefinition[];
   steps: PlayableTraceStep[];
+}
+
+export interface TraceEnrichRequest {
+  trace: PlayableTrace;
+}
+
+export interface TraceEnrichResponse {
+  trace: PlayableTrace;
+  actors: ViewActorDefinition[];
 }
 
 export interface VariableDiffEntry {

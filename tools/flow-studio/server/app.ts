@@ -8,6 +8,9 @@ import type {
   FileWriteRequest,
   ModelSourceKind,
   ModelsResponse,
+  PlayableTrace,
+  PlayableTraceStep,
+  TraceTone,
   WitnessRequest,
 } from "../shared/snapshot.ts";
 import { discoverModels } from "./discovery.ts";
@@ -20,6 +23,7 @@ import {
   writeAllowedFile,
 } from "./files.ts";
 import { StateStore } from "./state-store.ts";
+import { enrichTraceWithView, extractViewActors } from "./view-sandbox.ts";
 import { CheckCancelledError, type WorkerCheckJob, WorkerHost } from "./worker-host.ts";
 
 class BadCheckRequestError extends Error {
@@ -91,6 +95,117 @@ const PROHIBITED_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 const MAX_STATES_CEILING = 200_000;
 const MIN_TIMEOUT_MS = 20;
 const MAX_TIMEOUT_MS = 60_000;
+
+function validatePlainRecord(raw: unknown, label: string): Record<string, unknown> {
+  if (!isPlainObject(raw)) {
+    throw new BadCheckRequestError(`${label} must be a JSON object.`);
+  }
+  const copy: Record<string, unknown> = Object.create(null);
+  for (const [key, val] of Object.entries(raw)) {
+    if (PROHIBITED_KEYS.has(key)) {
+      throw new BadCheckRequestError(`Invalid key in ${label}: ${key}`);
+    }
+    copy[key] = val;
+  }
+  return copy;
+}
+
+const VALID_TRACE_TONES = new Set<TraceTone>(["counterexample", "witness", "interactive"]);
+
+function validatePlayableTrace(raw: unknown): PlayableTrace {
+  if (!isPlainObject(raw)) {
+    throw new BadCheckRequestError("`trace` must be a JSON object.");
+  }
+  if (typeof raw.id !== "string" || raw.id.trim().length === 0) {
+    throw new BadCheckRequestError("`trace.id` must be a non-empty string.");
+  }
+  if (typeof raw.title !== "string") {
+    throw new BadCheckRequestError("`trace.title` must be a string.");
+  }
+  if (typeof raw.tone !== "string" || !VALID_TRACE_TONES.has(raw.tone as TraceTone)) {
+    throw new BadCheckRequestError(
+      "`trace.tone` must be 'counterexample', 'witness', or 'interactive'.",
+    );
+  }
+  if (raw.invariantName !== undefined && typeof raw.invariantName !== "string") {
+    throw new BadCheckRequestError("`trace.invariantName` must be a string.");
+  }
+  if (
+    raw.loopStartIndex !== undefined &&
+    (typeof raw.loopStartIndex !== "number" ||
+      !Number.isInteger(raw.loopStartIndex) ||
+      raw.loopStartIndex < 0)
+  ) {
+    throw new BadCheckRequestError("`trace.loopStartIndex` must be a non-negative integer.");
+  }
+  if (!Array.isArray(raw.steps)) {
+    throw new BadCheckRequestError("`trace.steps` must be an array.");
+  }
+
+  const steps: PlayableTraceStep[] = raw.steps.map((rawStep, idx) => {
+    if (!isPlainObject(rawStep)) {
+      throw new BadCheckRequestError(`\`trace.steps[${idx}]\` must be a JSON object.`);
+    }
+    if (typeof rawStep.stepIndex !== "number" || !Number.isInteger(rawStep.stepIndex)) {
+      throw new BadCheckRequestError(`\`trace.steps[${idx}].stepIndex\` must be an integer.`);
+    }
+    for (const reqKey of ["action", "label", "quotientNodeId", "concreteStateId"] as const) {
+      if (typeof rawStep[reqKey] !== "string") {
+        throw new BadCheckRequestError(`\`trace.steps[${idx}].${reqKey}\` must be a string.`);
+      }
+    }
+    if (
+      !Array.isArray(rawStep.changedVars) ||
+      !rawStep.changedVars.every((v) => typeof v === "string")
+    ) {
+      throw new BadCheckRequestError(
+        `\`trace.steps[${idx}].changedVars\` must be an array of strings.`,
+      );
+    }
+    const vars = validatePlainRecord(rawStep.vars, `trace.steps[${idx}].vars`);
+    const optStrings: Partial<
+      Pick<
+        PlayableTraceStep,
+        "signature" | "actor" | "fromActor" | "toActor" | "message" | "narration"
+      >
+    > = {};
+    for (const optKey of [
+      "signature",
+      "actor",
+      "fromActor",
+      "toActor",
+      "message",
+      "narration",
+    ] as const) {
+      if (rawStep[optKey] !== undefined) {
+        if (typeof rawStep[optKey] !== "string") {
+          throw new BadCheckRequestError(`\`trace.steps[${idx}].${optKey}\` must be a string.`);
+        }
+        optStrings[optKey] = rawStep[optKey];
+      }
+    }
+
+    return {
+      stepIndex: rawStep.stepIndex,
+      action: rawStep.action as string,
+      label: rawStep.label as string,
+      quotientNodeId: rawStep.quotientNodeId as string,
+      concreteStateId: rawStep.concreteStateId as string,
+      vars,
+      changedVars: [...rawStep.changedVars],
+      ...optStrings,
+    };
+  });
+
+  return {
+    id: raw.id,
+    title: raw.title,
+    tone: raw.tone as TraceTone,
+    ...(typeof raw.invariantName === "string" ? { invariantName: raw.invariantName } : {}),
+    ...(typeof raw.loopStartIndex === "number" ? { loopStartIndex: raw.loopStartIndex } : {}),
+    steps,
+  };
+}
 
 function validateCheckRequest(rawBody: Record<string, unknown>): CheckRequest {
   if (rawBody.modelId !== undefined && typeof rawBody.modelId !== "string") {
@@ -586,7 +701,50 @@ export function createFlowStudioApp(options: FlowStudioAppOptions = {}): {
         : {}),
       ...(typeof rawBody.targetAction === "string" ? { targetAction: rawBody.targetAction } : {}),
     };
-    return c.json(entry.graphIndex.findShortestWitness(request));
+    const result = entry.graphIndex.findShortestWitness(request);
+    if (result.found && result.trace && entry.jobContext?.viewSource) {
+      const actors = extractViewActors(entry.jobContext.viewSource);
+      if (actors.length > 0) {
+        return c.json({ ...result, trace: { ...result.trace, actors } });
+      }
+    }
+    return c.json(result);
+  });
+
+  app.post("/api/models/:id/trace/enrich", async (c) => {
+    if (!isJsonContentType(c.req.header("content-type"))) {
+      return c.json({ error: "Content-Type must be application/json." }, 415);
+    }
+    let rawBody: unknown;
+    try {
+      rawBody = await c.req.json();
+    } catch {
+      return c.json({ error: "Invalid JSON body" }, 400);
+    }
+    if (!isPlainObject(rawBody)) {
+      return c.json(
+        { error: "POST /api/models/:id/trace/enrich body must be a JSON object." },
+        400,
+      );
+    }
+
+    const modelId = c.req.param("id");
+    const entry = stateStore.get(modelId);
+    if (!entry) {
+      return c.json({ error: `No check result indexed for model "${modelId}".` }, 404);
+    }
+
+    try {
+      const trace = validatePlayableTrace(rawBody.trace);
+      const enriched = enrichTraceWithView(trace, entry.jobContext?.viewSource);
+      return c.json(enriched);
+    } catch (err) {
+      if (err instanceof BadCheckRequestError) {
+        return c.json({ error: err.message }, 400);
+      }
+      const message = err instanceof Error ? err.message : String(err);
+      return c.json({ error: message }, 500);
+    }
   });
 
   // Static production UI fallback when dist/ exists
