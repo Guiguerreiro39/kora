@@ -9,6 +9,7 @@ import type {
   TddKitRequest,
   TddKitResponse,
   TddKitTier,
+  TlcCrossCheckResponse,
 } from "../shared/snapshot.ts";
 import type {
   ConcreteGraphIndex,
@@ -41,6 +42,7 @@ export interface GenerateTddKitOptions {
   snapshot: FlowModelSnapshot;
   graphIndex: ConcreteGraphIndex;
   jobContext?: StoredJobContext;
+  tlcCrossCheck?: TlcCrossCheckResponse;
   request?: TddKitRequest;
 }
 
@@ -1587,8 +1589,10 @@ function buildHandoffMarkdown(params: {
   files: TddKitFileProposal[];
   coveringTraces: TddKitCoveringTraceSummary[];
   entrySource?: string;
+  tlcCrossCheck?: TlcCrossCheckResponse;
 }): string {
-  const { snapshot, tier, targetDir, baseName, files, coveringTraces, entrySource } = params;
+  const { snapshot, tier, targetDir, baseName, files, coveringTraces, entrySource, tlcCrossCheck } =
+    params;
   const bucketCount = coveringTraces.filter((t) => t.kind === "bucket").length;
   const actionCount = coveringTraces.filter((t) => t.kind === "action").length;
   const scenarioCount = coveringTraces.filter((t) => t.kind === "scenario").length;
@@ -1638,6 +1642,19 @@ function buildHandoffMarkdown(params: {
       ? `pnpm --dir web exec vitest run ${targetDir.replace(/^web\//, "")}/${baseName}.model.test.ts`
       : "pnpm test";
 
+  const tlcSection =
+    tier === "B"
+      ? [
+          "",
+          "## Java TLC Cross-Check & Trace Validation",
+          tlcCrossCheck
+            ? `- **Cross-check status**: **${tlcCrossCheck.comparison}** (tla-ts=${tlcCrossCheck.tlaTsDistinctStates}${tlcCrossCheck.tlcDistinctStates !== undefined ? `, Java TLC=${tlcCrossCheck.tlcDistinctStates}` : ""})`
+            : "- **Cross-check status**: Not yet run",
+          "- **Run pinned Java TLC**: `bash .agents/skills/verify-intake-generation/scripts/check.sh` (or your skill's `scripts/check.sh`)",
+          `- **Validate NDJSON runtime trace**: \`POST /api/models/${encodeURIComponent(snapshot.modelId)}/trace-validate\` with \`{ "ndjson": "..." }\``,
+        ]
+      : [];
+
   return [
     `# Spec Handoff: ${snapshot.title} (Tier ${tier})`,
     "",
@@ -1652,6 +1669,7 @@ function buildHandoffMarkdown(params: {
     "## Proposed Files",
     ...fileLines,
     ...bindingChecklist,
+    ...tlcSection,
     "",
     "## Verification Commands",
     "```bash",
@@ -1663,7 +1681,15 @@ function buildHandoffMarkdown(params: {
 }
 
 export async function generateTddKit(options: GenerateTddKitOptions): Promise<TddKitResponse> {
-  const { repoRoot, modelId, snapshot, graphIndex, jobContext, request = {} } = options;
+  const {
+    repoRoot,
+    modelId,
+    snapshot,
+    graphIndex,
+    jobContext,
+    tlcCrossCheck,
+    request = {},
+  } = options;
 
   const entryPath = jobContext?.entryPath ?? modelId;
   const tier: TddKitTier = request.tier ?? (snapshot.sourceKind === "tla-ts" ? "A" : "B");
@@ -1730,6 +1756,7 @@ export async function generateTddKit(options: GenerateTddKitOptions): Promise<Td
     files,
     coveringTraces,
     entrySource: jobContext?.entrySource,
+    tlcCrossCheck,
   });
 
   return {

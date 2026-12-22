@@ -34,7 +34,7 @@ import { evaluateStatePreview, validatePlainJsonObject } from "./preview-evaluat
 import { computeModelHealthReport } from "./scenarios-health.ts";
 import { StateStore } from "./state-store.ts";
 import { BadTddKitRequestError, generateTddKit } from "./tdd-kit.ts";
-import { JavaTlcRunner, type TlcRunner } from "./tlc-runner.ts";
+import { BadNdjsonError, JavaTlcRunner, type TlcRunner } from "./tlc-runner.ts";
 import { createFlowStudioToolCore, type FlowStudioToolCore } from "./tool-core.ts";
 import { enrichTraceWithView, extractViewActors } from "./view-sandbox.ts";
 import { CheckCancelledError, type WorkerCheckJob, WorkerHost } from "./worker-host.ts";
@@ -1049,6 +1049,48 @@ export function createFlowStudioApp(options: FlowStudioAppOptions = {}): {
     return c.json(result);
   });
 
+  app.post("/api/models/:id/trace-validate", async (c) => {
+    if (!isJsonContentType(c.req.header("content-type"))) {
+      return c.json({ error: "Content-Type must be application/json." }, 415);
+    }
+    let parsed: unknown;
+    try {
+      parsed = await c.req.json();
+    } catch {
+      return c.json({ error: "Invalid JSON body" }, 400);
+    }
+    if (!isPlainObject(parsed) || typeof parsed.ndjson !== "string") {
+      return c.json(
+        { error: "POST /api/models/:id/trace-validate requires string `ndjson`." },
+        400,
+      );
+    }
+    const modelId = c.req.param("id");
+    const entry = stateStore.get(modelId);
+    if (!entry?.jobContext) {
+      return c.json({ error: `No model context indexed for model "${modelId}".` }, 404);
+    }
+    if (entry.jobContext.sourceKind !== "tla") {
+      return c.json(
+        { error: "NDJSON trace validation is only supported for Tier B (.tla) models." },
+        400,
+      );
+    }
+    try {
+      const result = await tlcRunner.runTraceValidation({
+        modelId,
+        jobContext: entry.jobContext,
+        ndjson: parsed.ndjson,
+      });
+      return c.json(result);
+    } catch (err) {
+      if (err instanceof BadNdjsonError) {
+        return c.json({ error: err.message }, 400);
+      }
+      return c.json({ error: err instanceof Error ? err.message : String(err) }, 500);
+    }
+  });
+
   app.post("/api/models/:id/tdd-kit", async (c) => {
     const contentType = c.req.header("content-type");
     if (contentType !== undefined && !isJsonContentType(contentType)) {
@@ -1105,6 +1147,7 @@ export function createFlowStudioApp(options: FlowStudioAppOptions = {}): {
         snapshot: entry.snapshot,
         graphIndex: entry.graphIndex,
         jobContext: entry.jobContext,
+        tlcCrossCheck: entry.lastTlcCrossCheck,
         request,
       });
       return c.json(kit);

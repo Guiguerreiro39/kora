@@ -47,6 +47,7 @@ import {
   MonacoSurface,
 } from "./components/monaco-surface.tsx";
 import { PromoteTddModal } from "./components/promote-tdd-modal.tsx";
+import { TraceValidateModal } from "./components/trace-validate-modal.tsx";
 import { type WorkspaceLayoutMode, WorkspaceToolbar } from "./components/workspace-toolbar.tsx";
 import {
   CheckCancelledClientError,
@@ -216,6 +217,7 @@ export function FlowStudioApp({
   const [tlcCrossCheckLoading, setTlcCrossCheckLoading] = useState(false);
   const [externalDeckTrace, setExternalDeckTrace] = useState<PlayableTrace | null>(null);
   const [externalDeckStepIndex, setExternalDeckStepIndex] = useState(0);
+  const [traceValidateOpen, setTraceValidateOpen] = useState(false);
 
   const [playActive, setPlayActive] = useState(false);
   const [playInitialStates, setPlayInitialStates] = useState<PlayInitialStateItem[]>([]);
@@ -1903,6 +1905,9 @@ export function FlowStudioApp({
                   apiClient.runTlcCrossCheck ? () => void handleRunTlcCrossCheck() : undefined
                 }
                 onOpenTlcCounterexample={(trace) => handleOpenExternalTrace(trace, 0)}
+                onOpenTraceValidate={
+                  apiClient.validateRuntimeTrace ? () => setTraceValidateOpen(true) : undefined
+                }
               />
             </div>
           ) : null}
@@ -1915,6 +1920,16 @@ export function FlowStudioApp({
           snapshot={snapshot}
           apiClient={apiClient}
           onClose={() => setPromoteOpen(false)}
+        />
+      ) : null}
+
+      {snapshot && snapshot.sourceKind === "tla" && apiClient.validateRuntimeTrace ? (
+        <TraceValidateModal
+          open={traceValidateOpen}
+          modelId={snapshot.modelId}
+          apiClient={apiClient}
+          onClose={() => setTraceValidateOpen(false)}
+          onOpenTrace={(trace, stepIdx) => handleOpenExternalTrace(trace, stepIdx)}
         />
       ) : null}
     </div>

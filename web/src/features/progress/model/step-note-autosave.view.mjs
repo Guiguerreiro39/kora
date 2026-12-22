@@ -89,7 +89,8 @@ export const message = (action, from, to, signature) => {
       return {
         from: "Component",
         to: to.inFlight !== null && from.inFlight === null ? "Save API" : "Autosave Machine",
-        label: to.inFlight !== null && from.inFlight === null ? `flush → save(${to.inFlight})` : "flush",
+        label:
+          to.inFlight !== null && from.inFlight === null ? `flush → save(${to.inFlight})` : "flush",
       };
     case "retry":
       return {
