@@ -164,6 +164,7 @@ export function useStepNoteAutosave({
             break;
           }
           case "scheduleTimer": {
+            clearTimer();
             timerRef.current = setTimeout(() => {
               dispatchRef.current({ type: "timerFire" });
             }, debounceMs);
@@ -188,6 +189,10 @@ export function useStepNoteAutosave({
             if (context?.response !== undefined) {
               cacheSavedNote(context.response, effect.updateNoteCache);
             }
+            break;
+          }
+          case "restoreConfirmedNote": {
+            rollbackOptimisticNote(lastConfirmedCacheRef.current);
             break;
           }
           case "rollbackOptimisticNote": {

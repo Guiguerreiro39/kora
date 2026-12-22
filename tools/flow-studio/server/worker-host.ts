@@ -61,7 +61,17 @@ interface WorkerFailureMessage {
 type WorkerResponseMessage = WorkerSuccessMessage | WorkerFailureMessage;
 
 const DEFAULT_TIMEOUT_MS = 10_000;
+const MIN_TIMEOUT_MS = 20;
+const MAX_TIMEOUT_MS = 60_000;
 const DEFAULT_MAX_STATES = 10_000;
+const MAX_STATES_CEILING = 200_000;
+
+function clampFiniteInt(rawValue: unknown, fallback: number, min: number, max: number): number {
+  if (typeof rawValue !== "number" || !Number.isFinite(rawValue)) {
+    return fallback;
+  }
+  return Math.max(min, Math.min(max, Math.floor(rawValue)));
+}
 
 export class WorkerHost {
   private worker: Worker | null = null;
@@ -78,8 +88,21 @@ export class WorkerHost {
     }
     if (!this.worker) {
       const workerUrl = new URL("./check-worker.mjs", import.meta.url);
-      this.worker = new Worker(workerUrl);
-      this.worker.unref();
+      const created = new Worker(workerUrl);
+      created.unref();
+      // Persistent lifecycle listeners prevent idle worker errors from crashing the server
+      // and clear stale worker references if the worker exits while idle.
+      created.on("error", () => {
+        if (this.worker === created) {
+          this.worker = null;
+        }
+      });
+      created.on("exit", () => {
+        if (this.worker === created) {
+          this.worker = null;
+        }
+      });
+      this.worker = created;
     }
     return this.worker;
   }
@@ -186,8 +209,18 @@ export class WorkerHost {
     const requestId = this.nextId;
     this.nextId += 1;
 
-    const timeoutMs = Math.max(20, Number(job.limits?.timeoutMs ?? DEFAULT_TIMEOUT_MS));
-    const maxStates = Math.max(1, Number(job.limits?.maxStates ?? DEFAULT_MAX_STATES));
+    const timeoutMs = clampFiniteInt(
+      job.limits?.timeoutMs,
+      DEFAULT_TIMEOUT_MS,
+      MIN_TIMEOUT_MS,
+      MAX_TIMEOUT_MS,
+    );
+    const maxStates = clampFiniteInt(
+      job.limits?.maxStates,
+      DEFAULT_MAX_STATES,
+      1,
+      MAX_STATES_CEILING,
+    );
     const startedAt = performance.now();
 
     return new Promise<WorkerCheckIndexedResult>((resolve, reject) => {
@@ -302,21 +335,29 @@ export class WorkerHost {
       worker.on("error", onError);
       worker.on("exit", onExit);
 
-      worker.postMessage({
-        id: requestId,
-        payload: {
-          modelId: job.modelId,
-          title: job.title,
-          sourceKind: job.sourceKind,
-          entryPath: job.entryPath,
-          entrySource: job.entrySource,
-          configSource: job.configSource,
-          extraFiles: job.extraFiles,
-          viewPath: job.viewPath,
-          viewSource: job.viewSource,
-          limits: { maxStates, timeoutMs },
-        },
-      });
+      try {
+        worker.postMessage({
+          id: requestId,
+          payload: {
+            modelId: job.modelId,
+            title: job.title,
+            sourceKind: job.sourceKind,
+            entryPath: job.entryPath,
+            entrySource: job.entrySource,
+            configSource: job.configSource,
+            extraFiles: job.extraFiles,
+            viewPath: job.viewPath,
+            viewSource: job.viewSource,
+            limits: { maxStates, timeoutMs },
+          },
+        });
+      } catch (err) {
+        if (!settled) {
+          settled = true;
+          cleanup();
+          reject(err instanceof Error ? err : new Error(String(err)));
+        }
+      }
     });
   }
 

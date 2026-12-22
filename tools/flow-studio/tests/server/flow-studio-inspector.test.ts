@@ -395,11 +395,11 @@ INVARIANT YWithinLimit
     expect(temporal?.counterexample?.steps[1]?.changedVars).toEqual(["phase", "tick"]);
 
     const store = new StateStore(2);
-    store.set({ modelId: "m1", raw, snapshot, bucketStates });
-    store.set({ modelId: "m2", raw, snapshot, bucketStates });
+    store.set({ modelId: "m1", snapshot, bucketStates });
+    store.set({ modelId: "m2", snapshot, bucketStates });
     // Touch m1 so m2 becomes oldest
     expect(store.get("m1")).toBeDefined();
-    store.set({ modelId: "m3", raw, snapshot, bucketStates });
+    store.set({ modelId: "m3", snapshot, bucketStates });
     expect(store.get("m1")).toBeDefined();
     expect(store.get("m2")).toBeUndefined();
     expect(store.get("m3")).toBeDefined();

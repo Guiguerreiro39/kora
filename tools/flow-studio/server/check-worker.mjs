@@ -1,9 +1,19 @@
-import { createHash } from "node:crypto";
+import vm from "node:vm";
 import { parentPort } from "node:worker_threads";
 import { check, compile, parseConfig } from "tla";
 import { canonicalJson, decodeTlaRecord } from "./tla-value.mjs";
 
 const DEFAULT_MAX_STATES = 10_000;
+const MAX_STATES_CEILING = 200_000;
+const MAX_TRANSITIONS_CEILING = 250_000;
+const VIEW_EVAL_TIMEOUT_MS = 500;
+
+function clampFiniteInt(rawValue, fallback, min, max) {
+  if (typeof rawValue !== "number" || !Number.isFinite(rawValue)) {
+    return fallback;
+  }
+  return Math.max(min, Math.min(max, Math.floor(rawValue)));
+}
 
 class StateLimitReachedError extends Error {
   constructor(limit) {
@@ -27,11 +37,50 @@ function normalizeViewStateLabel(result) {
   return String(result ?? "State");
 }
 
-async function loadViewModule(viewSource) {
-  const hash = createHash("sha256").update(viewSource).digest("hex").slice(0, 16);
-  const stamped = `${viewSource}\n// flow-studio-view-hash:${hash}\n`;
-  const dataUrl = `data:text/javascript;base64,${Buffer.from(stamped, "utf8").toString("base64")}`;
-  return import(dataUrl);
+function loadViewModule(viewSource) {
+  if (
+    /\bimport\s*(?:[\s{*'"(]|\bfrom\b)/.test(viewSource) ||
+    /\bexport\s+[\s\S]*?\bfrom\s*["']/.test(viewSource) ||
+    /\brequire\s*\(/.test(viewSource)
+  ) {
+    throw new Error("View modules must be pure JavaScript without import/require statements.");
+  }
+
+  const exportNames = [];
+  let transformed = viewSource.replace(
+    /^\s*export\s+(?:const|let|var)\s+([A-Za-z_$][\w$]*)\b/gm,
+    (_match, name) => {
+      exportNames.push(name);
+      return `const ${name}`;
+    },
+  );
+  transformed = transformed.replace(
+    /^\s*export\s+function\s+([A-Za-z_$][\w$]*)\b/gm,
+    (_match, name) => {
+      exportNames.push(name);
+      return `function ${name}`;
+    },
+  );
+  let hasDefaultExport = false;
+  transformed = transformed.replace(/^\s*export\s+default\s+/gm, () => {
+    hasDefaultExport = true;
+    return "const __defaultExport = ";
+  });
+
+  const exportLines = exportNames.map(
+    (name) =>
+      `Object.defineProperty(__exports, ${JSON.stringify(name)}, { value: ${name}, enumerable: true });`,
+  );
+  if (hasDefaultExport) {
+    exportLines.push(
+      `if (__defaultExport && typeof __defaultExport === "object") { for (const [k, v] of Object.entries(__defaultExport)) { if (k !== "__proto__" && k !== "constructor" && k !== "prototype") Object.defineProperty(__exports, k, { value: v, enumerable: true }); } }`,
+    );
+  }
+
+  const wrapped = `"use strict";\n(() => {\n${transformed}\nconst __exports = Object.create(null);\n${exportLines.join("\n")}\nreturn __exports;\n})()`;
+  const sandbox = Object.create(null);
+  const script = new vm.Script(wrapped, { filename: "flow-studio-view.mjs" });
+  return script.runInNewContext(sandbox, { timeout: VIEW_EVAL_TIMEOUT_MS });
 }
 
 function extractCompiledTla(compiled) {
@@ -167,9 +216,14 @@ function extractErrorDiagnostics(err, entryPath) {
   return diagnostics;
 }
 
-async function runCheckJob(requestId, payload) {
+async function runCheckJob(_requestId, payload) {
   const startedAt = performance.now();
-  const maxStates = Math.max(1, Number(payload.limits?.maxStates ?? DEFAULT_MAX_STATES));
+  const maxStates = clampFiniteInt(
+    payload.limits?.maxStates,
+    DEFAULT_MAX_STATES,
+    1,
+    MAX_STATES_CEILING,
+  );
   const diagnostics = [];
 
   let checkSource;
@@ -272,6 +326,11 @@ async function runCheckJob(requestId, payload) {
         addStep(from, to, action) {
           const fromState = ensureState(from, false);
           const toState = ensureState(to, false);
+          if (transitions.length >= MAX_TRANSITIONS_CEILING) {
+            truncated = true;
+            capReason = "state_limit";
+            throw new StateLimitReachedError(maxStates);
+          }
           const actionName = action?.name ?? "Step";
           transitions.push({
             from: fromState.id,
@@ -341,7 +400,7 @@ async function runCheckJob(requestId, payload) {
 
   if (typeof payload.viewSource === "string" && payload.viewSource.trim().length > 0) {
     try {
-      const viewMod = await loadViewModule(payload.viewSource, `${requestId}-${Date.now()}`);
+      const viewMod = loadViewModule(payload.viewSource);
       viewMeta.hasView = true;
       if (typeof viewMod.title === "string") {
         viewMeta.title = viewMod.title;

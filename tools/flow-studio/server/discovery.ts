@@ -1,6 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import type { DiscoveredModel, ModelFileEntry, ModelSourceKind } from "../shared/snapshot.ts";
+import { resolveAllowedRepoFile } from "./files.ts";
 
 const IGNORED_DIRS = new Set(["node_modules", ".git", "dist", "coverage", ".worktrees"]);
 
@@ -108,7 +109,11 @@ async function resolveRelativeTsImport(
       if (!realResolved.startsWith(`${realRepoRoot}${path.sep}`)) {
         continue;
       }
-      return realResolved;
+      const relPosix = toPosixPath(path.relative(realRepoRoot, realResolved));
+      try {
+        await resolveAllowedRepoFile(realRepoRoot, relPosix);
+        return realResolved;
+      } catch {}
     } catch {
       // Candidate does not exist
     }
@@ -247,13 +252,4 @@ export async function discoverModels(repoRoot: string): Promise<DiscoveredModel[
   return discovered.sort((a, b) =>
     a.entryPath < b.entryPath ? -1 : a.entryPath > b.entryPath ? 1 : 0,
   );
-}
-
-export function resolveSafeRepoPath(repoRoot: string, repoRelativePath: string): string {
-  const normalizedRoot = path.resolve(repoRoot);
-  const resolved = path.resolve(normalizedRoot, repoRelativePath);
-  if (resolved !== normalizedRoot && !resolved.startsWith(`${normalizedRoot}${path.sep}`)) {
-    throw new Error(`Path escapes repository root: ${repoRelativePath}`);
-  }
-  return resolved;
 }

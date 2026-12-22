@@ -5,6 +5,15 @@
 
 const MAX_INTERVAL_ELEMENTS = 1024;
 
+function setSafeProp(target, key, value) {
+  Object.defineProperty(target, key, {
+    value,
+    enumerable: true,
+    configurable: true,
+    writable: true,
+  });
+}
+
 /**
  * Decode a single `tla` runtime Value into a plain JSON-serializable JS value.
  * Preserves numeric-keyed TLA+ functions (like `runPc[1]`) as plain objects `{ "1": ... }`
@@ -74,7 +83,7 @@ export function decodeTlaValue(val) {
           typeof keyVal === "string" || typeof keyVal === "number" || typeof keyVal === "boolean"
             ? String(keyVal)
             : canonicalJson(keyVal);
-        out[key] = decodeTlaValue(range[i]);
+        setSafeProp(out, key, decodeTlaValue(range[i]));
       }
       return out;
     }
@@ -112,7 +121,7 @@ export function decodeTlaValue(val) {
       // Plain JS record fallback
       const out = {};
       for (const [k, v] of Object.entries(val)) {
-        out[k] = decodeTlaValue(v);
+        setSafeProp(out, k, decodeTlaValue(v));
       }
       return out;
     }
@@ -129,11 +138,7 @@ export function decodeTlaRecord(record) {
   }
   for (const [key, value] of Object.entries(record)) {
     const decoded = decodeTlaValue(value);
-    if (decoded !== undefined) {
-      out[key] = decoded;
-    } else {
-      out[key] = null;
-    }
+    setSafeProp(out, key, decoded !== undefined ? decoded : null);
   }
   return out;
 }

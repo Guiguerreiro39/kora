@@ -85,8 +85,123 @@ const MIME_TYPES: Record<string, string> = {
   ".ico": "image/x-icon",
 };
 
+const ALLOWED_FETCH_SITES = new Set(["same-origin", "same-site", "none"]);
+const PROHIBITED_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+const MAX_STATES_CEILING = 200_000;
+const MIN_TIMEOUT_MS = 20;
+const MAX_TIMEOUT_MS = 60_000;
+
+function validateCheckRequest(rawBody: Record<string, unknown>): CheckRequest {
+  if (rawBody.modelId !== undefined && typeof rawBody.modelId !== "string") {
+    throw new BadCheckRequestError("`modelId` must be a string.");
+  }
+  if (rawBody.entryPath !== undefined && typeof rawBody.entryPath !== "string") {
+    throw new BadCheckRequestError("`entryPath` must be a string.");
+  }
+  if (
+    rawBody.sourceKind !== undefined &&
+    rawBody.sourceKind !== "tla" &&
+    rawBody.sourceKind !== "tla-ts"
+  ) {
+    throw new BadCheckRequestError("`sourceKind` must be 'tla' or 'tla-ts'.");
+  }
+  if (
+    rawBody.viewSource !== undefined &&
+    rawBody.viewSource !== null &&
+    typeof rawBody.viewSource !== "string"
+  ) {
+    throw new BadCheckRequestError("`viewSource` must be a string or null.");
+  }
+  if (rawBody.supersede !== undefined && typeof rawBody.supersede !== "boolean") {
+    throw new BadCheckRequestError("`supersede` must be a boolean.");
+  }
+
+  let files: Record<string, string> | undefined;
+  if (rawBody.files !== undefined) {
+    if (!isPlainObject(rawBody.files)) {
+      throw new BadCheckRequestError("`files` must be a JSON object mapping paths to strings.");
+    }
+    files = Object.create(null) as Record<string, string>;
+    for (const [key, val] of Object.entries(rawBody.files)) {
+      if (PROHIBITED_KEYS.has(key) || typeof val !== "string") {
+        throw new BadCheckRequestError(`Invalid override entry in \`files\`: ${key}`);
+      }
+      files[key] = val;
+    }
+  }
+
+  let projection: CheckRequest["projection"];
+  if (rawBody.projection !== undefined) {
+    if (!isPlainObject(rawBody.projection)) {
+      throw new BadCheckRequestError("`projection` must be a JSON object.");
+    }
+    const mode = rawBody.projection.mode;
+    if (mode !== undefined && mode !== "view" && mode !== "raw" && mode !== "variables") {
+      throw new BadCheckRequestError("`projection.mode` must be 'view', 'raw', or 'variables'.");
+    }
+    const vars = rawBody.projection.variables;
+    if (vars !== undefined && (!Array.isArray(vars) || !vars.every((v) => typeof v === "string"))) {
+      throw new BadCheckRequestError("`projection.variables` must be an array of strings.");
+    }
+    projection = {
+      ...(mode !== undefined ? { mode } : {}),
+      ...(vars !== undefined ? { variables: vars } : {}),
+    };
+  }
+
+  let limits: CheckRequest["limits"];
+  if (rawBody.limits !== undefined) {
+    if (!isPlainObject(rawBody.limits)) {
+      throw new BadCheckRequestError("`limits` must be a JSON object.");
+    }
+    const maxStates = rawBody.limits.maxStates;
+    if (
+      maxStates !== undefined &&
+      (typeof maxStates !== "number" ||
+        !Number.isInteger(maxStates) ||
+        maxStates < 1 ||
+        maxStates > MAX_STATES_CEILING)
+    ) {
+      throw new BadCheckRequestError(
+        `\`limits.maxStates\` must be an integer between 1 and ${MAX_STATES_CEILING}.`,
+      );
+    }
+    const timeoutMs = rawBody.limits.timeoutMs;
+    if (
+      timeoutMs !== undefined &&
+      (typeof timeoutMs !== "number" ||
+        !Number.isInteger(timeoutMs) ||
+        timeoutMs < MIN_TIMEOUT_MS ||
+        timeoutMs > MAX_TIMEOUT_MS)
+    ) {
+      throw new BadCheckRequestError(
+        `\`limits.timeoutMs\` must be an integer between ${MIN_TIMEOUT_MS} and ${MAX_TIMEOUT_MS}.`,
+      );
+    }
+    limits = {
+      ...(maxStates !== undefined ? { maxStates } : {}),
+      ...(timeoutMs !== undefined ? { timeoutMs } : {}),
+    };
+  }
+
+  return {
+    ...(rawBody.modelId !== undefined ? { modelId: rawBody.modelId } : {}),
+    ...(rawBody.entryPath !== undefined ? { entryPath: rawBody.entryPath } : {}),
+    ...(rawBody.sourceKind !== undefined ? { sourceKind: rawBody.sourceKind } : {}),
+    ...(rawBody.viewSource !== undefined ? { viewSource: rawBody.viewSource } : {}),
+    ...(rawBody.supersede !== undefined ? { supersede: rawBody.supersede } : {}),
+    ...(files !== undefined ? { files } : {}),
+    ...(projection !== undefined ? { projection } : {}),
+    ...(limits !== undefined ? { limits } : {}),
+  };
+}
+
 async function readTextIfExists(fullPath: string): Promise<string | undefined> {
   try {
+    const stat = await fs.stat(fullPath);
+    if (!stat.isFile()) {
+      return undefined;
+    }
     return await fs.readFile(fullPath, "utf8");
   } catch {
     return undefined;
@@ -128,7 +243,7 @@ export async function resolveCheckJob(
     throw new BadCheckRequestError(`Model entry file not found: ${entryPath}`);
   }
 
-  const extraFiles: Record<string, string> = {};
+  const extraFiles: Record<string, string> = Object.create(null);
   let configSource: string | undefined;
   let viewSource: string | null | undefined = body.viewSource;
   let viewPath = model?.viewPath;
@@ -152,7 +267,7 @@ export async function resolveCheckJob(
         extraFiles[file.path] = content;
       }
     }
-  } else if (sourceKind === "tla") {
+  } else if (sourceKind === "tla" && entryPath.endsWith(".tla")) {
     const inferredCfg = entryPath.replace(/\.tla$/, ".cfg");
     configSource = await readFileContent(inferredCfg);
     if (viewSource === undefined) {
@@ -167,7 +282,7 @@ export async function resolveCheckJob(
 
   // Merge any additional override files passed in the request
   for (const [relPath, content] of Object.entries(overrideFiles)) {
-    if (relPath === entryPath) {
+    if (PROHIBITED_KEYS.has(relPath) || relPath === entryPath) {
       continue;
     }
     if (sourceKind === "tla" && relPath.endsWith(".cfg")) {
@@ -211,16 +326,28 @@ export function createFlowStudioApp(options: FlowStudioAppOptions = {}): {
 
   const app = new Hono();
 
-  // Enforce loopback-only Host & Origin headers on all API endpoints to block DNS rebinding
-  // and cross-site requests from arbitrary browser tabs.
-  app.use("/api/*", async (c, next) => {
+  // Enforce loopback-only Host header and security hardening headers on all routes.
+  app.use("*", async (c, next) => {
     const host = c.req.header("host");
     if (host !== undefined && !isLoopbackHost(host)) {
       return c.json({ error: "Forbidden host header" }, 403);
     }
+    await next();
+    c.res.headers.set("X-Content-Type-Options", "nosniff");
+    c.res.headers.set("Cross-Origin-Resource-Policy", "same-site");
+    c.res.headers.set("X-Frame-Options", "DENY");
+    c.res.headers.set("Content-Security-Policy", "frame-ancestors 'none'");
+  });
+
+  // Enforce same-origin / loopback Origin and Sec-Fetch-Site on all API endpoints.
+  app.use("/api/*", async (c, next) => {
     const origin = c.req.header("origin");
     if (origin !== undefined && !isLoopbackOrigin(origin)) {
       return c.json({ error: "Cross-origin requests are forbidden" }, 403);
+    }
+    const fetchSite = c.req.header("sec-fetch-site");
+    if (fetchSite !== undefined && !ALLOWED_FETCH_SITES.has(fetchSite.toLowerCase())) {
+      return c.json({ error: "Cross-site requests are forbidden" }, 403);
     }
     await next();
   });
@@ -269,11 +396,31 @@ export function createFlowStudioApp(options: FlowStudioAppOptions = {}): {
     if (!isPlainObject(rawBody)) {
       return c.json({ error: "PUT /api/files body must be a JSON object." }, 400);
     }
-    const body = rawBody as unknown as FileWriteRequest;
-
-    if (typeof body.path !== "string" || typeof body.content !== "string") {
+    if (typeof rawBody.path !== "string" || typeof rawBody.content !== "string") {
       return c.json({ error: "PUT /api/files requires string `path` and `content`." }, 400);
     }
+    if (rawBody.force !== undefined && typeof rawBody.force !== "boolean") {
+      return c.json({ error: "`force` must be a boolean." }, 400);
+    }
+    if (rawBody.create !== undefined && typeof rawBody.create !== "boolean") {
+      return c.json({ error: "`create` must be a boolean." }, 400);
+    }
+    if (
+      rawBody.expectedMtimeMs !== undefined &&
+      rawBody.expectedMtimeMs !== null &&
+      (typeof rawBody.expectedMtimeMs !== "number" || !Number.isFinite(rawBody.expectedMtimeMs))
+    ) {
+      return c.json({ error: "`expectedMtimeMs` must be a finite number or null." }, 400);
+    }
+    const body: FileWriteRequest = {
+      path: rawBody.path,
+      content: rawBody.content,
+      ...(rawBody.expectedMtimeMs !== undefined
+        ? { expectedMtimeMs: rawBody.expectedMtimeMs }
+        : {}),
+      ...(rawBody.force !== undefined ? { force: rawBody.force } : {}),
+      ...(rawBody.create !== undefined ? { create: rawBody.create } : {}),
+    };
 
     try {
       const result = await writeAllowedFile(repoRoot, body);
@@ -281,6 +428,9 @@ export function createFlowStudioApp(options: FlowStudioAppOptions = {}): {
     } catch (err) {
       if (err instanceof FileAccessDeniedError) {
         return c.json({ error: err.message }, 403);
+      }
+      if (err instanceof FileNotFoundError) {
+        return c.json({ error: err.message }, 404);
       }
       if (err instanceof FileConflictError) {
         return c.json(err.conflict, 409);
@@ -305,9 +455,9 @@ export function createFlowStudioApp(options: FlowStudioAppOptions = {}): {
     if (!isPlainObject(rawBody)) {
       return c.json({ error: "POST /api/check body must be a JSON object." }, 400);
     }
-    const body = rawBody as CheckRequest;
 
     try {
+      const body = validateCheckRequest(rawBody);
       const job = await resolveCheckJob(body, repoRoot);
       const { response, raw, bucketStates } = await workerHost.runCheckWithIndex(job, {
         cancelPrevious: body.supersede !== false,
@@ -315,7 +465,6 @@ export function createFlowStudioApp(options: FlowStudioAppOptions = {}): {
       if (raw) {
         stateStore.set({
           modelId: response.snapshot.modelId,
-          raw,
           snapshot: response.snapshot,
           bucketStates,
         });
@@ -377,10 +526,15 @@ export function createFlowStudioApp(options: FlowStudioAppOptions = {}): {
     }
 
     try {
-      const stat = await fs.stat(candidate);
+      const realDist = await fs.realpath(resolvedDist);
+      const realCandidate = await fs.realpath(candidate);
+      if (!realCandidate.startsWith(`${realDist}${path.sep}`)) {
+        return c.text("Forbidden", 403);
+      }
+      const stat = await fs.stat(realCandidate);
       if (stat.isFile()) {
-        const data = await fs.readFile(candidate);
-        const ext = path.extname(candidate).toLowerCase();
+        const data = await fs.readFile(realCandidate);
+        const ext = path.extname(realCandidate).toLowerCase();
         return new Response(data, {
           status: 200,
           headers: { "Content-Type": MIME_TYPES[ext] ?? "application/octet-stream" },

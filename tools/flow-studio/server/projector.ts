@@ -89,8 +89,8 @@ const RAW_STATE_AUTO_THRESHOLD = 60;
 const AUTO_BUCKET_BUDGET = 24;
 const AUTO_MAX_CONTROL_VARS = 3;
 
-export function mapColorToPhaseTone(groupName: string, colorHint?: string): PhaseTone {
-  const hint = colorHint?.toLowerCase() ?? "";
+export function mapColorToPhaseTone(groupName: string, colorHint?: unknown): PhaseTone {
+  const hint = typeof colorHint === "string" ? colorHint.toLowerCase() : "";
   if (hint === "pink" || hint === "red" || hint === "rose" || hint === "alarm") {
     return "alarm";
   }
@@ -377,11 +377,14 @@ export function projectToSnapshotWithIndex(
     if (groupName) {
       groupId = groupName;
       if (!groupMap.has(groupId)) {
+        const colors = raw.viewMeta.colors;
+        const colorHint =
+          colors && Object.hasOwn(colors, groupName) ? colors[groupName] : undefined;
         groupOrder.push(groupId);
         groupMap.set(groupId, {
           id: groupId,
           label: groupName,
-          tone: mapColorToPhaseTone(groupName, raw.viewMeta.colors?.[groupName]),
+          tone: mapColorToPhaseTone(groupName, colorHint),
         });
       }
     }
@@ -444,7 +447,7 @@ export function projectToSnapshotWithIndex(
   for (const tr of raw.transitions) {
     const sourceBucket = stateToBucketId.get(tr.from);
     const targetBucket = stateToBucketId.get(tr.to);
-    if (!sourceBucket || !targetBucket) {
+    if (sourceBucket === undefined || targetBucket === undefined) {
       continue;
     }
 

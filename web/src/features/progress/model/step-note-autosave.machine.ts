@@ -24,6 +24,7 @@ export type NoteAutosaveEffect<TContent extends string = string> =
   | { type: "startSave"; content: TContent }
   | { type: "cacheOptimisticNote"; content: TContent }
   | { type: "cacheSavedNote"; updateNoteCache: boolean }
+  | { type: "restoreConfirmedNote" }
   | { type: "rollbackOptimisticNote" }
   | { type: "invalidateNoteQuery" }
   | { type: "flushDirect"; content: TContent };
@@ -107,7 +108,13 @@ export function stepNoteAutosave<TContent extends string>(
       };
     }
 
-    case "timerFire":
+    case "timerFire": {
+      if (!state.timerPending) {
+        return state;
+      }
+      return stepSaveAttempt(state);
+    }
+
     case "retry": {
       return stepSaveAttempt(state);
     }
@@ -256,13 +263,30 @@ export function transitionNoteAutosave<TContent extends string>(
         break;
       }
       effects.push({ type: "clearTimer" });
+      if (
+        state.inFlight === null &&
+        event.next === state.lastSaved &&
+        state.draft !== state.lastSaved
+      ) {
+        effects.push({ type: "restoreConfirmedNote" });
+      }
       if (nextState.timerPending) {
         effects.push({ type: "scheduleTimer" });
       }
       break;
     }
 
-    case "timerFire":
+    case "timerFire": {
+      if (state.unmounted || !state.timerPending) {
+        break;
+      }
+      effects.push({ type: "clearTimer" });
+      if (state.inFlight === null && nextState.inFlight !== null) {
+        effects.push({ type: "startSave", content: nextState.inFlight });
+      }
+      break;
+    }
+
     case "retry": {
       if (state.unmounted) {
         break;
@@ -279,12 +303,16 @@ export function transitionNoteAutosave<TContent extends string>(
         break;
       }
       effects.push({ type: "clearTimer" });
+      if (state.inFlight !== null) {
+        if (state.draft !== state.inFlight) {
+          effects.push({ type: "cacheOptimisticNote", content: state.draft });
+        }
+        break;
+      }
       if (state.draft === state.lastSaved) {
         break;
       }
-      if (state.inFlight !== null) {
-        effects.push({ type: "cacheOptimisticNote", content: state.draft });
-      } else if (nextState.inFlight !== null) {
+      if (nextState.inFlight !== null) {
         effects.push({ type: "startSave", content: nextState.inFlight });
       }
       break;

@@ -103,7 +103,7 @@ describe("stepNoteAutosave pure state machine", () => {
       timerPending: false,
       unmounted: false,
     });
-    expect(afterRevert.effects).toEqual([{ type: "clearTimer" }]);
+    expect(afterRevert.effects).toEqual([{ type: "clearTimer" }, { type: "restoreConfirmedNote" }]);
     expect(shouldWarnBeforeUnload(afterRevert.state)).toBe(false);
   });
 

@@ -72,6 +72,9 @@ function normalizeAndValidateRawPath(rawPath: string): string {
   if (rawPath.includes("\\")) {
     throw new FileAccessDeniedError("Path must use forward slashes.");
   }
+  if (rawPath.endsWith("/")) {
+    throw new FileAccessDeniedError(`Path must not end with a trailing slash: ${rawPath}`);
+  }
   if (rawPath.startsWith("/") || /^[A-Za-z]:/.test(rawPath) || path.isAbsolute(rawPath)) {
     throw new FileAccessDeniedError(`Absolute paths are not allowed: ${rawPath}`);
   }
@@ -120,6 +123,17 @@ async function resolveRealpathThroughAncestors(targetPath: string): Promise<stri
       const code = (err as NodeJS.ErrnoException).code;
       if (code !== "ENOENT") {
         throw err;
+      }
+      // Reject dangling symlinks (fs.realpath throws ENOENT even though lstat detects a symlink)
+      try {
+        const lstat = await fs.lstat(current);
+        if (lstat.isSymbolicLink()) {
+          throw new FileAccessDeniedError(`Symlink target cannot be resolved: ${targetPath}`);
+        }
+      } catch (lstatErr) {
+        if (lstatErr instanceof FileAccessDeniedError) {
+          throw lstatErr;
+        }
       }
       const parent = path.dirname(current);
       if (parent === current) {
@@ -196,7 +210,9 @@ export async function writeAllowedFile(
   repoRoot: string,
   request: FileWriteRequest,
 ): Promise<FileWriteResponse> {
-  const { normalizedPath, fullPath } = await resolveAllowedRepoFile(repoRoot, request.path);
+  const resolved = await resolveAllowedRepoFile(repoRoot, request.path);
+  const { normalizedPath } = resolved;
+  let { fullPath } = resolved;
 
   let existingStat: import("node:fs").Stats | null = null;
   try {
@@ -213,7 +229,7 @@ export async function writeAllowedFile(
       throw new FileAccessDeniedError(`Target is not a regular file: ${normalizedPath}`);
     }
 
-    if (!request.force) {
+    if (request.force !== true) {
       const mtimeMatches =
         typeof request.expectedMtimeMs === "number" &&
         Number.isFinite(request.expectedMtimeMs) &&
@@ -233,9 +249,13 @@ export async function writeAllowedFile(
       }
     }
   } else {
+    if (request.create !== true && request.force !== true) {
+      throw new FileNotFoundError(`File not found on disk: ${normalizedPath}`);
+    }
     await fs.mkdir(path.dirname(fullPath), { recursive: true });
     // Re-verify after directory creation to guarantee realpath stays within allowed roots
-    await resolveAllowedRepoFile(repoRoot, normalizedPath);
+    const verified = await resolveAllowedRepoFile(repoRoot, normalizedPath);
+    fullPath = verified.fullPath;
   }
 
   // Atomic write in the target directory

@@ -392,7 +392,7 @@ export const Bounded = () => state.count <= 2;
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         modelId: heavyModelId,
-        limits: { maxStates: 500_000, timeoutMs: 15_000 },
+        limits: { maxStates: 200_000, timeoutMs: 15_000 },
       }),
     });
 
@@ -447,7 +447,7 @@ export const Bounded = () => state.count <= 2;
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         modelId: heavyModelId,
-        limits: { maxStates: 500_000, timeoutMs: 40 },
+        limits: { maxStates: 200_000, timeoutMs: 40 },
       }),
     });
     expect(timeoutRes.status).toBe(200);
@@ -501,5 +501,60 @@ export const Bounded = () => state.count <= 2;
       body: JSON.stringify({ entryPath: "api/.env" }),
     });
     expect(envRead.status).toBe(403);
+
+    // 5. Sec-Fetch-Site: cross-site rejected with 403 and hardening headers present
+    const crossSiteGet = await app.request("/api/models", {
+      headers: { "Sec-Fetch-Site": "cross-site" },
+    });
+    expect(crossSiteGet.status).toBe(403);
+    expect(crossSiteGet.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(crossSiteGet.headers.get("x-frame-options")).toBe("DENY");
+
+    // 6. Malformed limits (NaN/unbounded) and truthy string force return 400
+    const badLimits = await app.request("/api/check", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        modelId: ".agents/skills/verify-demo/model/Fast.tla",
+        limits: { maxStates: "NaN" },
+      }),
+    });
+    expect(badLimits.status).toBe(400);
+
+    const badForce = await app.request("/api/files", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        path: "api/src/counter/counter.tla.ts",
+        content: "// nope",
+        force: "false",
+      }),
+    });
+    expect(badForce.status).toBe(400);
+
+    // 7. Dangling symlink inside allowed dir returns 403 (not 404 or 200)
+    await fs.symlink(
+      path.join(outsideDir, "nonexistent.tla"),
+      path.join(tmpDir, "api", "src", "dangling.tla"),
+    );
+    const danglingRead = await app.request("/api/files?path=api/src/dangling.tla");
+    expect(danglingRead.status).toBe(403);
+
+    // 8. viewSource cannot import node:fs (sandboxed in node:vm)
+    const maliciousViewRes = await app.request("/api/check", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        modelId: ".agents/skills/verify-demo/model/Demo.tla",
+        viewSource: `import fs from "node:fs"; export const title = fs.readFileSync("/etc/hosts", "utf8"); export const state = () => "s";`,
+      }),
+    });
+    expect(maliciousViewRes.status).toBe(200);
+    const maliciousViewBody = (await maliciousViewRes.json()) as CheckResponse;
+    expect(
+      maliciousViewBody.diagnostics.some(
+        (d) => d.severity === "error" && d.message.includes("without import/require"),
+      ),
+    ).toBe(true);
   });
 });

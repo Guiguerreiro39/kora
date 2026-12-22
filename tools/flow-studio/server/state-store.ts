@@ -3,11 +3,9 @@ import type {
   ConcreteStateItem,
   FlowModelSnapshot,
 } from "../shared/snapshot.ts";
-import type { RawWorkerCheckOutput } from "./projector.ts";
 
 export interface StoredModelCheck {
   modelId: string;
-  raw: RawWorkerCheckOutput;
   snapshot: FlowModelSnapshot;
   bucketStates: Map<string, ConcreteStateItem[]>;
   storedAt: number;
