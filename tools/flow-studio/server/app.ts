@@ -6,6 +6,7 @@ import type {
   CheckRequest,
   DiscoveredModel,
   FileWriteRequest,
+  FlowBriefPatch,
   ModelSourceKind,
   ModelsResponse,
   PlayableTrace,
@@ -16,6 +17,7 @@ import type {
   TraceTone,
   WitnessRequest,
 } from "../shared/snapshot.ts";
+import { AcpAgentRunner, type AgentRunner, NoAcpProviderError } from "./acp-runner.ts";
 import { discoverModels } from "./discovery.ts";
 import {
   FileAccessDeniedError,
@@ -84,6 +86,10 @@ export interface FlowStudioAppOptions {
   workerHost?: WorkerHost;
   stateStore?: StateStore;
   distDir?: string;
+  agentRunner?: AgentRunner;
+  mcpUrl?: string;
+  env?: NodeJS.ProcessEnv;
+  whichFn?: (binary: string, env: NodeJS.ProcessEnv) => string | null;
 }
 
 const DEFAULT_REPO_ROOT = path.resolve(import.meta.dirname, "../../..");
@@ -445,12 +451,45 @@ export function createFlowStudioApp(options: FlowStudioAppOptions = {}): {
   workerHost: WorkerHost;
   stateStore: StateStore;
   toolCore: FlowStudioToolCore;
+  agentRunner: AgentRunner;
 } {
   const repoRoot = path.resolve(options.repoRoot ?? DEFAULT_REPO_ROOT);
   const workerHost = options.workerHost ?? new WorkerHost();
   const stateStore = options.stateStore ?? new StateStore();
   const distDir = options.distDir ?? path.resolve(import.meta.dirname, "../dist");
-  const toolCore = createFlowStudioToolCore({ repoRoot, workerHost, stateStore });
+  const mcpUrl = options.mcpUrl ?? "http://127.0.0.1:4310/mcp";
+  let defaultAcpRunner: AcpAgentRunner | null = null;
+  const toolCore = createFlowStudioToolCore({
+    repoRoot,
+    workerHost,
+    stateStore,
+    callbacks: {
+      onBriefUpdated: (brief) => defaultAcpRunner?.handleBriefUpdated(brief),
+      onDraftChecked: (draft) =>
+        defaultAcpRunner?.handleDraftChecked({
+          modelId: draft.modelId,
+          snapshot: draft.snapshot,
+          diagnostics: draft.diagnostics,
+          ...(draft.compiledTla !== undefined ? { compiledTla: draft.compiledTla } : {}),
+          ...(draft.health ? { health: draft.health } : {}),
+        }),
+      onVacuityAudited: (audit) => defaultAcpRunner?.handleVacuityAudited(audit),
+      onProposalReady: (proposal) => defaultAcpRunner?.handleProposalReady(proposal),
+    },
+  });
+  let agentRunner: AgentRunner;
+  if (options.agentRunner) {
+    agentRunner = options.agentRunner;
+  } else {
+    defaultAcpRunner = new AcpAgentRunner({
+      repoRoot,
+      toolCore,
+      mcpUrl,
+      env: options.env,
+      whichFn: options.whichFn,
+    });
+    agentRunner = defaultAcpRunner;
+  }
 
   const app = new Hono();
 
@@ -485,6 +524,141 @@ export function createFlowStudioApp(options: FlowStudioAppOptions = {}): {
 
   app.all("/mcp", async (c) => handleMcpHttpRequest(c.req.raw, toolCore));
   app.all("/mcp/*", async (c) => handleMcpHttpRequest(c.req.raw, toolCore));
+
+  app.get("/api/agent/providers", (c) => c.json(agentRunner.listProviders()));
+
+  app.post("/api/agent/sessions", async (c) => {
+    const contentType = c.req.header("content-type");
+    if (contentType !== undefined && !isJsonContentType(contentType)) {
+      return c.json({ error: "Content-Type must be application/json." }, 415);
+    }
+    let body: Record<string, unknown> = {};
+    const rawText = await c.req.text();
+    if (rawText.trim().length > 0) {
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(rawText);
+      } catch {
+        return c.json({ error: "Invalid JSON body" }, 400);
+      }
+      if (!isPlainObject(parsed)) {
+        return c.json({ error: "Body must be a JSON object." }, 400);
+      }
+      body = parsed;
+    }
+
+    try {
+      const tier = body.tier === "B" ? "B" : "A";
+      const providerId = typeof body.providerId === "string" ? body.providerId : undefined;
+      const brief = isPlainObject(body.brief) ? (body.brief as FlowBriefPatch) : undefined;
+      const session = agentRunner.createSession({ providerId, tier, brief });
+      return c.json(session, 201);
+    } catch (err) {
+      if (err instanceof NoAcpProviderError) {
+        return c.json({ error: err.message, setupHint: err.setupHint }, 503);
+      }
+      return c.json({ error: err instanceof Error ? err.message : String(err) }, 500);
+    }
+  });
+
+  app.get("/api/agent/sessions/:sessionId", (c) => {
+    const session = agentRunner.getSession(c.req.param("sessionId"));
+    if (!session) {
+      return c.json({ error: "Architect session not found." }, 404);
+    }
+    return c.json(session);
+  });
+
+  app.put("/api/agent/sessions/:sessionId/brief", async (c) => {
+    if (!isJsonContentType(c.req.header("content-type"))) {
+      return c.json({ error: "Content-Type must be application/json." }, 415);
+    }
+    let parsed: unknown;
+    try {
+      parsed = await c.req.json();
+    } catch {
+      return c.json({ error: "Invalid JSON body" }, 400);
+    }
+    if (!isPlainObject(parsed)) {
+      return c.json({ error: "Brief patch must be a JSON object." }, 400);
+    }
+    const updated = agentRunner.updateBrief(c.req.param("sessionId"), parsed as FlowBriefPatch);
+    if (!updated) {
+      return c.json({ error: "Architect session not found." }, 404);
+    }
+    return c.json(updated);
+  });
+
+  app.post("/api/agent/sessions/:sessionId/message", async (c) => {
+    if (!isJsonContentType(c.req.header("content-type"))) {
+      return c.json({ error: "Content-Type must be application/json." }, 415);
+    }
+    let parsed: unknown;
+    try {
+      parsed = await c.req.json();
+    } catch {
+      return c.json({ error: "Invalid JSON body" }, 400);
+    }
+    if (!isPlainObject(parsed) || typeof parsed.text !== "string") {
+      return c.json({ error: "Message request requires string `text`." }, 400);
+    }
+    const sessionId = c.req.param("sessionId");
+    if (!agentRunner.getSession(sessionId)) {
+      return c.json({ error: "Architect session not found." }, 404);
+    }
+    const mode = parsed.mode === "generate_draft" ? "generate_draft" : "chat";
+    const encoder = new TextEncoder();
+    const abortController = new AbortController();
+    const onReqAbort = () => abortController.abort();
+    c.req.raw.signal.addEventListener("abort", onReqAbort, { once: true });
+
+    const stream = new ReadableStream<Uint8Array>({
+      async start(controller) {
+        const writeEvent = (event: unknown) => {
+          try {
+            controller.enqueue(encoder.encode(`data: ${JSON.stringify(event)}\n\n`));
+          } catch {
+            // Stream closed by client
+          }
+        };
+        try {
+          await agentRunner.sendMessage(
+            sessionId,
+            { text: parsed.text as string, mode },
+            writeEvent,
+            abortController.signal,
+          );
+        } finally {
+          c.req.raw.signal.removeEventListener("abort", onReqAbort);
+          try {
+            controller.close();
+          } catch {
+            // Ignore double-close
+          }
+        }
+      },
+      cancel() {
+        abortController.abort();
+      },
+    });
+
+    return new Response(stream, {
+      status: 200,
+      headers: {
+        "Content-Type": "text/event-stream; charset=utf-8",
+        "Cache-Control": "no-cache, no-transform",
+        Connection: "keep-alive",
+      },
+    });
+  });
+
+  app.post("/api/agent/sessions/:sessionId/cancel", async (c) => {
+    const ok = await agentRunner.cancelTurn(c.req.param("sessionId"));
+    if (!ok) {
+      return c.json({ error: "Architect session not found." }, 404);
+    }
+    return c.json({ cancelled: true });
+  });
 
   app.get("/api/health", (c) => c.json({ status: "ok" }));
 
@@ -956,5 +1130,5 @@ export function createFlowStudioApp(options: FlowStudioAppOptions = {}): {
     }
   });
 
-  return { app, workerHost, stateStore, toolCore };
+  return { app, workerHost, stateStore, toolCore, agentRunner };
 }

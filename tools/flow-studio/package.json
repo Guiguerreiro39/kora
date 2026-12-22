@@ -20,6 +20,7 @@
     "check:models": "tsx cli/check-models.ts"
   },
   "dependencies": {
+    "@agentclientprotocol/sdk": "^2.16.0",
     "@hono/node-server": "^2.0.12",
     "@modelcontextprotocol/sdk": "^1.32.3",
     "@xyflow/react": "^12.6.0",
