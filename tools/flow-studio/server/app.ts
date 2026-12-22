@@ -19,6 +19,7 @@ import {
   resolveAllowedRepoFile,
   writeAllowedFile,
 } from "./files.ts";
+import { explainDisabledActions } from "./guard-extractor.ts";
 import { StateStore } from "./state-store.ts";
 import { CheckCancelledError, type WorkerCheckJob, WorkerHost } from "./worker-host.ts";
 
@@ -548,7 +549,21 @@ export function createFlowStudioApp(options: FlowStudioAppOptions = {}): {
         404,
       );
     }
-    return c.json(detail);
+    const disabledActions = entry.jobContext
+      ? explainDisabledActions({
+          sourceKind: entry.jobContext.sourceKind,
+          entryPath: entry.jobContext.entryPath,
+          entrySource: entry.jobContext.entrySource,
+          configSource: entry.jobContext.configSource,
+          viewSource: entry.jobContext.viewSource,
+          vars: detail.vars,
+          enabledActions: new Set(detail.enabledTransitions.map((t) => t.action)),
+        })
+      : [];
+    return c.json({
+      ...detail,
+      disabledActions,
+    });
   });
 
   app.post("/api/models/:id/witness", async (c) => {

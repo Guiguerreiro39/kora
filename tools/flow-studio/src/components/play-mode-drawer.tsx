@@ -41,6 +41,9 @@ export function PlayModeDrawer({
   onClose,
 }: PlayModeDrawerProps) {
   const [hoveredTransitionId, setHoveredTransitionId] = useState<string | null>(null);
+  const [whyBlockedOpen, setWhyBlockedOpen] = useState(false);
+
+  const disabledActions = currentStep?.disabledActions ?? [];
 
   const canUndo = history.length > 1;
   const activeStep = history[history.length - 1];
@@ -304,6 +307,119 @@ export function PlayModeDrawer({
                 </div>
               ) : null}
             </section>
+
+            {/* Disabled actions / guard explanations */}
+            {disabledActions.length > 0 ? (
+              <section data-slot="why-blocked-section" className="border-rule border-b px-4 py-3">
+                <button
+                  type="button"
+                  aria-expanded={whyBlockedOpen}
+                  onClick={() => setWhyBlockedOpen((prev) => !prev)}
+                  className="text-ink hover:text-accent flex w-full items-center justify-between gap-2 text-left text-xs font-semibold transition-[color] duration-150"
+                >
+                  <span className="flex items-center gap-1.5">
+                    <span aria-hidden="true" className="text-pencil font-mono text-[11px]">
+                      {whyBlockedOpen ? "▾" : "▸"}
+                    </span>
+                    <span>Why blocked?</span>
+                  </span>
+                  <span className="border-rule bg-paper-2 text-graphite rounded-[3px] border px-1.5 py-0.5 font-mono text-[11px] leading-none tabular-nums">
+                    {disabledActions.length}
+                  </span>
+                </button>
+
+                {whyBlockedOpen ? (
+                  <ul className="mt-2.5 flex flex-col gap-2.5">
+                    {disabledActions.map((item) => (
+                      <li
+                        key={item.action}
+                        data-slot="disabled-action-item"
+                        data-action={item.action}
+                        className="border-rule bg-paper-2 rounded-md border px-2.5 py-2"
+                      >
+                        <div className="flex items-baseline justify-between gap-2">
+                          <span className="text-ink break-words font-mono text-xs font-medium">
+                            {item.action}
+                          </span>
+                          {item.actor ? (
+                            <span className="text-pencil shrink-0 font-mono text-[11px]">
+                              {item.actor}
+                            </span>
+                          ) : null}
+                        </div>
+
+                        {item.customReason ? (
+                          <p
+                            data-slot="disabled-action-reason"
+                            className="text-graphite mt-1 text-xs leading-snug"
+                          >
+                            {item.customReason}
+                          </p>
+                        ) : null}
+
+                        {item.guards.length > 0 ? (
+                          <ul className="mt-1.5 flex flex-col gap-1.5">
+                            {item.guards.map((guard) => {
+                              const liveEntries = Object.entries(guard.liveValues).sort(
+                                ([a], [b]) => (a < b ? -1 : a > b ? 1 : 0),
+                              );
+                              const badge =
+                                guard.satisfied === false
+                                  ? {
+                                      label: "blocked",
+                                      className: "border-alarm bg-alarm-wash text-alarm",
+                                    }
+                                  : guard.satisfied === true
+                                    ? {
+                                        label: "ok",
+                                        className:
+                                          "border-accent-border bg-accent-wash text-accent",
+                                      }
+                                    : {
+                                        label: "unknown",
+                                        className: "border-rule bg-paper text-graphite",
+                                      };
+
+                              return (
+                                <li
+                                  key={guard.expression}
+                                  data-slot="disabled-action-guard"
+                                  className="border-rule border-t pt-1.5 first:border-t-0 first:pt-0"
+                                >
+                                  <div className="flex items-start justify-between gap-2">
+                                    <code className="text-ink break-all font-mono text-[11px] leading-snug">
+                                      {guard.expression}
+                                    </code>
+                                    <span
+                                      className={`shrink-0 rounded-[3px] border px-1.5 py-0.5 font-mono text-[11px] leading-none font-medium ${badge.className}`}
+                                    >
+                                      {badge.label}
+                                    </span>
+                                  </div>
+                                  {liveEntries.length > 0 ? (
+                                    <div className="text-pencil mt-1 flex flex-wrap gap-x-2 gap-y-0.5 font-mono text-[11px]">
+                                      {liveEntries.map(([key, value]) => (
+                                        <span key={key} className="break-all">
+                                          {key}={formatStateValue(value)}
+                                        </span>
+                                      ))}
+                                    </div>
+                                  ) : null}
+                                </li>
+                              );
+                            })}
+                          </ul>
+                        ) : !item.customReason ? (
+                          <p className="text-pencil mt-1 text-[11px]">
+                            No guard predicates extracted.
+                          </p>
+                        ) : null}
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
+              </section>
+            ) : null}
 
             {/* Current concrete state variables */}
             <section className="px-4 py-3">
