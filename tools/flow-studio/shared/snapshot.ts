@@ -192,6 +192,7 @@ export interface ConcreteStateItem {
   brokenInvariants: string[];
 }
 
+export * from "./architect.ts";
 export * from "./simulation.ts";
 
 export interface BucketStatesResponse {

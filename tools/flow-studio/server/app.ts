@@ -26,11 +26,13 @@ import {
   writeAllowedFile,
 } from "./files.ts";
 import { explainDisabledActions } from "./guard-extractor.ts";
+import { handleMcpHttpRequest } from "./mcp-server.ts";
 import { runMutantAudit } from "./mutant-audit.ts";
 import { evaluateStatePreview, validatePlainJsonObject } from "./preview-evaluator.ts";
 import { computeModelHealthReport } from "./scenarios-health.ts";
 import { StateStore } from "./state-store.ts";
 import { BadTddKitRequestError, generateTddKit } from "./tdd-kit.ts";
+import { createFlowStudioToolCore, type FlowStudioToolCore } from "./tool-core.ts";
 import { enrichTraceWithView, extractViewActors } from "./view-sandbox.ts";
 import { CheckCancelledError, type WorkerCheckJob, WorkerHost } from "./worker-host.ts";
 
@@ -442,11 +444,13 @@ export function createFlowStudioApp(options: FlowStudioAppOptions = {}): {
   app: Hono;
   workerHost: WorkerHost;
   stateStore: StateStore;
+  toolCore: FlowStudioToolCore;
 } {
   const repoRoot = path.resolve(options.repoRoot ?? DEFAULT_REPO_ROOT);
   const workerHost = options.workerHost ?? new WorkerHost();
   const stateStore = options.stateStore ?? new StateStore();
   const distDir = options.distDir ?? path.resolve(import.meta.dirname, "../dist");
+  const toolCore = createFlowStudioToolCore({ repoRoot, workerHost, stateStore });
 
   const app = new Hono();
 
@@ -463,8 +467,8 @@ export function createFlowStudioApp(options: FlowStudioAppOptions = {}): {
     c.res.headers.set("Content-Security-Policy", "frame-ancestors 'none'");
   });
 
-  // Enforce same-origin / loopback Origin and Sec-Fetch-Site on all API endpoints.
-  app.use("/api/*", async (c, next) => {
+  // Enforce same-origin / loopback Origin and Sec-Fetch-Site on all API and MCP endpoints.
+  const loopbackBoundaryGuard = async (c: import("hono").Context, next: import("hono").Next) => {
     const origin = c.req.header("origin");
     if (origin !== undefined && !isLoopbackOrigin(origin)) {
       return c.json({ error: "Cross-origin requests are forbidden" }, 403);
@@ -474,7 +478,13 @@ export function createFlowStudioApp(options: FlowStudioAppOptions = {}): {
       return c.json({ error: "Cross-site requests are forbidden" }, 403);
     }
     await next();
-  });
+  };
+  app.use("/api/*", loopbackBoundaryGuard);
+  app.use("/mcp", loopbackBoundaryGuard);
+  app.use("/mcp/*", loopbackBoundaryGuard);
+
+  app.all("/mcp", async (c) => handleMcpHttpRequest(c.req.raw, toolCore));
+  app.all("/mcp/*", async (c) => handleMcpHttpRequest(c.req.raw, toolCore));
 
   app.get("/api/health", (c) => c.json({ status: "ok" }));
 
@@ -946,5 +956,5 @@ export function createFlowStudioApp(options: FlowStudioAppOptions = {}): {
     }
   });
 
-  return { app, workerHost, stateStore };
+  return { app, workerHost, stateStore, toolCore };
 }
