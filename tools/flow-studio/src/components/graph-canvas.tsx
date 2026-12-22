@@ -15,6 +15,7 @@ import type {
   ConcreteActionTransition,
   CounterexampleTrace,
   FlowModelSnapshot,
+  PlayableTrace,
   PlayableTraceStep,
   PlayInitialStateItem,
   PlayStepResponse,
@@ -33,7 +34,7 @@ import { OrthogonalEdge } from "./orthogonal-edge.tsx";
 import { PhaseGroupNode } from "./phase-group-node.tsx";
 import { PlayModeDrawer } from "./play-mode-drawer.tsx";
 import { QuotientNodeCard } from "./quotient-node.tsx";
-import { TraceScrubber } from "./trace-scrubber.tsx";
+import { TracePlayDeck } from "./trace-play-deck.tsx";
 
 const NODE_TYPES: NodeTypes = {
   phaseGroup: PhaseGroupNode,
@@ -71,6 +72,8 @@ export interface GraphCanvasProps {
   selectedInspection: SelectedInspection | null;
   activeTrace: CounterexampleTrace | null;
   activeStepIndex: number;
+  deckTrace?: PlayableTrace | null;
+  deckActiveStepIndex?: number;
   playMode?: PlayModeCanvasState;
   onRecheck: () => void;
   onSelectNode: (node: QuotientNode) => void;
@@ -78,6 +81,8 @@ export interface GraphCanvasProps {
   onCloseInspection: () => void;
   onSelectTraceStep: (stepIndex: number) => void;
   onCloseTrace: () => void;
+  onSelectDeckStep?: (stepIndex: number) => void;
+  onCloseDeck?: () => void;
   onInspectInvariant: (invariantName: string) => void;
   onWalkShortestPath?: (bucketId: string) => void;
   onPlayFromState?: (stateId: string) => void;
@@ -94,6 +99,8 @@ function GraphCanvasInner({
   selectedInspection,
   activeTrace,
   activeStepIndex,
+  deckTrace,
+  deckActiveStepIndex,
   playMode,
   onRecheck,
   onSelectNode,
@@ -101,6 +108,8 @@ function GraphCanvasInner({
   onCloseInspection,
   onSelectTraceStep,
   onCloseTrace,
+  onSelectDeckStep,
+  onCloseDeck,
   onInspectInvariant,
   onWalkShortestPath,
   onPlayFromState,
@@ -128,6 +137,46 @@ function GraphCanvasInner({
     return undefined;
   }, [nodes, fitView, getFitViewDuration]);
 
+  const resolvedDeckTrace = useMemo<PlayableTrace | null>(() => {
+    if (deckTrace && deckTrace.steps.length > 0) {
+      return deckTrace;
+    }
+    if (activeTrace && activeTrace.steps.length > 0) {
+      return {
+        id: `counterexample:${activeTrace.invariantName}`,
+        title: activeTrace.invariantName,
+        tone: "counterexample",
+        invariantName: activeTrace.invariantName,
+        ...(activeTrace.loopStartIndex !== undefined
+          ? { loopStartIndex: activeTrace.loopStartIndex }
+          : {}),
+        steps: activeTrace.steps,
+      };
+    }
+    if (playMode?.active && playMode.history.length > 0) {
+      return {
+        id: `play:${snapshot?.modelId ?? "session"}`,
+        title: "Play Mode trace",
+        tone: "interactive",
+        steps: playMode.history,
+      };
+    }
+    return null;
+  }, [deckTrace, activeTrace, playMode, snapshot?.modelId]);
+
+  const resolvedDeckStepIndex = useMemo(() => {
+    if (!resolvedDeckTrace || resolvedDeckTrace.steps.length === 0) {
+      return 0;
+    }
+    const raw =
+      deckActiveStepIndex !== undefined
+        ? deckActiveStepIndex
+        : activeTrace
+          ? activeStepIndex
+          : resolvedDeckTrace.steps.length - 1;
+    return Math.max(0, Math.min(raw, resolvedDeckTrace.steps.length - 1));
+  }, [resolvedDeckTrace, deckActiveStepIndex, activeTrace, activeStepIndex]);
+
   const decoratedNodes = useMemo(() => {
     const selectedNodeId = selectedInspection?.kind === "node" ? selectedInspection.node.id : null;
     const isPlayHighlighting = Boolean(
@@ -139,9 +188,21 @@ function GraphCanvasInner({
       : null;
 
     const playSteps = isPlayHighlighting && playMode ? playMode.history : [];
-    const playActiveStep = playSteps.length > 0 ? playSteps[playSteps.length - 1] : undefined;
+    const playHighlightIdx =
+      playSteps.length > 0
+        ? deckActiveStepIndex !== undefined
+          ? Math.max(0, Math.min(deckActiveStepIndex, playSteps.length - 1))
+          : playSteps.length - 1
+        : 0;
+    const playActiveStep = playSteps.length > 0 ? playSteps[playHighlightIdx] : undefined;
     const playNodeIds = isPlayHighlighting
       ? new Set(playSteps.map((step) => step.quotientNodeId))
+      : null;
+    const nonPlayDeck =
+      !activeTrace && !isPlayHighlighting && resolvedDeckTrace ? resolvedDeckTrace : null;
+    const deckActiveStep = nonPlayDeck?.steps[resolvedDeckStepIndex];
+    const deckNodeIds = nonPlayDeck
+      ? new Set(nonPlayDeck.steps.map((step) => step.quotientNodeId))
       : null;
 
     return nodes.map((node) => {
@@ -164,11 +225,21 @@ function GraphCanvasInner({
           traceHighlight = "dimmed";
         }
       } else if (isPlayHighlighting && playActiveStep && playNodeIds) {
-        traceTone = "interactive";
+        traceTone = resolvedDeckTrace?.tone === "witness" ? "witness" : "interactive";
         if (playActiveStep.quotientNodeId === node.id) {
           traceHighlight = "active";
           traceStepIndex = playActiveStep.stepIndex;
         } else if (playNodeIds.has(node.id)) {
+          traceHighlight = "path";
+        } else {
+          traceHighlight = "dimmed";
+        }
+      } else if (nonPlayDeck && deckActiveStep && deckNodeIds) {
+        traceTone = nonPlayDeck.tone;
+        if (deckActiveStep.quotientNodeId === node.id) {
+          traceHighlight = "active";
+          traceStepIndex = deckActiveStep.stepIndex;
+        } else if (deckNodeIds.has(node.id)) {
           traceHighlight = "path";
         } else {
           traceHighlight = "dimmed";
@@ -186,7 +257,16 @@ function GraphCanvasInner({
         },
       };
     });
-  }, [nodes, selectedInspection, activeTrace, activeStepIndex, playMode]);
+  }, [
+    nodes,
+    selectedInspection,
+    activeTrace,
+    activeStepIndex,
+    playMode,
+    deckActiveStepIndex,
+    resolvedDeckTrace,
+    resolvedDeckStepIndex,
+  ]);
 
   const decoratedEdges = useMemo(() => {
     const selectedEdgeId = selectedInspection?.kind === "edge" ? selectedInspection.edge.id : null;
@@ -206,8 +286,14 @@ function GraphCanvasInner({
         playEdgePairs.add(`${from.quotientNodeId}\0${to.quotientNodeId}`);
       }
     }
-    const playPrev = playSteps.length >= 2 ? playSteps[playSteps.length - 2] : undefined;
-    const playCurr = playSteps.length >= 1 ? playSteps[playSteps.length - 1] : undefined;
+    const playHighlightIdx =
+      playSteps.length > 0
+        ? deckActiveStepIndex !== undefined
+          ? Math.max(0, Math.min(deckActiveStepIndex, playSteps.length - 1))
+          : playSteps.length - 1
+        : 0;
+    const playPrev = playHighlightIdx >= 1 ? playSteps[playHighlightIdx - 1] : undefined;
+    const playCurr = playSteps.length >= 1 ? playSteps[playHighlightIdx] : undefined;
 
     return edges.map((edge) => {
       const baseData = edge.data as OrthogonalEdgeData | undefined;
@@ -240,7 +326,7 @@ function GraphCanvasInner({
           traceHighlight = "dimmed";
         }
       } else if (isPlayHighlighting) {
-        traceTone = "interactive";
+        traceTone = resolvedDeckTrace?.tone === "witness" ? "witness" : "interactive";
         const pairKey = `${qEdge.source}\0${qEdge.target}`;
         const isEnteringPlay = Boolean(
           playPrev &&
@@ -269,7 +355,16 @@ function GraphCanvasInner({
         },
       };
     });
-  }, [edges, selectedInspection, activeTrace, activeStepIndex, playMode, onSelectEdge]);
+  }, [
+    edges,
+    selectedInspection,
+    activeTrace,
+    activeStepIndex,
+    playMode,
+    deckActiveStepIndex,
+    resolvedDeckTrace,
+    onSelectEdge,
+  ]);
 
   const brokenInvariants = snapshot?.invariants.filter((inv) => inv.outcome === "broken") ?? [];
   const totalInvariants = snapshot?.invariants.length ?? 0;
@@ -465,12 +560,12 @@ function GraphCanvasInner({
             )}
           </div>
 
-          {activeTrace ? (
-            <TraceScrubber
-              trace={activeTrace}
-              activeStepIndex={activeStepIndex}
-              onSelectStep={onSelectTraceStep}
-              onClose={onCloseTrace}
+          {resolvedDeckTrace ? (
+            <TracePlayDeck
+              trace={resolvedDeckTrace}
+              activeStepIndex={resolvedDeckStepIndex}
+              onSelectStep={onSelectDeckStep ?? onSelectTraceStep}
+              onClose={onCloseDeck ?? onCloseTrace}
             />
           ) : null}
         </div>

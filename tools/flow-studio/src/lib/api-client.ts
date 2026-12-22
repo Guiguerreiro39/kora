@@ -8,8 +8,10 @@ import type {
   FileWriteRequest,
   FileWriteResponse,
   ModelsResponse,
+  PlayableTrace,
   PlayInitialStatesResponse,
   PlayStepResponse,
+  TraceEnrichResponse,
   WitnessRequest,
   WitnessResponse,
 } from "../../shared/snapshot.ts";
@@ -52,6 +54,7 @@ export interface FlowStudioApiClient {
   fetchPlayInitial?(modelId: string): Promise<PlayInitialStatesResponse>;
   fetchPlayStep?(modelId: string, stateId: string): Promise<PlayStepResponse>;
   findWitness?(modelId: string, request: WitnessRequest): Promise<WitnessResponse>;
+  enrichTrace?(modelId: string, trace: PlayableTrace): Promise<TraceEnrichResponse>;
 }
 
 async function readErrorMessage(response: Response, fallback: string): Promise<string> {
@@ -192,6 +195,23 @@ export function createApiClient(baseUrl = ""): Required<FlowStudioApiClient> {
         );
       }
       return (await response.json()) as WitnessResponse;
+    },
+
+    async enrichTrace(modelId: string, trace: PlayableTrace): Promise<TraceEnrichResponse> {
+      const response = await fetch(
+        `${baseUrl}/api/models/${encodeURIComponent(modelId)}/trace/enrich`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ trace }),
+        },
+      );
+      if (!response.ok) {
+        throw new Error(
+          await readErrorMessage(response, `Failed to enrich trace (${response.status})`),
+        );
+      }
+      return (await response.json()) as TraceEnrichResponse;
     },
   };
 }

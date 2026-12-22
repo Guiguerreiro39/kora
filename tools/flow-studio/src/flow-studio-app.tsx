@@ -17,6 +17,7 @@ import type {
   FileConflictResponse,
   FlowModelSnapshot,
   ModelFileRole,
+  PlayableTrace,
   PlayableTraceStep,
   PlayInitialStateItem,
   PlayStepResponse,
@@ -24,6 +25,7 @@ import type {
   QuotientEdge,
   QuotientNode,
   SnapshotInvariant,
+  ViewActorDefinition,
 } from "../shared/snapshot.ts";
 import type { SelectedInspection } from "./components/bucket-inspector-drawer.tsx";
 import {
@@ -210,6 +212,18 @@ export function FlowStudioApp({
   const [playCurrentStep, setPlayCurrentStep] = useState<PlayStepResponse | null>(null);
   const [playLoading, setPlayLoading] = useState(false);
   const [playError, setPlayError] = useState<string | null>(null);
+  const [playActiveStepIndex, setPlayActiveStepIndex] = useState<number | null>(null);
+  const [playDeckDismissed, setPlayDeckDismissed] = useState(false);
+  const [playWitnessMeta, setPlayWitnessMeta] = useState<{
+    id: string;
+    title: string;
+    actors?: ViewActorDefinition[];
+  } | null>(null);
+  const [enrichedTraceState, setEnrichedTraceState] = useState<{
+    key: string;
+    trace: PlayableTrace;
+  } | null>(null);
+  const enrichSeqRef = useRef(0);
   const playSeqRef = useRef(0);
 
   const checkSequenceRef = useRef(0);
@@ -302,6 +316,10 @@ export function FlowStudioApp({
         setPlayCurrentStep(null);
         setPlayError(null);
         setPlayLoading(false);
+        setPlayActiveStepIndex(null);
+        setPlayDeckDismissed(false);
+        setPlayWitnessMeta(null);
+        setEnrichedTraceState(null);
         setActiveTraceInvariant((prevInv) => {
           if (!prevInv) {
             return null;
@@ -457,6 +475,10 @@ export function FlowStudioApp({
       setPlayCurrentStep(null);
       setPlayError(null);
       setPlayLoading(false);
+      setPlayActiveStepIndex(null);
+      setPlayDeckDismissed(false);
+      setPlayWitnessMeta(null);
+      setEnrichedTraceState(null);
 
       void loadFilesForModel(model, seeded);
 
@@ -551,6 +573,86 @@ export function FlowStudioApp({
     );
     return found?.counterexample ?? null;
   }, [snapshot, activeTraceInvariant]);
+
+  const baseDeckTrace = useMemo<PlayableTrace | null>(() => {
+    if (activeTrace && activeTrace.steps.length > 0) {
+      return {
+        id: `counterexample:${activeTrace.invariantName}`,
+        title: activeTrace.invariantName,
+        tone: "counterexample",
+        invariantName: activeTrace.invariantName,
+        ...(activeTrace.loopStartIndex !== undefined
+          ? { loopStartIndex: activeTrace.loopStartIndex }
+          : {}),
+        steps: activeTrace.steps,
+      };
+    }
+    if (playActive && playHistory.length > 0 && !playDeckDismissed) {
+      if (playWitnessMeta) {
+        return {
+          id: playWitnessMeta.id,
+          title: playWitnessMeta.title,
+          tone: "witness",
+          ...(playWitnessMeta.actors ? { actors: playWitnessMeta.actors } : {}),
+          steps: playHistory,
+        };
+      }
+      return {
+        id: `play:${snapshot?.modelId ?? "session"}`,
+        title: "Play Mode trace",
+        tone: "interactive",
+        steps: playHistory,
+      };
+    }
+    return null;
+  }, [activeTrace, playActive, playHistory, playDeckDismissed, playWitnessMeta, snapshot?.modelId]);
+
+  const deckEnrichKey = useMemo(() => {
+    if (!snapshot || !baseDeckTrace) {
+      return null;
+    }
+    const stepSig = baseDeckTrace.steps
+      .map((s) => `${s.stepIndex}:${s.concreteStateId}:${s.signature ?? s.action}`)
+      .join("|");
+    return `${snapshot.modelId}::${baseDeckTrace.id}::${baseDeckTrace.tone}::${stepSig}`;
+  }, [snapshot, baseDeckTrace]);
+
+  useEffect(() => {
+    if (!snapshot || !baseDeckTrace || !deckEnrichKey || !apiClient.enrichTrace) {
+      return;
+    }
+    if (enrichedTraceState?.key === deckEnrichKey) {
+      return;
+    }
+    const seq = enrichSeqRef.current + 1;
+    enrichSeqRef.current = seq;
+    void apiClient
+      .enrichTrace(snapshot.modelId, baseDeckTrace)
+      .then((res) => {
+        if (!isMountedRef.current || enrichSeqRef.current !== seq) {
+          return;
+        }
+        setEnrichedTraceState({ key: deckEnrichKey, trace: res.trace });
+      })
+      .catch(() => {
+        // Fall back cleanly to client-side diff narration & derived lanes
+      });
+  }, [snapshot, baseDeckTrace, deckEnrichKey, apiClient, enrichedTraceState?.key]);
+
+  const effectiveDeckTrace =
+    deckEnrichKey && enrichedTraceState?.key === deckEnrichKey
+      ? enrichedTraceState.trace
+      : baseDeckTrace;
+
+  const effectiveDeckStepIndex = useMemo(() => {
+    if (activeTrace) {
+      return activeStepIndex;
+    }
+    if (playActive && playHistory.length > 0) {
+      return playActiveStepIndex ?? playHistory.length - 1;
+    }
+    return 0;
+  }, [activeTrace, activeStepIndex, playActive, playHistory.length, playActiveStepIndex]);
 
   const handleSelectModel = useCallback(
     (modelId: string) => {
@@ -1092,6 +1194,29 @@ export function FlowStudioApp({
     setActiveStepIndex(0);
   }, []);
 
+  const handleSelectDeckStep = useCallback(
+    (stepIndex: number) => {
+      if (activeTrace) {
+        setActiveStepIndex(stepIndex);
+        return;
+      }
+      if (playActive) {
+        setPlayActiveStepIndex(stepIndex);
+      }
+    },
+    [activeTrace, playActive],
+  );
+
+  const handleCloseDeck = useCallback(() => {
+    if (activeTrace) {
+      handleCloseTrace();
+      return;
+    }
+    if (playActive) {
+      setPlayDeckDismissed(true);
+    }
+  }, [activeTrace, playActive, handleCloseTrace]);
+
   const loadPlayStep = useCallback(
     async (modelId: string, stateId: string) => {
       if (!apiClient.fetchPlayStep) {
@@ -1133,6 +1258,9 @@ export function FlowStudioApp({
       setPlayActive(true);
       setPlayLoading(true);
       setPlayError(null);
+      setPlayActiveStepIndex(null);
+      setPlayDeckDismissed(false);
+      setPlayWitnessMeta(null);
       setActiveTraceInvariant(null);
 
       try {
@@ -1210,6 +1338,9 @@ export function FlowStudioApp({
       }
       const chosen = playInitialStates.find((s) => s.stateId === stateId);
       setPlaySelectedInitialId(stateId);
+      setPlayActiveStepIndex(null);
+      setPlayDeckDismissed(false);
+      setPlayWitnessMeta(null);
       if (chosen) {
         setPlayHistory([
           {
@@ -1251,6 +1382,9 @@ export function FlowStudioApp({
         changedVars: transition.changedVars,
       };
       setPlayHistory((prev) => [...prev, nextEntry]);
+      setPlayActiveStepIndex(null);
+      setPlayDeckDismissed(false);
+      setPlayWitnessMeta(null);
       void loadPlayStep(snapshot.modelId, transition.toStateId);
     },
     [snapshot, playCurrentStep, playHistory.length, loadPlayStep],
@@ -1266,6 +1400,8 @@ export function FlowStudioApp({
         return;
       }
       setPlayHistory((prev) => prev.slice(0, stepIndex + 1));
+      setPlayActiveStepIndex(null);
+      setPlayWitnessMeta(null);
       void loadPlayStep(snapshot.modelId, target.concreteStateId);
     },
     [snapshot, playHistory, loadPlayStep],
@@ -1295,6 +1431,8 @@ export function FlowStudioApp({
       setPlayActive(true);
       setPlayLoading(true);
       setPlayError(null);
+      setPlayActiveStepIndex(null);
+      setPlayDeckDismissed(false);
       setActiveTraceInvariant(null);
 
       try {
@@ -1313,6 +1451,7 @@ export function FlowStudioApp({
         if (!witnessRes.found || !witnessRes.trace || witnessRes.trace.steps.length === 0) {
           setPlayHistory([]);
           setPlayCurrentStep(null);
+          setPlayWitnessMeta(null);
           setPlayError(witnessRes.reason ?? "No witness path found.");
           setPlayLoading(false);
           return;
@@ -1320,6 +1459,11 @@ export function FlowStudioApp({
         const steps = witnessRes.trace.steps;
         setPlaySelectedInitialId(steps[0].concreteStateId);
         setPlayHistory(steps);
+        setPlayWitnessMeta({
+          id: witnessRes.trace.id,
+          title: witnessRes.trace.title,
+          ...(witnessRes.trace.actors ? { actors: witnessRes.trace.actors } : {}),
+        });
         const endStep = steps[steps.length - 1];
         const detail = await apiClient.fetchPlayStep(snapshot.modelId, endStep.concreteStateId);
         if (playSeqRef.current !== seq) {
@@ -1518,6 +1662,8 @@ export function FlowStudioApp({
                 selectedInspection={selectedInspection}
                 activeTrace={activeTrace}
                 activeStepIndex={activeStepIndex}
+                deckTrace={effectiveDeckTrace}
+                deckActiveStepIndex={effectiveDeckStepIndex}
                 playMode={playModeCanvasState}
                 onRecheck={() => runCurrentCheck()}
                 onSelectNode={handleSelectNode}
@@ -1525,6 +1671,8 @@ export function FlowStudioApp({
                 onCloseInspection={handleCloseInspection}
                 onSelectTraceStep={setActiveStepIndex}
                 onCloseTrace={handleCloseTrace}
+                onSelectDeckStep={handleSelectDeckStep}
+                onCloseDeck={handleCloseDeck}
                 onInspectInvariant={handleInspectInvariantByName}
                 onWalkShortestPath={handleWalkShortestPath}
                 onPlayFromState={handlePlayFromState}
