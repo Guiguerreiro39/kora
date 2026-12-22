@@ -60,7 +60,7 @@ function generateTlaMutants(source: string, declaredInvariants: Set<string>): Mu
     const line = lines[i];
     const trimmed = line.trim();
 
-    if (/INVARIANTS/i.test(trimmed) && trimmed.startsWith("(*")) {
+    if (/^\(\*\s*[-=*]*\s*INVARIANTS?\b/i.test(trimmed)) {
       inInvariantsSection = true;
       continue;
     }
@@ -145,7 +145,7 @@ function generateTlaMutants(source: string, declaredInvariants: Set<string>): Mu
   for (let i = 0; i < lines.length; i += 1) {
     const line = lines[i];
     const trimmed = line.trim();
-    if (/INVARIANTS/i.test(trimmed) && trimmed.startsWith("(*")) {
+    if (/^\(\*\s*[-=*]*\s*INVARIANTS?\b/i.test(trimmed)) {
       break;
     }
     const defMatch = /^([A-Za-z_][A-Za-z0-9_]*(?:\([^)]*\))?)\s*==/.exec(line);
@@ -197,6 +197,12 @@ function generateTsMutants(source: string, declaredInvariants: Set<string>): Mut
   const lines = source.split("\n");
   const candidates: MutantCandidate[] = [];
   let seq = 1;
+  const nonImportSource = lines
+    .filter((l) => !/^\s*(?:import|export\s+.*from)\b/.test(l))
+    .join("\n");
+  const fileStringLiterals = [...nonImportSource.matchAll(/"([A-Za-z_][A-Za-z0-9_]*)"/g)].map(
+    (m) => m[1],
+  );
 
   let currentFn: string | null = null;
   let braceDepth = 0;
@@ -218,7 +224,7 @@ function generateTsMutants(source: string, declaredInvariants: Set<string>): Mut
       }
     }
 
-    if (!currentFn || declaredInvariants.has(currentFn)) {
+    if (!currentFn || currentFn === "Init" || declaredInvariants.has(currentFn)) {
       if (currentFn && braceDepth <= 0 && trimmed.endsWith("}")) {
         currentFn = null;
       }
@@ -266,12 +272,11 @@ function generateTsMutants(source: string, declaredInvariants: Set<string>): Mut
       });
     }
 
-    // Mutation 4: flip literal string in `var = "foo"` when another string exists in file
+    // Mutation 4: flip literal string in `var = "foo"` when another non-import string exists in file
     const strAssignMatch = /^(\s*[A-Za-z_$][\w$]*\s*=\s*)("([^"]+)")(;\s*)$/.exec(line);
     if (strAssignMatch && !line.includes("===")) {
       const currentLit = strAssignMatch[3];
-      const allLits = [...source.matchAll(/"([A-Za-z_][A-Za-z0-9_]*)"/g)].map((m) => m[1]);
-      const altLit = allLits.find((lit) => lit !== currentLit);
+      const altLit = fileStringLiterals.find((lit) => lit !== currentLit);
       if (altLit) {
         candidates.push({
           mutantId: `m-${seq++}`,
@@ -306,7 +311,7 @@ export function generateMutants(
     sourceKind === "tla"
       ? generateTlaMutants(entrySource, invSet)
       : generateTsMutants(entrySource, invSet);
-  return all.slice(0, Math.max(1, maxMutants));
+  return all.slice(0, Math.max(0, maxMutants));
 }
 
 export async function runMutantAudit(options: RunMutantAuditOptions): Promise<MutantAuditResult> {
@@ -375,6 +380,16 @@ export async function runMutantAudit(options: RunMutantAuditOptions): Promise<Mu
           killedByInvariants: [],
           error: errorDiag.message,
         });
+      } else if (result.snapshot.stats.truncated) {
+        mutants.push({
+          mutantId: candidate.mutantId,
+          description: candidate.description,
+          mutationKind: candidate.mutationKind,
+          target: candidate.target,
+          status: "error",
+          killedByInvariants: [],
+          error: "Mutant check truncated or timed out before proving survival.",
+        });
       } else {
         mutants.push({
           mutantId: candidate.mutantId,
@@ -398,16 +413,19 @@ export async function runMutantAudit(options: RunMutantAuditOptions): Promise<Mu
     }
   }
 
-  const survivingInvariants: SurvivingInvariantWarning[] = options.declaredInvariants
-    .filter((name) => !killerInvariants.has(name))
-    .map((name) => ({
-      name,
-      warning: "Survived all relevant mutations; verify it is not tautological or redundant.",
-    }));
-
   const killedCount = mutants.filter((m) => m.status === "killed").length;
   const survivedCount = mutants.filter((m) => m.status === "survived").length;
   const errorCount = mutants.filter((m) => m.status === "error").length;
+
+  const survivingInvariants: SurvivingInvariantWarning[] =
+    survivedCount > 0 || !boundedIncomplete
+      ? options.declaredInvariants
+          .filter((name) => !killerInvariants.has(name))
+          .map((name) => ({
+            name,
+            warning: "Survived all relevant mutations; verify it is not tautological or redundant.",
+          }))
+      : [];
 
   return {
     modelId: options.modelId,

@@ -70,7 +70,8 @@ export const ACP_SETUP_HINT =
   "Install a local ACP CLI (Antigravity `agy`, Cursor `agent`, or Gemini CLI `gemini`) or set `FLOW_STUDIO_ACP_COMMAND` (e.g. `agy acp`). Zero API keys are required; Phase 1 verification and loopback `/mcp` remain available without an ACP CLI.";
 
 const SAFE_MCP_TOOL_SET = new Set<string>(FLOW_STUDIO_MCP_TOOL_NAMES);
-const BLOCKED_TOOL_KINDS = new Set(["execute", "edit", "delete", "move"]);
+const SAFE_TOOL_KINDS = new Set(["", "other", "read", "mcp", "fetch", "search"]);
+const BLOCKED_TOOL_KINDS = new Set(["execute", "edit", "delete", "move", "write", "terminal"]);
 const MAX_SESSIONS = 30;
 
 /** Tokenize a command string safely without invoking a shell. */
@@ -269,14 +270,12 @@ export function evaluateAcpPermission(request: RequestPermissionRequest): Permis
   const toolCall = request.toolCall;
   const rawName =
     typeof toolCall.name === "string" && toolCall.name.trim().length > 0
-      ? toolCall.name
-      : typeof toolCall.title === "string"
-        ? toolCall.title
-        : "unknown";
-  const normalized = normalizeToolName(rawName);
-  const kind = typeof toolCall.kind === "string" ? toolCall.kind.toLowerCase() : "";
+      ? toolCall.name.trim()
+      : "";
+  const normalized = rawName ? normalizeToolName(rawName) : "unknown";
+  const kind = typeof toolCall.kind === "string" ? toolCall.kind.trim().toLowerCase() : "";
 
-  if (BLOCKED_TOOL_KINDS.has(kind)) {
+  if (BLOCKED_TOOL_KINDS.has(kind) || !SAFE_TOOL_KINDS.has(kind)) {
     return {
       allowed: false,
       toolName: normalized,
@@ -285,7 +284,7 @@ export function evaluateAcpPermission(request: RequestPermissionRequest): Permis
     };
   }
 
-  if (SAFE_MCP_TOOL_SET.has(normalized)) {
+  if (rawName && SAFE_MCP_TOOL_SET.has(normalized)) {
     return {
       allowed: true,
       toolName: normalized,
@@ -347,7 +346,7 @@ export class AcpAgentRunner implements AgentRunner {
   private readonly env: NodeJS.ProcessEnv;
   private readonly whichFn?: (binary: string, env: NodeJS.ProcessEnv) => string | null;
   private readonly sessions = new Map<string, InternalSession>();
-  private activeSessionId: string | null = null;
+  private readonly activeSessionIds = new Set<string>();
 
   constructor(options: AcpAgentRunnerOptions) {
     this.repoRoot = options.repoRoot;
@@ -451,11 +450,20 @@ export class AcpAgentRunner implements AgentRunner {
     target.activeEmit?.({ type: "brief_updated", brief });
   }
 
-  handleDraftChecked(draft: ArchitectDraftCheckResult): void {
-    if (!this.activeSessionId) {
-      return;
+  private resolveCallbackTarget(sessionId?: string): InternalSession | undefined {
+    if (sessionId) {
+      return this.sessions.get(sessionId);
     }
-    const target = this.sessions.get(this.activeSessionId);
+    // Only route untagged callbacks when exactly one session turn is active (avoid cross-session leaks)
+    if (this.activeSessionIds.size === 1) {
+      const [onlyId] = this.activeSessionIds;
+      return onlyId ? this.sessions.get(onlyId) : undefined;
+    }
+    return undefined;
+  }
+
+  handleDraftChecked(draft: ArchitectDraftCheckResult, sessionId?: string): void {
+    const target = this.resolveCallbackTarget(sessionId);
     if (!target) {
       return;
     }
@@ -463,11 +471,8 @@ export class AcpAgentRunner implements AgentRunner {
     target.activeEmit?.({ type: "draft_checked", draft });
   }
 
-  handleVacuityAudited(audit: DraftVacuityAuditResponse): void {
-    if (!this.activeSessionId) {
-      return;
-    }
-    const target = this.sessions.get(this.activeSessionId);
+  handleVacuityAudited(audit: DraftVacuityAuditResponse, sessionId?: string): void {
+    const target = this.resolveCallbackTarget(sessionId);
     if (!target) {
       return;
     }
@@ -475,11 +480,8 @@ export class AcpAgentRunner implements AgentRunner {
     target.activeEmit?.({ type: "vacuity_audited", audit });
   }
 
-  handleProposalReady(proposal: ProposeSaveResponse): void {
-    if (!this.activeSessionId) {
-      return;
-    }
-    const target = this.sessions.get(this.activeSessionId);
+  handleProposalReady(proposal: ProposeSaveResponse, sessionId?: string): void {
+    const target = this.resolveCallbackTarget(sessionId);
     if (!target) {
       return;
     }
@@ -586,7 +588,7 @@ export class AcpAgentRunner implements AgentRunner {
     internal.state.activeTurn = true;
     internal.activeEmit = onEvent;
     internal.activeAbort = turnAbort;
-    this.activeSessionId = sessionId;
+    this.activeSessionIds.add(sessionId);
 
     try {
       const acpSession = await this.ensureConnected(internal);
@@ -637,9 +639,7 @@ export class AcpAgentRunner implements AgentRunner {
       internal.state.activeTurn = false;
       internal.activeEmit = null;
       internal.activeAbort = null;
-      if (this.activeSessionId === sessionId) {
-        this.activeSessionId = null;
-      }
+      this.activeSessionIds.delete(sessionId);
     }
   }
 

@@ -472,8 +472,9 @@ export function createFlowStudioToolCore(options: FlowStudioToolCoreOptions) {
     // Layer 3: Named positive scenarios
     const failedScenarios = health.scenarios.filter((s) => !s.passed);
     if (failedScenarios.length > 0) {
+      const erroredScenarios = failedScenarios.filter((s) => s.status === "error");
       const details = failedScenarios.map((s) => `${s.name}: ${s.reason ?? "failed"}`);
-      if (health.boundedIncomplete) {
+      if (health.boundedIncomplete && erroredScenarios.length === 0) {
         warnings.push(...details);
         layers.push({
           layer: "positive_scenarios",
@@ -620,10 +621,10 @@ export function createFlowStudioToolCore(options: FlowStudioToolCoreOptions) {
 
     if (input.mode === "witness") {
       const witness = graphIndex.findShortestWitness({
-        ...(input.stateId ? { fromStateId: input.stateId } : {}),
-        ...(input.targetBucketId ? { targetBucketId: input.targetBucketId } : {}),
-        ...(input.targetStateId ? { targetStateId: input.targetStateId } : {}),
-        ...(input.targetAction ? { targetAction: input.targetAction } : {}),
+        ...(input.stateId !== undefined ? { fromStateId: input.stateId } : {}),
+        ...(input.targetBucketId !== undefined ? { targetBucketId: input.targetBucketId } : {}),
+        ...(input.targetStateId !== undefined ? { targetStateId: input.targetStateId } : {}),
+        ...(input.targetAction !== undefined ? { targetAction: input.targetAction } : {}),
       });
       if (witness.found && witness.trace && jobContext?.viewSource) {
         const actors = extractViewActors(jobContext.viewSource);

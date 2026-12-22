@@ -127,7 +127,11 @@ export function parseTlcOutput(
     const body = match[0];
     const vars: Record<string, unknown> = {};
     for (const line of body.split("\n")) {
-      const varMatch = /^\/\\\s*([A-Za-z_][\w]*)\s*=\s*(.+)$/.exec(line.trim());
+      const trimmedLine = line.trim();
+      if (trimmedLine.startsWith("State ")) {
+        continue;
+      }
+      const varMatch = /^(?:\/\\\s*)?([A-Za-z_][\w]*)\s*=\s*(.+)$/.exec(trimmedLine);
       if (varMatch) {
         vars[varMatch[1]] = parseTlcScalar(varMatch[2]);
       }
@@ -286,18 +290,87 @@ function compareCrossCheck(
   };
 }
 
-function hasPrototypeKey(obj: unknown): boolean {
+const MAX_NDJSON_DEPTH = 32;
+const TLA_IDENT_RE = /^[A-Za-z_][A-Za-z0-9_]*$/;
+const CFG_DIRECTIVE_RE =
+  /^\s*(?:INVARIANT|INVARIANTS|SPECIFICATION|INIT|NEXT|PROPERTY|PROPERTIES|CHECK_DEADLOCK|CONSTRAINT|ACTION_CONSTRAINT|ALIAS|SYMMETRY|VIEW|POSTCONDITION|CONSTANTS?)\b/i;
+
+function assertTlaIdentifier(name: string, kind: string): string {
+  if (!TLA_IDENT_RE.test(name)) {
+    throw new BadNdjsonError(`Invalid TLA+ ${kind}: "${name}". Must match ${TLA_IDENT_RE}.`);
+  }
+  return name;
+}
+
+function escapeTlaString(value: string): string {
+  let out = '"';
+  for (let i = 0; i < value.length; i += 1) {
+    const ch = value[i];
+    const code = value.charCodeAt(i);
+    if (ch === "\\") {
+      out += "\\\\";
+    } else if (ch === '"') {
+      out += '\\"';
+    } else if (ch === "\n") {
+      out += "\\n";
+    } else if (ch === "\r") {
+      out += "\\r";
+    } else if (ch === "\t") {
+      out += "\\t";
+    } else if (ch === "\f") {
+      out += "\\f";
+    } else if (code < 0x20 || code === 0x7f) {
+      throw new BadNdjsonError(
+        `Unsupported control character (0x${code.toString(16)}) in NDJSON string literal.`,
+      );
+    } else {
+      out += ch;
+    }
+  }
+  out += '"';
+  return out;
+}
+
+function extractCfgConstantsBlock(configSource: string): string | undefined {
+  const withoutComments = configSource.replace(/\(\*[\s\S]*?\*\)/g, "").replace(/\\\*[^\n]*/g, "");
+  const lines = withoutComments.split(/\r?\n/);
+  const collected: string[] = [];
+  let inConstants = false;
+
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (!inConstants) {
+      if (/^CONSTANTS?\b/i.test(trimmed)) {
+        inConstants = true;
+        collected.push(line);
+      }
+      continue;
+    }
+    if (trimmed.length > 0 && CFG_DIRECTIVE_RE.test(trimmed)) {
+      break;
+    }
+    collected.push(line);
+  }
+
+  const block = collected.join("\n").trim();
+  return block.length > 0 ? block : undefined;
+}
+
+function hasPrototypeKey(obj: unknown, depth = 0): boolean {
+  if (depth > MAX_NDJSON_DEPTH) {
+    throw new BadNdjsonError(`NDJSON trace exceeds maximum nesting depth of ${MAX_NDJSON_DEPTH}.`);
+  }
   if (typeof obj !== "object" || obj === null) {
     return false;
   }
   if (Array.isArray(obj)) {
-    return obj.some((item) => hasPrototypeKey(item));
+    return obj.some((item) => hasPrototypeKey(item, depth + 1));
   }
   for (const key of Object.keys(obj)) {
     if (PROHIBITED_KEYS.has(key)) {
       return true;
     }
-    if (hasPrototypeKey((obj as Record<string, unknown>)[key])) {
+    if (hasPrototypeKey((obj as Record<string, unknown>)[key], depth + 1)) {
       return true;
     }
   }
@@ -357,18 +430,25 @@ function toTlaLiteral(value: unknown): string {
   if (typeof value === "boolean") {
     return value ? "TRUE" : "FALSE";
   }
-  if (typeof value === "number" && Number.isFinite(value)) {
+  if (typeof value === "number") {
+    if (!Number.isInteger(value) || !Number.isSafeInteger(value)) {
+      throw new BadNdjsonError(`Unsupported non-integer number literal in NDJSON trace: ${value}`);
+    }
     return String(value);
   }
   if (typeof value === "string") {
-    return JSON.stringify(value);
+    return escapeTlaString(value);
   }
   if (Array.isArray(value)) {
     return `<<${value.map(toTlaLiteral).join(", ")}>>`;
   }
-  const fields = Object.entries(value as Record<string, unknown>)
+  const entries = Object.entries(value as Record<string, unknown>);
+  if (entries.length === 0) {
+    throw new BadNdjsonError("Empty record object is not supported in TLA+ trace literals.");
+  }
+  const fields = entries
     .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
-    .map(([k, v]) => `${k} |-> ${toTlaLiteral(v)}`);
+    .map(([k, v]) => `${assertTlaIdentifier(k, "record key")} |-> ${toTlaLiteral(v)}`);
   return `[${fields.join(", ")}]`;
 }
 
@@ -377,10 +457,17 @@ export function buildTraceValidationSpec(opts: {
   configSource: string;
   entries: NdjsonTraceEntry[];
 }): { wrapperName: string; wrapperTla: string; wrapperCfg: string } {
-  const wrapperName = `${opts.moduleName}TraceCheck`;
+  const safeModuleName = assertTlaIdentifier(opts.moduleName, "module name");
+  const wrapperName = `${safeModuleName}TraceCheck`;
   const varNames = Array.from(
     new Set(opts.entries.flatMap((entry) => Object.keys(entry.vars))),
   ).sort();
+  if (varNames.length === 0) {
+    throw new BadNdjsonError("NDJSON trace events must include at least one state variable.");
+  }
+  for (const name of varNames) {
+    assertTlaIdentifier(name, "variable name");
+  }
 
   const traceSeq = opts.entries
     .map((entry) => {
@@ -392,22 +479,19 @@ export function buildTraceValidationSpec(opts: {
   const matchConjuncts = varNames
     .map((name) => `${name} = traceLog[traceIdx].${name}`)
     .join(" /\\ ");
-  const constantsBlock =
-    /\bCONSTANTS?\b[\s\S]*?(?=\n(?:INVARIANT|INVARIANTS|SPECIFICATION|INIT|NEXT|PROPERTY|PROPERTIES|CHECK_DEADLOCK|CONSTRAINT|ACTION_CONSTRAINT|$))/i.exec(
-      opts.configSource,
-    )?.[0];
+  const constantsBlock = extractCfgConstantsBlock(opts.configSource);
 
   const wrapperTla = [
     `---- MODULE ${wrapperName} ----`,
-    `EXTENDS ${opts.moduleName}, Naturals, Sequences`,
+    `EXTENDS ${safeModuleName}, Naturals, Sequences`,
     "VARIABLE traceIdx",
     `traceLog == <<\n  ${traceSeq}\n>>`,
-    `TraceInit == Init /\\ traceIdx = 1 /\\ ${matchConjuncts || "TRUE"}`,
+    `TraceInit == Init /\\ traceIdx = 1 /\\ ${matchConjuncts}`,
     "TraceNext ==",
     "  /\\ traceIdx < Len(traceLog)",
     "  /\\ Next",
     "  /\\ traceIdx' = traceIdx + 1",
-    `  /\\ ${varNames.map((name) => `${name}' = traceLog[traceIdx + 1].${name}`).join(" /\\ ") || "TRUE"}`,
+    `  /\\ ${varNames.map((name) => `${name}' = traceLog[traceIdx + 1].${name}`).join(" /\\ ")}`,
     "====",
   ].join("\n");
 

@@ -405,9 +405,9 @@ export class ConcreteGraphIndex {
 
     const boundedIncomplete = this.truncated;
     const targetDesc = [
-      targetBucketId ? `bucket "${targetBucketId}"` : null,
-      targetStateId ? `state "${targetStateId}"` : null,
-      targetAction ? `action "${targetAction}"` : null,
+      targetBucketId !== undefined ? `bucket "${targetBucketId}"` : null,
+      targetStateId !== undefined ? `state "${targetStateId}"` : null,
+      targetAction !== undefined ? `action "${targetAction}"` : null,
     ]
       .filter(Boolean)
       .join(", ");

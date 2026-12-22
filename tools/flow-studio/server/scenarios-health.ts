@@ -106,7 +106,9 @@ function loadViewScenariosInSandbox(viewSource: string): {
 
   const wrapped = `"use strict";\n(() => {\n${transformed}\nconst __exports = Object.create(null);\n${exportLines.join("\n")}\nreturn __exports;\n})()`;
   const globals: Record<string, unknown> = Object.create(null);
-  const context = vm.createContext(globals);
+  const context = vm.createContext(globals, {
+    codeGeneration: { strings: false, wasm: false },
+  });
   const script = new vm.Script(wrapped, { filename: "flow-studio-view-scenarios.mjs" });
   const exportsObj = script.runInContext(context, { timeout: SANDBOX_TIMEOUT_MS }) as Record<
     string,
@@ -161,19 +163,24 @@ function invokePredicateInSandbox(
   if (typeof fn !== "function") {
     throw new Error("Scenario predicate must be a function.");
   }
-  const safeVars = cloneSafeValue(vars);
-  const runner = new vm.Script("__fn(__vars)", { filename: "flow-studio-predicate.mjs" });
+  const varsLit = JSON.stringify(JSON.stringify(cloneSafeValue(vars)));
   Object.defineProperty(context, "__fn", { value: fn, configurable: true, writable: false });
-  Object.defineProperty(context, "__vars", {
-    value: safeVars,
-    configurable: true,
-    writable: false,
-  });
+  const runner = new vm.Script(
+    `"use strict"; (() => { try { return JSON.stringify({ ok: true, value: Boolean(__fn(JSON.parse(${varsLit}))) }); } catch (__e) { let __m = "Predicate threw"; try { __m = typeof __e === "object" && __e && typeof __e.message === "string" ? __e.message : String(__e); } catch {} return JSON.stringify({ ok: false, error: __m }); } })()`,
+    { filename: "flow-studio-predicate.mjs" },
+  );
   try {
-    return Boolean(runner.runInContext(context, { timeout: SANDBOX_TIMEOUT_MS }));
+    const raw = runner.runInContext(context, { timeout: SANDBOX_TIMEOUT_MS });
+    if (typeof raw !== "string") {
+      throw new Error("Scenario predicate returned invalid output.");
+    }
+    const parsed = JSON.parse(raw) as { ok: boolean; value?: boolean; error?: string };
+    if (!parsed.ok) {
+      throw new Error(parsed.error ?? "Scenario predicate threw.");
+    }
+    return Boolean(parsed.value);
   } finally {
     delete context.__fn;
-    delete context.__vars;
   }
 }
 
@@ -478,12 +485,12 @@ export function computeActionHealth(graphIndex: ConcreteGraphIndex): ActionHealt
 
     if (
       stat.coverageGenerated !== undefined
-        ? stat.coverageGenerated === 0
+        ? !graphIndex.truncated && stat.coverageGenerated === 0
         : !graphIndex.truncated && stat.totalTransitions === 0
     ) {
       status = "dead";
     } else if (
-      stat.nonStutteringTransitions > 0 &&
+      (stat.nonStutteringTransitions > 0 || stat.totalTransitions === 0) &&
       stat.coverageDistinct === 0 &&
       effectiveCount > 0
     ) {
@@ -535,11 +542,18 @@ function splitTopLevelImplication(expr: string): { antecedent: string; consequen
 
   for (let i = 0; i < expr.length - 1; i += 1) {
     const ch = expr[i];
-    if (ch === '"' && expr[i - 1] !== "\\") {
-      inString = !inString;
+    if (inString) {
+      if (ch === "\\") {
+        i += 1;
+        continue;
+      }
+      if (ch === '"') {
+        inString = false;
+      }
       continue;
     }
-    if (inString) {
+    if (ch === '"') {
+      inString = true;
       continue;
     }
     if (ch === "(" || ch === "[" || ch === "{") {
@@ -676,6 +690,14 @@ function translateTlaExprToJs(expr: string): string | null {
     js = js.slice(1, -1).trim();
   }
 
+  // Protect double-quoted TLA+ string literals so operator/boolean rewrites never corrupt them
+  const stringLiterals: string[] = [];
+  js = js.replace(/"(?:\\.|[^"\\])*"/g, (lit) => {
+    const token = `__KORA_STR_${stringLiterals.length}__`;
+    stringLiterals.push(lit);
+    return token;
+  });
+
   // Replace `x \in {a, b}` and `x \notin {a, b}`
   js = js.replace(
     /([A-Za-z_][A-Za-z0-9_]*)\s*\\in\s*\{([^}]*)\}/g,
@@ -701,6 +723,12 @@ function translateTlaExprToJs(expr: string): string | null {
     .replace(/\bTRUE\b/g, "true")
     .replace(/\bFALSE\b/g, "false")
     .replace(/\bCardinality\s*\(/g, "__cardinality(");
+
+  // Restore original string literals unchanged
+  js = js.replace(/__KORA_STR_(\d+)__/g, (_m, idxStr: string) => {
+    const idx = Number.parseInt(idxStr, 10);
+    return stringLiterals[idx] ?? "";
+  });
 
   return js;
 }
@@ -777,27 +805,41 @@ export function computeImplicationCoverage(
       };
     }
 
+    const jsExpr = imp.sourceKind === "tla" ? translateTlaExprToJs(imp.antecedent) : imp.antecedent;
+    if (!jsExpr || !script) {
+      return {
+        invariantName: imp.invariantName,
+        antecedent: imp.antecedent,
+        consequent: imp.consequent,
+        antecedentReached: null,
+        matchedStates: 0,
+        vacuouslyTrue: false,
+        boundedIncomplete: graphIndex.truncated,
+      };
+    }
+
+    const bindings = varNames
+      .filter((name) => /^[A-Za-z_$][\w$]*$/.test(name) && !PROHIBITED_KEYS.has(name))
+      .map((name) => `const ${name} = __vars[${JSON.stringify(name)}];`)
+      .join("\n");
+
     const sandboxGlobals: Record<string, unknown> = Object.create(null);
-    const context = vm.createContext(sandboxGlobals);
+    const context = vm.createContext(sandboxGlobals, {
+      codeGeneration: { strings: false, wasm: false },
+    });
     let matchedStates = 0;
     let evaluable = true;
 
     for (const state of states) {
-      const safeVars = cloneSafeValue(state.vars);
-      Object.defineProperty(context, "__vars", {
-        value: safeVars,
-        configurable: true,
-        writable: false,
-      });
+      const varsLit = JSON.stringify(JSON.stringify(cloneSafeValue(state.vars)));
       try {
-        if (script.runInContext(context, { timeout: 50 })) {
+        const evalSrc = `"use strict";\n(() => {\nconst __vars = JSON.parse(${varsLit});\nconst __cardinality = (v) => Array.isArray(v) ? v.length : (v && typeof v === "object" ? Object.keys(v).length : 0);\n${bindings}\nreturn Boolean(${jsExpr});\n})()`;
+        if (vm.runInContext(evalSrc, context, { timeout: 50 })) {
           matchedStates += 1;
         }
       } catch {
         evaluable = false;
         break;
-      } finally {
-        delete context.__vars;
       }
     }
 

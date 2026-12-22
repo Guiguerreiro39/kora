@@ -158,6 +158,9 @@ async function resolveRealpathThroughAncestors(targetPath: string): Promise<stri
       return remaining.length > 0 ? path.join(real, ...remaining.reverse()) : real;
     } catch (err) {
       const code = (err as NodeJS.ErrnoException).code;
+      if (code === "ELOOP" || code === "ENAMETOOLONG") {
+        throw new FileAccessDeniedError(`Symlink loop or invalid target path: ${targetPath}`);
+      }
       if (code !== "ENOENT") {
         throw err;
       }
@@ -286,6 +289,31 @@ export async function writeAllowedFile(
     // Re-verify after directory creation to guarantee realpath stays within allowed roots
     const verified = await resolveAllowedRepoFile(repoRoot, normalizedPath);
     fullPath = verified.fullPath;
+  }
+
+  // Atomic exclusive creation for create: true (never overwrite via POSIX rename TOCTOU race)
+  if (request.create === true && request.force !== true) {
+    try {
+      await fs.writeFile(fullPath, request.content, { encoding: "utf8", flag: "wx" });
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException).code;
+      if (code === "EEXIST") {
+        const currentStat = await fs.stat(fullPath);
+        const diskContent = await fs.readFile(fullPath, "utf8");
+        throw new FileConflictError({
+          error: `File already exists on disk: ${normalizedPath}`,
+          path: normalizedPath,
+          diskContent,
+          diskMtimeMs: currentStat.mtimeMs,
+        });
+      }
+      throw err;
+    }
+    const nextStat = await fs.stat(fullPath);
+    return {
+      path: normalizedPath,
+      mtimeMs: nextStat.mtimeMs,
+    };
   }
 
   // Atomic write in the target directory

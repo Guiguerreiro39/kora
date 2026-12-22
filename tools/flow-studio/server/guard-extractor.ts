@@ -1249,16 +1249,20 @@ function loadSandboxedExplainDisabled(
       configurable: false,
     });
 
-    const invokeScript = new vm.Script(
-      `"use strict";\n(() => {\nconst fn = __flowStudioExports.explainDisabled;\nif (typeof fn !== "function") return undefined;\nconst res = fn(JSON.parse(__actionJson), JSON.parse(__varsJson));\nreturn typeof res === "string" ? res : undefined;\n})()`,
+    const hasExplainScript = new vm.Script(
+      `"use strict";\n(() => {\nreturn typeof __flowStudioExports.explainDisabled === "function";\n})()`,
       { filename: "flow-studio-view-explain.mjs" },
     );
+    if (hasExplainScript.runInContext(context, { timeout: VIEW_EVAL_TIMEOUT_MS }) !== true) {
+      return null;
+    }
 
     return (action: string, vars: Record<string, unknown>): string | undefined => {
       try {
-        sandbox.__actionJson = JSON.stringify(action);
-        sandbox.__varsJson = JSON.stringify(vars);
-        const result = invokeScript.runInContext(context, { timeout: VIEW_EVAL_TIMEOUT_MS });
+        const actionLit = JSON.stringify(JSON.stringify(action));
+        const varsLit = JSON.stringify(JSON.stringify(vars));
+        const callSource = `"use strict";\n(() => {\ntry {\nconst __fn = __flowStudioExports.explainDisabled;\nif (typeof __fn !== "function") return undefined;\nconst __res = __fn(JSON.parse(${actionLit}), JSON.parse(${varsLit}));\nreturn typeof __res === "string" ? __res : undefined;\n} catch { return undefined; }\n})()`;
+        const result = vm.runInContext(callSource, context, { timeout: VIEW_EVAL_TIMEOUT_MS });
         if (typeof result === "string") {
           const trimmed = result.trim();
           return trimmed.length > 0 ? trimmed : undefined;
@@ -1266,9 +1270,6 @@ function loadSandboxedExplainDisabled(
         return undefined;
       } catch {
         return undefined;
-      } finally {
-        delete sandbox.__actionJson;
-        delete sandbox.__varsJson;
       }
     };
   } catch {

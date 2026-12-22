@@ -23,7 +23,18 @@ const PROHIBITED_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 const VALID_TONES = new Set<PhaseTone>(["neutral", "accent", "alarm", "muted"]);
 
 const DANGEROUS_HTML_RE =
-  /<script|<iframe|<img|<svg|<\/|javascript\s*:|onerror\s*=|onclick\s*=|onload\s*=|onmouseover\s*=|onfocus\s*=|<[a-z!/][^>]*>/i;
+  /<script|<iframe|<img|<svg|<video|<audio|<object|<embed|<style|<link|<meta|<\/|(?:javascript|vbscript)\s*:|data\s*:\s*text\/html|\bon[a-z]+\s*=|<[a-z!/]/i;
+
+function stripControlChars(value: string): string {
+  let out = "";
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    if (code >= 0x20 || code === 0x09 || code === 0x0a || code === 0x0d) {
+      out += value[i];
+    }
+  }
+  return out;
+}
 
 const BADGE_KEYS = new Set(["label", "tone"]);
 const FIELD_KEYS = new Set(["label", "value", "tone"]);
@@ -52,11 +63,8 @@ function isPlainObjectCrossRealm(value: unknown): value is Record<string, unknow
   if (tag !== "[object Object]") {
     return false;
   }
-  const proto = Object.getPrototypeOf(value) as { constructor?: { name?: unknown } } | null;
-  if (proto === null) {
-    return true;
-  }
-  return Object.getPrototypeOf(proto) === null && proto.constructor?.name === "Object";
+  const proto = Object.getPrototypeOf(value);
+  return proto === null || proto === Object.prototype;
 }
 
 function assertSafePlainJson(
@@ -170,7 +178,7 @@ function validateSafeString(
   if (!options.allowEmpty && raw.trim().length === 0) {
     throw new PreviewValidationError(`${pathLabel} must be a non-empty string.`);
   }
-  if (DANGEROUS_HTML_RE.test(raw)) {
+  if (DANGEROUS_HTML_RE.test(stripControlChars(raw))) {
     throw new PreviewValidationError(`${pathLabel} contains disallowed HTML or script content.`);
   }
   return raw;

@@ -12,8 +12,24 @@ import {
 } from "../shared/trace-narration.ts";
 
 const VIEW_EVAL_TIMEOUT_MS = 500;
+const MAX_VIEW_STRING_LENGTH = 512;
 const PROHIBITED_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 const VALID_TONES = new Set<PhaseTone>(["neutral", "accent", "alarm", "muted"]);
+const DANGEROUS_VIEW_HTML_RE =
+  /<script|<iframe|<img|<svg|<video|<audio|<object|<embed|<style|<link|<meta|<\/|(?:javascript|vbscript)\s*:|data\s*:\s*text\/html|\bon[a-z]+\s*=|<[a-z!/]/i;
+function stripViewControlChars(value: string): string {
+  let out = "";
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    if (code >= 0x20 || code === 0x09 || code === 0x0a || code === 0x0d) {
+      out += value[i];
+    }
+  }
+  return out;
+}
+const VM_CONTEXT_OPTIONS = {
+  codeGeneration: { strings: false, wasm: false },
+} as const;
 
 export interface LoadedViewModule {
   title?: string;
@@ -91,12 +107,32 @@ function transformViewSource(viewSource: string): {
   return { transformed, exportLines };
 }
 
+function createIsolatedViewContext(
+  viewSource: string,
+): { context: vm.Context; hasExports: true } | null {
+  const { transformed, exportLines } = transformViewSource(viewSource);
+  const context = vm.createContext(Object.create(null), VM_CONTEXT_OPTIONS);
+  const wrapped = `"use strict";\n(() => {\n${transformed}\nconst __exports = Object.create(null);\n${exportLines.join("\n")}\nreturn __exports;\n})()`;
+  const script = new vm.Script(wrapped, { filename: "flow-studio-view.mjs" });
+  const exportsObj = script.runInContext(context, { timeout: VIEW_EVAL_TIMEOUT_MS }) as Record<
+    string,
+    unknown
+  >;
+  Object.defineProperty(context, "__flowStudioExports", {
+    value: exportsObj,
+    enumerable: false,
+    writable: false,
+    configurable: false,
+  });
+  return { context, hasExports: true };
+}
+
 export function loadViewModule(viewSource: string): LoadedViewModule {
   const { transformed, exportLines } = transformViewSource(viewSource);
   const wrapped = `"use strict";\n(() => {\n${transformed}\nconst __exports = Object.create(null);\n${exportLines.join("\n")}\nreturn __exports;\n})()`;
-  const sandbox = Object.create(null) as Record<string, unknown>;
+  const context = vm.createContext(Object.create(null), VM_CONTEXT_OPTIONS);
   const script = new vm.Script(wrapped, { filename: "flow-studio-view.mjs" });
-  return script.runInNewContext(sandbox, { timeout: VIEW_EVAL_TIMEOUT_MS }) as LoadedViewModule;
+  return script.runInContext(context, { timeout: VIEW_EVAL_TIMEOUT_MS }) as LoadedViewModule;
 }
 
 export function evaluateViewPreviewRaw(
@@ -130,35 +166,52 @@ export function evaluateViewPreviewRaw(
     };
   }
 
+  const varsLit = JSON.stringify(varsJson);
   const wrapped = [
     '"use strict";',
     "(() => {",
+    "try {",
     transformed,
     "const __exports = Object.create(null);",
     ...exportLines,
     'if (typeof __exports.preview !== "function") {',
-    "  return { __hasPreview: false };",
+    "  return JSON.stringify({ __hasPreview: false });",
     "}",
-    "const __vars = JSON.parse(__varsJson);",
+    `const __vars = JSON.parse(${varsLit});`,
     "const __value = __exports.preview(__vars);",
-    "return { __hasPreview: true, __value };",
+    "const __replacer = (_k, __v) => {",
+    '  if (typeof __v === "number" && !Number.isFinite(__v)) throw new TypeError("Preview contains non-finite number (NaN or Infinity).");',
+    '  if (typeof __v === "function" || typeof __v === "bigint" || typeof __v === "symbol") throw new TypeError("Preview must be plain JSON data.");',
+    "  return __v;",
+    "};",
+    "return JSON.stringify({ __hasPreview: true, __value }, __replacer);",
+    "} catch (__err) {",
+    '  let __msg = "Unknown view error";',
+    '  try { __msg = typeof __err === "object" && __err !== null && typeof __err.message === "string" ? __err.message : String(__err); } catch {}',
+    "  return JSON.stringify({ __hasPreview: true, __error: __msg });",
+    "}",
     "})()",
   ].join("\n");
 
-  const sandbox = Object.create(null) as Record<string, unknown>;
-  Object.defineProperty(sandbox, "__varsJson", {
-    value: varsJson,
-    writable: false,
-    enumerable: false,
-    configurable: false,
-  });
+  const context = vm.createContext(Object.create(null), VM_CONTEXT_OPTIONS);
 
   try {
     const script = new vm.Script(wrapped, { filename: "flow-studio-preview.mjs" });
-    const result = script.runInNewContext(sandbox, { timeout: VIEW_EVAL_TIMEOUT_MS }) as {
+    const rawJson = script.runInContext(context, { timeout: VIEW_EVAL_TIMEOUT_MS });
+    if (typeof rawJson !== "string") {
+      return { hasPreview: true, error: "View preview did not return serializable JSON." };
+    }
+    const result = JSON.parse(rawJson) as {
       __hasPreview?: boolean;
       __value?: unknown;
+      __error?: string;
     };
+    if (typeof result.__error === "string") {
+      return {
+        hasPreview: true,
+        error: `View preview evaluation failed: ${result.__error}`,
+      };
+    }
     if (result?.__hasPreview !== true) {
       return { hasPreview: false };
     }
@@ -172,12 +225,12 @@ export function evaluateViewPreviewRaw(
   }
 }
 
-function safeLoadView(viewSource?: string | null): LoadedViewModule | null {
+function safeCreateViewContext(viewSource?: string | null): vm.Context | null {
   if (typeof viewSource !== "string" || viewSource.trim().length === 0) {
     return null;
   }
   try {
-    return loadViewModule(viewSource);
+    return createIsolatedViewContext(viewSource)?.context ?? null;
   } catch {
     return null;
   }
@@ -188,7 +241,13 @@ function safeString(value: unknown): string | undefined {
     return undefined;
   }
   const trimmed = value.trim();
-  return trimmed.length > 0 ? trimmed : undefined;
+  if (trimmed.length === 0 || trimmed.length > MAX_VIEW_STRING_LENGTH) {
+    return undefined;
+  }
+  if (DANGEROUS_VIEW_HTML_RE.test(stripViewControlChars(trimmed))) {
+    return undefined;
+  }
+  return trimmed;
 }
 
 function sanitizeActorId(value: unknown): string | undefined {
@@ -261,19 +320,45 @@ function normalizeMessageResult(raw: unknown): NormalizedMessage {
 }
 
 export function extractViewActors(viewSource?: string | null): ViewActorDefinition[] {
-  const viewMod = safeLoadView(viewSource);
-  if (!viewMod) {
+  const context = safeCreateViewContext(viewSource);
+  if (!context) {
     return [];
   }
-  return normalizeActors(viewMod.actors);
+  try {
+    const rawJson = vm.runInContext(
+      '"use strict"; JSON.stringify(__flowStudioExports.actors ?? null)',
+      context,
+      { timeout: VIEW_EVAL_TIMEOUT_MS },
+    );
+    if (typeof rawJson !== "string") {
+      return [];
+    }
+    return normalizeActors(JSON.parse(rawJson));
+  } catch {
+    return [];
+  }
 }
 
 export function enrichTraceWithView(
   trace: PlayableTrace,
   viewSource?: string | null,
 ): { trace: PlayableTrace; actors: ViewActorDefinition[] } {
-  const viewMod = safeLoadView(viewSource);
-  const declaredActors = viewMod ? normalizeActors(viewMod.actors) : [];
+  const context = safeCreateViewContext(viewSource);
+  let declaredActors: ViewActorDefinition[] = [];
+  if (context) {
+    try {
+      const actorsJson = vm.runInContext(
+        '"use strict"; JSON.stringify(__flowStudioExports.actors ?? null)',
+        context,
+        { timeout: VIEW_EVAL_TIMEOUT_MS },
+      );
+      if (typeof actorsJson === "string") {
+        declaredActors = normalizeActors(JSON.parse(actorsJson));
+      }
+    } catch {
+      declaredActors = [];
+    }
+  }
 
   const enrichedSteps: PlayableTraceStep[] = trace.steps.map((step, index) => {
     const prevStep = index > 0 ? trace.steps[index - 1] : undefined;
@@ -283,30 +368,53 @@ export function enrichTraceWithView(
     const signature = step.signature ?? step.action;
 
     let msgResult: NormalizedMessage = {};
-    if (viewMod && typeof viewMod.message === "function") {
+    let stepLabelFromView: string | undefined;
+    let viewNarration: string | undefined;
+
+    if (context) {
       try {
-        msgResult = normalizeMessageResult(
-          viewMod.message(step.action, fromVars, toVars, signature),
+        const payloadLit = JSON.stringify(
+          JSON.stringify({
+            action: step.action,
+            fromVars,
+            toVars,
+            signature,
+            isInitial,
+          }),
         );
+        const callSource = [
+          '"use strict";',
+          "(() => {",
+          `const __p = JSON.parse(${payloadLit});`,
+          "const __out = { msg: undefined, stepLabel: undefined, narration: undefined };",
+          'if (typeof __flowStudioExports.message === "function") {',
+          "  try { __out.msg = __flowStudioExports.message(__p.action, __p.fromVars, __p.toVars, __p.signature); } catch {}",
+          "}",
+          'if (!__p.isInitial && typeof __flowStudioExports.step === "function") {',
+          "  try { __out.stepLabel = __flowStudioExports.step(__p.action, __p.fromVars, __p.toVars); } catch {}",
+          "}",
+          'if (typeof __flowStudioExports.narrate === "function") {',
+          "  try { __out.narration = __flowStudioExports.narrate(__p.action, __p.fromVars, __p.toVars, __p.signature); } catch {}",
+          "}",
+          "return JSON.stringify(__out);",
+          "})()",
+        ].join("\n");
+        const rawJson = vm.runInContext(callSource, context, { timeout: VIEW_EVAL_TIMEOUT_MS });
+        if (typeof rawJson === "string") {
+          const parsed = JSON.parse(rawJson) as {
+            msg?: unknown;
+            stepLabel?: unknown;
+            narration?: unknown;
+          };
+          msgResult = normalizeMessageResult(parsed.msg);
+          if (!isInitial) {
+            stepLabelFromView = safeString(parsed.stepLabel);
+          }
+          viewNarration = safeString(parsed.narration);
+        }
       } catch {
         msgResult = {};
-      }
-    }
-
-    let stepLabelFromView: string | undefined;
-    if (viewMod && typeof viewMod.step === "function" && !isInitial) {
-      try {
-        stepLabelFromView = safeString(viewMod.step(step.action, fromVars, toVars));
-      } catch {
         stepLabelFromView = undefined;
-      }
-    }
-
-    let viewNarration: string | undefined;
-    if (viewMod && typeof viewMod.narrate === "function") {
-      try {
-        viewNarration = safeString(viewMod.narrate(step.action, fromVars, toVars, signature));
-      } catch {
         viewNarration = undefined;
       }
     }

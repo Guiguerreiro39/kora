@@ -52,19 +52,22 @@ function isLoopbackHost(host: string): boolean {
   return LOOPBACK_HOST_RE.test(host.trim());
 }
 
-function isLoopbackOrigin(origin: string): boolean {
+function isLoopbackOrigin(origin: string, expectedHost: string): boolean {
   try {
     const parsed = new URL(origin);
-    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    if (parsed.protocol !== "http:") {
       return false;
     }
     const hostname = parsed.hostname.toLowerCase();
-    return (
-      hostname === "127.0.0.1" ||
-      hostname === "localhost" ||
-      hostname === "::1" ||
-      hostname === "[::1]"
-    );
+    if (
+      hostname !== "127.0.0.1" &&
+      hostname !== "localhost" &&
+      hostname !== "::1" &&
+      hostname !== "[::1]"
+    ) {
+      return false;
+    }
+    return parsed.host.toLowerCase() === expectedHost.trim().toLowerCase();
   } catch {
     return false;
   }
@@ -108,7 +111,7 @@ const MIME_TYPES: Record<string, string> = {
   ".ico": "image/x-icon",
 };
 
-const ALLOWED_FETCH_SITES = new Set(["same-origin", "same-site", "none"]);
+const ALLOWED_FETCH_SITES = new Set(["same-origin", "none"]);
 const PROHIBITED_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 const MAX_STATES_CEILING = 200_000;
 const MIN_TIMEOUT_MS = 20;
@@ -511,8 +514,10 @@ export function createFlowStudioApp(options: FlowStudioAppOptions = {}): {
 
   // Enforce same-origin / loopback Origin and Sec-Fetch-Site on all API and MCP endpoints.
   const loopbackBoundaryGuard = async (c: import("hono").Context, next: import("hono").Next) => {
+    const hostHeader = c.req.header("host");
+    const expectedHost = hostHeader ?? new URL(c.req.url).host;
     const origin = c.req.header("origin");
-    if (origin !== undefined && !isLoopbackOrigin(origin)) {
+    if (origin !== undefined && !isLoopbackOrigin(origin, expectedHost)) {
       return c.json({ error: "Cross-origin requests are forbidden" }, 403);
     }
     const fetchSite = c.req.header("sec-fetch-site");
@@ -537,6 +542,9 @@ export function createFlowStudioApp(options: FlowStudioAppOptions = {}): {
     }
     let body: Record<string, unknown> = {};
     const rawText = await c.req.text();
+    if (rawText.trim().length > 0 && !isJsonContentType(contentType)) {
+      return c.json({ error: "Content-Type must be application/json." }, 415);
+    }
     if (rawText.trim().length > 0) {
       let parsed: unknown;
       try {
@@ -1005,6 +1013,10 @@ export function createFlowStudioApp(options: FlowStudioAppOptions = {}): {
   });
 
   app.post("/api/models/:id/audit-vacuity", async (c) => {
+    const contentType = c.req.header("content-type");
+    if (contentType !== undefined && !isJsonContentType(contentType)) {
+      return c.json({ error: "Content-Type must be application/json." }, 415);
+    }
     const modelId = c.req.param("id");
     const entry = stateStore.get(modelId);
     if (!entry?.jobContext) {
@@ -1024,6 +1036,10 @@ export function createFlowStudioApp(options: FlowStudioAppOptions = {}): {
   });
 
   app.post("/api/models/:id/tlc-crosscheck", async (c) => {
+    const contentType = c.req.header("content-type");
+    if (contentType !== undefined && !isJsonContentType(contentType)) {
+      return c.json({ error: "Content-Type must be application/json." }, 415);
+    }
     const modelId = c.req.param("id");
     const entry = stateStore.get(modelId);
     if (!entry?.jobContext) {
@@ -1099,6 +1115,9 @@ export function createFlowStudioApp(options: FlowStudioAppOptions = {}): {
 
     let request: TddKitRequest = {};
     const rawText = await c.req.text();
+    if (rawText.trim().length > 0 && !isJsonContentType(contentType)) {
+      return c.json({ error: "Content-Type must be application/json." }, 415);
+    }
     if (rawText.trim().length > 0) {
       let parsed: unknown;
       try {
