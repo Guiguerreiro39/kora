@@ -279,3 +279,113 @@ export const scenarios = [
     reach: (v) => v.dbGenStatus === "failed" && v.recoveryCutoffTs === 0 && v.dbStatus === "in_progress",
   },
 ];
+
+export const preview = (v) => {
+  const phase = group(v);
+  const label = state(v);
+  const phaseTone =
+    phase === "Anomaly"
+      ? "alarm"
+      : phase === "Generating"
+        ? "accent"
+        : phase === "Terminal"
+          ? "muted"
+          : "neutral";
+  const heldList = Array.isArray(v.quotaHeld) ? v.quotaHeld : [];
+  const workerSummary = (id) => {
+    const pc = v.runPc?.[id] ?? "unused";
+    const aborted = v.runAborted?.[id] ?? "none";
+    const startedAt = v.runStartedAt?.[id] ?? 0;
+    const settled = v.runQuotaSettled?.[id] ? "settled" : "open";
+    return `${pc} (started=${startedAt}, abort=${aborted}, quota=${settled})`;
+  };
+  const workerTone = (id) => {
+    const aborted = v.runAborted?.[id] ?? "none";
+    const pc = v.runPc?.[id] ?? "unused";
+    if (aborted !== "none") {
+      return "alarm";
+    }
+    if (pc === "running" || pc === "db_started" || pc === "verifying_active") {
+      return "accent";
+    }
+    return "muted";
+  };
+
+  const badges = [{ label: phase, tone: phaseTone }];
+  if (v.dbHasDraft) {
+    badges.push({ label: "Draft ready", tone: "accent" });
+  }
+  if (heldList.length > 0) {
+    badges.push({ label: `Quota ${heldList.length}`, tone: "muted" });
+  }
+  if (v.staleOverwriteOccurred) {
+    badges.push({ label: "Stale overwrite", tone: "alarm" });
+  }
+
+  return {
+    summary: label,
+    badges,
+    cards: [
+      {
+        title: "Intake DB Row",
+        subtitle: String(v.dbStatus ?? "unknown"),
+        tone:
+          v.dbStatus === "completed" || v.dbStatus === "discarded"
+            ? "muted"
+            : v.dbGenStatus === "generating"
+              ? "accent"
+              : "neutral",
+        fields: [
+          { label: "dbStatus", value: String(v.dbStatus ?? "unknown") },
+          {
+            label: "dbGenStatus",
+            value: String(v.dbGenStatus ?? "idle"),
+            tone: v.dbGenStatus === "generating" ? "accent" : v.dbGenStatus === "failed" ? "alarm" : "neutral",
+          },
+          {
+            label: "dbHasDraft",
+            value: v.dbHasDraft ? "true" : "false",
+            tone: v.dbHasDraft ? "accent" : "muted",
+          },
+          { label: "dbStartedAt", value: String(v.dbStartedAt ?? 0) },
+          { label: "dbDraftRunId", value: String(v.dbDraftRunId ?? 0) },
+          { label: "pathsCreated", value: String(v.pathsCreated ?? 0) },
+        ],
+        actions: [
+          { label: "Start Path", action: "StartPathValidate", tone: "accent" },
+          { label: "Discard Intake", action: "DiscardDb", tone: "alarm" },
+        ],
+      },
+      {
+        title: "Active Workers",
+        subtitle: v.regRunId ? `reg=${v.regRunId}` : "registry empty",
+        tone: v.regRunId ? "accent" : "neutral",
+        fields: [
+          { label: "Worker 1", value: workerSummary(1), tone: workerTone(1) },
+          { label: "Worker 2", value: workerSummary(2), tone: workerTone(2) },
+          { label: "regRunId", value: String(v.regRunId ?? 0) },
+        ],
+      },
+      {
+        title: "Quota & Recovery",
+        subtitle: heldList.length > 0 ? `held ${heldList.length}` : "idle",
+        tone: v.staleOverwriteOccurred ? "alarm" : v.recoveryCutoffTs ? "accent" : "neutral",
+        fields: [
+          { label: "quotaHeld", value: heldList.length > 0 ? heldList.join(", ") : "none" },
+          { label: "recoveryCutoffTs", value: String(v.recoveryCutoffTs ?? 0) },
+          { label: "terminalPendingAbort", value: v.terminalPendingAbort ? "true" : "false" },
+          { label: "startPathPending", value: String(v.startPathPending ?? 0) },
+          {
+            label: "staleOverwriteOccurred",
+            value: v.staleOverwriteOccurred ? "true" : "false",
+            tone: v.staleOverwriteOccurred ? "alarm" : "muted",
+          },
+        ],
+        actions: [
+          { label: "Reserve Quota", action: "ReserveQuota", tone: "accent" },
+          { label: "Stale Recover", action: "StaleRecoverDb", tone: "alarm" },
+        ],
+      },
+    ],
+  };
+};

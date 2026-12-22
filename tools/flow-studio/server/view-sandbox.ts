@@ -34,9 +34,19 @@ export interface LoadedViewModule {
     to: Record<string, unknown>,
     signature?: string,
   ) => unknown;
+  preview?: (vars: Record<string, unknown>) => unknown;
 }
 
-export function loadViewModule(viewSource: string): LoadedViewModule {
+export interface ViewPreviewEvalResult {
+  hasPreview: boolean;
+  value?: unknown;
+  error?: string;
+}
+
+function transformViewSource(viewSource: string): {
+  transformed: string;
+  exportLines: string[];
+} {
   if (
     /\bimport\s*(?:[\s{*'"(]|\bfrom\b)/.test(viewSource) ||
     /\bexport\s+[\s\S]*?\bfrom\s*["']/.test(viewSource) ||
@@ -78,10 +88,88 @@ export function loadViewModule(viewSource: string): LoadedViewModule {
     );
   }
 
+  return { transformed, exportLines };
+}
+
+export function loadViewModule(viewSource: string): LoadedViewModule {
+  const { transformed, exportLines } = transformViewSource(viewSource);
   const wrapped = `"use strict";\n(() => {\n${transformed}\nconst __exports = Object.create(null);\n${exportLines.join("\n")}\nreturn __exports;\n})()`;
   const sandbox = Object.create(null) as Record<string, unknown>;
   const script = new vm.Script(wrapped, { filename: "flow-studio-view.mjs" });
   return script.runInNewContext(sandbox, { timeout: VIEW_EVAL_TIMEOUT_MS }) as LoadedViewModule;
+}
+
+export function evaluateViewPreviewRaw(
+  vars: Record<string, unknown>,
+  viewSource?: string | null,
+): ViewPreviewEvalResult {
+  if (typeof viewSource !== "string" || viewSource.trim().length === 0) {
+    return { hasPreview: false };
+  }
+
+  let transformed: string;
+  let exportLines: string[];
+  try {
+    const res = transformViewSource(viewSource);
+    transformed = res.transformed;
+    exportLines = res.exportLines;
+  } catch (err) {
+    return {
+      hasPreview: true,
+      error: err instanceof Error ? err.message : String(err),
+    };
+  }
+
+  let varsJson: string;
+  try {
+    varsJson = JSON.stringify(vars);
+  } catch {
+    return {
+      hasPreview: true,
+      error: "State variables could not be serialized as JSON for preview evaluation.",
+    };
+  }
+
+  const wrapped = [
+    '"use strict";',
+    "(() => {",
+    transformed,
+    "const __exports = Object.create(null);",
+    ...exportLines,
+    'if (typeof __exports.preview !== "function") {',
+    "  return { __hasPreview: false };",
+    "}",
+    "const __vars = JSON.parse(__varsJson);",
+    "const __value = __exports.preview(__vars);",
+    "return { __hasPreview: true, __value };",
+    "})()",
+  ].join("\n");
+
+  const sandbox = Object.create(null) as Record<string, unknown>;
+  Object.defineProperty(sandbox, "__varsJson", {
+    value: varsJson,
+    writable: false,
+    enumerable: false,
+    configurable: false,
+  });
+
+  try {
+    const script = new vm.Script(wrapped, { filename: "flow-studio-preview.mjs" });
+    const result = script.runInNewContext(sandbox, { timeout: VIEW_EVAL_TIMEOUT_MS }) as {
+      __hasPreview?: boolean;
+      __value?: unknown;
+    };
+    if (result?.__hasPreview !== true) {
+      return { hasPreview: false };
+    }
+    return { hasPreview: true, value: result.__value };
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    return {
+      hasPreview: true,
+      error: `View preview evaluation failed: ${message}`,
+    };
+  }
 }
 
 function safeLoadView(viewSource?: string | null): LoadedViewModule | null {

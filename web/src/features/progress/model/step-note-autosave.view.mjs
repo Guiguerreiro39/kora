@@ -194,3 +194,79 @@ export const scenarios = [
     reach: (v) => v.unmounted === true && v.timerPending === false,
   },
 ];
+
+export const preview = (v) => {
+  const phase = group(v);
+  const label = state(v);
+  const saveTone =
+    v.status === "error"
+      ? "alarm"
+      : v.status === "saving" || v.timerPending
+        ? "accent"
+        : v.status === "saved"
+          ? "muted"
+          : "neutral";
+  const dirty = v.draft !== v.lastSaved;
+
+  const badges = [{ label: `${phase}: ${String(v.status ?? "idle")}`, tone: saveTone }];
+  if (dirty) {
+    badges.push({ label: "Unsaved changes", tone: "accent" });
+  }
+  if (v.unmounted) {
+    badges.push({ label: "Unmounted", tone: "muted" });
+  }
+
+  return {
+    summary: label,
+    badges,
+    cards: [
+      {
+        title: "Note Editor",
+        subtitle: dirty ? "dirty" : "clean",
+        tone: v.unmounted ? "muted" : dirty ? "accent" : "neutral",
+        fields: [
+          { label: "draft", value: String(v.draft ?? "") },
+          { label: "lastSaved", value: String(v.lastSaved ?? "") },
+          {
+            label: "unmounted",
+            value: v.unmounted ? "true" : "false",
+            tone: v.unmounted ? "muted" : "neutral",
+          },
+        ],
+        actions: [
+          { label: 'edit("v1")', action: "edit", signature: 'edit("v1")', tone: "accent" },
+          { label: "unmount", action: "unmount", tone: "muted" },
+        ],
+      },
+      {
+        title: "Autosave Sync",
+        subtitle: String(v.status ?? "idle"),
+        tone: saveTone,
+        fields: [
+          {
+            label: "status",
+            value: String(v.status ?? "idle"),
+            tone: saveTone,
+          },
+          {
+            label: "inFlight",
+            value: v.inFlight === null || v.inFlight === undefined ? "none" : String(v.inFlight),
+            tone: v.inFlight !== null && v.inFlight !== undefined ? "accent" : "muted",
+          },
+          {
+            label: "timerPending",
+            value: v.timerPending ? "true" : "false",
+            tone: v.timerPending ? "accent" : "muted",
+          },
+        ],
+        actions: [
+          { label: "timerFire", action: "timerFire", tone: "neutral" },
+          { label: "flush", action: "flush", tone: "accent" },
+          { label: "retry", action: "retry", tone: "accent" },
+          { label: "saveSucceeded", action: "saveSucceeded", tone: "muted" },
+          { label: "saveFailed", action: "saveFailed", tone: "alarm" },
+        ],
+      },
+    ],
+  };
+};

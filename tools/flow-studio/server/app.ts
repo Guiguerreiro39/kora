@@ -10,6 +10,7 @@ import type {
   ModelsResponse,
   PlayableTrace,
   PlayableTraceStep,
+  PreviewEvaluateResponse,
   TddKitRequest,
   TddKitTier,
   TraceTone,
@@ -26,6 +27,7 @@ import {
 } from "./files.ts";
 import { explainDisabledActions } from "./guard-extractor.ts";
 import { runMutantAudit } from "./mutant-audit.ts";
+import { evaluateStatePreview, validatePlainJsonObject } from "./preview-evaluator.ts";
 import { computeModelHealthReport } from "./scenarios-health.ts";
 import { StateStore } from "./state-store.ts";
 import { BadTddKitRequestError, generateTddKit } from "./tdd-kit.ts";
@@ -680,10 +682,49 @@ export function createFlowStudioApp(options: FlowStudioAppOptions = {}): {
           enabledActions: new Set(detail.enabledTransitions.map((t) => t.action)),
         })
       : [];
+    const previewEval = evaluateStatePreview(detail.vars, entry.jobContext?.viewSource);
     return c.json({
       ...detail,
       disabledActions,
+      preview: previewEval.descriptor,
     });
+  });
+
+  app.post("/api/models/:id/preview", async (c) => {
+    if (!isJsonContentType(c.req.header("content-type"))) {
+      return c.json({ error: "Content-Type must be application/json." }, 415);
+    }
+    let rawBody: unknown;
+    try {
+      rawBody = await c.req.json();
+    } catch {
+      return c.json({ error: "Invalid JSON body" }, 400);
+    }
+    if (!isPlainObject(rawBody)) {
+      return c.json({ error: "POST /api/models/:id/preview body must be a JSON object." }, 400);
+    }
+
+    let vars: Record<string, unknown>;
+    try {
+      vars = validatePlainJsonObject(rawBody.vars, "vars");
+    } catch (err) {
+      return c.json({ error: err instanceof Error ? err.message : String(err) }, 400);
+    }
+
+    const modelId = c.req.param("id");
+    const entry = stateStore.get(modelId);
+    if (!entry) {
+      return c.json({ error: `No check result indexed for model "${modelId}".` }, 404);
+    }
+
+    const evaluated = evaluateStatePreview(vars, entry.jobContext?.viewSource);
+    const response: PreviewEvaluateResponse = {
+      modelId,
+      source: evaluated.source,
+      descriptor: evaluated.descriptor,
+      ...(evaluated.warning ? { warning: evaluated.warning } : {}),
+    };
+    return c.json(response);
   });
 
   app.post("/api/models/:id/witness", async (c) => {
