@@ -13,6 +13,8 @@ import type {
   PlayableTrace,
   PlayInitialStatesResponse,
   PlayStepResponse,
+  PreviewEvaluateRequest,
+  PreviewEvaluateResponse,
   TraceEnrichResponse,
   WitnessRequest,
   WitnessResponse,
@@ -57,6 +59,10 @@ export interface FlowStudioApiClient {
   fetchPlayStep?(modelId: string, stateId: string): Promise<PlayStepResponse>;
   findWitness?(modelId: string, request: WitnessRequest): Promise<WitnessResponse>;
   enrichTrace?(modelId: string, trace: PlayableTrace): Promise<TraceEnrichResponse>;
+  evaluatePreview?(
+    modelId: string,
+    request: PreviewEvaluateRequest,
+  ): Promise<PreviewEvaluateResponse>;
   fetchModelHealth?(modelId: string): Promise<ModelHealthReport>;
   runVacuityAudit?(modelId: string): Promise<MutantAuditResult>;
 }
@@ -216,6 +222,23 @@ export function createApiClient(baseUrl = ""): Required<FlowStudioApiClient> {
         );
       }
       return (await response.json()) as TraceEnrichResponse;
+    },
+
+    async evaluatePreview(
+      modelId: string,
+      request: PreviewEvaluateRequest,
+    ): Promise<PreviewEvaluateResponse> {
+      const response = await fetch(`${baseUrl}/api/models/${encodeURIComponent(modelId)}/preview`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(request),
+      });
+      if (!response.ok) {
+        throw new Error(
+          await readErrorMessage(response, `Failed to evaluate preview (${response.status})`),
+        );
+      }
+      return (await response.json()) as PreviewEvaluateResponse;
     },
 
     async fetchModelHealth(modelId: string): Promise<ModelHealthReport> {

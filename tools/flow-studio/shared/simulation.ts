@@ -124,6 +124,17 @@ export interface DomainPreviewDescriptor {
   cards: PreviewCard[];
 }
 
+export interface PreviewEvaluateRequest {
+  vars: Record<string, unknown>;
+}
+
+export interface PreviewEvaluateResponse {
+  modelId: string;
+  source: "view" | "fallback";
+  descriptor: DomainPreviewDescriptor;
+  warning?: string;
+}
+
 export interface PlayStepResponse {
   modelId: string;
   stateId: string;

@@ -566,6 +566,8 @@ function GraphCanvasInner({
               activeStepIndex={resolvedDeckStepIndex}
               onSelectStep={onSelectDeckStep ?? onSelectTraceStep}
               onClose={onCloseDeck ?? onCloseTrace}
+              modelId={snapshot?.modelId}
+              apiClient={apiClient}
             />
           ) : null}
         </div>

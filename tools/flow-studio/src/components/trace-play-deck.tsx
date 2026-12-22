@@ -1,7 +1,10 @@
-import { useState } from "react";
-import type { PlayableTrace } from "../../shared/snapshot.ts";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { buildFallbackPreview } from "../../shared/preview-fallback.ts";
+import type { DomainPreviewDescriptor, PlayableTrace } from "../../shared/snapshot.ts";
+import type { FlowStudioApiClient } from "../lib/api-client.ts";
 import { formatStateValue } from "../lib/format-value.ts";
 import { ActorSequenceDiagram } from "./actor-sequence-diagram.tsx";
+import { DomainPreviewCard } from "./domain-preview-card.tsx";
 import { StoryCardsView } from "./story-cards-view.tsx";
 
 export type TraceDeckMode = "diff" | "sequence" | "story";
@@ -12,6 +15,8 @@ export interface TracePlayDeckProps {
   onSelectStep: (stepIndex: number) => void;
   onClose: () => void;
   initialMode?: TraceDeckMode;
+  modelId?: string;
+  apiClient?: FlowStudioApiClient;
 }
 
 const DECK_MODES: ReadonlyArray<{ id: TraceDeckMode; label: string }> = [
@@ -26,18 +31,93 @@ export function TracePlayDeck({
   onSelectStep,
   onClose,
   initialMode = "diff",
+  modelId,
+  apiClient,
 }: TracePlayDeckProps) {
   const [mode, setMode] = useState<TraceDeckMode>(initialMode);
   const [changedOnly, setChangedOnly] = useState(false);
+  const [previewOpen, setPreviewOpen] = useState(false);
+  const [resolvedPreview, setResolvedPreview] = useState<{
+    key: string;
+    source: "view" | "fallback";
+    descriptor: DomainPreviewDescriptor;
+    warning?: string;
+  } | null>(null);
+  const previewCacheRef = useRef(
+    new Map<
+      string,
+      { source: "view" | "fallback"; descriptor: DomainPreviewDescriptor; warning?: string }
+    >(),
+  );
+  const previewSeqRef = useRef(0);
 
   const steps = trace.steps;
   const clampedIndex = Math.max(0, Math.min(activeStepIndex, Math.max(0, steps.length - 1)));
   const currentStep = steps[clampedIndex];
   const prevStep = clampedIndex > 0 ? steps[clampedIndex - 1] : undefined;
 
+  const previewKey = useMemo(() => {
+    if (!currentStep) {
+      return null;
+    }
+    let varsKey = "";
+    try {
+      varsKey = JSON.stringify(currentStep.vars);
+    } catch {
+      varsKey = String(currentStep.concreteStateId);
+    }
+    return `${modelId ?? "local"}::${currentStep.concreteStateId}::${varsKey}`;
+  }, [modelId, currentStep]);
+
+  const fallbackDescriptor = useMemo<DomainPreviewDescriptor | null>(
+    () => (currentStep ? buildFallbackPreview(currentStep.vars) : null),
+    [currentStep],
+  );
+
+  useEffect(() => {
+    if (!previewOpen || !currentStep || !previewKey || !modelId || !apiClient?.evaluatePreview) {
+      return;
+    }
+    const cached = previewCacheRef.current.get(previewKey);
+    if (cached) {
+      setResolvedPreview({ key: previewKey, ...cached });
+      return;
+    }
+    const seq = previewSeqRef.current + 1;
+    previewSeqRef.current = seq;
+    let active = true;
+    void apiClient
+      .evaluatePreview(modelId, { vars: currentStep.vars })
+      .then((res) => {
+        if (!active || previewSeqRef.current !== seq) {
+          return;
+        }
+        const entry = {
+          source: res.source,
+          descriptor: res.descriptor,
+          ...(res.warning ? { warning: res.warning } : {}),
+        };
+        previewCacheRef.current.set(previewKey, entry);
+        setResolvedPreview({ key: previewKey, ...entry });
+      })
+      .catch(() => {
+        // Gracefully stay on client-side auto-grouped fallback
+      });
+    return () => {
+      active = false;
+    };
+  }, [previewOpen, currentStep, previewKey, modelId, apiClient]);
+
   if (!currentStep) {
     return null;
   }
+
+  const activePreview =
+    previewKey && resolvedPreview?.key === previewKey
+      ? resolvedPreview
+      : fallbackDescriptor
+        ? { source: "fallback" as const, descriptor: fallbackDescriptor, warning: undefined }
+        : null;
 
   const isAlarm = trace.tone === "counterexample";
   const isWitness = trace.tone === "witness";
@@ -235,6 +315,42 @@ export function TracePlayDeck({
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-2">
+        {activePreview ? (
+          <div
+            data-slot="trace-domain-preview-section"
+            className="border-rule bg-paper-2 mb-2 rounded-md border px-2.5 py-1.5"
+          >
+            <button
+              type="button"
+              aria-expanded={previewOpen}
+              onClick={() => setPreviewOpen((prev) => !prev)}
+              className="text-ink hover:text-accent flex w-full items-center justify-between gap-2 text-left text-xs font-semibold transition-[color] duration-150"
+            >
+              <span className="flex items-center gap-1.5">
+                <span aria-hidden="true" className="text-pencil font-mono text-[11px]">
+                  {previewOpen ? "▾" : "▸"}
+                </span>
+                <span>Domain Preview</span>
+              </span>
+              <span className="text-pencil font-mono text-[11px] font-normal">
+                {previewOpen && activePreview.source === "view"
+                  ? "view"
+                  : `step ${currentStep.stepIndex}`}
+              </span>
+            </button>
+            {previewOpen ? (
+              <div className="border-rule mt-2 border-t pt-2">
+                <DomainPreviewCard
+                  descriptor={activePreview.descriptor}
+                  source={activePreview.source}
+                  warning={activePreview.warning}
+                  compact
+                />
+              </div>
+            ) : null}
+          </div>
+        ) : null}
+
         {mode === "sequence" ? (
           <ActorSequenceDiagram
             trace={trace}
