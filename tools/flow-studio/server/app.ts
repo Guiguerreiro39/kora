@@ -859,7 +859,7 @@ export function createFlowStudioApp(options: FlowStudioAppOptions = {}): {
     if (!entry?.graphIndex) {
       return c.json({ error: `No concrete graph indexed for model "${modelId}".` }, 404);
     }
-    const detail = entry.graphIndex.getStepDetail(stateId);
+    const detail = entry.graphIndex.getStepDetail(stateId, undefined, entry.jobContext?.viewSource);
     if (!detail) {
       return c.json(
         { error: `Concrete state "${stateId}" not found for model "${modelId}".` },

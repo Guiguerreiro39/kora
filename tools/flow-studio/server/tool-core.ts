@@ -593,7 +593,7 @@ export function createFlowStudioToolCore(options: FlowStudioToolCoreOptions) {
       if (!targetStateId) {
         throw new Error(`No initial state available for model "${input.modelId}".`);
       }
-      const detail = graphIndex.getStepDetail(targetStateId);
+      const detail = graphIndex.getStepDetail(targetStateId, undefined, jobContext?.viewSource);
       if (!detail) {
         throw new Error(`State "${targetStateId}" not found for model "${input.modelId}".`);
       }
