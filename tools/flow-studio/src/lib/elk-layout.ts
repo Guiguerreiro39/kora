@@ -44,8 +44,10 @@ export interface LayoutResult {
 export type GraphLayoutFn = (snapshot: FlowModelSnapshot) => Promise<LayoutResult>;
 
 const NODE_WIDTH = 248;
-const BASE_NODE_HEIGHT = 92;
-const SELF_LOOP_ROW_HEIGHT = 28;
+const BASE_NODE_HEIGHT = 96;
+const DESCRIPTION_MARGIN_TOP = 4;
+const DESCRIPTION_LINE_HEIGHT = 16;
+const SELF_LOOP_ROW_HEIGHT = 36;
 const GROUP_PADDING_TOP = 44;
 const GROUP_PADDING_SIDE = 24;
 const GROUP_PADDING_BOTTOM = 24;
@@ -61,10 +63,20 @@ function getElkInstance(): InstanceType<typeof ELK> {
   return sharedElkInstance;
 }
 
-function estimateNodeHeight(node: QuotientNode): number {
+export function estimateNodeHeight(node: QuotientNode): number {
   const hasSelfLoops = node.selfLoopActions.length > 0;
-  const labelLines = Math.max(1, Math.ceil(node.label.length / 28));
-  return BASE_NODE_HEIGHT + (labelLines - 1) * 18 + (hasSelfLoops ? SELF_LOOP_ROW_HEIGHT : 0);
+  const labelLines = Math.max(1, Math.ceil(node.label.length / 27));
+  const trimmedDesc = node.description?.trim() ?? "";
+  const descriptionLines =
+    trimmedDesc.length > 0 ? Math.min(2, Math.max(1, Math.ceil(trimmedDesc.length / 32))) : 0;
+  const descriptionHeight =
+    descriptionLines > 0 ? DESCRIPTION_MARGIN_TOP + descriptionLines * DESCRIPTION_LINE_HEIGHT : 0;
+  return (
+    BASE_NODE_HEIGHT +
+    (labelLines - 1) * 20 +
+    descriptionHeight +
+    (hasSelfLoops ? SELF_LOOP_ROW_HEIGHT : 0)
+  );
 }
 
 function estimateEdgeLabelWidth(label: string): number {

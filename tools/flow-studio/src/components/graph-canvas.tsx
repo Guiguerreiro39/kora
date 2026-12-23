@@ -187,6 +187,14 @@ function GraphCanvasInner({
     return Math.max(0, Math.min(raw, resolvedDeckTrace.steps.length - 1));
   }, [resolvedDeckTrace, deckActiveStepIndex, activeTrace, activeStepIndex]);
 
+  const resolvedInvariantDescription = useMemo(() => {
+    if (!snapshot || !resolvedDeckTrace?.invariantName) {
+      return undefined;
+    }
+    return snapshot.invariants.find((inv) => inv.name === resolvedDeckTrace.invariantName)
+      ?.description;
+  }, [snapshot, resolvedDeckTrace?.invariantName]);
+
   const decoratedNodes = useMemo(() => {
     const selectedNodeId = selectedInspection?.kind === "node" ? selectedInspection.node.id : null;
     const isPlayHighlighting = Boolean(
@@ -637,6 +645,7 @@ function GraphCanvasInner({
               activeStepIndex={resolvedDeckStepIndex}
               onSelectStep={onSelectDeckStep ?? onSelectTraceStep}
               onClose={onCloseDeck ?? onCloseTrace}
+              invariantDescription={resolvedInvariantDescription}
               modelId={snapshot?.modelId}
               apiClient={apiClient}
             />

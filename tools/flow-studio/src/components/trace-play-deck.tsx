@@ -15,6 +15,7 @@ export interface TracePlayDeckProps {
   onSelectStep: (stepIndex: number) => void;
   onClose: () => void;
   initialMode?: TraceDeckMode;
+  invariantDescription?: string;
   modelId?: string;
   apiClient?: FlowStudioApiClient;
 }
@@ -31,6 +32,7 @@ export function TracePlayDeck({
   onSelectStep,
   onClose,
   initialMode = "diff",
+  invariantDescription,
   modelId,
   apiClient,
 }: TracePlayDeckProps) {
@@ -261,6 +263,14 @@ export function TracePlayDeck({
             </svg>
           </button>
         </div>
+        {isAlarm && invariantDescription ? (
+          <p
+            data-slot="trace-invariant-description"
+            className="text-graphite w-full text-xs leading-snug"
+          >
+            {invariantDescription}
+          </p>
+        ) : null}
       </div>
 
       <div

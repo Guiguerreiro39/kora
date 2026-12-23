@@ -235,7 +235,7 @@ export function ScenariosHealthPanel({
             {health && health.actions.length > 0 ? (
               <div>
                 <h3 className="text-pencil mb-1.5 font-medium">Actions</h3>
-                <ul className="flex flex-col gap-1">
+                <ul className="flex flex-col gap-1.5">
                   {health.actions.map((act) => {
                     const badge = ACTION_BADGE[act.status];
                     return (
@@ -244,15 +244,26 @@ export function ScenariosHealthPanel({
                         data-slot="health-action-item"
                         data-action-name={act.action}
                         data-action-status={act.status}
-                        className="flex items-center justify-between gap-2 rounded-md px-1.5 py-0.5"
+                        title={act.description || undefined}
+                        className="flex flex-col gap-0.5 rounded-md px-1.5 py-1"
                       >
-                        <span className="text-ink min-w-0 truncate font-mono">{act.action}</span>
-                        <span
-                          title={`transitions=${act.totalTransitions}, nonStuttering=${act.nonStutteringTransitions}, generated=${act.coverageGenerated ?? "?"}, distinct=${act.coverageDistinct ?? "?"}`}
-                          className={`shrink-0 rounded-[3px] border px-1 py-0.5 font-mono text-xs leading-none ${badge.className}`}
-                        >
-                          {badge.label}
-                        </span>
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-ink min-w-0 truncate font-mono">{act.action}</span>
+                          <span
+                            title={`transitions=${act.totalTransitions}, nonStuttering=${act.nonStutteringTransitions}, generated=${act.coverageGenerated ?? "?"}, distinct=${act.coverageDistinct ?? "?"}`}
+                            className={`shrink-0 rounded-[3px] border px-1 py-0.5 font-mono text-xs leading-none ${badge.className}`}
+                          >
+                            {badge.label}
+                          </span>
+                        </div>
+                        {act.description ? (
+                          <p
+                            data-slot="health-action-description"
+                            className="text-graphite line-clamp-2 text-xs leading-snug"
+                          >
+                            {act.description}
+                          </p>
+                        ) : null}
                       </li>
                     );
                   })}

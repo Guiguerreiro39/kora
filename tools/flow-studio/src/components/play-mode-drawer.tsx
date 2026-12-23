@@ -376,6 +376,14 @@ export function PlayModeDrawer({
                               {tr.label !== tr.action ? (
                                 <div className="text-graphite truncate text-xs">{tr.label}</div>
                               ) : null}
+                              {tr.description ? (
+                                <p
+                                  data-slot="play-action-description"
+                                  className="text-graphite text-xs leading-snug"
+                                >
+                                  {tr.description}
+                                </p>
+                              ) : null}
                               {tr.changedVars.length > 0 ? (
                                 <div className="text-pencil font-mono text-xs">
                                   changes: {tr.changedVars.join(", ")}

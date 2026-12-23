@@ -147,7 +147,7 @@ export function ModelSidebar({
                 </span>
               </div>
 
-              <ul className="flex flex-col gap-1">
+              <ul className="flex flex-col gap-1.5">
                 {snapshot.invariants.map((inv) => {
                   const isBroken = inv.outcome === "broken";
                   const isActive = isBroken && activeTraceInvariant === inv.name;
@@ -162,22 +162,33 @@ export function ModelSidebar({
                           data-slot="invariant-item"
                           data-invariant-name={inv.name}
                           data-outcome={inv.outcome}
-                          className={`flex w-full items-center justify-between gap-2 rounded-md border px-2 py-1.5 text-left text-xs transition-[background-color,border-color] duration-150 ${
+                          title={inv.description || undefined}
+                          className={`flex w-full flex-col gap-1 rounded-md border px-2 py-1.5 text-left text-xs transition-[background-color,border-color] duration-150 ${
                             isActive
                               ? "border-alarm bg-alarm-wash text-alarm ring-1 ring-alarm"
                               : "border-alarm/60 bg-alarm-wash/60 text-alarm hover:border-alarm hover:bg-alarm-wash"
                           }`}
                         >
-                          <span className="flex min-w-0 items-center gap-1.5">
+                          <span className="flex w-full items-center justify-between gap-2">
+                            <span className="flex min-w-0 items-center gap-1.5">
+                              <span
+                                aria-hidden="true"
+                                className="bg-alarm inline-block size-1.5 shrink-0 rounded-[1px]"
+                              />
+                              <span className="truncate font-mono">{inv.name}</span>
+                            </span>
+                            <span className="shrink-0 font-mono text-xs">
+                              {inv.kind === "deadlock" ? "deadlock" : "broken"}
+                            </span>
+                          </span>
+                          {inv.description ? (
                             <span
-                              aria-hidden="true"
-                              className="bg-alarm inline-block size-1.5 shrink-0 rounded-[1px]"
-                            />
-                            <span className="truncate font-mono">{inv.name}</span>
-                          </span>
-                          <span className="shrink-0 font-mono text-xs">
-                            {inv.kind === "deadlock" ? "deadlock" : "broken"}
-                          </span>
+                              data-slot="invariant-description"
+                              className="text-alarm line-clamp-2 text-xs leading-snug"
+                            >
+                              {inv.description}
+                            </span>
+                          ) : null}
                         </button>
                       </li>
                     );
@@ -189,18 +200,29 @@ export function ModelSidebar({
                       data-slot="invariant-item"
                       data-invariant-name={inv.name}
                       data-outcome={inv.outcome}
-                      className="flex items-center justify-between gap-2 rounded-md px-2 py-1 text-xs"
+                      title={inv.description || undefined}
+                      className="flex flex-col gap-0.5 rounded-md px-2 py-1 text-xs"
                     >
-                      <span className="flex min-w-0 items-center gap-1.5">
+                      <span className="flex w-full items-center justify-between gap-2">
+                        <span className="flex min-w-0 items-center gap-1.5">
+                          <span
+                            aria-hidden="true"
+                            className="bg-accent inline-block size-1.5 shrink-0 rounded-[1px]"
+                          />
+                          <span className="text-graphite truncate font-mono">{inv.name}</span>
+                        </span>
+                        <span className="text-pencil shrink-0 font-mono text-xs">
+                          {inv.outcome === "not_checked" ? "skip" : "pass"}
+                        </span>
+                      </span>
+                      {inv.description ? (
                         <span
-                          aria-hidden="true"
-                          className="bg-accent inline-block size-1.5 shrink-0 rounded-[1px]"
-                        />
-                        <span className="text-graphite truncate font-mono">{inv.name}</span>
-                      </span>
-                      <span className="text-pencil shrink-0 font-mono text-xs">
-                        {inv.outcome === "not_checked" ? "skip" : "pass"}
-                      </span>
+                          data-slot="invariant-description"
+                          className="text-pencil line-clamp-2 text-xs leading-snug"
+                        >
+                          {inv.description}
+                        </span>
+                      ) : null}
                     </li>
                   );
                 })}
