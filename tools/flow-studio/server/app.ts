@@ -535,6 +535,8 @@ export function createFlowStudioApp(options: FlowStudioAppOptions = {}): {
 
   app.get("/api/agent/providers", (c) => c.json(agentRunner.listProviders()));
 
+  app.get("/api/agent/sessions", (c) => c.json({ sessions: agentRunner.listSessions() }));
+
   app.post("/api/agent/sessions", async (c) => {
     const contentType = c.req.header("content-type");
     if (contentType !== undefined && !isJsonContentType(contentType)) {
@@ -600,6 +602,103 @@ export function createFlowStudioApp(options: FlowStudioAppOptions = {}): {
     return c.json(updated);
   });
 
+  const createSseResponse = (
+    sessionId: string,
+    after: number,
+    signal: AbortSignal,
+  ): Response | null => {
+    if (!agentRunner.getSession(sessionId)) {
+      return null;
+    }
+    const encoder = new TextEncoder();
+    let unsubscribe = () => {};
+    let closed = false;
+
+    const cleanup = () => {
+      if (closed) {
+        return;
+      }
+      closed = true;
+      signal.removeEventListener("abort", cleanup);
+      unsubscribe();
+    };
+
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        const safeClose = () => {
+          cleanup();
+          try {
+            controller.close();
+          } catch {
+            // Stream already closed
+          }
+        };
+        const sub = agentRunner.subscribeEvents(sessionId, {
+          after,
+          onEvent(event) {
+            if (closed) {
+              return;
+            }
+            try {
+              controller.enqueue(encoder.encode(`data: ${JSON.stringify(event)}\n\n`));
+            } catch {
+              cleanup();
+            }
+          },
+          onClose: safeClose,
+        });
+        if (!sub) {
+          safeClose();
+          return;
+        }
+        unsubscribe = sub.unsubscribe;
+        if (!sub.activeTurn) {
+          safeClose();
+          return;
+        }
+        if (signal.aborted) {
+          safeClose();
+          return;
+        }
+        signal.addEventListener("abort", cleanup, { once: true });
+      },
+      cancel() {
+        // Disconnect only unsubscribes this listener; active ACP turns continue running.
+        cleanup();
+      },
+    });
+
+    return new Response(stream, {
+      status: 200,
+      headers: {
+        "Content-Type": "text/event-stream; charset=utf-8",
+        "Cache-Control": "no-cache, no-transform",
+        Connection: "keep-alive",
+      },
+    });
+  };
+
+  app.get("/api/agent/sessions/:sessionId/events", (c) => {
+    const sessionId = c.req.param("sessionId");
+    if (!agentRunner.getSession(sessionId)) {
+      return c.json({ error: "Architect session not found." }, 404);
+    }
+    const rawAfter = c.req.query("after");
+    let after = 0;
+    if (rawAfter !== undefined && rawAfter.trim().length > 0) {
+      const parsedAfter = Number(rawAfter);
+      if (!Number.isInteger(parsedAfter) || parsedAfter < 0) {
+        return c.json({ error: "`after` must be a non-negative integer." }, 400);
+      }
+      after = parsedAfter;
+    }
+    const response = createSseResponse(sessionId, after, c.req.raw.signal);
+    if (!response) {
+      return c.json({ error: "Architect session not found." }, 404);
+    }
+    return response;
+  });
+
   app.post("/api/agent/sessions/:sessionId/message", async (c) => {
     if (!isJsonContentType(c.req.header("content-type"))) {
       return c.json({ error: "Content-Type must be application/json." }, 415);
@@ -614,53 +713,30 @@ export function createFlowStudioApp(options: FlowStudioAppOptions = {}): {
       return c.json({ error: "Message request requires string `text`." }, 400);
     }
     const sessionId = c.req.param("sessionId");
-    if (!agentRunner.getSession(sessionId)) {
+    const current = agentRunner.getSession(sessionId);
+    if (!current) {
       return c.json({ error: "Architect session not found." }, 404);
     }
+    if (current.activeTurn) {
+      return c.json({ error: "A turn is already active for this session." }, 409);
+    }
     const mode = parsed.mode === "generate_draft" ? "generate_draft" : "chat";
-    const encoder = new TextEncoder();
-    const abortController = new AbortController();
-    const onReqAbort = () => abortController.abort();
-    c.req.raw.signal.addEventListener("abort", onReqAbort, { once: true });
+    let startEventIndex: number;
+    try {
+      ({ startEventIndex } = agentRunner.startTurn(sessionId, {
+        text: parsed.text,
+        mode,
+      }));
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      return c.json({ error: message }, message.includes("already active") ? 409 : 500);
+    }
 
-    const stream = new ReadableStream<Uint8Array>({
-      async start(controller) {
-        const writeEvent = (event: unknown) => {
-          try {
-            controller.enqueue(encoder.encode(`data: ${JSON.stringify(event)}\n\n`));
-          } catch {
-            // Stream closed by client
-          }
-        };
-        try {
-          await agentRunner.sendMessage(
-            sessionId,
-            { text: parsed.text as string, mode },
-            writeEvent,
-            abortController.signal,
-          );
-        } finally {
-          c.req.raw.signal.removeEventListener("abort", onReqAbort);
-          try {
-            controller.close();
-          } catch {
-            // Ignore double-close
-          }
-        }
-      },
-      cancel() {
-        abortController.abort();
-      },
-    });
-
-    return new Response(stream, {
-      status: 200,
-      headers: {
-        "Content-Type": "text/event-stream; charset=utf-8",
-        "Cache-Control": "no-cache, no-transform",
-        Connection: "keep-alive",
-      },
-    });
+    const response = createSseResponse(sessionId, startEventIndex, c.req.raw.signal);
+    if (!response) {
+      return c.json({ error: "Architect session not found." }, 404);
+    }
+    return response;
   });
 
   app.post("/api/agent/sessions/:sessionId/cancel", async (c) => {

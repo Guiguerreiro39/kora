@@ -91,6 +91,93 @@ rl.on("line", async (line) => {
       return;
     }
 
+    if (promptText.includes("HANG_FOREVER")) {
+      // Intentionally ignore session/prompt completion to test explicit cancel & safety timeout.
+      send({
+        jsonrpc: "2.0",
+        method: "session/update",
+        params: {
+          sessionId: msg.params.sessionId,
+          update: {
+            sessionUpdate: "tool_call",
+            toolCallId: "tc-hang",
+            title: "check_draft",
+            status: "in_progress",
+          },
+        },
+      });
+      return;
+    }
+
+    if (promptText.includes("SLOW_DETACH")) {
+      send({
+        jsonrpc: "2.0",
+        method: "session/update",
+        params: {
+          sessionId: msg.params.sessionId,
+          update: {
+            sessionUpdate: "tool_call",
+            toolCallId: "tc-slow",
+            title: "check_draft",
+            status: "in_progress",
+          },
+        },
+      });
+      setTimeout(async () => {
+        if (cancelled) {
+          send({
+            jsonrpc: "2.0",
+            id: msg.id,
+            result: { stopReason: "cancelled" },
+          });
+          return;
+        }
+        await sendClientRequest("session/request_permission", {
+          sessionId: msg.params.sessionId,
+          toolCall: {
+            toolCallId: "tc-slow-perm",
+            name: "kora-flow-studio__check_draft",
+            title: "check_draft",
+            kind: "other",
+          },
+          options: [
+            { optionId: "allow-slow", name: "Allow", kind: "allow_once" },
+            { optionId: "deny-slow", name: "Deny", kind: "reject_once" },
+          ],
+        });
+        send({
+          jsonrpc: "2.0",
+          method: "session/update",
+          params: {
+            sessionId: msg.params.sessionId,
+            update: {
+              sessionUpdate: "tool_call_update",
+              toolCallId: "tc-slow",
+              title: "check_draft",
+              status: "completed",
+            },
+          },
+        });
+        send({
+          jsonrpc: "2.0",
+          method: "session/update",
+          params: {
+            sessionId: msg.params.sessionId,
+            update: {
+              sessionUpdate: "agent_message_chunk",
+              content: { type: "text", text: "Completed after client disconnect." },
+            },
+          },
+        });
+        send({
+          jsonrpc: "2.0",
+          id: msg.id,
+          result: { stopReason: "end_turn" },
+        });
+      }, 180);
+      return;
+    }
+
     // 1. Request permission for safe Flow Studio MCP tool -> expect allow_once
     const safePerm = await sendClientRequest("session/request_permission", {
       sessionId: msg.params.sessionId,

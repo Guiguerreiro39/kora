@@ -20,6 +20,7 @@ import type {
   ArchitectDraftCheckResult,
   ArchitectMessage,
   ArchitectSessionState,
+  ArchitectSessionSummary,
   ArchitectStreamEvent,
   DraftVacuityAuditResponse,
   FlowBrief,
@@ -40,11 +41,28 @@ export interface SendAgentMessageOptions {
   mode?: "chat" | "generate_draft";
 }
 
+export interface SubscribeAgentEventsOptions {
+  after?: number;
+  onEvent: (event: ArchitectStreamEvent, index: number) => void;
+  onClose: () => void;
+}
+
+export interface SubscribeAgentEventsResult {
+  unsubscribe: () => void;
+  activeTurn: boolean;
+}
+
 export interface AgentRunner {
   listProviders(): AcpProvidersResponse;
+  listSessions(): ArchitectSessionSummary[];
   createSession(options?: CreateAgentSessionOptions): ArchitectSessionState;
   getSession(sessionId: string): ArchitectSessionState | undefined;
   updateBrief(sessionId: string, patch: FlowBriefPatch): ArchitectSessionState | undefined;
+  startTurn(sessionId: string, options: SendAgentMessageOptions): { startEventIndex: number };
+  subscribeEvents(
+    sessionId: string,
+    options: SubscribeAgentEventsOptions,
+  ): SubscribeAgentEventsResult | undefined;
   sendMessage(
     sessionId: string,
     options: SendAgentMessageOptions,
@@ -73,6 +91,32 @@ const SAFE_MCP_TOOL_SET = new Set<string>(FLOW_STUDIO_MCP_TOOL_NAMES);
 const SAFE_TOOL_KINDS = new Set(["", "other", "read", "mcp", "fetch", "search"]);
 const BLOCKED_TOOL_KINDS = new Set(["execute", "edit", "delete", "move", "write", "terminal"]);
 const MAX_SESSIONS = 30;
+const MAX_EVENTS_PER_SESSION = 5_000;
+export const DEFAULT_ACP_TURN_TIMEOUT_MS = 300_000;
+
+function parseTurnTimeoutMs(env: NodeJS.ProcessEnv, explicit?: number): number {
+  if (typeof explicit === "number" && Number.isFinite(explicit) && explicit > 0) {
+    return Math.floor(explicit);
+  }
+  const raw = env.FLOW_STUDIO_ACP_TURN_TIMEOUT_MS?.trim();
+  if (!raw) {
+    return DEFAULT_ACP_TURN_TIMEOUT_MS;
+  }
+  const parsed = Number(raw);
+  if (Number.isFinite(parsed) && parsed > 0) {
+    return Math.floor(parsed);
+  }
+  return DEFAULT_ACP_TURN_TIMEOUT_MS;
+}
+
+function waitForAbort(signal: AbortSignal): Promise<"aborted"> {
+  if (signal.aborted) {
+    return Promise.resolve("aborted");
+  }
+  return new Promise((resolve) => {
+    signal.addEventListener("abort", () => resolve("aborted"), { once: true });
+  });
+}
 
 /** Tokenize a command string safely without invoking a shell. */
 export function tokenizeCommand(commandLine: string): { command: string; args: string[] } | null {
@@ -323,13 +367,25 @@ function buildArchitectPrompt(
   ].join("\n\n");
 }
 
+interface SessionEventSubscriber {
+  onEvent: (event: ArchitectStreamEvent, index: number) => void;
+  onClose: () => void;
+}
+
 interface InternalSession {
   state: ArchitectSessionState;
+  updatedAt: number;
   process: ChildProcessWithoutNullStreams | null;
   connection: ClientConnection | null;
   acpSession: ActiveSession | null;
-  activeEmit: ((event: ArchitectStreamEvent) => void) | null;
   activeAbort: AbortController | null;
+  activeTurnPromise: Promise<void> | null;
+  activeAssistantMsg: ArchitectMessage | null;
+  activeTurnTimeout: ReturnType<typeof setTimeout> | null;
+  cancelReason: "user" | "timeout" | "teardown" | null;
+  events: ArchitectStreamEvent[];
+  eventOffset: number;
+  subscribers: Set<SessionEventSubscriber>;
 }
 
 export interface AcpAgentRunnerOptions {
@@ -338,6 +394,7 @@ export interface AcpAgentRunnerOptions {
   mcpUrl: string;
   env?: NodeJS.ProcessEnv;
   whichFn?: (binary: string, env: NodeJS.ProcessEnv) => string | null;
+  turnTimeoutMs?: number;
 }
 
 export class AcpAgentRunner implements AgentRunner {
@@ -346,6 +403,7 @@ export class AcpAgentRunner implements AgentRunner {
   private readonly mcpUrl: string;
   private readonly env: NodeJS.ProcessEnv;
   private readonly whichFn?: (binary: string, env: NodeJS.ProcessEnv) => string | null;
+  private readonly turnTimeoutMs: number;
   private readonly sessions = new Map<string, InternalSession>();
   private readonly activeSessionIds = new Set<string>();
 
@@ -355,10 +413,81 @@ export class AcpAgentRunner implements AgentRunner {
     this.mcpUrl = options.mcpUrl;
     this.env = options.env ?? process.env;
     this.whichFn = options.whichFn;
+    this.turnTimeoutMs = parseTurnTimeoutMs(this.env, options.turnTimeoutMs);
   }
 
   listProviders(): AcpProvidersResponse {
     return detectAcpProviders({ env: this.env, whichFn: this.whichFn });
+  }
+
+  listSessions(): ArchitectSessionSummary[] {
+    return [...this.sessions.values()]
+      .sort((a, b) => b.updatedAt - a.updatedAt)
+      .map((s) => ({
+        sessionId: s.state.sessionId,
+        providerId: s.state.providerId,
+        tier: s.state.tier,
+        brief: { title: s.state.brief.title },
+        activeTurn: s.state.activeTurn,
+        hasDraft: Boolean(s.state.lastDraftCheck),
+        hasProposal: Boolean(s.state.lastProposal),
+        updatedAt: s.updatedAt,
+      }));
+  }
+
+  private nextEventIndex(internal: InternalSession): number {
+    return internal.eventOffset + internal.events.length;
+  }
+
+  private snapshotSession(internal: InternalSession): ArchitectSessionState {
+    return structuredClone({
+      ...internal.state,
+      eventCount: this.nextEventIndex(internal),
+      updatedAt: internal.updatedAt,
+    });
+  }
+
+  private emitEvent(internal: InternalSession, event: ArchitectStreamEvent): number {
+    const index = this.nextEventIndex(internal);
+    internal.events.push(event);
+    if (internal.events.length > MAX_EVENTS_PER_SESSION) {
+      const overflow = internal.events.length - MAX_EVENTS_PER_SESSION;
+      internal.events.splice(0, overflow);
+      internal.eventOffset += overflow;
+    }
+    internal.updatedAt = Date.now();
+    internal.state.eventCount = this.nextEventIndex(internal);
+    internal.state.updatedAt = internal.updatedAt;
+
+    if (event.type === "permission" && internal.activeAssistantMsg) {
+      internal.activeAssistantMsg.permissions = internal.activeAssistantMsg.permissions ?? [];
+      internal.activeAssistantMsg.permissions.push({
+        toolName: event.toolName,
+        allowed: event.allowed,
+        reason: event.reason,
+      });
+    }
+
+    for (const sub of [...internal.subscribers]) {
+      try {
+        sub.onEvent(event, index);
+      } catch {
+        // Ignore broken subscriber listeners so background turn continues cleanly
+      }
+    }
+    return index;
+  }
+
+  private closeAllSubscribers(internal: InternalSession): void {
+    const subs = [...internal.subscribers];
+    internal.subscribers.clear();
+    for (const sub of subs) {
+      try {
+        sub.onClose();
+      } catch {
+        // Ignore close errors
+      }
+    }
   }
 
   private getProviderOrThrow(requestedId?: string): AcpProviderInfo {
@@ -389,6 +518,7 @@ export class AcpAgentRunner implements AgentRunner {
       patch: { ...(options.brief ?? {}), tier },
     });
 
+    const now = Date.now();
     const state: ArchitectSessionState = {
       sessionId,
       providerId: provider.id,
@@ -396,36 +526,54 @@ export class AcpAgentRunner implements AgentRunner {
       brief,
       messages: [],
       activeTurn: false,
+      eventCount: 0,
+      updatedAt: now,
     };
 
     const internal: InternalSession = {
       state,
+      updatedAt: now,
       process: null,
       connection: null,
       acpSession: null,
-      activeEmit: null,
       activeAbort: null,
+      activeTurnPromise: null,
+      activeAssistantMsg: null,
+      activeTurnTimeout: null,
+      cancelReason: null,
+      events: [],
+      eventOffset: 0,
+      subscribers: new Set(),
     };
 
     this.sessions.set(sessionId, internal);
     while (this.sessions.size > MAX_SESSIONS) {
-      const oldestKey = this.sessions.keys().next().value;
-      if (!oldestKey) {
+      let evictKey: string | undefined;
+      for (const [key, candidate] of this.sessions) {
+        if (!candidate.state.activeTurn) {
+          evictKey = key;
+          break;
+        }
+      }
+      if (!evictKey) {
+        evictKey = this.sessions.keys().next().value;
+      }
+      if (!evictKey) {
         break;
       }
-      const old = this.sessions.get(oldestKey);
-      this.sessions.delete(oldestKey);
+      const old = this.sessions.get(evictKey);
+      this.sessions.delete(evictKey);
       if (old) {
         void this.teardownSession(old);
       }
     }
 
-    return structuredClone(state);
+    return this.snapshotSession(internal);
   }
 
   getSession(sessionId: string): ArchitectSessionState | undefined {
     const found = this.sessions.get(sessionId);
-    return found ? structuredClone(found.state) : undefined;
+    return found ? this.snapshotSession(found) : undefined;
   }
 
   updateBrief(sessionId: string, patch: FlowBriefPatch): ArchitectSessionState | undefined {
@@ -438,7 +586,9 @@ export class AcpAgentRunner implements AgentRunner {
     if (patch.tier === "A" || patch.tier === "B") {
       found.state.tier = patch.tier;
     }
-    return structuredClone(found.state);
+    found.updatedAt = Date.now();
+    found.state.updatedAt = found.updatedAt;
+    return this.snapshotSession(found);
   }
 
   /** Forward side-effect updates from ToolCore callbacks to whichever session is active. */
@@ -448,7 +598,7 @@ export class AcpAgentRunner implements AgentRunner {
       return;
     }
     target.state.brief = brief;
-    target.activeEmit?.({ type: "brief_updated", brief });
+    this.emitEvent(target, { type: "brief_updated", brief });
   }
 
   private resolveCallbackTarget(sessionId?: string): InternalSession | undefined {
@@ -469,7 +619,7 @@ export class AcpAgentRunner implements AgentRunner {
       return;
     }
     target.state.lastDraftCheck = draft;
-    target.activeEmit?.({ type: "draft_checked", draft });
+    this.emitEvent(target, { type: "draft_checked", draft });
   }
 
   handleVacuityAudited(audit: DraftVacuityAuditResponse, sessionId?: string): void {
@@ -478,7 +628,7 @@ export class AcpAgentRunner implements AgentRunner {
       return;
     }
     target.state.lastAudit = audit;
-    target.activeEmit?.({ type: "vacuity_audited", audit });
+    this.emitEvent(target, { type: "vacuity_audited", audit });
   }
 
   handleProposalReady(proposal: ProposeSaveResponse, sessionId?: string): void {
@@ -487,7 +637,7 @@ export class AcpAgentRunner implements AgentRunner {
       return;
     }
     target.state.lastProposal = proposal;
-    target.activeEmit?.({ type: "proposal_ready", proposal });
+    this.emitEvent(target, { type: "proposal_ready", proposal });
   }
 
   private async ensureConnected(internal: InternalSession): Promise<ActiveSession> {
@@ -506,7 +656,7 @@ export class AcpAgentRunner implements AgentRunner {
     const clientApp = new ClientApp({ name: "kora-flow-studio" });
     clientApp.onRequest(CLIENT_METHODS.session_request_permission, (ctx) => {
       const decision = evaluateAcpPermission(ctx.params);
-      internal.activeEmit?.({
+      this.emitEvent(internal, {
         type: "permission",
         toolName: decision.toolName,
         allowed: decision.allowed,
@@ -547,12 +697,76 @@ export class AcpAgentRunner implements AgentRunner {
     return acpSession;
   }
 
-  async sendMessage(
+  private resetAcpTransport(internal: InternalSession): void {
+    internal.acpSession?.dispose();
+    internal.connection?.close();
+    if (internal.process && !internal.process.killed) {
+      internal.process.kill("SIGTERM");
+    }
+    internal.acpSession = null;
+    internal.connection = null;
+    internal.process = null;
+  }
+
+  private async sendSessionCancel(internal: InternalSession): Promise<void> {
+    if (internal.connection && internal.acpSession) {
+      try {
+        await internal.connection.agent.notify(AGENT_METHODS.session_cancel, {
+          sessionId: internal.acpSession.sessionId,
+        });
+      } catch {
+        // Ignore cancel failures on dead processes
+      }
+    }
+  }
+
+  subscribeEvents(
     sessionId: string,
-    options: SendAgentMessageOptions,
-    onEvent: (event: ArchitectStreamEvent) => void,
-    signal?: AbortSignal,
-  ): Promise<void> {
+    options: SubscribeAgentEventsOptions,
+  ): SubscribeAgentEventsResult | undefined {
+    const internal = this.sessions.get(sessionId);
+    if (!internal) {
+      return undefined;
+    }
+    const requestedAfter =
+      typeof options.after === "number" && Number.isInteger(options.after) && options.after >= 0
+        ? options.after
+        : 0;
+    const startIdx = Math.max(0, requestedAfter - internal.eventOffset);
+    for (let i = startIdx; i < internal.events.length; i += 1) {
+      const event = internal.events[i];
+      if (event) {
+        try {
+          options.onEvent(event, internal.eventOffset + i);
+        } catch {
+          // Ignore subscriber errors during replay
+        }
+      }
+    }
+
+    if (!internal.state.activeTurn) {
+      try {
+        options.onClose();
+      } catch {
+        // Ignore close errors
+      }
+      return { unsubscribe: () => {}, activeTurn: false };
+    }
+
+    const subscriber: SessionEventSubscriber = {
+      onEvent: options.onEvent,
+      onClose: options.onClose,
+    };
+    internal.subscribers.add(subscriber);
+    return {
+      unsubscribe: () => {
+        internal.subscribers.delete(subscriber);
+      },
+      activeTurn: true,
+    };
+  }
+
+  startTurn(sessionId: string, options: SendAgentMessageOptions): { startEventIndex: number } {
     const internal = this.sessions.get(sessionId);
     if (!internal) {
       throw new Error(`Architect session "${sessionId}" not found.`);
@@ -561,11 +775,13 @@ export class AcpAgentRunner implements AgentRunner {
       throw new Error("A turn is already active for this session.");
     }
 
+    const startEventIndex = this.nextEventIndex(internal);
+    const now = Date.now();
     const userMsg: ArchitectMessage = {
       id: `msg-${crypto.randomUUID()}`,
       role: "user",
       text: options.text,
-      createdAt: Date.now(),
+      createdAt: now,
     };
     internal.state.messages.push(userMsg);
 
@@ -575,30 +791,86 @@ export class AcpAgentRunner implements AgentRunner {
       text: "",
       thoughts: [],
       toolEvents: [],
-      createdAt: Date.now(),
+      permissions: [],
+      createdAt: now,
     };
     internal.state.messages.push(assistantMsg);
 
     const turnAbort = new AbortController();
-    const onExternalAbort = () => {
-      turnAbort.abort();
-      void this.cancelTurn(sessionId);
-    };
-    signal?.addEventListener("abort", onExternalAbort, { once: true });
-
     internal.state.activeTurn = true;
-    internal.activeEmit = onEvent;
+    internal.state.activeTurnStartEventIndex = startEventIndex;
+    internal.updatedAt = now;
+    internal.state.updatedAt = now;
     internal.activeAbort = turnAbort;
+    internal.activeAssistantMsg = assistantMsg;
+    internal.cancelReason = null;
     this.activeSessionIds.add(sessionId);
 
+    internal.activeTurnTimeout = setTimeout(() => {
+      if (internal.activeAbort !== turnAbort || turnAbort.signal.aborted) {
+        return;
+      }
+      internal.cancelReason = "timeout";
+      turnAbort.abort();
+      void this.sendSessionCancel(internal);
+      this.resetAcpTransport(internal);
+    }, this.turnTimeoutMs);
+    internal.activeTurnTimeout.unref?.();
+
+    const turnPromise = this.runTurnLoop(sessionId, internal, assistantMsg, options, turnAbort);
+    internal.activeTurnPromise = turnPromise;
+
+    return { startEventIndex };
+  }
+
+  private async runTurnLoop(
+    sessionId: string,
+    internal: InternalSession,
+    assistantMsg: ArchitectMessage,
+    options: SendAgentMessageOptions,
+    turnAbort: AbortController,
+  ): Promise<void> {
+    const aborted = waitForAbort(turnAbort.signal);
     try {
-      const acpSession = await this.ensureConnected(internal);
+      const connOutcome = await Promise.race([
+        this.ensureConnected(internal).then((acpSession) => ({
+          kind: "connected" as const,
+          acpSession,
+        })),
+        aborted.then(() => ({ kind: "aborted" as const })),
+      ]);
+      if (connOutcome.kind === "aborted" || turnAbort.signal.aborted) {
+        if (internal.cancelReason === "timeout") {
+          this.emitEvent(internal, {
+            type: "error",
+            message: `Architect turn timed out after ${this.turnTimeoutMs}ms.`,
+          });
+        } else {
+          this.emitEvent(internal, {
+            type: "done",
+            messageId: assistantMsg.id,
+            stopReason: "cancelled",
+          });
+        }
+        return;
+      }
+
+      const acpSession = connOutcome.acpSession;
       const promptText = buildArchitectPrompt(internal.state, options.text, options.mode ?? "chat");
       const promptPromise = acpSession.prompt(promptText);
+      // Prevent unhandled rejection when cancelled or timed out mid-turn
+      promptPromise.catch(() => {});
 
       let stopReason: string | undefined;
       while (!turnAbort.signal.aborted) {
-        const msg = await acpSession.nextUpdate();
+        const outcome = await Promise.race([
+          acpSession.nextUpdate().then((msg) => ({ kind: "update" as const, msg })),
+          aborted.then(() => ({ kind: "aborted" as const })),
+        ]);
+        if (outcome.kind === "aborted" || turnAbort.signal.aborted) {
+          break;
+        }
+        const msg = outcome.msg;
         if (msg.kind === "stop") {
           stopReason = msg.stopReason;
           break;
@@ -607,12 +879,12 @@ export class AcpAgentRunner implements AgentRunner {
         if (update.sessionUpdate === "agent_message_chunk") {
           if (update.content.type === "text") {
             assistantMsg.text += update.content.text;
-            onEvent({ type: "text", text: update.content.text });
+            this.emitEvent(internal, { type: "text", text: update.content.text });
           }
         } else if (update.sessionUpdate === "agent_thought_chunk") {
           if (update.content.type === "text") {
             assistantMsg.thoughts?.push(update.content.text);
-            onEvent({ type: "thought", text: update.content.text });
+            this.emitEvent(internal, { type: "thought", text: update.content.text });
           }
         } else if (
           update.sessionUpdate === "tool_call" ||
@@ -626,22 +898,101 @@ export class AcpAgentRunner implements AgentRunner {
                 ? "error"
                 : "running";
           assistantMsg.toolEvents?.push({ toolName, status });
-          onEvent({ type: "tool_call", toolName, status });
+          this.emitEvent(internal, { type: "tool_call", toolName, status });
         }
       }
 
+      if (turnAbort.signal.aborted) {
+        if (internal.cancelReason === "timeout") {
+          this.resetAcpTransport(internal);
+          this.emitEvent(internal, {
+            type: "error",
+            message: `Architect turn timed out after ${this.turnTimeoutMs}ms.`,
+          });
+        } else {
+          this.emitEvent(internal, {
+            type: "done",
+            messageId: assistantMsg.id,
+            stopReason: "cancelled",
+          });
+        }
+        return;
+      }
+
       await promptPromise.catch(() => {});
-      onEvent({ type: "done", messageId: assistantMsg.id, stopReason });
+      this.emitEvent(internal, { type: "done", messageId: assistantMsg.id, stopReason });
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      onEvent({ type: "error", message });
+      if (internal.cancelReason === "timeout") {
+        this.resetAcpTransport(internal);
+        this.emitEvent(internal, {
+          type: "error",
+          message: `Architect turn timed out after ${this.turnTimeoutMs}ms.`,
+        });
+      } else if (internal.cancelReason === "user" || internal.cancelReason === "teardown") {
+        this.emitEvent(internal, {
+          type: "done",
+          messageId: assistantMsg.id,
+          stopReason: "cancelled",
+        });
+      } else {
+        const message = err instanceof Error ? err.message : String(err);
+        this.emitEvent(internal, { type: "error", message });
+      }
     } finally {
-      signal?.removeEventListener("abort", onExternalAbort);
+      if (internal.activeTurnTimeout !== null) {
+        clearTimeout(internal.activeTurnTimeout);
+        internal.activeTurnTimeout = null;
+      }
       internal.state.activeTurn = false;
-      internal.activeEmit = null;
+      internal.state.activeTurnStartEventIndex = undefined;
       internal.activeAbort = null;
+      internal.activeAssistantMsg = null;
+      internal.activeTurnPromise = null;
+      internal.cancelReason = null;
+      internal.updatedAt = Date.now();
+      internal.state.updatedAt = internal.updatedAt;
       this.activeSessionIds.delete(sessionId);
+      this.closeAllSubscribers(internal);
     }
+  }
+
+  /**
+   * Starts a decoupled background turn and subscribes this caller until completion or abort.
+   * Aborting `signal` only unsubscribes this listener without cancelling the server turn.
+   */
+  async sendMessage(
+    sessionId: string,
+    options: SendAgentMessageOptions,
+    onEvent: (event: ArchitectStreamEvent) => void,
+    signal?: AbortSignal,
+  ): Promise<void> {
+    const { startEventIndex } = this.startTurn(sessionId, options);
+    await new Promise<void>((resolve) => {
+      let settled = false;
+      let sub: SubscribeAgentEventsResult | undefined;
+      const finish = () => {
+        if (settled) {
+          return;
+        }
+        settled = true;
+        signal?.removeEventListener("abort", finish);
+        sub?.unsubscribe();
+        resolve();
+      };
+      if (signal?.aborted) {
+        finish();
+        return;
+      }
+      signal?.addEventListener("abort", finish, { once: true });
+      sub = this.subscribeEvents(sessionId, {
+        after: startEventIndex,
+        onEvent: (event) => onEvent(event),
+        onClose: finish,
+      });
+      if (!sub) {
+        finish();
+      }
+    });
   }
 
   async cancelTurn(sessionId: string): Promise<boolean> {
@@ -649,29 +1000,25 @@ export class AcpAgentRunner implements AgentRunner {
     if (!internal) {
       return false;
     }
-    internal.activeAbort?.abort();
-    if (internal.connection && internal.acpSession) {
-      try {
-        await internal.connection.agent.notify(AGENT_METHODS.session_cancel, {
-          sessionId: internal.acpSession.sessionId,
-        });
-      } catch {
-        // Ignore cancel failures on dead processes
-      }
+    if (internal.state.activeTurn && internal.activeAbort && !internal.activeAbort.signal.aborted) {
+      internal.cancelReason = "user";
+      internal.activeAbort.abort();
     }
+    await this.sendSessionCancel(internal);
     return true;
   }
 
   private async teardownSession(internal: InternalSession): Promise<void> {
-    internal.activeAbort?.abort();
-    internal.acpSession?.dispose();
-    internal.connection?.close();
-    if (internal.process && !internal.process.killed) {
-      internal.process.kill("SIGTERM");
+    if (internal.activeTurnTimeout !== null) {
+      clearTimeout(internal.activeTurnTimeout);
+      internal.activeTurnTimeout = null;
     }
-    internal.acpSession = null;
-    internal.connection = null;
-    internal.process = null;
+    if (internal.activeAbort && !internal.activeAbort.signal.aborted) {
+      internal.cancelReason = "teardown";
+      internal.activeAbort.abort();
+    }
+    this.resetAcpTransport(internal);
+    this.closeAllSubscribers(internal);
   }
 
   async dispose(): Promise<void> {

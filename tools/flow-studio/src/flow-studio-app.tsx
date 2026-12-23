@@ -61,6 +61,7 @@ import {
   SCRATCH_MODEL_ID,
   SCRATCH_STARTER_SOURCE,
 } from "./lib/scratch-template.ts";
+import { useArchitectController } from "./lib/use-architect-controller.ts";
 
 const DEFAULT_MAX_STATES = 10_000;
 const DEFAULT_TIMEOUT_MS = 10_000;
@@ -1285,6 +1286,71 @@ export function FlowStudioApp({
     [layoutGraph],
   );
 
+  const handleArchitectFilesWritten = useCallback(async () => {
+    try {
+      const refreshed = await apiClient.fetchModels();
+      if (isMountedRef.current) {
+        setModels(refreshed.models);
+      }
+    } catch {
+      // Ignore refresh failures cleanly
+    }
+  }, [apiClient]);
+
+  const currentModelKey = isScratch ? SCRATCH_MODEL_ID : (selectedModelId ?? "");
+  const leftPaneTabRef = useRef(leftPaneTab);
+  leftPaneTabRef.current = leftPaneTab;
+  const layoutModeRef = useRef(layoutMode);
+  layoutModeRef.current = layoutMode;
+  const playActiveRef = useRef(playActive);
+  playActiveRef.current = playActive;
+  const currentModelKeyRef = useRef(currentModelKey);
+  currentModelKeyRef.current = currentModelKey;
+
+  const shouldApplyArchitectDraftLive = useCallback((turnStartModelKey: string | null) => {
+    if (
+      leftPaneTabRef.current !== "architect" ||
+      layoutModeRef.current !== "split" ||
+      playActiveRef.current
+    ) {
+      return false;
+    }
+    if (turnStartModelKey === null) {
+      return true;
+    }
+    return currentModelKeyRef.current === turnStartModelKey;
+  }, []);
+
+  const architectController = useArchitectController({
+    apiClient,
+    currentModelKey,
+    shouldApplyDraftLive: shouldApplyArchitectDraftLive,
+    onApplyDraft: (draft) => {
+      void handleArchitectDraftChecked(draft);
+    },
+    onFilesWritten: () => {
+      void handleArchitectFilesWritten();
+    },
+  });
+
+  const architectStatus: "idle" | "running" | "draft_ready" = architectController.streaming
+    ? "running"
+    : architectController.pendingDraft
+      ? "draft_ready"
+      : "idle";
+
+  const handleJumpToArchitect = useCallback(() => {
+    setLeftPaneTab("architect");
+    setLayoutMode("split");
+  }, []);
+
+  const handleViewArchitectDraft = useCallback(() => {
+    setPlayActive(false);
+    setLeftPaneTab("architect");
+    setLayoutMode("split");
+    architectController.viewPendingDraft();
+  }, [architectController]);
+
   const handleRunTlcCrossCheck = useCallback(async () => {
     if (snapshot?.sourceKind !== "tla" || !apiClient.runTlcCrossCheck) {
       return;
@@ -1322,17 +1388,6 @@ export function FlowStudioApp({
     setExternalDeckTrace(trace);
     setExternalDeckStepIndex(initialStep);
   }, []);
-
-  const handleArchitectFilesWritten = useCallback(async () => {
-    try {
-      const refreshed = await apiClient.fetchModels();
-      if (isMountedRef.current) {
-        setModels(refreshed.models);
-      }
-    } catch {
-      // Ignore refresh failures cleanly
-    }
-  }, [apiClient]);
 
   const handleSelectDeckStep = useCallback(
     (stepIndex: number) => {
@@ -1756,6 +1811,9 @@ export function FlowStudioApp({
           truncated={snapshot?.stats.truncated}
           capReason={snapshot?.stats.capReason}
           distinctStates={snapshot?.stats.distinctStates}
+          architectStatus={architectStatus}
+          onJumpToArchitect={handleJumpToArchitect}
+          onViewArchitectDraft={handleViewArchitectDraft}
         />
 
         <div
@@ -1775,39 +1833,80 @@ export function FlowStudioApp({
               }
             >
               <div
-                role="tablist"
-                aria-label="Left workspace mode"
                 data-slot="left-pane-mode-tabs"
-                className="border-rule bg-paper-2 flex shrink-0 items-center gap-1 border-b px-2 py-1"
+                className="border-rule bg-paper-2 flex shrink-0 items-center justify-between gap-2 border-b px-2 py-1"
               >
-                {(["code", "architect"] as const).map((tab) => {
-                  const selected = leftPaneTab === tab;
-                  return (
-                    <button
-                      key={tab}
-                      type="button"
-                      role="tab"
-                      aria-selected={selected}
-                      onClick={() => setLeftPaneTab(tab)}
-                      className={`rounded-md border px-2.5 py-1 text-xs font-medium transition-[background-color,border-color,color] duration-150 ${
-                        selected
-                          ? "border-accent-border bg-accent-wash text-ink"
-                          : "text-graphite hover:text-ink border-transparent"
-                      }`}
-                    >
-                      {tab === "code" ? "Code" : "Architect"}
-                    </button>
-                  );
-                })}
+                <div
+                  role="tablist"
+                  aria-label="Left workspace mode"
+                  className="flex items-center gap-1"
+                >
+                  {(["code", "architect"] as const).map((tab) => {
+                    const selected = leftPaneTab === tab;
+                    const showRunning = tab === "architect" && architectStatus === "running";
+                    const showDraftReady = tab === "architect" && architectStatus === "draft_ready";
+                    return (
+                      <button
+                        key={tab}
+                        type="button"
+                        role="tab"
+                        aria-selected={selected}
+                        onClick={() => setLeftPaneTab(tab)}
+                        className={`flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-medium transition-[background-color,border-color,color] duration-150 ${
+                          selected
+                            ? "border-accent-border bg-accent-wash text-ink"
+                            : "text-graphite hover:text-ink border-transparent"
+                        }`}
+                      >
+                        <span>{tab === "code" ? "Code" : "Architect"}</span>
+                        {showRunning ? (
+                          <span
+                            data-slot="architect-tab-running-indicator"
+                            className="text-accent flex items-center gap-1 text-xs font-medium"
+                          >
+                            <span
+                              aria-hidden="true"
+                              className="bg-accent inline-block h-1.5 w-1.5 rounded-full motion-safe:animate-pulse"
+                            />
+                            <span className="sr-only">Running</span>
+                          </span>
+                        ) : null}
+                        {showDraftReady ? (
+                          <span
+                            data-slot="architect-tab-draft-ready-indicator"
+                            className="text-accent flex items-center gap-1 text-xs font-medium"
+                          >
+                            <span
+                              aria-hidden="true"
+                              className="bg-accent inline-block h-1.5 w-1.5 rounded-full"
+                            />
+                            <span className="sr-only">Draft ready</span>
+                          </span>
+                        ) : null}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {architectStatus === "draft_ready" ? (
+                  <button
+                    type="button"
+                    onClick={handleViewArchitectDraft}
+                    data-slot="architect-tab-draft-ready-button"
+                    className="border-accent-border bg-accent-wash text-accent hover:border-accent flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-xs font-medium whitespace-nowrap transition-[border-color,background-color] duration-150"
+                  >
+                    <span
+                      aria-hidden="true"
+                      className="bg-accent inline-block h-1.5 w-1.5 rounded-full"
+                    />
+                    <span>Draft ready — View</span>
+                  </button>
+                ) : null}
               </div>
 
               <div className="min-h-0 flex-1 overflow-hidden">
                 {leftPaneTab === "architect" ? (
-                  <FlowArchitectPane
-                    apiClient={apiClient}
-                    onDraftChecked={(draft) => void handleArchitectDraftChecked(draft)}
-                    onFilesWritten={() => void handleArchitectFilesWritten()}
-                  />
+                  <FlowArchitectPane controller={architectController} />
                 ) : (
                   <CodeEditorPane
                     tabs={tabs}
