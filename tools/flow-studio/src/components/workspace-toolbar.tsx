@@ -27,6 +27,9 @@ export interface WorkspaceToolbarProps {
   truncated?: boolean;
   capReason?: "state_limit" | "timeout";
   distinctStates?: number;
+  architectStatus?: "idle" | "running" | "draft_ready";
+  onJumpToArchitect?: () => void;
+  onViewArchitectDraft?: () => void;
 }
 
 export function WorkspaceToolbar({
@@ -54,6 +57,9 @@ export function WorkspaceToolbar({
   truncated = false,
   capReason,
   distinctStates,
+  architectStatus = "idle",
+  onJumpToArchitect,
+  onViewArchitectDraft,
 }: WorkspaceToolbarProps) {
   return (
     <div data-slot="workspace-toolbar-container" className="shrink-0">
@@ -184,8 +190,38 @@ export function WorkspaceToolbar({
           </label>
         </div>
 
-        {/* Right: Promote to TDD + Play toggle + Layout mode switcher */}
+        {/* Right: Architect jump-back pill (Focus Graph) + Promote to TDD + Play toggle + Layout mode switcher */}
         <div className="flex items-center gap-2">
+          {layoutMode === "graph" && architectStatus === "running" && onJumpToArchitect ? (
+            <button
+              type="button"
+              onClick={onJumpToArchitect}
+              data-slot="architect-toolbar-pill"
+              className="border-accent-border bg-accent-wash text-ink hover:border-accent flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-medium whitespace-nowrap transition-[border-color,background-color] duration-150"
+            >
+              <span
+                aria-hidden="true"
+                className="bg-accent inline-block h-1.5 w-1.5 rounded-full motion-safe:animate-pulse"
+              />
+              <span>Architect running</span>
+            </button>
+          ) : null}
+
+          {layoutMode === "graph" && architectStatus === "draft_ready" && onViewArchitectDraft ? (
+            <button
+              type="button"
+              onClick={onViewArchitectDraft}
+              data-slot="architect-toolbar-draft-ready"
+              className="border-accent-border bg-accent-wash text-accent hover:border-accent flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-medium whitespace-nowrap transition-[border-color,background-color] duration-150"
+            >
+              <span
+                aria-hidden="true"
+                className="bg-accent inline-block h-1.5 w-1.5 rounded-full"
+              />
+              <span>Draft ready — View</span>
+            </button>
+          ) : null}
+
           {onPromoteToTdd ? (
             <button
               type="button"
