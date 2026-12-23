@@ -39,6 +39,7 @@ import {
 } from "./components/code-editor-pane.tsx";
 import { FlowArchitectPane } from "./components/flow-architect-pane.tsx";
 import { GraphCanvas, type PlayModeCanvasState } from "./components/graph-canvas.tsx";
+import { ModelPickerDialog } from "./components/model-picker-dialog.tsx";
 import { type ModelRunSummary, ModelSidebar } from "./components/model-sidebar.tsx";
 import {
   type EditorFileDocument,
@@ -61,6 +62,7 @@ import {
   SCRATCH_MODEL_ID,
   SCRATCH_STARTER_SOURCE,
 } from "./lib/scratch-template.ts";
+import { useArchitectController } from "./lib/use-architect-controller.ts";
 
 const DEFAULT_MAX_STATES = 10_000;
 const DEFAULT_TIMEOUT_MS = 10_000;
@@ -182,6 +184,7 @@ export function FlowStudioApp({
   const [selectedModelId, setSelectedModelId] = useState<string | null>(null);
   const [isScratch, setIsScratch] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [modelPickerOpen, setModelPickerOpen] = useState(false);
 
   const [layoutMode, setLayoutMode] = useState<WorkspaceLayoutMode>("split");
   const [leftPaneTab, setLeftPaneTab] = useState<"code" | "architect">("code");
@@ -1042,27 +1045,40 @@ export function FlowStudioApp({
     [apiClient, openDiscoveredModel],
   );
 
-  // Global keyboard shortcuts: Cmd/Ctrl+S and Cmd/Ctrl+Enter
+  // Global keyboard shortcuts: Cmd/Ctrl+S, Cmd/Ctrl+Enter, Cmd/Ctrl+K, and Cmd/Ctrl+B
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.altKey || !(event.metaKey || event.ctrlKey)) {
         return;
       }
       const target = event.target as HTMLElement | null;
+      const key = event.key.toLowerCase();
+      if (key === "k" && !event.shiftKey && target?.closest('[data-slot="model-picker-dialog"]')) {
+        event.preventDefault();
+        setModelPickerOpen(false);
+        return;
+      }
       const inNonEditorInput =
         target !== null &&
         (target.tagName === "INPUT" ||
           target.tagName === "SELECT" ||
+          target.isContentEditable ||
           (target.tagName === "TEXTAREA" && !target.closest('[data-slot="editor-surface"]')));
       if (inNonEditorInput) {
         return;
       }
-      if (event.key.toLowerCase() === "s") {
+      if (key === "s") {
         event.preventDefault();
         void handleSave();
       } else if (event.key === "Enter") {
         event.preventDefault();
         runCurrentCheck();
+      } else if (key === "k" && !event.shiftKey) {
+        event.preventDefault();
+        setModelPickerOpen((prev) => !prev);
+      } else if (key === "b" && !event.shiftKey) {
+        event.preventDefault();
+        setSidebarCollapsed((prev) => !prev);
       }
     };
     window.addEventListener("keydown", onKeyDown);
@@ -1278,12 +1294,86 @@ export function FlowStudioApp({
       setNodes(laidOut.nodes);
       setEdges(laidOut.edges);
       setDiagnostics(draft.diagnostics);
+      setSelectedInspection(null);
+      setActiveTraceInvariant(null);
+      setActiveStepIndex(0);
+      setExternalDeckTrace(null);
       if (draft.health) {
         setModelHealth(draft.health);
       }
     },
     [layoutGraph],
   );
+
+  const handleArchitectFilesWritten = useCallback(async () => {
+    try {
+      const refreshed = await apiClient.fetchModels();
+      if (isMountedRef.current) {
+        setModels(refreshed.models);
+      }
+    } catch {
+      // Ignore refresh failures cleanly
+    }
+  }, [apiClient]);
+
+  const currentModelKey = isScratch ? SCRATCH_MODEL_ID : (selectedModelId ?? "");
+  const leftPaneTabRef = useRef(leftPaneTab);
+  leftPaneTabRef.current = leftPaneTab;
+  const layoutModeRef = useRef(layoutMode);
+  layoutModeRef.current = layoutMode;
+  const playActiveRef = useRef(playActive);
+  playActiveRef.current = playActive;
+  const currentModelKeyRef = useRef(currentModelKey);
+  currentModelKeyRef.current = currentModelKey;
+
+  const shouldApplyArchitectDraftLive = useCallback((turnStartModelKey: string | null) => {
+    if (
+      leftPaneTabRef.current !== "architect" ||
+      layoutModeRef.current !== "split" ||
+      playActiveRef.current
+    ) {
+      return false;
+    }
+    if (turnStartModelKey === null) {
+      return true;
+    }
+    return currentModelKeyRef.current === turnStartModelKey;
+  }, []);
+
+  const architectController = useArchitectController({
+    apiClient,
+    currentModelKey,
+    shouldApplyDraftLive: shouldApplyArchitectDraftLive,
+    onApplyDraft: (draft) => {
+      void handleArchitectDraftChecked(draft);
+    },
+    onFilesWritten: () => {
+      void handleArchitectFilesWritten();
+    },
+  });
+
+  const architectStatus: "idle" | "running" | "draft_ready" = architectController.streaming
+    ? "running"
+    : architectController.pendingDraft
+      ? "draft_ready"
+      : "idle";
+
+  const handleJumpToArchitect = useCallback(() => {
+    setLeftPaneTab("architect");
+    setLayoutMode("split");
+  }, []);
+
+  const { viewPendingDraft } = architectController;
+  const handleViewArchitectDraft = useCallback(() => {
+    setPlayActive(false);
+    setLeftPaneTab("architect");
+    setLayoutMode("split");
+    setSelectedInspection(null);
+    setActiveTraceInvariant(null);
+    setActiveStepIndex(0);
+    setExternalDeckTrace(null);
+    viewPendingDraft();
+  }, [viewPendingDraft]);
 
   const handleRunTlcCrossCheck = useCallback(async () => {
     if (snapshot?.sourceKind !== "tla" || !apiClient.runTlcCrossCheck) {
@@ -1322,17 +1412,6 @@ export function FlowStudioApp({
     setExternalDeckTrace(trace);
     setExternalDeckStepIndex(initialStep);
   }, []);
-
-  const handleArchitectFilesWritten = useCallback(async () => {
-    try {
-      const refreshed = await apiClient.fetchModels();
-      if (isMountedRef.current) {
-        setModels(refreshed.models);
-      }
-    } catch {
-      // Ignore refresh failures cleanly
-    }
-  }, [apiClient]);
 
   const handleSelectDeckStep = useCallback(
     (stepIndex: number) => {
@@ -1701,6 +1780,12 @@ export function FlowStudioApp({
     ],
   );
 
+  const activeModelSummaryKey = isScratch ? SCRATCH_MODEL_ID : selectedModel?.id;
+  const activeModelStatus = activeModelSummaryKey
+    ? (summaries[activeModelSummaryKey]?.status ?? "idle")
+    : "idle";
+  const activeModelTitle = isScratch ? "Scratch flow" : (selectedModel?.title ?? "Select a model");
+
   return (
     <div
       data-slot="flow-studio-shell"
@@ -1709,7 +1794,9 @@ export function FlowStudioApp({
       <ModelSidebar
         models={models}
         selectedModelId={isScratch ? null : selectedModelId}
+        isScratch={isScratch}
         collapsed={sidebarCollapsed}
+        modelPickerOpen={modelPickerOpen}
         summaries={summaries}
         snapshot={snapshot}
         loading={loading}
@@ -1722,8 +1809,7 @@ export function FlowStudioApp({
         auditResult={auditResult}
         auditLoading={auditLoading}
         auditError={auditError}
-        onSelectModel={handleSelectModel}
-        onToggleCollapse={() => setSidebarCollapsed((c) => !c)}
+        onOpenModelPicker={() => setModelPickerOpen(true)}
         onSelectInvariant={handleSelectInvariant}
         onToggleVariable={handleToggleVariable}
         onResetProjection={handleResetProjection}
@@ -1732,6 +1818,12 @@ export function FlowStudioApp({
       />
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
         <WorkspaceToolbar
+          sidebarCollapsed={sidebarCollapsed}
+          onToggleSidebar={() => setSidebarCollapsed((c) => !c)}
+          activeModelTitle={activeModelTitle}
+          activeModelStatus={activeModelStatus}
+          modelPickerOpen={modelPickerOpen}
+          onOpenModelPicker={() => setModelPickerOpen(true)}
           autoRun={autoRun}
           onToggleAutoRun={() => setAutoRun((prev) => !prev)}
           onRunCheck={() => runCurrentCheck()}
@@ -1756,6 +1848,9 @@ export function FlowStudioApp({
           truncated={snapshot?.stats.truncated}
           capReason={snapshot?.stats.capReason}
           distinctStates={snapshot?.stats.distinctStates}
+          architectStatus={architectStatus}
+          onJumpToArchitect={handleJumpToArchitect}
+          onViewArchitectDraft={handleViewArchitectDraft}
         />
 
         <div
@@ -1775,39 +1870,80 @@ export function FlowStudioApp({
               }
             >
               <div
-                role="tablist"
-                aria-label="Left workspace mode"
                 data-slot="left-pane-mode-tabs"
-                className="border-rule bg-paper-2 flex shrink-0 items-center gap-1 border-b px-2 py-1"
+                className="border-rule bg-paper-2 flex shrink-0 items-center justify-between gap-2 border-b px-2 py-1"
               >
-                {(["code", "architect"] as const).map((tab) => {
-                  const selected = leftPaneTab === tab;
-                  return (
-                    <button
-                      key={tab}
-                      type="button"
-                      role="tab"
-                      aria-selected={selected}
-                      onClick={() => setLeftPaneTab(tab)}
-                      className={`rounded-md border px-2.5 py-1 text-xs font-medium transition-[background-color,border-color,color] duration-150 ${
-                        selected
-                          ? "border-accent-border bg-accent-wash text-ink"
-                          : "text-graphite hover:text-ink border-transparent"
-                      }`}
-                    >
-                      {tab === "code" ? "Code" : "Architect"}
-                    </button>
-                  );
-                })}
+                <div
+                  role="tablist"
+                  aria-label="Left workspace mode"
+                  className="flex items-center gap-1"
+                >
+                  {(["code", "architect"] as const).map((tab) => {
+                    const selected = leftPaneTab === tab;
+                    const showRunning = tab === "architect" && architectStatus === "running";
+                    const showDraftReady = tab === "architect" && architectStatus === "draft_ready";
+                    return (
+                      <button
+                        key={tab}
+                        type="button"
+                        role="tab"
+                        aria-selected={selected}
+                        onClick={() => setLeftPaneTab(tab)}
+                        className={`flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-medium transition-[background-color,border-color,color] duration-150 ${
+                          selected
+                            ? "border-accent-border bg-accent-wash text-ink"
+                            : "text-graphite hover:text-ink border-transparent"
+                        }`}
+                      >
+                        <span>{tab === "code" ? "Code" : "Architect"}</span>
+                        {showRunning ? (
+                          <span
+                            data-slot="architect-tab-running-indicator"
+                            className="text-accent flex items-center gap-1 text-xs font-medium"
+                          >
+                            <span
+                              aria-hidden="true"
+                              className="bg-accent inline-block h-1.5 w-1.5 rounded-full motion-safe:animate-pulse"
+                            />
+                            <span className="sr-only">Running</span>
+                          </span>
+                        ) : null}
+                        {showDraftReady ? (
+                          <span
+                            data-slot="architect-tab-draft-ready-indicator"
+                            className="text-accent flex items-center gap-1 text-xs font-medium"
+                          >
+                            <span
+                              aria-hidden="true"
+                              className="bg-accent inline-block h-1.5 w-1.5 rounded-full"
+                            />
+                            <span className="sr-only">Draft ready</span>
+                          </span>
+                        ) : null}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {architectStatus === "draft_ready" ? (
+                  <button
+                    type="button"
+                    onClick={handleViewArchitectDraft}
+                    data-slot="architect-tab-draft-ready-button"
+                    className="border-accent-border bg-accent-wash text-accent hover:border-accent flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-xs font-medium whitespace-nowrap transition-[border-color,background-color] duration-150"
+                  >
+                    <span
+                      aria-hidden="true"
+                      className="bg-accent inline-block h-1.5 w-1.5 rounded-full"
+                    />
+                    <span>Draft ready — View</span>
+                  </button>
+                ) : null}
               </div>
 
               <div className="min-h-0 flex-1 overflow-hidden">
                 {leftPaneTab === "architect" ? (
-                  <FlowArchitectPane
-                    apiClient={apiClient}
-                    onDraftChecked={(draft) => void handleArchitectDraftChecked(draft)}
-                    onFilesWritten={() => void handleArchitectFilesWritten()}
-                  />
+                  <FlowArchitectPane controller={architectController} />
                 ) : (
                   <CodeEditorPane
                     tabs={tabs}
@@ -1932,6 +2068,16 @@ export function FlowStudioApp({
           onOpenTrace={(trace, stepIdx) => handleOpenExternalTrace(trace, stepIdx)}
         />
       ) : null}
+      <ModelPickerDialog
+        open={modelPickerOpen}
+        models={models}
+        selectedModelId={isScratch ? null : selectedModelId}
+        isScratch={isScratch}
+        summaries={summaries}
+        onSelectModel={handleSelectModel}
+        onNewScratchFlow={handleNewScratchFlow}
+        onClose={() => setModelPickerOpen(false)}
+      />
     </div>
   );
 }

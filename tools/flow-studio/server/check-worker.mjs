@@ -2,6 +2,7 @@ import vm from "node:vm";
 import { parentPort } from "node:worker_threads";
 import { check, compile, parseConfig } from "tla";
 import { canonicalJson, decodeTlaRecord } from "./tla-value.mjs";
+import { transformViewSource } from "./view-module-transform.mjs";
 
 const DEFAULT_MAX_STATES = 10_000;
 const MAX_STATES_CEILING = 200_000;
@@ -38,45 +39,7 @@ function normalizeViewStateLabel(result) {
 }
 
 function loadViewModule(viewSource) {
-  if (
-    /\bimport\s*(?:[\s{*'"(]|\bfrom\b)/.test(viewSource) ||
-    /\bexport\s+[\s\S]*?\bfrom\s*["']/.test(viewSource) ||
-    /\brequire\s*\(/.test(viewSource)
-  ) {
-    throw new Error("View modules must be pure JavaScript without import/require statements.");
-  }
-
-  const exportNames = [];
-  let transformed = viewSource.replace(
-    /^\s*export\s+(?:const|let|var)\s+([A-Za-z_$][\w$]*)\b/gm,
-    (_match, name) => {
-      exportNames.push(name);
-      return `const ${name}`;
-    },
-  );
-  transformed = transformed.replace(
-    /^\s*export\s+function\s+([A-Za-z_$][\w$]*)\b/gm,
-    (_match, name) => {
-      exportNames.push(name);
-      return `function ${name}`;
-    },
-  );
-  let hasDefaultExport = false;
-  transformed = transformed.replace(/^\s*export\s+default\s+/gm, () => {
-    hasDefaultExport = true;
-    return "const __defaultExport = ";
-  });
-
-  const exportLines = exportNames.map(
-    (name) =>
-      `Object.defineProperty(__exports, ${JSON.stringify(name)}, { value: ${name}, enumerable: true });`,
-  );
-  if (hasDefaultExport) {
-    exportLines.push(
-      `if (__defaultExport && typeof __defaultExport === "object") { for (const [k, v] of Object.entries(__defaultExport)) { if (k !== "__proto__" && k !== "constructor" && k !== "prototype") Object.defineProperty(__exports, k, { value: v, enumerable: true }); } }`,
-    );
-  }
-
+  const { transformed, exportLines } = transformViewSource(viewSource);
   const wrapped = `"use strict";\n(() => {\n${transformed}\nconst __exports = Object.create(null);\n${exportLines.join("\n")}\nreturn __exports;\n})()`;
   const context = vm.createContext(Object.create(null), {
     codeGeneration: { strings: false, wasm: false },

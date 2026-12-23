@@ -276,6 +276,7 @@ export class WorkerHost {
           projectToSnapshotWithIndex(msg.output.raw, {
             requestedMode: job.projection?.mode,
             requestedVariables: job.projection?.variables,
+            viewSource: job.viewSource,
           });
         const graphIndex = new ConcreteGraphIndex(msg.output.raw, stateBucketMap, brokenByStateId);
 

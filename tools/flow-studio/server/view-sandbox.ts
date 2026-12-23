@@ -1,5 +1,11 @@
 import vm from "node:vm";
+import {
+  buildFallbackActionDescription,
+  buildFallbackInvariantDescription,
+  buildFallbackStateDescription,
+} from "../shared/descriptions.ts";
 import type {
+  DescriptionSource,
   PhaseTone,
   PlayableTrace,
   PlayableTraceStep,
@@ -10,10 +16,10 @@ import {
   deriveFallbackActors,
   formatDiffNarration,
 } from "../shared/trace-narration.ts";
+import { PROHIBITED_KEYS, transformViewSource } from "./view-module-transform.mjs";
 
 const VIEW_EVAL_TIMEOUT_MS = 500;
 const MAX_VIEW_STRING_LENGTH = 512;
-const PROHIBITED_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 const VALID_TONES = new Set<PhaseTone>(["neutral", "accent", "alarm", "muted"]);
 const DANGEROUS_VIEW_HTML_RE =
   /<script|<iframe|<img|<svg|<video|<audio|<object|<embed|<style|<link|<meta|<\/|(?:javascript|vbscript)\s*:|data\s*:\s*text\/html|\bon[a-z]+\s*=|<[a-z!/]/i;
@@ -51,60 +57,23 @@ export interface LoadedViewModule {
     signature?: string,
   ) => unknown;
   preview?: (vars: Record<string, unknown>) => unknown;
+  stateDescriptions?:
+    | Record<string, string>
+    | ((bucketLabel: string, vars: Record<string, unknown>) => unknown);
+  actionDescriptions?:
+    | Record<string, string>
+    | ((
+        action: string,
+        fromVars: Record<string, unknown>,
+        toVars: Record<string, unknown>,
+      ) => unknown);
+  invariantDescriptions?: Record<string, string> | ((invariantName: string) => unknown);
 }
 
 export interface ViewPreviewEvalResult {
   hasPreview: boolean;
   value?: unknown;
   error?: string;
-}
-
-function transformViewSource(viewSource: string): {
-  transformed: string;
-  exportLines: string[];
-} {
-  if (
-    /\bimport\s*(?:[\s{*'"(]|\bfrom\b)/.test(viewSource) ||
-    /\bexport\s+[\s\S]*?\bfrom\s*["']/.test(viewSource) ||
-    /\brequire\s*\(/.test(viewSource)
-  ) {
-    throw new Error("View modules must be pure JavaScript without import/require statements.");
-  }
-
-  const exportNames: string[] = [];
-  let transformed = viewSource.replace(
-    /^\s*export\s+(?:const|let|var)\s+([A-Za-z_$][\w$]*)\b/gm,
-    (_match, name: string) => {
-      exportNames.push(name);
-      return `const ${name}`;
-    },
-  );
-  transformed = transformed.replace(
-    /^\s*export\s+function\s+([A-Za-z_$][\w$]*)\b/gm,
-    (_match, name: string) => {
-      exportNames.push(name);
-      return `function ${name}`;
-    },
-  );
-  let hasDefaultExport = false;
-  transformed = transformed.replace(/^\s*export\s+default\s+/gm, () => {
-    hasDefaultExport = true;
-    return "const __defaultExport = ";
-  });
-
-  const exportLines = exportNames
-    .filter((name) => !PROHIBITED_KEYS.has(name))
-    .map(
-      (name) =>
-        `Object.defineProperty(__exports, ${JSON.stringify(name)}, { value: ${name}, enumerable: true });`,
-    );
-  if (hasDefaultExport) {
-    exportLines.push(
-      `if (__defaultExport && typeof __defaultExport === "object") { for (const [k, v] of Object.entries(__defaultExport)) { if (k !== "__proto__" && k !== "constructor" && k !== "prototype") Object.defineProperty(__exports, k, { value: v, enumerable: true }); } }`,
-    );
-  }
-
-  return { transformed, exportLines };
 }
 
 function createIsolatedViewContext(
@@ -317,6 +286,142 @@ function normalizeMessageResult(raw: unknown): NormalizedMessage {
     };
   }
   return {};
+}
+
+export interface ResolvedDescription {
+  description: string;
+  source: DescriptionSource;
+}
+
+export interface ViewDescriptionActionContext {
+  stepLabel?: string;
+  fromVars?: Record<string, unknown>;
+  toVars?: Record<string, unknown>;
+  changedVars?: string[];
+}
+
+export interface ViewDescriptionEvaluator {
+  hasView: boolean;
+  describeState: (bucketLabel: string, vars?: Record<string, unknown>) => ResolvedDescription;
+  describeAction: (action: string, context?: ViewDescriptionActionContext) => ResolvedDescription;
+  describeInvariant: (
+    invariantName: string,
+    kind?: "invariant" | "deadlock" | "temporal",
+  ) => ResolvedDescription;
+}
+
+function serializeForVm(value: unknown): string {
+  try {
+    return JSON.stringify(JSON.stringify(value ?? null));
+  } catch {
+    return JSON.stringify("null");
+  }
+}
+
+function evalDescriptionExport(
+  context: vm.Context,
+  exportName: "stateDescriptions" | "actionDescriptions" | "invariantDescriptions",
+  key: string,
+  args: unknown[],
+): string | undefined {
+  if (PROHIBITED_KEYS.has(key)) {
+    return undefined;
+  }
+  const keyLit = JSON.stringify(key);
+  const argsLit = serializeForVm(args);
+  const code = [
+    '"use strict";',
+    "(() => {",
+    `const __entry = __flowStudioExports[${JSON.stringify(exportName)}];`,
+    "if (__entry === undefined || __entry === null) return null;",
+    `const __key = ${keyLit};`,
+    `if (typeof __entry === "function") {`,
+    `  try { const __args = JSON.parse(${argsLit}); return JSON.stringify({ ok: true, value: __entry(...__args) }); } catch { return null; }`,
+    "}",
+    `if (typeof __entry === "object" && !Array.isArray(__entry)) {`,
+    `  if (Object.prototype.hasOwnProperty.call(__entry, __key)) {`,
+    `    return JSON.stringify({ ok: true, value: __entry[__key] });`,
+    "  }",
+    "}",
+    "return null;",
+    "})()",
+  ].join("\n");
+
+  try {
+    const raw = vm.runInContext(code, context, { timeout: VIEW_EVAL_TIMEOUT_MS });
+    if (typeof raw !== "string") {
+      return undefined;
+    }
+    const parsed = JSON.parse(raw) as { ok?: boolean; value?: unknown };
+    if (parsed?.ok !== true) {
+      return undefined;
+    }
+    return safeString(parsed.value);
+  } catch {
+    return undefined;
+  }
+}
+
+export function createViewDescriptionEvaluator(
+  viewSource?: string | null,
+): ViewDescriptionEvaluator {
+  const context = safeCreateViewContext(viewSource);
+  const hasView = context !== null;
+
+  return {
+    hasView,
+    describeState(bucketLabel: string, vars?: Record<string, unknown>): ResolvedDescription {
+      if (context) {
+        const authored = evalDescriptionExport(context, "stateDescriptions", bucketLabel, [
+          bucketLabel,
+          vars ?? {},
+        ]);
+        if (authored !== undefined) {
+          return { description: authored, source: "view" };
+        }
+      }
+      return {
+        description: buildFallbackStateDescription(bucketLabel, vars),
+        source: "fallback",
+      };
+    },
+    describeAction(
+      action: string,
+      actionContext: ViewDescriptionActionContext = {},
+    ): ResolvedDescription {
+      if (context) {
+        const authored = evalDescriptionExport(context, "actionDescriptions", action, [
+          action,
+          actionContext.fromVars ?? {},
+          actionContext.toVars ?? {},
+        ]);
+        if (authored !== undefined) {
+          return { description: authored, source: "view" };
+        }
+      }
+      return {
+        description: buildFallbackActionDescription(action, actionContext),
+        source: "fallback",
+      };
+    },
+    describeInvariant(
+      invariantName: string,
+      kind?: "invariant" | "deadlock" | "temporal",
+    ): ResolvedDescription {
+      if (context) {
+        const authored = evalDescriptionExport(context, "invariantDescriptions", invariantName, [
+          invariantName,
+        ]);
+        if (authored !== undefined) {
+          return { description: authored, source: "view" };
+        }
+      }
+      return {
+        description: buildFallbackInvariantDescription(invariantName, kind),
+        source: "fallback",
+      };
+    },
+  };
 }
 
 export function extractViewActors(viewSource?: string | null): ViewActorDefinition[] {

@@ -60,13 +60,6 @@
   fill: currentColor;
 }
 
-.react-flow__minimap {
-  background: var(--paper-2);
-  border: 1px solid var(--rule-strong);
-  border-radius: var(--radius);
-  box-shadow: none;
-}
-
 .react-flow__attribution {
   display: none;
 }

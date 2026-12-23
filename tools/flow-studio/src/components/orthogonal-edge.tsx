@@ -121,7 +121,11 @@ export function OrthogonalEdge({
                   ? "border-accent-border bg-accent-wash text-ink"
                   : "border-rule bg-paper text-graphite hover:border-rule-strong hover:text-ink"
             }`}
-            title={`${qEdge.label} (${qEdge.actions.join(", ")}, ${qEdge.transitionCount} transitions)`}
+            title={
+              qEdge.description
+                ? `${qEdge.label} — ${qEdge.description} (${qEdge.actions.join(", ")}, ${qEdge.transitionCount} transitions)`
+                : `${qEdge.label} (${qEdge.actions.join(", ")}, ${qEdge.transitionCount} transitions)`
+            }
           >
             <span className="truncate">{qEdge.label}</span>
             <span className="text-pencil shrink-0 font-mono tabular-nums">

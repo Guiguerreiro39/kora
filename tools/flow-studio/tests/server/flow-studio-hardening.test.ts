@@ -626,6 +626,8 @@ describe("Flow Studio interrogate hardening regressions", () => {
       repoRoot: REPO_ROOT,
       toolCore,
       mcpUrl: "http://127.0.0.1:4310/mcp",
+      env: {},
+      whichFn: (bin) => (bin === "agy" ? "/usr/local/bin/agy" : null),
     });
     const sA = runner.createSession({ tier: "A" });
     const sB = runner.createSession({ tier: "A" });

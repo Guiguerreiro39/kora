@@ -89,12 +89,19 @@ export interface ArchitectToolEvent {
   detail?: string;
 }
 
+export interface ArchitectPermissionEvent {
+  toolName: string;
+  allowed: boolean;
+  reason: string;
+}
+
 export interface ArchitectMessage {
   id: string;
   role: "user" | "assistant";
   text: string;
   thoughts?: string[];
   toolEvents?: ArchitectToolEvent[];
+  permissions?: ArchitectPermissionEvent[];
   createdAt: number;
 }
 
@@ -116,6 +123,25 @@ export interface ArchitectSessionState {
   lastAudit?: DraftVacuityAuditResponse;
   lastProposal?: ProposeSaveResponse;
   activeTurn: boolean;
+  activeTurnStartEventIndex?: number;
+  eventOffset?: number;
+  eventCount?: number;
+  updatedAt?: number;
+}
+
+export interface ArchitectSessionSummary {
+  sessionId: string;
+  providerId: string;
+  tier: TddKitTier;
+  brief: { title: string };
+  activeTurn: boolean;
+  hasDraft: boolean;
+  hasProposal: boolean;
+  updatedAt: number;
+}
+
+export interface ArchitectSessionsResponse {
+  sessions: ArchitectSessionSummary[];
 }
 
 export type ArchitectStreamEvent =

@@ -67,13 +67,17 @@ Use this table to translate labels you see on screen:
 
 ### Understand the three columns
 
-1. **Left sidebar** lists existing flows, safety rules, named **Scenarios**, and **Model Health** checks.
+1. **Left sidebar** displays the active-model switcher at the top, followed by the active model's safety rules (**Invariants**), named **Scenarios**, **Model Health** checks, and **Group by variables** controls.
 2. **Middle panel** has two tabs at the top:
    - **Code** shows the underlying blueprint file for engineers.
    - **Architect** opens the plain-English AI assistant for designing new flows.
-3. **Right canvas (Flow Map)** renders stages, arrows, status badges, and replay controls.
+3. **Right canvas (Flow Map)** renders stages (each with a short plain-English description), arrows (with hover descriptions), status badges, and replay controls.
 
-> To hide the code panel and view the diagram full-screen, click **Focus Graph** in the top-right toolbar. Click **Split** to bring the middle panel back.
+### Keyboard navigation and workspace layout
+
+- **Switch models (`⌘K` / `Ctrl+K`)**: Click the active-model switcher at the top of the sidebar (or press `⌘K` / `Ctrl+K`) to open a searchable model picker grouped by repository folder (`api/`, `web/`, `.agents/skills/`, `tools/flow-studio/`). Each row shows the model's status dot, title, short path, format badge, and state count. Use arrow keys and `Enter` to select, `Esc` to close, or pick **+ New scratch flow** to start an in-memory draft.
+- **Collapse the sidebar (`⌘B` / `Ctrl+B`)**: Click the sidebar toggle button on the left side of the top toolbar (or press `⌘B` / `Ctrl+B`) to collapse the left sidebar completely to `0px` and give the editor and diagram full viewport width. While collapsed, a compact active-model switcher pill (`⌘K`) appears in the top toolbar so you can see and switch models without expanding the sidebar.
+- **Focus Graph / Focus Code / Split**: Use the layout toggle in the top-right toolbar to focus solely on the diagram or code panel, and click **Split** to bring both panes back.
 
 ---
 
@@ -83,13 +87,14 @@ Follow these steps whenever you want to understand or review an existing workflo
 
 ### Step 1. Open a flow
 
-1. In the **Left sidebar**, click a flow name:
+1. Click the active-model switcher at the top of the **Left sidebar** (or press `⌘K` / `Ctrl+K`).
+2. Search or browse by folder and select a flow:
    - `IntakeGeneration` is the multi-step backend flow for generating Draft Paths.
    - `step-note-autosave` is the UI flow for saving Learner notes.
-2. Wait for the check to finish. Look at the badge in the top-right header of the Flow Map:
+3. Wait for the check to finish. Look at the badge in the top-right header of the Flow Map:
    - Green `<N>/<N> invariants hold` means every safety rule passed.
    - Red `<N>/<N> broken` means at least one safety rule can be violated.
-3. Click **Fit view** to center the diagram on screen.
+4. Click **Fit view** to center the diagram on screen.
 
 ### Step 2. Read the Flow Map
 
@@ -157,13 +162,17 @@ Use **Option A** to describe a feature in plain English and let the AI draft the
    - **Tier B** fits a multi-step backend or background process (queues, retries, multiple services).
 3. Pick an available AI tool from the **ACP provider** dropdown (`agy`, `gemini`, or `agent`).
    - If the pane displays "No local ACP CLI detected", ask an engineer to install one of those CLIs or set `FLOW_STUDIO_ACP_COMMAND`. You can still view, play, and check every existing flow without it.
-4. Fill in the **Flow Brief** in plain English. Example:
+4. Fill in the **Flow Brief** in plain English (it starts expanded on a blank session, auto-collapses into a compact summary bar with its title and counts after your first message so the chat gets more room, and can be toggled anytime with **Edit** / **Collapse**). Example:
    - **Title**: `Quiz Submission`
    - **Actors (comma-separated)**: `Learner, API`
    - **States**: `Editing, Submitting, Graded, RetryNeeded`
    - **Invariants**: `Never grade twice, Failed submit allows retry`
 5. Type notes or questions in the chat box to discuss edge cases, or click **Generate draft now** to build the first version right away.
+   - Flow Architect replies render formatted Markdown (headings, bold/italic, bullet and numbered lists, inline code, fenced code blocks, tables, blockquotes, and safe `http:`, `https:`, or `mailto:` links) with raw HTML and unsafe URLs neutralized. Your own sent messages stay plain text.
+   - Live thoughts, tool calls, and sandbox permission decisions appear in an activity card attached to the bottom of the active reply right above the composer. The thread auto-scrolls while you stay at the bottom and pauses if you scroll up (with a **Jump to latest** button to re-pin). When a turn completes, fails, or is cancelled, the card auto-collapses into an expandable **Thinking (N updates)** disclosure.
 6. Watch the **Flow Map** on the right update with the draft.
+   - **Keep working while it drafts:** Switching to **Code**, **Focus Graph**, **Play Mode**, or another model never cancels a running generation. A live **Running** status indicator stays on the **Architect** tab (and a jump-back pill appears in the top toolbar in **Focus Graph** mode). When a background draft finishes, it waits behind **Draft ready — View** so it never overwrites the flow you are currently viewing.
+   - **Survives page reloads:** The active session ID is kept for the current browser tab, so refreshing the page automatically re-attaches and replays your conversation and any in-flight turn (stale sessions after a local server restart reset quietly to a blank session). Detached turns enforce a 5-minute safety timeout (configurable via `FLOW_STUDIO_ACP_TURN_TIMEOUT_MS`), and clicking **New session** starts fresh once a turn finishes.
 7. Sanity-check the draft yourself:
    - Click **Play** in the top toolbar.
    - Switch the bottom replay deck to **Story Cards**.
@@ -175,7 +184,7 @@ Use **Option A** to describe a feature in plain English and let the AI draft the
    - `Warnings` or `Missing` means you should review the listed issues and ask the Flow Architect to fix them (or run `audit_draft_vacuity`) before saving. You can only bypass the gate by checking **Override & Save Anyway**.
 10. Click **Review & Save Proposal**, inspect the proposed files and changes, and confirm to save them to the repository.
 
-> The Flow Architect runs inside a permission sandbox. It can read flows and test drafts in memory, and it logs every call under **Sandbox permissions**. It cannot run shell commands or write files to your computer without your explicit approval in **Review & Save Proposal**.
+> The Flow Architect runs inside a permission sandbox. It can read flows and test drafts in memory, and it logs every call inside each reply's **Thinking (N updates)** disclosure under **Sandbox permissions**. It cannot run shell commands or write files to your computer without your explicit approval in **Review & Save Proposal**.
 
 ### Option B. Quick manual draft (`+ New Scratch Flow`)
 
@@ -225,7 +234,17 @@ Connected agents can call 7 tools without writing to disk: `list_models`, `read_
 
 ### Adding plain-English views (`.view.mjs`)
 
-To add actor names, step narration, named scenarios, and visual **Domain preview** cards to a flow, add a sibling `<ModelName>.view.mjs` file next to the model. Reference examples:
+To add actor names, step narration, named scenarios, plain-English descriptions, and visual **Domain preview** cards to a flow, add a sibling `<ModelName>.view.mjs` file next to the model.
+
+Flow Studio supports three optional, backward-compatible description exports on `.view.mjs` modules. Each export can be either a plain lookup object or a function:
+
+- **`stateDescriptions`**: `{ [bucketLabel]: string }` or `(bucketLabel, vars) => string` — shown clamped on graph stage cards (with full text on hover) and in full inside the Node Inspector drawer.
+- **`actionDescriptions`**: `{ [actionName]: string }` or `(action, fromVars, toVars) => string` — shown in edge hover tooltips, the Edge Inspector's collapsed actions list, the Node Inspector's self-loop actions list, Play Mode action cards, and the Model Health **Actions** list.
+- **`invariantDescriptions`**: `{ [invariantName]: string }` or `(invariantName) => string` — shown as a clamped subtitle under each rule in the sidebar **Invariants** list (with full text on hover) and in full alongside violated invariants in the Inspector and Trace Play Deck header.
+
+If a model omits a view module or leaves any description blank, Flow Studio generates a readable plain-English fallback automatically (including a built-in explanation for `Deadlock`). When a view module exists, `pnpm --dir tools/flow-studio check:models` emits non-blocking `[WARN]` messages for any observed state, action, or invariant missing an authored description. All returned description strings are sanitized inside Flow Studio's view sandbox.
+
+Reference examples:
 
 - [IntakeGeneration.view.mjs](../.agents/skills/verify-intake-generation/model/IntakeGeneration.view.mjs)
 - [step-note-autosave.view.mjs](../web/src/features/progress/model/step-note-autosave.view.mjs)

@@ -129,6 +129,9 @@ export function BucketInspectorDrawer({
       .filter((inv) => inv.outcome === "broken" && inv.counterexample)
       .map((inv) => inv.name),
   );
+  const invariantDescriptionByName = new Map(
+    snapshot.invariants.map((inv) => [inv.name, inv.description]),
+  );
 
   if (selection.kind === "edge") {
     const { edge } = selection;
@@ -148,6 +151,14 @@ export function BucketInspectorDrawer({
             <h2 className="text-ink mt-0.5 break-words text-sm font-semibold tracking-[-0.01em]">
               {edge.label}
             </h2>
+            {edge.description ? (
+              <p
+                data-slot="inspector-edge-description"
+                className="text-graphite mt-1.5 text-xs leading-relaxed"
+              >
+                {edge.description}
+              </p>
+            ) : null}
           </div>
           <button
             type="button"
@@ -204,11 +215,22 @@ export function BucketInspectorDrawer({
               <p className="text-pencil text-xs">No actions recorded.</p>
             ) : (
               <ul className="divide-rule border-rule divide-y rounded-md border">
-                {edge.actions.map((action) => (
-                  <li key={action} className="bg-paper-2 text-ink px-2.5 py-1.5 font-mono text-xs">
-                    {action}
-                  </li>
-                ))}
+                {edge.actions.map((action) => {
+                  const actionDescription = edge.actionDescriptions?.[action];
+                  return (
+                    <li key={action} className="bg-paper-2 px-2.5 py-2">
+                      <div className="text-ink font-mono text-xs">{action}</div>
+                      {actionDescription ? (
+                        <p
+                          data-slot="inspector-action-description"
+                          className="text-graphite mt-0.5 text-xs leading-snug"
+                        >
+                          {actionDescription}
+                        </p>
+                      ) : null}
+                    </li>
+                  );
+                })}
               </ul>
             )}
           </section>
@@ -219,8 +241,9 @@ export function BucketInspectorDrawer({
               <ul className="flex flex-col gap-1.5">
                 {edge.onCounterexampleOf.map((invName) => {
                   const canInspect = Boolean(onInspectInvariant && brokenInvariantSet.has(invName));
+                  const invDescription = invariantDescriptionByName.get(invName);
                   return (
-                    <li key={invName}>
+                    <li key={invName} className="flex flex-col gap-1">
                       {canInspect ? (
                         <button
                           type="button"
@@ -235,6 +258,14 @@ export function BucketInspectorDrawer({
                           {invName}
                         </div>
                       )}
+                      {invDescription ? (
+                        <p
+                          data-slot="inspector-invariant-description"
+                          className="text-graphite px-0.5 text-xs leading-snug"
+                        >
+                          {invDescription}
+                        </p>
+                      ) : null}
                     </li>
                   );
                 })}
@@ -291,6 +322,14 @@ export function BucketInspectorDrawer({
           <h2 className="text-ink break-words text-sm font-semibold tracking-[-0.01em]">
             {node.label}
           </h2>
+          {node.description ? (
+            <p
+              data-slot="inspector-node-description"
+              className="text-graphite mt-1.5 text-xs leading-relaxed"
+            >
+              {node.description}
+            </p>
+          ) : null}
         </div>
 
         <button
@@ -340,35 +379,44 @@ export function BucketInspectorDrawer({
               </span>
             </div>
             {node.brokenInvariantNames.length > 0 ? (
-              <div className="flex flex-wrap gap-1">
+              <ul className="flex flex-col gap-1.5">
                 {node.brokenInvariantNames.map((invName) => {
                   const canInspect = Boolean(onInspectInvariant && brokenInvariantSet.has(invName));
-                  return canInspect ? (
-                    <button
-                      key={invName}
-                      type="button"
-                      onClick={() => onInspectInvariant?.(invName)}
-                      className="border-alarm bg-alarm-wash text-alarm rounded-[3px] border px-1.5 py-0.5 font-mono text-xs transition-[opacity] duration-150 hover:opacity-85"
-                    >
-                      {invName}
-                    </button>
-                  ) : (
-                    <span
-                      key={invName}
-                      className="border-alarm bg-alarm-wash text-alarm rounded-[3px] border px-1.5 py-0.5 font-mono text-xs"
-                    >
-                      {invName}
-                    </span>
+                  const invDescription = invariantDescriptionByName.get(invName);
+                  return (
+                    <li key={invName} className="flex flex-col gap-0.5">
+                      {canInspect ? (
+                        <button
+                          type="button"
+                          onClick={() => onInspectInvariant?.(invName)}
+                          className="border-alarm bg-alarm-wash text-alarm self-start rounded-[3px] border px-1.5 py-0.5 font-mono text-xs transition-[opacity] duration-150 hover:opacity-85"
+                        >
+                          {invName}
+                        </button>
+                      ) : (
+                        <span className="border-alarm bg-alarm-wash text-alarm self-start rounded-[3px] border px-1.5 py-0.5 font-mono text-xs">
+                          {invName}
+                        </span>
+                      )}
+                      {invDescription ? (
+                        <p
+                          data-slot="inspector-invariant-description"
+                          className="text-graphite text-xs leading-snug"
+                        >
+                          {invDescription}
+                        </p>
+                      ) : null}
+                    </li>
                   );
                 })}
-              </div>
+              </ul>
             ) : null}
           </div>
         ) : null}
       </section>
 
       {node.selfLoopActions.length > 0 ? (
-        <section className="border-rule max-h-[168px] shrink-0 overflow-y-auto border-b px-4 py-2.5">
+        <section className="border-rule max-h-[200px] shrink-0 overflow-y-auto border-b px-4 py-2.5">
           <div className="mb-1.5 flex items-center justify-between">
             <h3 className="text-ink text-xs font-semibold">Self-loop internal actions</h3>
             <span className="text-pencil font-mono text-xs tabular-nums">
@@ -377,19 +425,26 @@ export function BucketInspectorDrawer({
           </div>
           <ul className="divide-rule divide-y text-xs">
             {node.selfLoopActions.map((loop) => (
-              <li
-                key={`${loop.action}-${loop.label}`}
-                className="flex items-start justify-between gap-2 py-1.5 first:pt-0 last:pb-0"
-              >
-                <div className="min-w-0">
-                  <div className="text-ink truncate font-mono">{loop.action}</div>
-                  {loop.label !== loop.action ? (
-                    <div className="text-pencil truncate">{loop.label}</div>
-                  ) : null}
+              <li key={`${loop.action}-${loop.label}`} className="py-1.5 first:pt-0 last:pb-0">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="text-ink truncate font-mono">{loop.action}</div>
+                    {loop.label !== loop.action ? (
+                      <div className="text-pencil truncate">{loop.label}</div>
+                    ) : null}
+                  </div>
+                  <span className="text-graphite shrink-0 font-mono tabular-nums">
+                    {loop.transitionCount.toLocaleString()}
+                  </span>
                 </div>
-                <span className="text-graphite shrink-0 font-mono tabular-nums">
-                  {loop.transitionCount.toLocaleString()}
-                </span>
+                {loop.description ? (
+                  <p
+                    data-slot="inspector-self-loop-description"
+                    className="text-graphite mt-1 text-xs leading-snug"
+                  >
+                    {loop.description}
+                  </p>
+                ) : null}
               </li>
             ))}
           </ul>
