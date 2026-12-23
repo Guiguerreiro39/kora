@@ -216,18 +216,14 @@ function createStubApiClient(): {
 }
 
 describe("FlowStudioApp", () => {
-  it("loads models, auto-checks the first model, renders quotient nodes/groups/self-loops/soundness, switches models, and collapses sidebar", async () => {
+  it("loads models, auto-checks the first model, shows compact active-model switcher, and switches models via picker", async () => {
     const user = userEvent.setup();
     const { client, runCheck } = createStubApiClient();
 
     render(<FlowStudioApp apiClient={client} layoutGraph={stubLayoutGraph} />);
 
-    // Sidebar lists both models with source kind badges
-    expect(await screen.findByText("Step Note Autosave")).toBeInTheDocument();
-    expect(screen.getByText(".tla")).toBeInTheDocument();
-    expect(screen.getByText(".tla.ts")).toBeInTheDocument();
-
-    // First model auto-checked and rendered on canvas
+    // Sidebar shows compact active-model switcher instead of an inline list of all models
+    const sidebar = await screen.findByRole("complementary", { name: "Models sidebar" });
     await waitFor(() => {
       expect(runCheck).toHaveBeenCalledWith({ modelId: MODELS_FIXTURE[0].id });
     });
@@ -235,6 +231,18 @@ describe("FlowStudioApp", () => {
     expect(
       await screen.findByRole("heading", { name: "Kora Async Draft Path Generation Lifecycle" }),
     ).toBeInTheDocument();
+    expect(
+      within(sidebar).queryByRole("navigation", { name: "Discovered formal models" }),
+    ).not.toBeInTheDocument();
+    expect(within(sidebar).queryByText("Step Note Autosave")).not.toBeInTheDocument();
+
+    const sidebarSwitcher = within(sidebar).getByRole("button", {
+      name: /Switch model: Kora Async Draft Path Generation Lifecycle/i,
+    });
+    expect(within(sidebarSwitcher).getByText(".tla")).toBeInTheDocument();
+    expect(within(sidebarSwitcher).getByText("⌘K")).toBeInTheDocument();
+
+    // Quotient graph content renders properly
     expect(screen.getByText("Intake idle")).toBeInTheDocument();
     expect(screen.getByText("Generating Draft Path")).toBeInTheDocument();
     expect(screen.getByText("Idle")).toBeInTheDocument();
@@ -244,11 +252,28 @@ describe("FlowStudioApp", () => {
     expect(screen.getByText("ReserveQuota")).toBeInTheDocument();
     expect(screen.getByText("holds")).toBeInTheDocument();
     expect(screen.getByText("mayBreak")).toBeInTheDocument();
-    const sidebar = screen.getByRole("complementary", { name: "Models sidebar" });
-    expect(within(sidebar).getByText("3,169")).toBeInTheDocument();
 
-    // Click second model to switch graph
-    await user.click(screen.getByRole("button", { name: /Step Note Autosave/i }));
+    // Sidebar body remains focused on active model inspection panels
+    expect(within(sidebar).getByRole("region", { name: "Invariants" })).toBeInTheDocument();
+    expect(within(sidebar).getByRole("region", { name: "Group by variables" })).toBeInTheDocument();
+
+    // Open searchable folder-grouped model picker via sidebar switcher
+    await user.click(sidebarSwitcher);
+    const picker = screen.getByRole("dialog", { name: "Switch model" });
+    const skillsGroup = within(picker).getByRole("group", { name: "skills" });
+    const webGroup = within(picker).getByRole("group", { name: "web/" });
+    expect(within(skillsGroup).getByText("3,169")).toBeInTheDocument();
+    expect(within(skillsGroup).getByText(".tla")).toBeInTheDocument();
+    expect(within(skillsGroup).getByText("model/IntakeGeneration.tla")).toBeInTheDocument();
+    expect(within(webGroup).getByText(".tla.ts")).toBeInTheDocument();
+    expect(within(webGroup).getByText("notes/step-note-autosave.tla.ts")).toBeInTheDocument();
+    expect(within(picker).getByRole("option", { name: /New scratch flow/i })).toBeInTheDocument();
+
+    // Select second model from picker to switch graph and close dialog
+    await user.click(within(picker).getByRole("option", { name: /Step Note Autosave/i }));
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog", { name: "Switch model" })).not.toBeInTheDocument();
+    });
     await waitFor(() => {
       expect(runCheck).toHaveBeenCalledWith({ modelId: MODELS_FIXTURE[1].id });
     });
@@ -256,17 +281,187 @@ describe("FlowStudioApp", () => {
     expect(screen.getByText("status=dirty")).toBeInTheDocument();
     expect(screen.getByText("breaks")).toBeInTheDocument();
     expect(screen.getAllByText("1/1 broken")).toHaveLength(2);
-
-    // Collapse and expand sidebar
-    await user.click(screen.getByRole("button", { name: "Collapse model sidebar" }));
     expect(
-      screen.queryByRole("navigation", { name: "Discovered formal models" }),
-    ).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Expand model sidebar" })).toBeInTheDocument();
-
-    await user.click(screen.getByRole("button", { name: "Expand model sidebar" }));
-    expect(
-      screen.getByRole("navigation", { name: "Discovered formal models" }),
+      within(sidebar).getByRole("button", { name: /Switch model: Step Note Autosave/i }),
     ).toBeInTheDocument();
+  });
+
+  it("opens the picker via Cmd/Ctrl+K, ignores non-editor inputs, filters live, navigates with keyboard, and handles scratch flow", async () => {
+    const user = userEvent.setup();
+    const extraModels: DiscoveredModel[] = [
+      {
+        id: "api/src/modules/quota/quota.tla",
+        title: "Quota Lease Guard",
+        sourceKind: "tla",
+        entryPath: "api/src/modules/quota/quota.tla",
+        files: [{ path: "api/src/modules/quota/quota.tla", role: "entry", editable: true }],
+      },
+      ...MODELS_FIXTURE,
+      {
+        id: "tools/flow-studio/models/demo.tla.ts",
+        title: "Studio Demo Flow",
+        sourceKind: "tla-ts",
+        entryPath: "tools/flow-studio/models/demo.tla.ts",
+        files: [{ path: "tools/flow-studio/models/demo.tla.ts", role: "entry", editable: true }],
+      },
+    ];
+    const runCheck = vi.fn(async (req: { modelId?: string; entryPath?: string }) => {
+      if (req.entryPath?.includes("scratch-flow")) {
+        return {
+          snapshot: {
+            ...AUTOSAVE_SNAPSHOT,
+            modelId: "__scratch__:scratch-flow.tla.ts",
+            title: "scratch-flow",
+            invariants: [],
+          },
+          diagnostics: [],
+        };
+      }
+      const match = extraModels.find((m) => m.id === req.modelId) ?? extraModels[0];
+      return {
+        snapshot: {
+          ...INTAKE_SNAPSHOT,
+          modelId: match.id,
+          title: match.title,
+        },
+        diagnostics: [],
+      };
+    });
+    const client: FlowStudioApiClient = {
+      fetchModels: vi.fn(async () => ({ models: extraModels })),
+      runCheck,
+      readFile: vi.fn(async (filePath: string) => ({
+        path: filePath,
+        content: "// model source",
+        mtimeMs: 100,
+      })),
+    };
+
+    render(<FlowStudioApp apiClient={client} layoutGraph={stubLayoutGraph} />);
+    await screen.findByRole("heading", { name: "Quota Lease Guard" });
+
+    // Non-editor form input ignores Cmd/Ctrl+K
+    const maxStatesInput = screen.getByRole("spinbutton", { name: "Max states" });
+    await user.click(maxStatesInput);
+    await user.keyboard("{Control>}k{/Control}");
+    expect(screen.queryByRole("dialog", { name: "Switch model" })).not.toBeInTheDocument();
+
+    // Code editor textarea (inside [data-slot="editor-surface"]) allows Cmd+K
+    const editorTextarea = await screen.findByRole("textbox", { name: /Code editor for/i });
+    await user.click(editorTextarea);
+    await user.keyboard("{Meta>}k{/Meta}");
+    const picker = await screen.findByRole("dialog", { name: "Switch model" });
+
+    // Groups appear in canonical repository area order
+    const groupNames = within(picker)
+      .getAllByRole("group")
+      .map((el) => el.getAttribute("aria-label"));
+    expect(groupNames).toEqual(["api/", "web/", "skills", "studio"]);
+
+    // Escape closes picker
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog", { name: "Switch model" })).not.toBeInTheDocument();
+
+    // Ctrl+K opens picker again and live search filters by path
+    await user.keyboard("{Control>}k{/Control}");
+    const reopened = await screen.findByRole("dialog", { name: "Switch model" });
+    const searchInput = within(reopened).getByRole("combobox", { name: "Search models" });
+    await user.type(searchInput, "features/notes");
+    expect(within(reopened).getAllByRole("option")).toHaveLength(1);
+    expect(
+      within(reopened).getByRole("option", { name: /Step Note Autosave/i }),
+    ).toBeInTheDocument();
+
+    // Clear and show empty state when no model matches
+    await user.clear(searchInput);
+    await user.type(searchInput, "does-not-exist-xyz");
+    expect(within(reopened).getByText(/No models match/i)).toBeInTheDocument();
+
+    // Clear and navigate with ArrowDown + Enter to select + New scratch flow
+    await user.clear(searchInput);
+    await user.keyboard("{ArrowUp}{Enter}");
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog", { name: "Switch model" })).not.toBeInTheDocument();
+    });
+    expect(await screen.findByRole("heading", { name: "scratch-flow" })).toBeInTheDocument();
+
+    // Reopen picker: active unsaved scratch flow is listed at the top
+    await user.keyboard("{Control>}k{/Control}");
+    const withScratch = await screen.findByRole("dialog", { name: "Switch model" });
+    const scratchGroup = within(withScratch).getByRole("group", { name: "Scratch" });
+    expect(within(scratchGroup).getByText("Scratch flow")).toBeInTheDocument();
+    expect(within(scratchGroup).getByText("unsaved")).toBeInTheDocument();
+
+    // ArrowDown from Scratch flow highlights Quota Lease Guard; Enter selects it
+    await user.keyboard("{ArrowDown}{Enter}");
+    await waitFor(() => {
+      expect(runCheck).toHaveBeenLastCalledWith({ modelId: "api/src/modules/quota/quota.tla" });
+    });
+  });
+
+  it("collapses the sidebar to 0px via toolbar toggle or Cmd/Ctrl+B and shows compact toolbar switcher pill when collapsed", async () => {
+    const user = userEvent.setup();
+    const { client } = createStubApiClient();
+
+    render(<FlowStudioApp apiClient={client} layoutGraph={stubLayoutGraph} />);
+    await screen.findByRole("heading", { name: "Kora Async Draft Path Generation Lifecycle" });
+
+    const toolbar = screen.getByRole("toolbar", { name: "Workspace controls" });
+    const sidebarEl = document.querySelector('[data-slot="model-sidebar"]') as HTMLElement;
+    expect(sidebarEl).toHaveAttribute("data-collapsed", "false");
+    expect(
+      within(toolbar).queryByRole("button", { name: /Switch model:/i }),
+    ).not.toBeInTheDocument();
+
+    // Non-editor input ignores Cmd/Ctrl+B
+    const maxStatesInput = screen.getByRole("spinbutton", { name: "Max states" });
+    await user.click(maxStatesInput);
+    await user.keyboard("{Control>}b{/Control}");
+    expect(sidebarEl).toHaveAttribute("data-collapsed", "false");
+
+    // Click toolbar collapse toggle -> 0px collapse (hidden from a11y tree, no narrow rail)
+    await user.click(within(toolbar).getByRole("button", { name: "Collapse model sidebar" }));
+    expect(sidebarEl).toHaveAttribute("data-collapsed", "true");
+    expect(sidebarEl.className).toContain("w-0");
+    expect(sidebarEl.className).not.toContain("w-11");
+    expect(screen.queryByRole("complementary", { name: "Models sidebar" })).not.toBeInTheDocument();
+
+    // Compact active-model switcher pill (⌘K) appears beside toggle in Workspace Toolbar
+    const toolbarSwitcher = within(toolbar).getByRole("button", {
+      name: /Switch model: Kora Async Draft Path Generation Lifecycle/i,
+    });
+    expect(within(toolbarSwitcher).getByText("⌘K")).toBeInTheDocument();
+
+    // Clicking toolbar switcher opens model picker
+    await user.click(toolbarSwitcher);
+    expect(screen.getByRole("dialog", { name: "Switch model" })).toBeInTheDocument();
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog", { name: "Switch model" })).not.toBeInTheDocument();
+
+    // Ctrl+B / Cmd+B expands sidebar back and hides toolbar pill
+    await user.keyboard("{Control>}b{/Control}");
+    expect(sidebarEl).toHaveAttribute("data-collapsed", "false");
+    expect(screen.getByRole("complementary", { name: "Models sidebar" })).toBeInTheDocument();
+    expect(
+      within(toolbar).queryByRole("button", { name: /Switch model:/i }),
+    ).not.toBeInTheDocument();
+
+    // Meta+B collapses again
+    await user.keyboard("{Meta>}b{/Meta}");
+    expect(sidebarEl).toHaveAttribute("data-collapsed", "true");
+    expect(
+      within(toolbar).getByRole("button", { name: "Expand model sidebar" }),
+    ).toBeInTheDocument();
+  });
+
+  it("omits the graph minimap while keeping Fit view and zoom controls", async () => {
+    const { client } = createStubApiClient();
+
+    render(<FlowStudioApp apiClient={client} layoutGraph={stubLayoutGraph} />);
+    await screen.findByText("Intake idle");
+
+    expect(document.querySelector(".react-flow__minimap")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Fit view" })).toBeInTheDocument();
+    expect(document.querySelector(".react-flow__controls")).toBeInTheDocument();
   });
 });

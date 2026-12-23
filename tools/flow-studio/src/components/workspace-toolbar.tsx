@@ -1,6 +1,14 @@
+import { type ModelRunSummary, ModelStatusDot } from "./model-status-dot.tsx";
+
 export type WorkspaceLayoutMode = "split" | "code" | "graph";
 
 export interface WorkspaceToolbarProps {
+  sidebarCollapsed?: boolean;
+  onToggleSidebar?: () => void;
+  activeModelTitle?: string;
+  activeModelStatus?: ModelRunSummary["status"];
+  modelPickerOpen?: boolean;
+  onOpenModelPicker?: () => void;
   autoRun: boolean;
   onToggleAutoRun: () => void;
   onRunCheck: () => void;
@@ -22,6 +30,12 @@ export interface WorkspaceToolbarProps {
 }
 
 export function WorkspaceToolbar({
+  sidebarCollapsed = false,
+  onToggleSidebar,
+  activeModelTitle = "Select a model",
+  activeModelStatus = "idle",
+  modelPickerOpen = false,
+  onOpenModelPicker,
   autoRun,
   onToggleAutoRun,
   onRunCheck,
@@ -49,8 +63,56 @@ export function WorkspaceToolbar({
         data-slot="workspace-toolbar"
         className="border-rule bg-paper-2 flex flex-wrap items-center justify-between gap-3 border-b px-3 py-2"
       >
-        {/* Left: Auto-run toggle + Run */}
+        {/* Left: Sidebar toggle, collapsed model switcher pill, Auto-run toggle, Run */}
         <div className="flex items-center gap-2">
+          {onToggleSidebar ? (
+            <button
+              type="button"
+              onClick={onToggleSidebar}
+              aria-label={sidebarCollapsed ? "Expand model sidebar" : "Collapse model sidebar"}
+              aria-expanded={!sidebarCollapsed}
+              title={
+                sidebarCollapsed
+                  ? "Expand model sidebar (Cmd/Ctrl+B)"
+                  : "Collapse model sidebar (Cmd/Ctrl+B)"
+              }
+              data-slot="sidebar-toggle"
+              className="border-rule-strong bg-paper text-graphite hover:border-ink hover:text-ink flex items-center gap-1.5 rounded-md border px-2 py-1 text-xs font-medium whitespace-nowrap transition-[border-color,color] duration-150"
+            >
+              <svg
+                width="14"
+                height="14"
+                viewBox="0 0 14 14"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth={1.6}
+                aria-hidden="true"
+              >
+                <rect x="1.5" y="2" width="11" height="10" rx="1.5" />
+                <path d="M5 2v10" />
+              </svg>
+              <kbd className="text-pencil hidden font-mono text-xs sm:inline">⌘B</kbd>
+            </button>
+          ) : null}
+
+          {sidebarCollapsed && onOpenModelPicker ? (
+            <button
+              type="button"
+              onClick={onOpenModelPicker}
+              aria-haspopup="dialog"
+              aria-expanded={modelPickerOpen}
+              aria-label={`Switch model: ${activeModelTitle}`}
+              data-slot="toolbar-model-switcher"
+              className="border-rule-strong bg-paper text-ink hover:border-ink flex items-center gap-2 rounded-md border px-2.5 py-1 text-xs font-medium whitespace-nowrap transition-[border-color,background-color] duration-150"
+            >
+              <ModelStatusDot status={activeModelStatus} />
+              <span className="max-w-[180px] truncate">{activeModelTitle}</span>
+              <kbd className="border-rule bg-paper-2 text-pencil shrink-0 rounded-[3px] border px-1 py-0.5 font-mono text-xs leading-none">
+                ⌘K
+              </kbd>
+            </button>
+          ) : null}
+
           <button
             type="button"
             role="switch"
