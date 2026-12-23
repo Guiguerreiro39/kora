@@ -10,6 +10,7 @@ import type {
 } from "../shared/simulation.ts";
 import type { ConcreteGraphIndex, IndexedTransition } from "./concrete-graph.ts";
 import type { StoredJobContext } from "./state-store.ts";
+import { createViewDescriptionEvaluator } from "./view-sandbox.ts";
 
 const SANDBOX_TIMEOUT_MS = 500;
 const PROHIBITED_KEYS = new Set(["__proto__", "constructor", "prototype"]);
@@ -457,8 +458,33 @@ export function evaluateViewScenarios(
  * when BFS reaches their target states earlier via another action.
  * Never mark an action `"dead"` based on `coverageDistinct === 0` alone.
  */
-export function computeActionHealth(graphIndex: ConcreteGraphIndex): ActionHealthItem[] {
+export function computeActionHealth(
+  graphIndex: ConcreteGraphIndex,
+  viewSource?: string | null,
+): ActionHealthItem[] {
+  const descriptionEvaluator = createViewDescriptionEvaluator(viewSource);
   const actionsByName = new Map(graphIndex.actionStats);
+  const sampleByAction = new Map<
+    string,
+    {
+      stepLabel?: string;
+      fromVars?: Record<string, unknown>;
+      toVars?: Record<string, unknown>;
+      changedVars?: string[];
+    }
+  >();
+  for (const outgoing of graphIndex.outgoingByStateId.values()) {
+    for (const tr of outgoing) {
+      if (!sampleByAction.has(tr.action)) {
+        sampleByAction.set(tr.action, {
+          stepLabel: tr.label,
+          fromVars: graphIndex.statesById.get(tr.from)?.vars,
+          toVars: graphIndex.statesById.get(tr.to)?.vars,
+          changedVars: tr.changedVars,
+        });
+      }
+    }
+  }
 
   // Ensure coverage relations of kind === "next" are always represented
   if (graphIndex.coverage?.relations) {
@@ -503,6 +529,8 @@ export function computeActionHealth(graphIndex: ConcreteGraphIndex): ActionHealt
 
     items.push({
       action: stat.action,
+      description: descriptionEvaluator.describeAction(stat.action, sampleByAction.get(stat.action))
+        .description,
       totalTransitions: stat.totalTransitions,
       nonStutteringTransitions: stat.nonStutteringTransitions,
       ...(stat.coverageGenerated !== undefined
@@ -927,7 +955,7 @@ export function computeModelHealthReport(
   jobContext?: StoredJobContext,
 ): ModelHealthReport {
   const scenarioEval = evaluateViewScenarios(graphIndex, jobContext?.viewSource);
-  const actions = computeActionHealth(graphIndex);
+  const actions = computeActionHealth(graphIndex, jobContext?.viewSource);
   const implicationCoverage = computeImplicationCoverage(graphIndex, jobContext);
   const terminalOutcomes = computeTerminalOutcomes(graphIndex);
 

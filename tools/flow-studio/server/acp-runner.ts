@@ -360,6 +360,7 @@ function buildArchitectPrompt(
     "You are Kora Flow Studio's Flow Architect.",
     `Target tier: Tier ${session.tier} (${session.tier === "A" ? "pure TypeScript state machine *.machine.ts + *.tla.ts + *.view.mjs + *.machine.test.ts" : "raw TLA+ *.tla + *.cfg + *.view.mjs + *.model.test.ts"}).`,
     "Use ONLY Flow Studio's MCP tools (`list_models`, `read_model`, `update_flow_brief`, `check_draft`, `audit_draft_vacuity`, `simulate_trace`, `propose_save_and_tdd_kit`). Never run shell commands or write files directly.",
+    "Every `.view.mjs` you draft MUST export plain-English `stateDescriptions`, `actionDescriptions`, and `invariantDescriptions` (as `{ [name]: string }` lookup maps or functions) written for non-technical readers, covering every state bucket, action, and invariant.",
     `Current FlowBrief:\n${briefJson}`,
     `Mode instruction: ${directive}`,
     `User message: ${userText}`,

@@ -12,6 +12,7 @@ import type {
 } from "../shared/simulation.ts";
 import type { RawWorkerCheckOutput } from "./projector.ts";
 import { canonicalJson } from "./tla-value.mjs";
+import { createViewDescriptionEvaluator } from "./view-sandbox.ts";
 
 export interface IndexedConcreteState {
   id: string;
@@ -230,12 +231,17 @@ export class ConcreteGraphIndex {
     };
   }
 
-  getStepDetail(stateId: string, actorResolver?: ActorResolver): PlayStepResponse | null {
+  getStepDetail(
+    stateId: string,
+    actorResolver?: ActorResolver,
+    viewSource?: string | null,
+  ): PlayStepResponse | null {
     const state = this.statesById.get(stateId);
     if (!state) {
       return null;
     }
     const resolveActor = actorResolver ?? defaultActorForAction;
+    const descriptionEvaluator = createViewDescriptionEvaluator(viewSource);
     const rawOutgoing = this.outgoingByStateId.get(stateId) ?? [];
 
     const enabledTransitions: ConcreteActionTransition[] = rawOutgoing.map((tr) => {
@@ -244,6 +250,12 @@ export class ConcreteGraphIndex {
         ? computeDiff(state.vars, toState.vars)
         : { changedVars: tr.changedVars, previewDiff: {} };
       const actor = resolveActor(tr.action, tr.signature);
+      const { description } = descriptionEvaluator.describeAction(tr.action, {
+        stepLabel: tr.label,
+        fromVars: state.vars,
+        toVars: toState?.vars,
+        changedVars,
+      });
 
       return {
         transitionId: tr.id,
@@ -253,6 +265,7 @@ export class ConcreteGraphIndex {
         action: tr.action,
         signature: tr.signature,
         label: tr.label,
+        description,
         actor,
         changedVars,
         previewDiff,
