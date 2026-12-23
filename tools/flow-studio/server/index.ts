@@ -4,7 +4,7 @@ import { createFlowStudioApp } from "./app.ts";
 const port = Number(process.env.FLOW_STUDIO_PORT ?? 4310);
 const hostname = "127.0.0.1";
 
-const { app, workerHost } = createFlowStudioApp();
+const { app, workerHost, agentRunner } = createFlowStudioApp();
 
 const server = serve(
   {
@@ -18,7 +18,7 @@ const server = serve(
 );
 
 const shutdown = async () => {
-  await workerHost.dispose();
+  await Promise.all([agentRunner.dispose(), workerHost.dispose()]);
   server.close();
   process.exit(0);
 };

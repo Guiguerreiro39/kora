@@ -1,21 +1,8 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import type {
-  AcpProvidersResponse,
-  ArchitectDraftCheckResult,
-  ArchitectSessionState,
-  ArchitectStreamEvent,
-  DraftVacuityAuditResponse,
-  FlowBrief,
-  FlowBriefPatch,
-  ProposeSaveResponse,
-  TddKitTier,
-} from "../../shared/snapshot.ts";
-import type { FlowStudioApiClient } from "../lib/api-client.ts";
+import { useEffect } from "react";
+import type { ArchitectController } from "../lib/use-architect-controller.ts";
 
 export interface FlowArchitectPaneProps {
-  apiClient: FlowStudioApiClient;
-  onDraftChecked?: (draft: ArchitectDraftCheckResult) => void;
-  onFilesWritten?: () => void;
+  controller: ArchitectController;
 }
 
 function splitList(raw: string): string[] {
@@ -29,100 +16,36 @@ function formatList(items: string[] | undefined): string {
   return (items ?? []).join(", ");
 }
 
-function createLocalBlankBrief(tier: TddKitTier): FlowBrief {
-  return {
-    sessionId: "local-draft",
-    title: "New Flow",
+export function FlowArchitectPane({ controller }: FlowArchitectPaneProps) {
+  const {
+    providersResp,
+    selectedProviderId,
     tier,
-    actors: [],
-    states: [],
-    triggers: [],
-    failureModes: [],
-    invariants: [],
-    mustReachJourneys: [],
-    openQuestions: [],
-    notes: "",
-    updatedAt: Date.now(),
-  };
-}
-
-interface PermissionEntry {
-  id: number;
-  toolName: string;
-  allowed: boolean;
-  reason: string;
-}
-
-export function FlowArchitectPane({
-  apiClient,
-  onDraftChecked,
-  onFilesWritten,
-}: FlowArchitectPaneProps) {
-  const [providersResp, setProvidersResp] = useState<AcpProvidersResponse | null>(null);
-  const [selectedProviderId, setSelectedProviderId] = useState<string>("");
-  const [tier, setTier] = useState<TddKitTier>("A");
-  const [session, setSession] = useState<ArchitectSessionState | null>(null);
-  const [brief, setBrief] = useState<FlowBrief>(() => createLocalBlankBrief("A"));
-  const [promptText, setPromptText] = useState("");
-  const [streaming, setStreaming] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [permissions, setPermissions] = useState<PermissionEntry[]>([]);
-  const [thoughts, setThoughts] = useState<string[]>([]);
-  const [audit, setAudit] = useState<DraftVacuityAuditResponse | null>(null);
-  const [proposal, setProposal] = useState<ProposeSaveResponse | null>(null);
-  const [overrideVacuity, setOverrideVacuity] = useState(false);
-  const [diffModalOpen, setDiffModalOpen] = useState(false);
-  const [writing, setWriting] = useState(false);
-  const [writeMessage, setWriteMessage] = useState<string | null>(null);
-  const [writeError, setWriteError] = useState<string | null>(null);
-  const [messages, setMessages] = useState<
-    Array<{ id: string; role: "user" | "assistant"; text: string }>
-  >([]);
-
-  const abortRef = useRef<AbortController | null>(null);
-  const mountedRef = useRef(true);
-  const permSeqRef = useRef(0);
-
-  useEffect(() => {
-    mountedRef.current = true;
-    return () => {
-      mountedRef.current = false;
-      abortRef.current?.abort();
-    };
-  }, []);
-
-  useEffect(() => {
-    if (!apiClient.fetchAgentProviders) {
-      setProvidersResp({
-        providers: [],
-        defaultProviderId: null,
-        hasAvailableProvider: false,
-        setupHint:
-          "Install a local ACP CLI (Antigravity `agy`, Cursor `agent`, or Gemini CLI `gemini`) or set `FLOW_STUDIO_ACP_COMMAND`. Phase 1 features and loopback `/mcp` remain available.",
-      });
-      return;
-    }
-
-    let active = true;
-    apiClient
-      .fetchAgentProviders()
-      .then((res) => {
-        if (!active) {
-          return;
-        }
-        setProvidersResp(res);
-        setSelectedProviderId(res.defaultProviderId ?? res.providers[0]?.id ?? "");
-      })
-      .catch((err: unknown) => {
-        if (!active) {
-          return;
-        }
-        setError(err instanceof Error ? err.message : String(err));
-      });
-    return () => {
-      active = false;
-    };
-  }, [apiClient]);
+    brief,
+    promptText,
+    streaming,
+    error,
+    permissions,
+    thoughts,
+    messages,
+    audit,
+    proposal,
+    overrideVacuity,
+    diffModalOpen,
+    writing,
+    writeMessage,
+    writeError,
+    setPromptText,
+    setSelectedProviderId,
+    setOverrideVacuity,
+    setDiffModalOpen,
+    setWriteError,
+    syncBriefPatch,
+    runTurn,
+    cancelTurn,
+    startNewSession,
+    approveWrite,
+  } = controller;
 
   useEffect(() => {
     if (!diffModalOpen) {
@@ -135,203 +58,7 @@ export function FlowArchitectPane({
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [diffModalOpen]);
-
-  const ensureSession = useCallback(async (): Promise<ArchitectSessionState | null> => {
-    if (session) {
-      return session;
-    }
-    if (!apiClient.createAgentSession) {
-      setError("Architect session API is not configured.");
-      return null;
-    }
-    const created = await apiClient.createAgentSession({
-      ...(selectedProviderId ? { providerId: selectedProviderId } : {}),
-      tier,
-      brief: {
-        title: brief.title,
-        tier,
-        actors: brief.actors,
-        states: brief.states,
-        triggers: brief.triggers,
-        failureModes: brief.failureModes,
-        invariants: brief.invariants,
-        mustReachJourneys: brief.mustReachJourneys,
-      },
-    });
-    if (mountedRef.current) {
-      setSession(created);
-      setBrief(created.brief);
-    }
-    return created;
-  }, [session, apiClient, selectedProviderId, tier, brief]);
-
-  const syncBriefPatch = useCallback(
-    async (patch: FlowBriefPatch) => {
-      setBrief((prev) => ({
-        ...prev,
-        ...patch,
-        updatedAt: Date.now(),
-      }));
-      if (patch.tier === "A" || patch.tier === "B") {
-        setTier(patch.tier);
-      }
-      if (session && apiClient.updateAgentBrief) {
-        try {
-          const updated = await apiClient.updateAgentBrief(session.sessionId, patch);
-          if (mountedRef.current) {
-            setSession(updated);
-            setBrief(updated.brief);
-          }
-        } catch (err) {
-          if (mountedRef.current) {
-            setError(err instanceof Error ? err.message : String(err));
-          }
-        }
-      }
-    },
-    [session, apiClient],
-  );
-
-  const runTurn = useCallback(
-    async (text: string, mode: "chat" | "generate_draft") => {
-      if (!apiClient.sendAgentMessage) {
-        setError("Architect streaming endpoint is not configured.");
-        return;
-      }
-      setError(null);
-      setWriteMessage(null);
-      setStreaming(true);
-      setThoughts([]);
-
-      const userId = `u-${Date.now()}`;
-      const assistantId = `a-${Date.now()}`;
-      setMessages((prev) => [
-        ...prev,
-        { id: userId, role: "user", text },
-        { id: assistantId, role: "assistant", text: "" },
-      ]);
-      if (mode === "chat") {
-        setPromptText("");
-      }
-
-      const abort = new AbortController();
-      abortRef.current = abort;
-
-      try {
-        const activeSession = await ensureSession();
-        if (!activeSession) {
-          setStreaming(false);
-          return;
-        }
-        if (apiClient.updateAgentBrief) {
-          await apiClient.updateAgentBrief(activeSession.sessionId, {
-            title: brief.title,
-            tier,
-            actors: brief.actors,
-            states: brief.states,
-            triggers: brief.triggers,
-            failureModes: brief.failureModes,
-            invariants: brief.invariants,
-            mustReachJourneys: brief.mustReachJourneys,
-          });
-        }
-
-        const handleEvent = (event: ArchitectStreamEvent) => {
-          if (!mountedRef.current) {
-            return;
-          }
-          switch (event.type) {
-            case "thought":
-              setThoughts((prev) => [...prev.slice(-5), event.text]);
-              break;
-            case "text":
-              setMessages((prev) =>
-                prev.map((m) => (m.id === assistantId ? { ...m, text: m.text + event.text } : m)),
-              );
-              break;
-            case "permission": {
-              const id = permSeqRef.current + 1;
-              permSeqRef.current = id;
-              setPermissions((prev) => [
-                ...prev.slice(-7),
-                { id, toolName: event.toolName, allowed: event.allowed, reason: event.reason },
-              ]);
-              break;
-            }
-            case "brief_updated":
-              setBrief(event.brief);
-              break;
-            case "draft_checked":
-              onDraftChecked?.(event.draft);
-              break;
-            case "vacuity_audited":
-              setAudit(event.audit);
-              setOverrideVacuity(false);
-              break;
-            case "proposal_ready":
-              setProposal(event.proposal);
-              break;
-            case "error":
-              setError(event.message);
-              break;
-            case "done":
-              break;
-          }
-        };
-
-        await apiClient.sendAgentMessage(
-          activeSession.sessionId,
-          { text, mode },
-          handleEvent,
-          abort.signal,
-        );
-      } catch (err) {
-        if (!abort.signal.aborted && mountedRef.current) {
-          setError(err instanceof Error ? err.message : String(err));
-        }
-      } finally {
-        if (abortRef.current === abort) {
-          abortRef.current = null;
-        }
-        if (mountedRef.current) {
-          setStreaming(false);
-        }
-      }
-    },
-    [apiClient, ensureSession, brief, tier, onDraftChecked],
-  );
-
-  const handleCancel = useCallback(() => {
-    abortRef.current?.abort();
-    if (session && apiClient.cancelAgentTurn) {
-      void apiClient.cancelAgentTurn(session.sessionId);
-    }
-    setStreaming(false);
-  }, [session, apiClient]);
-
-  const handleApproveWrite = useCallback(async () => {
-    if (!proposal || !apiClient.saveFile) {
-      setWriteError("File save API is not available.");
-      return;
-    }
-    setWriting(true);
-    setWriteError(null);
-    setWriteMessage(null);
-    try {
-      const targets = proposal.files.filter((file) => file.writable && !file.exportOnly);
-      for (const file of targets) {
-        await apiClient.saveFile({ path: file.path, content: file.content, create: true });
-      }
-      setWriteMessage(`Saved ${targets.length} file(s) to disk.`);
-      setDiffModalOpen(false);
-      onFilesWritten?.();
-    } catch (err) {
-      setWriteError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setWriting(false);
-    }
-  }, [proposal, apiClient, onFilesWritten]);
+  }, [diffModalOpen, setDiffModalOpen]);
 
   const hasAvailableProvider = providersResp?.hasAvailableProvider ?? false;
   const auditMissing = proposal !== null && audit === null;
@@ -344,7 +71,7 @@ export function FlowArchitectPane({
       data-slot="flow-architect-pane"
       className="bg-paper flex h-full min-h-0 flex-col overflow-hidden"
     >
-      {/* Header: ACP Provider selector + Tier A / Tier B */}
+      {/* Header: ACP Provider selector + Tier A / Tier B + New session */}
       <div className="border-rule bg-paper-2 flex flex-wrap items-center justify-between gap-2 border-b px-3 py-2 text-xs">
         <label className="text-graphite flex min-w-0 items-center gap-1.5">
           <span className="shrink-0 font-medium">ACP</span>
@@ -353,10 +80,7 @@ export function FlowArchitectPane({
             data-slot="acp-provider-select"
             value={selectedProviderId}
             disabled={!providersResp || providersResp.providers.length === 0 || streaming}
-            onChange={(event) => {
-              setSelectedProviderId(event.target.value);
-              setSession(null);
-            }}
+            onChange={(event) => setSelectedProviderId(event.target.value)}
             className="border-rule-strong bg-paper text-ink min-w-0 rounded-md border px-2 py-1 font-mono text-xs disabled:opacity-50"
           >
             {providersResp?.providers.map((provider) => (
@@ -368,28 +92,40 @@ export function FlowArchitectPane({
           </select>
         </label>
 
-        <fieldset
-          aria-label="Target authoring tier"
-          data-slot="architect-tier-selector"
-          className="border-rule-strong bg-paper m-0 inline-flex overflow-hidden rounded-md border p-0"
-        >
-          {(["A", "B"] as const).map((option) => {
-            const active = tier === option;
-            return (
-              <button
-                key={option}
-                type="button"
-                aria-pressed={active}
-                onClick={() => void syncBriefPatch({ tier: option })}
-                className={`px-2.5 py-1 text-xs font-medium transition-[background-color,color] duration-150 ${
-                  active ? "bg-accent text-on-accent" : "text-graphite hover:text-ink"
-                }`}
-              >
-                Tier {option}
-              </button>
-            );
-          })}
-        </fieldset>
+        <div className="flex items-center gap-2">
+          <fieldset
+            aria-label="Target authoring tier"
+            data-slot="architect-tier-selector"
+            className="border-rule-strong bg-paper m-0 inline-flex overflow-hidden rounded-md border p-0"
+          >
+            {(["A", "B"] as const).map((option) => {
+              const active = tier === option;
+              return (
+                <button
+                  key={option}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => void syncBriefPatch({ tier: option })}
+                  className={`px-2.5 py-1 text-xs font-medium transition-[background-color,color] duration-150 ${
+                    active ? "bg-accent text-on-accent" : "text-graphite hover:text-ink"
+                  }`}
+                >
+                  Tier {option}
+                </button>
+              );
+            })}
+          </fieldset>
+
+          <button
+            type="button"
+            disabled={streaming}
+            onClick={startNewSession}
+            data-slot="architect-new-session-button"
+            className="border-rule-strong bg-paper text-graphite hover:border-ink hover:text-ink rounded-md border px-2.5 py-1 text-xs font-medium whitespace-nowrap transition-[background-color,border-color,color] duration-150 disabled:opacity-45"
+          >
+            New session
+          </button>
+        </div>
       </div>
 
       <div className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain p-3">
@@ -678,7 +414,7 @@ export function FlowArchitectPane({
         {streaming ? (
           <button
             type="button"
-            onClick={handleCancel}
+            onClick={cancelTurn}
             className="border-alarm bg-alarm-wash text-alarm rounded-md border px-3 py-1.5 text-xs font-medium"
           >
             Cancel
@@ -758,7 +494,7 @@ export function FlowArchitectPane({
               <button
                 type="button"
                 disabled={writing}
-                onClick={() => void handleApproveWrite()}
+                onClick={() => void approveWrite()}
                 data-slot="architect-diff-approve"
                 className="bg-accent text-on-accent hover:bg-accent-hover rounded-md px-3 py-1.5 text-xs font-medium disabled:opacity-45"
               >
