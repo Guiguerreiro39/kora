@@ -9,8 +9,7 @@ export const stateDescriptions = {
     "Autosave is in saving status while a follow-up update is queued rather than actively in flight.",
   "Saving in flight":
     "A save request is currently running to persist the latest draft to the server.",
-  Saved:
-    "The latest draft was confirmed saved by the server and no further changes are pending.",
+  Saved: "The latest draft was confirmed saved by the server and no further changes are pending.",
   "Save error":
     "The last save request failed and the editor is waiting for the Learner to retry or edit again.",
   "Error (retry scheduled)":
@@ -22,14 +21,12 @@ export const stateDescriptions = {
 };
 
 export const actionDescriptions = {
-  edit:
-    "Updates the Learner's draft text and schedules a debounce timer (or clears it if reverted to the last saved text).",
+  edit: "Updates the Learner's draft text and schedules a debounce timer (or clears it if reverted to the last saved text).",
   timerFire:
     "Runs when the debounce delay expires, starting a save request if unsaved changes remain.",
   flush:
     "Cancels any waiting debounce timer and immediately dispatches a save when unsaved text exists.",
-  retry:
-    "Manually retries saving the current draft after a previous save failure.",
+  retry: "Manually retries saving the current draft after a previous save failure.",
   saveSucceeded:
     "Marks the in-flight note version saved and schedules another save if newer edits arrived meanwhile.",
   saveFailed:
