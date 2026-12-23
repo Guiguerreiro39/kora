@@ -297,10 +297,11 @@ INVARIANT YWithinLimit
     const invY = multi.snapshot.invariants.find((i) => i.name === "YWithinLimit");
     const deadlockInv = multi.snapshot.invariants.find((i) => i.kind === "deadlock");
 
-    expect(invNonNeg).toEqual({
+    expect(invNonNeg).toMatchObject({
       name: "AlwaysNonNegative",
       kind: "invariant",
       outcome: "holds",
+      description: expect.any(String),
     });
 
     expect(invX?.outcome).toBe("broken");

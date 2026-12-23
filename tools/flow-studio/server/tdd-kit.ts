@@ -1,5 +1,10 @@
 import fs from "node:fs/promises";
 import path from "node:path";
+import {
+  buildFallbackActionDescription,
+  buildFallbackInvariantDescription,
+  buildFallbackStateDescription,
+} from "../shared/descriptions.ts";
 import type {
   CoveringTraceKind,
   FlowModelSnapshot,
@@ -1110,6 +1115,21 @@ ${invariantExports}
           .join(' + " · " + ')};`
       : 'return "State";';
 
+  const starterStateDescriptions: Record<string, string> = {};
+  for (const node of snapshot.quotientNodes) {
+    starterStateDescriptions[node.label] =
+      node.description ?? buildFallbackStateDescription(node.label);
+  }
+  const starterActionDescriptions: Record<string, string> = {};
+  for (const action of actions) {
+    starterActionDescriptions[action] = buildFallbackActionDescription(action);
+  }
+  const starterInvariantDescriptions: Record<string, string> = {};
+  for (const inv of invariants) {
+    starterInvariantDescriptions[inv.name] =
+      inv.description ?? buildFallbackInvariantDescription(inv.name, inv.kind);
+  }
+
   const viewContent = `export const title = ${JSON.stringify(snapshot.title)};
 
 export const colors = {
@@ -1123,6 +1143,12 @@ export const state = (v) => {
 };
 
 export const group = () => "Active";
+
+export const stateDescriptions = ${JSON.stringify(starterStateDescriptions, null, 2)};
+
+export const actionDescriptions = ${JSON.stringify(starterActionDescriptions, null, 2)};
+
+export const invariantDescriptions = ${JSON.stringify(starterInvariantDescriptions, null, 2)};
 
 export const scenarios = [];
 `;
@@ -1462,6 +1488,21 @@ Spec == Init /\\ [][Next]_<<${varNames.length > 0 ? varNames.join(", ") : "state
           .join(' + " · " + ')};`
       : 'return "State";';
 
+  const tierBStateDescriptions: Record<string, string> = {};
+  for (const node of snapshot.quotientNodes) {
+    tierBStateDescriptions[node.label] =
+      node.description ?? buildFallbackStateDescription(node.label);
+  }
+  const tierBActionDescriptions: Record<string, string> = {};
+  for (const action of actions) {
+    tierBActionDescriptions[action] = buildFallbackActionDescription(action);
+  }
+  const tierBInvariantDescriptions: Record<string, string> = {};
+  for (const inv of invariants) {
+    tierBInvariantDescriptions[inv.name] =
+      inv.description ?? buildFallbackInvariantDescription(inv.name, inv.kind);
+  }
+
   const viewContent =
     existingView ??
     `export const title = ${JSON.stringify(snapshot.title)};
@@ -1471,6 +1512,12 @@ export const state = (v) => {
 };
 
 export const group = () => "Active";
+
+export const stateDescriptions = ${JSON.stringify(tierBStateDescriptions, null, 2)};
+
+export const actionDescriptions = ${JSON.stringify(tierBActionDescriptions, null, 2)};
+
+export const invariantDescriptions = ${JSON.stringify(tierBInvariantDescriptions, null, 2)};
 
 export const scenarios = [];
 `;

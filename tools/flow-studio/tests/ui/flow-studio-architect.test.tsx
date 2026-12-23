@@ -470,8 +470,10 @@ describe("Flow Studio Flow Architect UI (#206)", () => {
     const runningPill = screen.getByRole("button", { name: /Architect running/i });
     expect(runningPill).toBeInTheDocument();
 
-    // Select another model while Architect is still running
-    await user.click(screen.getByRole("button", { name: /Other Workflow/i }));
+    // Select another model while Architect is still running via the model picker
+    await user.click(screen.getByRole("button", { name: /Switch model:/i }));
+    const modelPicker = await screen.findByRole("dialog", { name: "Switch model" });
+    await user.click(within(modelPicker).getByRole("option", { name: /Other Workflow/i }));
     await screen.findByRole("heading", { name: "Other Workflow" });
 
     // Emit draft_checked + proposal + text + done in the background

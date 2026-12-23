@@ -37,11 +37,19 @@ function normalizeViewStateLabel(result) {
   return String(result ?? "State");
 }
 
+function stripJsStringsAndComments(source) {
+  return source
+    .replace(/\/\*[\s\S]*?\*\//g, " ")
+    .replace(/\/\/[^\n]*/g, " ")
+    .replace(/(["'`])(?:\\.|(?!\1)[^\\])*\1/g, '""');
+}
+
 function loadViewModule(viewSource) {
+  const scrubbed = stripJsStringsAndComments(viewSource);
   if (
-    /\bimport\s*(?:[\s{*'"(]|\bfrom\b)/.test(viewSource) ||
-    /\bexport\s+[\s\S]*?\bfrom\s*["']/.test(viewSource) ||
-    /\brequire\s*\(/.test(viewSource)
+    /\bimport\s*(?:[\s{*'"(]|\bfrom\b)/.test(scrubbed) ||
+    /\bexport\s+(?:\*(?:\s+as\s+[A-Za-z_$][\w$]*)?|\{[^}]*\})\s*from\s*["']/.test(scrubbed) ||
+    /\brequire\s*\(/.test(scrubbed)
   ) {
     throw new Error("View modules must be pure JavaScript without import/require statements.");
   }

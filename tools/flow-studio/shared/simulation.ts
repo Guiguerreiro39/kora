@@ -55,6 +55,7 @@ export interface ConcreteActionTransition {
   action: string;
   signature: string;
   label: string;
+  description?: string;
   actor: string;
   changedVars: string[];
   previewDiff: Record<string, VariableDiffEntry>;
@@ -205,6 +206,7 @@ export type ActionHealthStatus = "healthy" | "bfs_shadowed" | "stuttering" | "de
 
 export interface ActionHealthItem {
   action: string;
+  description?: string;
   totalTransitions: number;
   nonStutteringTransitions: number;
   coverageGenerated?: number;

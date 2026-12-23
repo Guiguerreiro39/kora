@@ -2,7 +2,6 @@ import {
   Controls,
   type Edge,
   type EdgeTypes,
-  MiniMap,
   type Node,
   type NodeTypes,
   ReactFlow,
@@ -628,12 +627,6 @@ function GraphCanvasInner({
                   </defs>
                 </svg>
                 <Controls showInteractive={false} />
-                <MiniMap
-                  nodeColor={(n) =>
-                    n.type === "phaseGroup" ? "transparent" : "var(--rule-strong)"
-                  }
-                  maskColor="color-mix(in srgb, var(--paper) 78%, transparent)"
-                />
               </ReactFlow>
             )}
           </div>

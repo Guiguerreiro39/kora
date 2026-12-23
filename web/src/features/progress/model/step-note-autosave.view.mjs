@@ -1,5 +1,56 @@
 export const title = "Step Note Autosave Machine";
 
+export const stateDescriptions = {
+  "Idle (clean)":
+    "The note editor matches the last saved text with no save request or debounce timer active.",
+  "Dirty (debounce pending)":
+    "The Learner edited the note and a debounce timer is waiting to send the update automatically.",
+  "Saving (queued)":
+    "Autosave is in saving status while a follow-up update is queued rather than actively in flight.",
+  "Saving in flight":
+    "A save request is currently running to persist the latest draft to the server.",
+  Saved:
+    "The latest draft was confirmed saved by the server and no further changes are pending.",
+  "Save error":
+    "The last save request failed and the editor is waiting for the Learner to retry or edit again.",
+  "Error (retry scheduled)":
+    "A save failed while a newer draft existed, so an automatic retry timer is already scheduled.",
+  Unmounted:
+    "The note editor component unmounted with no active save request or timer left behind.",
+  "Unmounted (in-flight save)":
+    "The note editor unmounted after clearing its timer while a final save request is still finishing.",
+};
+
+export const actionDescriptions = {
+  edit:
+    "Updates the Learner's draft text and schedules a debounce timer (or clears it if reverted to the last saved text).",
+  timerFire:
+    "Runs when the debounce delay expires, starting a save request if unsaved changes remain.",
+  flush:
+    "Cancels any waiting debounce timer and immediately dispatches a save when unsaved text exists.",
+  retry:
+    "Manually retries saving the current draft after a previous save failure.",
+  saveSucceeded:
+    "Marks the in-flight note version saved and schedules another save if newer edits arrived meanwhile.",
+  saveFailed:
+    "Records a save failure, clears the in-flight request, and surfaces error status (keeping any newer edit timer).",
+  unmount:
+    "Cleans up the debounce timer when the editor closes and flushes unsaved text if no save is already in flight.",
+};
+
+export const invariantDescriptions = {
+  SavingStatusExplained:
+    "Whenever the editor reports saving status, there is a concrete reason (an active request, pending timer, or unmount flush).",
+  SavedMatchesDraft:
+    "Whenever the editor reports Saved, the visible draft exactly matches the last saved text and no request is in flight.",
+  IdleNoInFlight:
+    "While mounted with a save request in flight, the editor status accurately reports saving.",
+  NoTimerWhileUnmounted:
+    "Once the editor component unmounts, no pending debounce timer is ever left running.",
+  Deadlock:
+    "The autosave flow never gets stuck in an unintended dead end where no valid next step exists.",
+};
+
 export const colors = {
   Idle: "blue",
   Active: "orange",

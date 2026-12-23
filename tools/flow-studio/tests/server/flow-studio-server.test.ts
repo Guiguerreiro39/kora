@@ -62,11 +62,14 @@ describe("Flow Studio HTTP server — real Kora repository", () => {
     // All 7 declared invariants hold
     expect(first.snapshot.invariants).toHaveLength(8);
     expect(first.snapshot.invariants.every((inv) => inv.outcome === "holds")).toBe(true);
-    expect(first.snapshot.invariants).toContainEqual({
-      name: "Deadlock",
-      kind: "deadlock",
-      outcome: "holds",
-    });
+    expect(first.snapshot.invariants).toContainEqual(
+      expect.objectContaining({
+        name: "Deadlock",
+        kind: "deadlock",
+        outcome: "holds",
+        description: expect.any(String),
+      }),
+    );
     expect(first.snapshot.quotientNodes.every((n) => n.invariantStatus === "holds")).toBe(true);
 
     // Warm second run reuses the persistent worker thread
@@ -219,7 +222,12 @@ export const step = (action) => action;
     expect(tsCheck.snapshot.stats.distinctStates).toBe(3);
     expect(tsCheck.snapshot.projection.availableVariables).toContain("state");
     expect(tsCheck.snapshot.invariants).toEqual([
-      { name: "bounded", kind: "invariant", outcome: "holds" },
+      expect.objectContaining({
+        name: "bounded",
+        kind: "invariant",
+        outcome: "holds",
+        description: expect.any(String),
+      }),
     ]);
 
     // 2. Check soundness model: holds vs mayBreak vs breaks + self-loops + counterexample
@@ -248,7 +256,12 @@ export const step = (action) => action;
       brokenInvariantNames: [],
     });
     expect(safeNode?.selfLoopActions).toEqual([
-      { action: "StepSafeLoop", label: "StepSafeLoop", transitionCount: 1 },
+      expect.objectContaining({
+        action: "StepSafeLoop",
+        label: "StepSafeLoop",
+        transitionCount: 1,
+        description: expect.any(String),
+      }),
     ]);
 
     expect(mixedNode).toMatchObject({
@@ -260,7 +273,12 @@ export const step = (action) => action;
       brokenInvariantNames: ["LevelSafe"],
     });
     expect(mixedNode?.selfLoopActions).toEqual([
-      { action: "EnterMixedBad", label: "EnterMixedBad", transitionCount: 1 },
+      expect.objectContaining({
+        action: "EnterMixedBad",
+        label: "EnterMixedBad",
+        transitionCount: 1,
+        description: expect.any(String),
+      }),
     ]);
 
     expect(brokenNode).toMatchObject({

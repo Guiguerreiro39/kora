@@ -39,6 +39,7 @@ import {
 } from "./components/code-editor-pane.tsx";
 import { FlowArchitectPane } from "./components/flow-architect-pane.tsx";
 import { GraphCanvas, type PlayModeCanvasState } from "./components/graph-canvas.tsx";
+import { ModelPickerDialog } from "./components/model-picker-dialog.tsx";
 import { type ModelRunSummary, ModelSidebar } from "./components/model-sidebar.tsx";
 import {
   type EditorFileDocument,
@@ -183,6 +184,7 @@ export function FlowStudioApp({
   const [selectedModelId, setSelectedModelId] = useState<string | null>(null);
   const [isScratch, setIsScratch] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [modelPickerOpen, setModelPickerOpen] = useState(false);
 
   const [layoutMode, setLayoutMode] = useState<WorkspaceLayoutMode>("split");
   const [leftPaneTab, setLeftPaneTab] = useState<"code" | "architect">("code");
@@ -1058,12 +1060,19 @@ export function FlowStudioApp({
       if (inNonEditorInput) {
         return;
       }
-      if (event.key.toLowerCase() === "s") {
+      const key = event.key.toLowerCase();
+      if (key === "s") {
         event.preventDefault();
         void handleSave();
       } else if (event.key === "Enter") {
         event.preventDefault();
         runCurrentCheck();
+      } else if (key === "k" && !event.shiftKey) {
+        event.preventDefault();
+        setModelPickerOpen((prev) => !prev);
+      } else if (key === "b" && !event.shiftKey) {
+        event.preventDefault();
+        setSidebarCollapsed((prev) => !prev);
       }
     };
     window.addEventListener("keydown", onKeyDown);
@@ -1756,6 +1765,12 @@ export function FlowStudioApp({
     ],
   );
 
+  const activeModelSummaryKey = isScratch ? SCRATCH_MODEL_ID : selectedModel?.id;
+  const activeModelStatus = activeModelSummaryKey
+    ? (summaries[activeModelSummaryKey]?.status ?? "idle")
+    : "idle";
+  const activeModelTitle = isScratch ? "Scratch flow" : (selectedModel?.title ?? "Select a model");
+
   return (
     <div
       data-slot="flow-studio-shell"
@@ -1764,7 +1779,9 @@ export function FlowStudioApp({
       <ModelSidebar
         models={models}
         selectedModelId={isScratch ? null : selectedModelId}
+        isScratch={isScratch}
         collapsed={sidebarCollapsed}
+        modelPickerOpen={modelPickerOpen}
         summaries={summaries}
         snapshot={snapshot}
         loading={loading}
@@ -1777,8 +1794,7 @@ export function FlowStudioApp({
         auditResult={auditResult}
         auditLoading={auditLoading}
         auditError={auditError}
-        onSelectModel={handleSelectModel}
-        onToggleCollapse={() => setSidebarCollapsed((c) => !c)}
+        onOpenModelPicker={() => setModelPickerOpen(true)}
         onSelectInvariant={handleSelectInvariant}
         onToggleVariable={handleToggleVariable}
         onResetProjection={handleResetProjection}
@@ -1787,6 +1803,12 @@ export function FlowStudioApp({
       />
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
         <WorkspaceToolbar
+          sidebarCollapsed={sidebarCollapsed}
+          onToggleSidebar={() => setSidebarCollapsed((c) => !c)}
+          activeModelTitle={activeModelTitle}
+          activeModelStatus={activeModelStatus}
+          modelPickerOpen={modelPickerOpen}
+          onOpenModelPicker={() => setModelPickerOpen(true)}
           autoRun={autoRun}
           onToggleAutoRun={() => setAutoRun((prev) => !prev)}
           onRunCheck={() => runCurrentCheck()}
@@ -2031,6 +2053,16 @@ export function FlowStudioApp({
           onOpenTrace={(trace, stepIdx) => handleOpenExternalTrace(trace, stepIdx)}
         />
       ) : null}
+      <ModelPickerDialog
+        open={modelPickerOpen}
+        models={models}
+        selectedModelId={isScratch ? null : selectedModelId}
+        isScratch={isScratch}
+        summaries={summaries}
+        onSelectModel={handleSelectModel}
+        onNewScratchFlow={handleNewScratchFlow}
+        onClose={() => setModelPickerOpen(false)}
+      />
     </div>
   );
 }

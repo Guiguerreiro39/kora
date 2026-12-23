@@ -108,7 +108,7 @@ describe("check:models CLI seam", () => {
     expect(result.stderr).toContain("1 failed");
   }, 30_000);
 
-  it("discovers and verifies all real Kora models (IntakeGeneration + step-note-autosave)", async () => {
+  it("discovers and verifies all real Kora models (IntakeGeneration + step-note-autosave) with zero description warnings", async () => {
     const result = await invokeCli(["--root", REPO_ROOT]);
     expect(result.exitCode).toBe(0);
     expect(result.stdout).toContain("IntakeGeneration.tla");
@@ -117,6 +117,44 @@ describe("check:models CLI seam", () => {
     expect(result.stdout).toContain("step-note-autosave.tla.ts");
     expect(result.stdout).toContain("84 states");
     expect(result.stdout).toContain("4/4 invariants hold");
+    expect(result.stdout).not.toMatch(/missing (state|action|invariant) description/i);
+  }, 30_000);
+
+  it("emits non-blocking [WARN] lines (exit 0) when a model with a view module omits authored descriptions", async () => {
+    const tmp = await makeTempDir();
+    const modelDir = path.join(tmp, "web/src/features/desc-warn/model");
+    await fs.mkdir(modelDir, { recursive: true });
+    await fs.writeFile(
+      path.join(modelDir, "ticket.tla.ts"),
+      [
+        `let status: "open" | "closed" = "open";`,
+        "export function close(): void {",
+        `  if (status === "open") status = "closed";`,
+        "}",
+        "export function ValidStatus(): boolean {",
+        `  return status === "open" || status === "closed";`,
+        "}",
+      ].join("\n"),
+      "utf8",
+    );
+    await fs.writeFile(
+      path.join(modelDir, "ticket.view.mjs"),
+      [
+        `export const title = "Ticket Flow";`,
+        `export const state = (v) => (v.status === "open" ? "Open Ticket" : "Closed Ticket");`,
+        "export const stateDescriptions = {",
+        `  "Open Ticket": "The ticket is awaiting resolution.",`,
+        "};",
+      ].join("\n"),
+      "utf8",
+    );
+
+    const result = await invokeCli(["--root", tmp]);
+    expect(result.exitCode).toBe(0);
+    expect(result.stdout).toContain("[PASS]");
+    expect(result.stdout).toMatch(/\[WARN\].*missing state description.*Closed Ticket/i);
+    expect(result.stdout).toMatch(/\[WARN\].*missing action description.*close/i);
+    expect(result.stdout).toMatch(/\[WARN\].*missing invariant description.*ValidStatus/i);
   }, 30_000);
 
   it("exits 1 when a named positive scenario fails", async () => {

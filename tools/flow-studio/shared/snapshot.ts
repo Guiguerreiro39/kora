@@ -29,10 +29,27 @@ export interface CounterexampleTrace {
   steps: CounterexampleStep[];
 }
 
+export type DescriptionSource = "view" | "fallback";
+
+export interface ViewDescriptionBucketCoverage {
+  covered: number;
+  total: number;
+  missing: string[];
+}
+
+export interface ViewDescriptionCoverage {
+  hasView: boolean;
+  states: ViewDescriptionBucketCoverage;
+  actions: ViewDescriptionBucketCoverage;
+  invariants: ViewDescriptionBucketCoverage;
+}
+
 export interface SnapshotInvariant {
   name: string;
   kind: "invariant" | "deadlock" | "temporal";
   outcome: "holds" | "broken" | "not_checked";
+  description?: string;
+  descriptionSource?: DescriptionSource;
   counterexample?: CounterexampleTrace;
 }
 
@@ -46,12 +63,15 @@ export interface SelfLoopAction {
   action: string;
   label: string;
   transitionCount: number;
+  description?: string;
 }
 
 export interface QuotientNode {
   id: string;
   label: string;
   groupId?: string;
+  description?: string;
+  descriptionSource?: DescriptionSource;
   isInitial: boolean;
   isTerminal: boolean;
   concreteStateCount: number;
@@ -66,7 +86,9 @@ export interface QuotientEdge {
   source: string;
   target: string;
   label: string;
+  description?: string;
   actions: string[];
+  actionDescriptions?: Record<string, string>;
   transitionCount: number;
   onCounterexampleOf: string[];
 }
@@ -95,6 +117,7 @@ export interface FlowModelSnapshot {
   groups: SnapshotGroup[];
   quotientNodes: QuotientNode[];
   quotientEdges: QuotientEdge[];
+  descriptionCoverage?: ViewDescriptionCoverage;
 }
 
 export type ModelFileRole = "entry" | "config" | "view" | "machine";

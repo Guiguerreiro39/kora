@@ -215,6 +215,24 @@ export async function runCheckModelsCli(
           `[WARN] ${snapshot.title}: action "${act.action}" is BFS-shadowed (${act.nonStutteringTransitions} non-stuttering transition(s), coverage.distinct=0, coverage.generated=${act.coverageGenerated ?? "?"}).`,
         );
       }
+      if (snapshot.descriptionCoverage?.hasView) {
+        const { states, actions: actCov, invariants: invCov } = snapshot.descriptionCoverage;
+        if (states.missing.length > 0) {
+          out(
+            `[WARN] ${snapshot.title}: missing state description(s) in view module for: ${states.missing.join(", ")}.`,
+          );
+        }
+        if (actCov.missing.length > 0) {
+          out(
+            `[WARN] ${snapshot.title}: missing action description(s) in view module for: ${actCov.missing.join(", ")}.`,
+          );
+        }
+        if (invCov.missing.length > 0) {
+          out(
+            `[WARN] ${snapshot.title}: missing invariant description(s) in view module for: ${invCov.missing.join(", ")}.`,
+          );
+        }
+      }
     }
   } finally {
     await workerHost.dispose();
