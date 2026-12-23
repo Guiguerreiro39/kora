@@ -169,7 +169,7 @@ Use **Option A** to describe a feature in plain English and let the AI draft the
    - **Invariants**: `Never grade twice, Failed submit allows retry`
 5. Type notes or questions in the chat box to discuss edge cases, or click **Generate draft now** to build the first version right away.
    - Flow Architect replies render formatted Markdown (headings, bold/italic, bullet and numbered lists, inline code, fenced code blocks, tables, blockquotes, and safe `http:`, `https:`, or `mailto:` links) with raw HTML and unsafe URLs neutralized. Your own sent messages stay plain text.
-   - Live thoughts, tool calls, and sandbox permission decisions appear in an activity card attached to the bottom of the active reply right above the composer. The thread auto-scrolls while you stay at the bottom and pauses if you scroll up (with a **Jump to latest** button to re-pin). When a turn completes, fails, or is cancelled, the card auto-collapses into an expandable **Thinking · N updates** disclosure.
+   - Live thoughts, tool calls, and sandbox permission decisions appear in an activity card attached to the bottom of the active reply right above the composer. The thread auto-scrolls while you stay at the bottom and pauses if you scroll up (with a **Jump to latest** button to re-pin). When a turn completes, fails, or is cancelled, the card auto-collapses into an expandable **Thinking (N updates)** disclosure.
 6. Watch the **Flow Map** on the right update with the draft.
    - **Keep working while it drafts:** Switching to **Code**, **Focus Graph**, **Play Mode**, or another model never cancels a running generation. A live **Running** status indicator stays on the **Architect** tab (and a jump-back pill appears in the top toolbar in **Focus Graph** mode). When a background draft finishes, it waits behind **Draft ready — View** so it never overwrites the flow you are currently viewing.
    - **Survives page reloads:** The active session ID is kept for the current browser tab, so refreshing the page automatically re-attaches and replays your conversation and any in-flight turn (stale sessions after a local server restart reset quietly to a blank session). Detached turns enforce a 5-minute safety timeout (configurable via `FLOW_STUDIO_ACP_TURN_TIMEOUT_MS`), and clicking **New session** starts fresh once a turn finishes.
@@ -184,7 +184,7 @@ Use **Option A** to describe a feature in plain English and let the AI draft the
    - `Warnings` or `Missing` means you should review the listed issues and ask the Flow Architect to fix them (or run `audit_draft_vacuity`) before saving. You can only bypass the gate by checking **Override & Save Anyway**.
 10. Click **Review & Save Proposal**, inspect the proposed files and changes, and confirm to save them to the repository.
 
-> The Flow Architect runs inside a permission sandbox. It can read flows and test drafts in memory, and it logs every call inside each reply's **Thinking · N updates** disclosure under **Sandbox permissions**. It cannot run shell commands or write files to your computer without your explicit approval in **Review & Save Proposal**.
+> The Flow Architect runs inside a permission sandbox. It can read flows and test drafts in memory, and it logs every call inside each reply's **Thinking (N updates)** disclosure under **Sandbox permissions**. It cannot run shell commands or write files to your computer without your explicit approval in **Review & Save Proposal**.
 
 ### Option B. Quick manual draft (`+ New Scratch Flow`)
 

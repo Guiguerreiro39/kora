@@ -36,6 +36,9 @@ rl.on("line", async (line) => {
   }
 
   if (msg.method === "initialize") {
+    if (process.env.MOCK_ACP_HANG_INIT === "1") {
+      return;
+    }
     send({
       jsonrpc: "2.0",
       id: msg.id,

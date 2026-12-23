@@ -9,6 +9,7 @@ import type {
   CoveringTraceKind,
   FlowModelSnapshot,
   PlayableTraceStep,
+  SnapshotInvariant,
   TddKitCoveringTraceSummary,
   TddKitFileProposal,
   TddKitRequest,
@@ -817,6 +818,67 @@ function collectModelMetadata(snapshot: FlowModelSnapshot, graphIndex: ConcreteG
   return { states, varNames, fieldTypes, actions, invariants };
 }
 
+function buildStarterViewDescriptions(
+  snapshot: FlowModelSnapshot,
+  actions: string[],
+  invariants: SnapshotInvariant[],
+): {
+  stateDescriptions: Record<string, string>;
+  actionDescriptions: Record<string, string>;
+  invariantDescriptions: Record<string, string>;
+} {
+  const stateDescriptions: Record<string, string> = {};
+  const existingActionDescriptions: Record<string, string> = {};
+
+  for (const node of snapshot.quotientNodes) {
+    stateDescriptions[node.label] = node.description ?? buildFallbackStateDescription(node.label);
+    for (const selfLoop of node.selfLoopActions) {
+      const desc = selfLoop.description?.trim();
+      if (desc && !existingActionDescriptions[selfLoop.action]) {
+        existingActionDescriptions[selfLoop.action] = desc;
+      }
+    }
+  }
+
+  for (const edge of snapshot.quotientEdges) {
+    if (!edge.actionDescriptions) {
+      continue;
+    }
+    for (const [actionName, rawDesc] of Object.entries(edge.actionDescriptions)) {
+      const desc = rawDesc?.trim();
+      if (desc && !existingActionDescriptions[actionName]) {
+        existingActionDescriptions[actionName] = desc;
+      }
+    }
+  }
+
+  const actionDescriptions: Record<string, string> = {};
+  for (const action of actions) {
+    actionDescriptions[action] =
+      existingActionDescriptions[action] ?? buildFallbackActionDescription(action);
+  }
+
+  const invariantDescriptions: Record<string, string> = {};
+  for (const inv of invariants) {
+    invariantDescriptions[inv.name] =
+      inv.description ?? buildFallbackInvariantDescription(inv.name, inv.kind);
+  }
+
+  return { stateDescriptions, actionDescriptions, invariantDescriptions };
+}
+
+function formatStarterViewDescriptionsBlock(
+  descriptions: ReturnType<typeof buildStarterViewDescriptions>,
+): string {
+  return [
+    `export const stateDescriptions = ${JSON.stringify(descriptions.stateDescriptions, null, 2)};`,
+    "",
+    `export const actionDescriptions = ${JSON.stringify(descriptions.actionDescriptions, null, 2)};`,
+    "",
+    `export const invariantDescriptions = ${JSON.stringify(descriptions.invariantDescriptions, null, 2)};`,
+  ].join("\n");
+}
+
 function generateTierAFiles(
   baseName: string,
   pascal: string,
@@ -1115,20 +1177,7 @@ ${invariantExports}
           .join(' + " · " + ')};`
       : 'return "State";';
 
-  const starterStateDescriptions: Record<string, string> = {};
-  for (const node of snapshot.quotientNodes) {
-    starterStateDescriptions[node.label] =
-      node.description ?? buildFallbackStateDescription(node.label);
-  }
-  const starterActionDescriptions: Record<string, string> = {};
-  for (const action of actions) {
-    starterActionDescriptions[action] = buildFallbackActionDescription(action);
-  }
-  const starterInvariantDescriptions: Record<string, string> = {};
-  for (const inv of invariants) {
-    starterInvariantDescriptions[inv.name] =
-      inv.description ?? buildFallbackInvariantDescription(inv.name, inv.kind);
-  }
+  const starterDescriptions = buildStarterViewDescriptions(snapshot, actions, invariants);
 
   const viewContent = `export const title = ${JSON.stringify(snapshot.title)};
 
@@ -1144,11 +1193,7 @@ export const state = (v) => {
 
 export const group = () => "Active";
 
-export const stateDescriptions = ${JSON.stringify(starterStateDescriptions, null, 2)};
-
-export const actionDescriptions = ${JSON.stringify(starterActionDescriptions, null, 2)};
-
-export const invariantDescriptions = ${JSON.stringify(starterInvariantDescriptions, null, 2)};
+${formatStarterViewDescriptionsBlock(starterDescriptions)}
 
 export const scenarios = [];
 `;
@@ -1488,20 +1533,7 @@ Spec == Init /\\ [][Next]_<<${varNames.length > 0 ? varNames.join(", ") : "state
           .join(' + " · " + ')};`
       : 'return "State";';
 
-  const tierBStateDescriptions: Record<string, string> = {};
-  for (const node of snapshot.quotientNodes) {
-    tierBStateDescriptions[node.label] =
-      node.description ?? buildFallbackStateDescription(node.label);
-  }
-  const tierBActionDescriptions: Record<string, string> = {};
-  for (const action of actions) {
-    tierBActionDescriptions[action] = buildFallbackActionDescription(action);
-  }
-  const tierBInvariantDescriptions: Record<string, string> = {};
-  for (const inv of invariants) {
-    tierBInvariantDescriptions[inv.name] =
-      inv.description ?? buildFallbackInvariantDescription(inv.name, inv.kind);
-  }
+  const tierBDescriptions = buildStarterViewDescriptions(snapshot, actions, invariants);
 
   const viewContent =
     existingView ??
@@ -1513,11 +1545,7 @@ export const state = (v) => {
 
 export const group = () => "Active";
 
-export const stateDescriptions = ${JSON.stringify(tierBStateDescriptions, null, 2)};
-
-export const actionDescriptions = ${JSON.stringify(tierBActionDescriptions, null, 2)};
-
-export const invariantDescriptions = ${JSON.stringify(tierBInvariantDescriptions, null, 2)};
+${formatStarterViewDescriptionsBlock(tierBDescriptions)}
 
 export const scenarios = [];
 `;

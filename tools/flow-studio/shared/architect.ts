@@ -124,6 +124,7 @@ export interface ArchitectSessionState {
   lastProposal?: ProposeSaveResponse;
   activeTurn: boolean;
   activeTurnStartEventIndex?: number;
+  eventOffset?: number;
   eventCount?: number;
   updatedAt?: number;
 }

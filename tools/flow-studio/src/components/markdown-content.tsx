@@ -330,19 +330,20 @@ function renderInline(text: string, keyPrefix: string, depth = 0): React.ReactNo
         if (linkKind === "external") {
           nodes.push(
             <a
-              className="text-accent decoration-accent/50 hover:decoration-accent underline underline-offset-[3px] transition-[text-decoration-color,color] duration-[var(--t-press)] ease-out motion-reduce:transition-none"
+              className="text-accent decoration-accent/50 hover:decoration-accent underline underline-offset-[3px] transition-[text-decoration-color,color] duration-[var(--t-press)] ease-[var(--ease-out)] motion-reduce:transition-none"
               href={parsedLink.url}
               key={key}
               rel="noopener noreferrer"
               target="_blank"
             >
               {renderInline(parsedLink.label, `${key}-a`, depth + 1)}
+              <span className="sr-only"> (opens in a new tab)</span>
             </a>,
           );
         } else if (linkKind === "mailto") {
           nodes.push(
             <a
-              className="text-accent decoration-accent/50 hover:decoration-accent underline underline-offset-[3px] transition-[text-decoration-color,color] duration-[var(--t-press)] ease-out motion-reduce:transition-none"
+              className="text-accent decoration-accent/50 hover:decoration-accent underline underline-offset-[3px] transition-[text-decoration-color,color] duration-[var(--t-press)] ease-[var(--ease-out)] motion-reduce:transition-none"
               href={parsedLink.url}
               key={key}
             >
@@ -368,12 +369,15 @@ function renderInline(text: string, keyPrefix: string, depth = 0): React.ReactNo
           const key = nextKey();
           nodes.push(
             <a
-              className="text-accent decoration-accent/50 hover:decoration-accent break-all underline underline-offset-[3px] transition-[text-decoration-color,color] duration-[var(--t-press)] ease-out motion-reduce:transition-none"
+              className="text-accent decoration-accent/50 hover:decoration-accent break-all underline underline-offset-[3px] transition-[text-decoration-color,color] duration-[var(--t-press)] ease-[var(--ease-out)] motion-reduce:transition-none"
               href={url}
               key={key}
               {...(linkKind === "external" ? { rel: "noopener noreferrer", target: "_blank" } : {})}
             >
               {linkKind === "mailto" ? url.slice("mailto:".length) : url}
+              {linkKind === "external" ? (
+                <span className="sr-only"> (opens in a new tab)</span>
+              ) : null}
             </a>,
           );
           pos += autoMatch[0].length;

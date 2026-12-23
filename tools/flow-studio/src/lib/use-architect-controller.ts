@@ -86,6 +86,19 @@ function createLocalBlankBrief(tier: TddKitTier): FlowBrief {
   };
 }
 
+function toBriefPatch(brief: FlowBrief, tier: TddKitTier): FlowBriefPatch {
+  return {
+    title: brief.title,
+    tier,
+    actors: brief.actors,
+    states: brief.states,
+    triggers: brief.triggers,
+    failureModes: brief.failureModes,
+    invariants: brief.invariants,
+    mustReachJourneys: brief.mustReachJourneys,
+  };
+}
+
 function toTurnMessages(
   serverMessages: ArchitectMessage[],
   nextPermId: () => number,
@@ -181,8 +194,11 @@ export function useArchitectController({
 
   const mountedRef = useRef(true);
   const abortRef = useRef<AbortController | null>(null);
+  const activeSessionIdRef = useRef<string | null>(null);
   const permSeqRef = useRef(0);
   const hydrationSeqRef = useRef(0);
+  const tierRef = useRef(tier);
+  tierRef.current = tier;
   const currentModelKeyRef = useRef(currentModelKey);
   currentModelKeyRef.current = currentModelKey;
   const shouldApplyDraftLiveRef = useRef(shouldApplyDraftLive);
@@ -196,6 +212,50 @@ export function useArchitectController({
     const id = permSeqRef.current + 1;
     permSeqRef.current = id;
     return id;
+  }, []);
+
+  const applyHydratedSessionBase = useCallback(
+    (
+      hydrated: ArchitectSessionState,
+      nextMessages: ArchitectTurnMessage[],
+      nextThoughts: string[],
+      nextPermissions: ArchitectTurnPermission[],
+      isStreaming: boolean,
+    ) => {
+      activeSessionIdRef.current = hydrated.sessionId;
+      setSession(hydrated);
+      setSelectedProviderIdState(hydrated.providerId);
+      setTier(hydrated.tier);
+      setBrief(hydrated.brief);
+      setMessages(nextMessages);
+      setThoughts(nextThoughts);
+      setPermissions(nextPermissions);
+      setAudit(hydrated.lastAudit ?? null);
+      setProposal(hydrated.lastProposal ?? null);
+      setPendingDraft(hydrated.lastDraftCheck ?? null);
+      setStreaming(isStreaming);
+    },
+    [],
+  );
+
+  const resetToBlankSession = useCallback((targetTier: TddKitTier) => {
+    activeSessionIdRef.current = null;
+    clearStoredSessionId();
+    setSession(null);
+    setBrief(createLocalBlankBrief(targetTier));
+    setPromptText("");
+    setError(null);
+    setPermissions([]);
+    setThoughts([]);
+    setMessages([]);
+    setAudit(null);
+    setProposal(null);
+    setPendingDraft(null);
+    setOverrideVacuity(false);
+    setDiffModalOpen(false);
+    setWriteMessage(null);
+    setWriteError(null);
+    setStreaming(false);
   }, []);
 
   useEffect(() => {
@@ -345,27 +405,30 @@ export function useArchitectController({
         const lastAssistant = [...mapped].reverse().find((m) => m.role === "assistant");
 
         if (hydrated.activeTurn && apiClient.streamAgentEvents && lastAssistant) {
-          // Reset the in-progress assistant turn before replaying its events to avoid duplicates.
-          const clearedMessages = mapped.map((m) =>
-            m.id === lastAssistant.id
-              ? { ...m, text: "", thoughts: [], toolEvents: [], permissions: [] }
-              : m,
+          const startEventIndex = hydrated.activeTurnStartEventIndex ?? 0;
+          const eventOffset = hydrated.eventOffset ?? 0;
+          const eventsEvicted = eventOffset > startEventIndex;
+          // Replay from the turn's start index when fully buffered; if early turn events were
+          // evicted from the ring buffer, keep the server-persisted assistant prefix and only
+          // subscribe to new live events past eventCount.
+          const nextMessages = eventsEvicted
+            ? mapped
+            : mapped.map((m) =>
+                m.id === lastAssistant.id
+                  ? { ...m, text: "", thoughts: [], toolEvents: [], permissions: [] }
+                  : m,
+              );
+          applyHydratedSessionBase(
+            hydrated,
+            nextMessages,
+            eventsEvicted ? lastAssistant.thoughts.slice(-6) : [],
+            eventsEvicted ? lastAssistant.permissions.slice(-8) : [],
+            true,
           );
-          setSession(hydrated);
-          setSelectedProviderIdState(hydrated.providerId);
-          setTier(hydrated.tier);
-          setBrief(hydrated.brief);
-          setMessages(clearedMessages);
-          setThoughts([]);
-          setPermissions([]);
-          setAudit(hydrated.lastAudit ?? null);
-          setProposal(hydrated.lastProposal ?? null);
-          setPendingDraft(hydrated.lastDraftCheck ?? null);
-          setStreaming(true);
 
           const abort = new AbortController();
           abortRef.current = abort;
-          const after = hydrated.activeTurnStartEventIndex ?? 0;
+          const after = eventsEvicted ? (hydrated.eventCount ?? eventOffset) : startEventIndex;
 
           try {
             await apiClient.streamAgentEvents(hydrated.sessionId, {
@@ -375,7 +438,11 @@ export function useArchitectController({
             });
           } catch (streamErr) {
             if (isNotFoundError(streamErr)) {
-              clearStoredSessionId();
+              if (mountedRef.current && hydrationSeqRef.current === seq) {
+                resetToBlankSession(tierRef.current);
+              } else {
+                clearStoredSessionId();
+              }
             } else if (!abort.signal.aborted && mountedRef.current) {
               setError(streamErr instanceof Error ? streamErr.message : String(streamErr));
             }
@@ -391,24 +458,20 @@ export function useArchitectController({
         }
 
         // Completed/idle session hydration
-        setSession(hydrated);
-        setSelectedProviderIdState(hydrated.providerId);
-        setTier(hydrated.tier);
-        setBrief(hydrated.brief);
-        setMessages(mapped);
-        setThoughts(lastAssistant?.thoughts.slice(-6) ?? []);
-        setPermissions(lastAssistant?.permissions.slice(-8) ?? []);
-        setAudit(hydrated.lastAudit ?? null);
-        setProposal(hydrated.lastProposal ?? null);
-        setPendingDraft(hydrated.lastDraftCheck ?? null);
-        setStreaming(false);
+        applyHydratedSessionBase(
+          hydrated,
+          mapped,
+          lastAssistant?.thoughts.slice(-6) ?? [],
+          lastAssistant?.permissions.slice(-8) ?? [],
+          false,
+        );
       } catch (err) {
         if (cancelled || !mountedRef.current || hydrationSeqRef.current !== seq) {
           return;
         }
         if (isNotFoundError(err)) {
           // Stale session after server restart: silently clear storage and stay on blank state.
-          clearStoredSessionId();
+          resetToBlankSession(tierRef.current);
           return;
         }
         setError(err instanceof Error ? err.message : String(err));
@@ -419,16 +482,22 @@ export function useArchitectController({
     return () => {
       cancelled = true;
     };
-  }, [apiClient, applyStreamEvent, nextPermId]);
+  }, [apiClient, applyStreamEvent, applyHydratedSessionBase, resetToBlankSession, nextPermId]);
 
-  const setSelectedProviderId = useCallback((providerId: string) => {
-    setSelectedProviderIdState(providerId);
-    setSession(null);
-    clearStoredSessionId();
-  }, []);
+  const setSelectedProviderId = useCallback(
+    (providerId: string) => {
+      hydrationSeqRef.current += 1;
+      abortRef.current?.abort();
+      abortRef.current = null;
+      setSelectedProviderIdState(providerId);
+      resetToBlankSession(tierRef.current);
+    },
+    [resetToBlankSession],
+  );
 
   const ensureSession = useCallback(async (): Promise<ArchitectSessionState | null> => {
     if (session) {
+      activeSessionIdRef.current = session.sessionId;
       return session;
     }
     if (!apiClient.createAgentSession) {
@@ -438,17 +507,9 @@ export function useArchitectController({
     const created = await apiClient.createAgentSession({
       ...(selectedProviderId ? { providerId: selectedProviderId } : {}),
       tier,
-      brief: {
-        title: brief.title,
-        tier,
-        actors: brief.actors,
-        states: brief.states,
-        triggers: brief.triggers,
-        failureModes: brief.failureModes,
-        invariants: brief.invariants,
-        mustReachJourneys: brief.mustReachJourneys,
-      },
+      brief: toBriefPatch(brief, tier),
     });
+    activeSessionIdRef.current = created.sessionId;
     writeStoredSessionId(created.sessionId);
     if (mountedRef.current) {
       setSession(created);
@@ -490,6 +551,7 @@ export function useArchitectController({
         setError("Architect streaming endpoint is not configured.");
         return;
       }
+      hydrationSeqRef.current += 1;
       setError(null);
       setWriteMessage(null);
       setStreaming(true);
@@ -536,16 +598,7 @@ export function useArchitectController({
           return;
         }
         if (apiClient.updateAgentBrief) {
-          await apiClient.updateAgentBrief(activeSession.sessionId, {
-            title: brief.title,
-            tier,
-            actors: brief.actors,
-            states: brief.states,
-            triggers: brief.triggers,
-            failureModes: brief.failureModes,
-            invariants: brief.invariants,
-            mustReachJourneys: brief.mustReachJourneys,
-          });
+          await apiClient.updateAgentBrief(activeSession.sessionId, toBriefPatch(brief, tier));
         }
 
         await apiClient.sendAgentMessage(
@@ -573,8 +626,9 @@ export function useArchitectController({
   const cancelTurn = useCallback(() => {
     abortRef.current?.abort();
     abortRef.current = null;
-    if (session && apiClient.cancelAgentTurn) {
-      void apiClient.cancelAgentTurn(session.sessionId);
+    const sessionId = activeSessionIdRef.current ?? session?.sessionId;
+    if (sessionId && apiClient.cancelAgentTurn) {
+      void apiClient.cancelAgentTurn(sessionId);
     }
     setStreaming(false);
   }, [session, apiClient]);
@@ -584,22 +638,8 @@ export function useArchitectController({
       return;
     }
     hydrationSeqRef.current += 1;
-    clearStoredSessionId();
-    setSession(null);
-    setBrief(createLocalBlankBrief(tier));
-    setPromptText("");
-    setError(null);
-    setPermissions([]);
-    setThoughts([]);
-    setMessages([]);
-    setAudit(null);
-    setProposal(null);
-    setPendingDraft(null);
-    setOverrideVacuity(false);
-    setDiffModalOpen(false);
-    setWriteMessage(null);
-    setWriteError(null);
-  }, [streaming, tier]);
+    resetToBlankSession(tier);
+  }, [streaming, tier, resetToBlankSession]);
 
   const viewPendingDraft = useCallback(() => {
     if (!pendingDraft) {

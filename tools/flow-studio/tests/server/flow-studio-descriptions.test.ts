@@ -302,6 +302,25 @@ describe("Flow Studio plain-English descriptions (HTTP + Worker seam)", () => {
       ["INIT Init", "NEXT Next", "INVARIANT ValidPhase"].join("\n"),
       "utf8",
     );
+    await fs.writeFile(
+      path.join(modelDir, "Simple.view.mjs"),
+      [
+        'export const title = "Simple Flow";',
+        "export const state = (v) => v.phase;",
+        "export const stateDescriptions = {",
+        '  idle: "Authored idle state description.",',
+        '  done: "Authored done state description.",',
+        "};",
+        "export const actionDescriptions = {",
+        '  Begin: "Authored edge action description for Begin.",',
+        '  Complete: "Authored self-loop description for Complete.",',
+        "};",
+        "export const invariantDescriptions = {",
+        '  ValidPhase: "Authored invariant description for ValidPhase.",',
+        "};",
+      ].join("\n"),
+      "utf8",
+    );
 
     const checkRes = await app.request("/api/check", {
       method: "POST",
@@ -331,6 +350,11 @@ describe("Flow Studio plain-English descriptions (HTTP + Worker seam)", () => {
       expect(viewFile?.content).toContain("export const invariantDescriptions =");
       expect(viewFile?.content).toContain("Begin");
       expect(viewFile?.content).toContain("ValidPhase");
+      // For Tier A, a fresh starter view is emitted — verify authored edge & self-loop descriptions are preserved
+      if (tier === "A") {
+        expect(viewFile?.content).toContain("Authored edge action description for Begin.");
+        expect(viewFile?.content).toContain("Authored self-loop description for Complete.");
+      }
     }
   });
 

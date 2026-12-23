@@ -1,6 +1,11 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
+import type {
+  AcpProvidersResponse,
+  ArchitectSessionState,
+  ArchitectStreamEvent,
+} from "../../shared/architect.ts";
 import type {
   CheckResponse,
   DiscoveredModel,
@@ -9,10 +14,11 @@ import type {
 } from "../../shared/snapshot.ts";
 import { FlowStudioApp } from "../../src/flow-studio-app.tsx";
 import type { FlowStudioApiClient } from "../../src/lib/api-client.ts";
-import type {
-  GraphLayoutFn,
-  PhaseGroupNodeData,
-  QuotientNodeData,
+import {
+  estimateNodeHeight,
+  type GraphLayoutFn,
+  type PhaseGroupNodeData,
+  type QuotientNodeData,
 } from "../../src/lib/elk-layout.ts";
 
 const MODELS_FIXTURE: DiscoveredModel[] = [
@@ -463,5 +469,211 @@ describe("FlowStudioApp", () => {
     expect(document.querySelector(".react-flow__minimap")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Fit view" })).toBeInTheDocument();
     expect(document.querySelector(".react-flow__controls")).toBeInTheDocument();
+  });
+
+  it("traps Tab focus inside the model picker, uses role=group in listbox without middle dots, and toggles closed with Cmd/Ctrl+K", async () => {
+    const user = userEvent.setup();
+    const { client } = createStubApiClient();
+
+    render(<FlowStudioApp apiClient={client} layoutGraph={stubLayoutGraph} />);
+    await screen.findByRole("heading", { name: "Kora Async Draft Path Generation Lifecycle" });
+
+    await user.keyboard("{Control>}k{/Control}");
+    const picker = await screen.findByRole("dialog", { name: "Switch model" });
+
+    // No <fieldset> inside role="listbox"; groups use role="group" with aria-labelledby
+    const listbox = within(picker).getByRole("listbox", { name: "Models" });
+    expect(listbox.querySelector("fieldset")).toBeNull();
+    const groups = within(listbox).getAllByRole("group");
+    expect(groups.length).toBeGreaterThan(0);
+    for (const group of groups) {
+      expect(group).toHaveAttribute("aria-labelledby");
+      const labelEl = document.getElementById(group.getAttribute("aria-labelledby") ?? "");
+      expect(labelEl).not.toBeNull();
+    }
+
+    // Footer hint uses spaced elements with zero banned middle-dot separators
+    expect(picker.textContent).not.toContain("·");
+
+    // Tab and Shift+Tab trap focus inside the open dialog
+    const searchInput = within(picker).getByRole("combobox", { name: "Search models" });
+    const escButton = within(picker).getByRole("button", { name: "Close model picker" });
+    await waitFor(() => {
+      expect(searchInput).toHaveFocus();
+    });
+    await user.tab();
+    expect(escButton).toHaveFocus();
+    await user.tab();
+    expect(searchInput).toHaveFocus();
+    await user.tab({ shift: true });
+    expect(escButton).toHaveFocus();
+
+    // Ctrl+K toggles picker closed even while focus is inside the combobox input
+    await user.click(searchInput);
+    await user.keyboard("{Control>}k{/Control}");
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog", { name: "Switch model" })).not.toBeInTheDocument();
+    });
+  });
+
+  it("clears stale inspector drawer and active trace when applying a background Architect draft", async () => {
+    const user = userEvent.setup();
+    let emitEvent!: (event: ArchitectStreamEvent) => void;
+    let resolveTurn!: () => void;
+
+    const providers: AcpProvidersResponse = {
+      providers: [
+        {
+          id: "agy",
+          label: "Antigravity (agy)",
+          command: "agy",
+          args: ["acp"],
+          available: true,
+          source: "auto",
+        },
+      ],
+      defaultProviderId: "agy",
+      hasAvailableProvider: true,
+      setupHint: "",
+    };
+
+    const brokenSnapshot: FlowModelSnapshot = {
+      ...INTAKE_SNAPSHOT,
+      invariants: [
+        {
+          name: "BrokenInv",
+          kind: "invariant",
+          outcome: "broken",
+          counterexample: {
+            invariantName: "BrokenInv",
+            steps: [
+              {
+                stepIndex: 0,
+                action: "Init",
+                label: "Init",
+                quotientNodeId: "Intake idle",
+                concreteStateId: "s0",
+                vars: { dbStatus: "idle" },
+                changedVars: [],
+              },
+            ],
+          },
+        },
+      ],
+    };
+
+    const draftSnapshot: FlowModelSnapshot = {
+      ...AUTOSAVE_SNAPSHOT,
+      modelId: "__draft__:fresh-draft.tla.ts",
+      title: "Fresh Architect Draft",
+    };
+
+    const client: FlowStudioApiClient = {
+      fetchModels: vi.fn(async () => ({ models: MODELS_FIXTURE })),
+      runCheck: vi.fn(async () => ({ snapshot: brokenSnapshot, diagnostics: [] })),
+      readFile: vi.fn(async (filePath: string) => ({
+        path: filePath,
+        content: "// source",
+        mtimeMs: 1,
+      })),
+      fetchAgentProviders: vi.fn(async () => providers),
+      createAgentSession: vi.fn(
+        async (): Promise<ArchitectSessionState> => ({
+          sessionId: "arch-clear-1",
+          providerId: "agy",
+          tier: "A",
+          brief: {
+            sessionId: "arch-clear-1",
+            title: "Draft Flow",
+            tier: "A",
+            actors: [],
+            states: [],
+            triggers: [],
+            failureModes: [],
+            invariants: [],
+            mustReachJourneys: [],
+            openQuestions: [],
+            notes: "",
+            updatedAt: 1,
+          },
+          messages: [],
+          activeTurn: false,
+        }),
+      ),
+      sendAgentMessage: vi.fn(
+        async (_sid, _req, onEvent) =>
+          await new Promise<void>((resolve) => {
+            emitEvent = onEvent;
+            resolveTurn = resolve;
+          }),
+      ),
+    };
+
+    render(
+      <FlowStudioApp
+        apiClient={client}
+        layoutGraph={stubLayoutGraph}
+        EditorSurface={() => <div data-testid="editor-stub" />}
+      />,
+    );
+
+    await screen.findByText("Intake idle");
+    // Open node inspector and trace scrubber on current model
+    const nodeCard = document.querySelector(
+      '[data-slot="quotient-node"][data-node-id="Intake idle"]',
+    ) as HTMLElement;
+    fireEvent.click(nodeCard);
+    expect(
+      await screen.findByRole("complementary", { name: "Bucket and action inspector" }),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /BrokenInv/i }));
+    expect(
+      await screen.findByRole("region", { name: "Counterexample trace scrubber" }),
+    ).toBeInTheDocument();
+
+    // Start Architect turn, switch to Code tab so draft arrives in background
+    await user.click(screen.getByRole("tab", { name: "Architect" }));
+    await user.type(screen.getByRole("textbox", { name: "Describe your flow" }), "Draft it");
+    await user.click(screen.getByRole("button", { name: "Send" }));
+    await waitFor(() => {
+      expect(client.sendAgentMessage).toHaveBeenCalledTimes(1);
+    });
+    await user.click(screen.getByRole("tab", { name: "Code" }));
+
+    await act(async () => {
+      emitEvent({
+        type: "draft_checked",
+        draft: {
+          modelId: draftSnapshot.modelId,
+          snapshot: draftSnapshot,
+          diagnostics: [],
+        },
+      });
+      emitEvent({ type: "done", messageId: "a-1", stopReason: "end_turn" });
+      resolveTurn();
+    });
+
+    // Apply background draft via "Draft ready — View"
+    await user.click(await screen.findByRole("button", { name: /Draft ready/i }));
+    await screen.findByText("status=dirty");
+
+    expect(
+      screen.queryByRole("complementary", { name: "Bucket and action inspector" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("region", { name: "Counterexample trace scrubber" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("allocates 2 lines in estimateNodeHeight for short descriptions with ~27-32 chars", () => {
+    const baseHeight = estimateNodeHeight({
+      ...INTAKE_SNAPSHOT.quotientNodes[0],
+      description: undefined,
+    });
+    const twoLineHeight = estimateNodeHeight({
+      ...INTAKE_SNAPSHOT.quotientNodes[0],
+      description: "Waiting for HTTP worker retry", // 29 chars
+    });
+    expect(twoLineHeight - baseHeight).toBeGreaterThanOrEqual(4 + 2 * 16);
   });
 });
