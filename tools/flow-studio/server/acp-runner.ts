@@ -442,8 +442,25 @@ export class AcpAgentRunner implements AgentRunner {
   private snapshotSession(internal: InternalSession): ArchitectSessionState {
     return structuredClone({
       ...internal.state,
+      eventOffset: internal.eventOffset,
       eventCount: this.nextEventIndex(internal),
       updatedAt: internal.updatedAt,
+    });
+  }
+
+  private emitTerminalCancelEvent(internal: InternalSession, assistantMsg: ArchitectMessage): void {
+    if (internal.cancelReason === "timeout") {
+      this.resetAcpTransport(internal);
+      this.emitEvent(internal, {
+        type: "error",
+        message: `Architect turn timed out after ${this.turnTimeoutMs}ms.`,
+      });
+      return;
+    }
+    this.emitEvent(internal, {
+      type: "done",
+      messageId: assistantMsg.id,
+      stopReason: "cancelled",
     });
   }
 
@@ -833,26 +850,18 @@ export class AcpAgentRunner implements AgentRunner {
     const aborted = waitForAbort(turnAbort.signal);
     try {
       const connOutcome = await Promise.race([
-        this.ensureConnected(internal).then((acpSession) => ({
-          kind: "connected" as const,
-          acpSession,
-        })),
+        this.ensureConnected(internal).then(
+          (acpSession) => ({ kind: "connected" as const, acpSession }),
+          (err: unknown) => ({ kind: "error" as const, err }),
+        ),
         aborted.then(() => ({ kind: "aborted" as const })),
       ]);
       if (connOutcome.kind === "aborted" || turnAbort.signal.aborted) {
-        if (internal.cancelReason === "timeout") {
-          this.emitEvent(internal, {
-            type: "error",
-            message: `Architect turn timed out after ${this.turnTimeoutMs}ms.`,
-          });
-        } else {
-          this.emitEvent(internal, {
-            type: "done",
-            messageId: assistantMsg.id,
-            stopReason: "cancelled",
-          });
-        }
+        this.emitTerminalCancelEvent(internal, assistantMsg);
         return;
+      }
+      if (connOutcome.kind === "error") {
+        throw connOutcome.err;
       }
 
       const acpSession = connOutcome.acpSession;
@@ -864,11 +873,17 @@ export class AcpAgentRunner implements AgentRunner {
       let stopReason: string | undefined;
       while (!turnAbort.signal.aborted) {
         const outcome = await Promise.race([
-          acpSession.nextUpdate().then((msg) => ({ kind: "update" as const, msg })),
+          acpSession.nextUpdate().then(
+            (msg) => ({ kind: "update" as const, msg }),
+            (err: unknown) => ({ kind: "error" as const, err }),
+          ),
           aborted.then(() => ({ kind: "aborted" as const })),
         ]);
         if (outcome.kind === "aborted" || turnAbort.signal.aborted) {
           break;
+        }
+        if (outcome.kind === "error") {
+          throw outcome.err;
         }
         const msg = outcome.msg;
         if (msg.kind === "stop") {
@@ -903,37 +918,19 @@ export class AcpAgentRunner implements AgentRunner {
       }
 
       if (turnAbort.signal.aborted) {
-        if (internal.cancelReason === "timeout") {
-          this.resetAcpTransport(internal);
-          this.emitEvent(internal, {
-            type: "error",
-            message: `Architect turn timed out after ${this.turnTimeoutMs}ms.`,
-          });
-        } else {
-          this.emitEvent(internal, {
-            type: "done",
-            messageId: assistantMsg.id,
-            stopReason: "cancelled",
-          });
-        }
+        this.emitTerminalCancelEvent(internal, assistantMsg);
         return;
       }
 
       await promptPromise.catch(() => {});
       this.emitEvent(internal, { type: "done", messageId: assistantMsg.id, stopReason });
     } catch (err) {
-      if (internal.cancelReason === "timeout") {
-        this.resetAcpTransport(internal);
-        this.emitEvent(internal, {
-          type: "error",
-          message: `Architect turn timed out after ${this.turnTimeoutMs}ms.`,
-        });
-      } else if (internal.cancelReason === "user" || internal.cancelReason === "teardown") {
-        this.emitEvent(internal, {
-          type: "done",
-          messageId: assistantMsg.id,
-          stopReason: "cancelled",
-        });
+      if (
+        internal.cancelReason === "timeout" ||
+        internal.cancelReason === "user" ||
+        internal.cancelReason === "teardown"
+      ) {
+        this.emitTerminalCancelEvent(internal, assistantMsg);
       } else {
         const message = err instanceof Error ? err.message : String(err);
         this.emitEvent(internal, { type: "error", message });
@@ -1004,11 +1001,16 @@ export class AcpAgentRunner implements AgentRunner {
       internal.cancelReason = "user";
       internal.activeAbort.abort();
     }
+    if (!internal.acpSession) {
+      this.resetAcpTransport(internal);
+      return true;
+    }
     await this.sendSessionCancel(internal);
     return true;
   }
 
   private async teardownSession(internal: InternalSession): Promise<void> {
+    this.activeSessionIds.delete(internal.state.sessionId);
     if (internal.activeTurnTimeout !== null) {
       clearTimeout(internal.activeTurnTimeout);
       internal.activeTurnTimeout = null;

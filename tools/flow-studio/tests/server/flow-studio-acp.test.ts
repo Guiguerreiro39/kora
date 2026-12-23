@@ -390,5 +390,80 @@ describe("Flow Studio local ACP runner & permission sandbox (#205)", () => {
       await app.request(`/api/agent/sessions/${s2.sessionId}`)
     ).json()) as ArchitectSessionState;
     expect(afterTimeout.activeTurn).toBe(false);
+    expect(afterTimeout.eventOffset).toBe(0);
+  });
+
+  it("resets transport cleanly when cancelling or timing out during ensureConnected without unhandled rejections", async () => {
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown) => {
+      unhandled.push(reason);
+    };
+    process.on("unhandledRejection", onUnhandled);
+    try {
+      const { app, workerHost, agentRunner } = createFlowStudioApp({
+        repoRoot: REPO_ROOT,
+        mcpUrl: "http://127.0.0.1:4310/mcp",
+        env: {
+          ...process.env,
+          FLOW_STUDIO_ACP_COMMAND: `"${process.execPath}" "${FIXTURE_AGENT}"`,
+          FLOW_STUDIO_ACP_TURN_TIMEOUT_MS: "150",
+          MOCK_ACP_HANG_INIT: "1",
+        },
+        whichFn: (bin) => (bin === process.execPath ? bin : null),
+      });
+      disposables.push(workerHost, agentRunner);
+
+      // 1. Cancel during initialize handshake (internal.acpSession is still null)
+      const s1 = (await (
+        await app.request("/api/agent/sessions", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ providerId: "env", tier: "A", brief: { title: "Cancel Init" } }),
+        })
+      ).json()) as ArchitectSessionState;
+
+      const msg1 = await app.request(`/api/agent/sessions/${s1.sessionId}/message`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text: "hello", mode: "chat" }),
+      });
+      const reader1 = msg1.body?.getReader();
+      await reader1?.cancel();
+
+      const cancelRes = await app.request(`/api/agent/sessions/${s1.sessionId}/cancel`, {
+        method: "POST",
+      });
+      expect(cancelRes.status).toBe(200);
+      const replay1 = parseSseEvents(
+        await (await app.request(`/api/agent/sessions/${s1.sessionId}/events`)).text(),
+      );
+      expect(replay1.some((e) => e.type === "done" && e.stopReason === "cancelled")).toBe(true);
+
+      // 2. Timeout during initialize handshake
+      const s2 = (await (
+        await app.request("/api/agent/sessions", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ providerId: "env", tier: "A", brief: { title: "Timeout Init" } }),
+        })
+      ).json()) as ArchitectSessionState;
+
+      const msg2 = await app.request(`/api/agent/sessions/${s2.sessionId}/message`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text: "hello", mode: "chat" }),
+      });
+      const reader2 = msg2.body?.getReader();
+      await reader2?.cancel();
+
+      const replay2 = parseSseEvents(
+        await (await app.request(`/api/agent/sessions/${s2.sessionId}/events`)).text(),
+      );
+      expect(replay2.some((e) => e.type === "error" && /timed out/i.test(e.message))).toBe(true);
+      await new Promise((r) => setTimeout(r, 40));
+      expect(unhandled).toEqual([]);
+    } finally {
+      process.off("unhandledRejection", onUnhandled);
+    }
   });
 });

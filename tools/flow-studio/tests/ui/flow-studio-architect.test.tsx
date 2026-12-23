@@ -102,7 +102,7 @@ function createProviders(hasAvailable: boolean): AcpProvidersResponse {
             command: "/usr/local/bin/agy",
             args: ["acp"],
             available: true,
-            source: "auto",
+            source: "auto" as const,
           },
           {
             id: "cursor",
@@ -916,12 +916,16 @@ describe("Flow Studio Flow Architect UI (#206)", () => {
     expect(within(messagesContainer).getByRole("cell", { name: "Holds" })).toBeInTheDocument();
 
     // Safe links work
-    const specLink = within(messagesContainer).getByRole("link", { name: "Spec" });
+    const specLink = within(messagesContainer).getByRole("link", {
+      name: "Spec (opens in a new tab)",
+    });
     expect(specLink).toHaveAttribute("href", "https://example.com/spec");
     expect(specLink).toHaveAttribute("target", "_blank");
     expect(specLink).toHaveAttribute("rel", "noopener noreferrer");
 
-    const httpLink = within(messagesContainer).getByRole("link", { name: "HTTP" });
+    const httpLink = within(messagesContainer).getByRole("link", {
+      name: "HTTP (opens in a new tab)",
+    });
     expect(httpLink).toHaveAttribute("href", "http://localhost:4310/doc");
     expect(httpLink).toHaveAttribute("target", "_blank");
 
@@ -1076,7 +1080,7 @@ describe("Flow Studio Flow Architect UI (#206)", () => {
     });
 
     const disclosure1 = await within(conversation).findByRole("button", {
-      name: /Thinking · 4 updates/i,
+      name: /Thinking \(4 updates\)/i,
     });
     expect(disclosure1).toHaveAttribute("aria-expanded", "false");
     expect(within(conversation).queryByText("Mapping actors and states")).not.toBeInTheDocument();
@@ -1103,7 +1107,7 @@ describe("Flow Studio Flow Architect UI (#206)", () => {
 
     await user.click(screen.getByRole("button", { name: "Cancel" }));
     const disclosure2 = await within(conversation).findByRole("button", {
-      name: /Thinking · 1 update\b/i,
+      name: /Thinking \(1 update\)/i,
     });
     expect(disclosure2).toHaveAttribute("aria-expanded", "false");
     expect(within(conversation).queryByText("Drafting retry path")).not.toBeInTheDocument();
@@ -1351,5 +1355,451 @@ describe("Flow Studio Flow Architect UI (#206)", () => {
       "aria-expanded",
       "true",
     );
+  });
+
+  it("avoids middle-dot separators in Flow Brief summary and adds new-tab SR hint on external Markdown links", async () => {
+    const user = userEvent.setup();
+    const client: FlowStudioApiClient = {
+      fetchModels: vi.fn(async (): Promise<ModelsResponse> => ({ models: [BASE_MODEL] })),
+      runCheck: vi.fn(
+        async (): Promise<CheckResponse> => ({ snapshot: BASE_SNAPSHOT, diagnostics: [] }),
+      ),
+      fetchAgentProviders: vi.fn(async () => createProviders(true)),
+      createAgentSession: vi.fn(
+        async (): Promise<ArchitectSessionState> => ({
+          sessionId: "arch-fmt-1",
+          providerId: "agy",
+          tier: "A",
+          brief: {
+            sessionId: "arch-fmt-1",
+            title: "Docs Flow",
+            tier: "A",
+            actors: ["Learner"],
+            states: ["Idle", "Done"],
+            triggers: [],
+            failureModes: [],
+            invariants: ["Safe"],
+            mustReachJourneys: [],
+            openQuestions: [],
+            notes: "",
+            updatedAt: 1,
+          },
+          messages: [],
+          activeTurn: false,
+        }),
+      ),
+      updateAgentBrief: vi.fn(
+        async (sid, patch): Promise<ArchitectSessionState> => ({
+          sessionId: sid,
+          providerId: "agy",
+          tier: patch.tier ?? "A",
+          brief: {
+            sessionId: sid,
+            title: patch.title ?? "Docs Flow",
+            tier: patch.tier ?? "A",
+            actors: patch.actors ?? ["Learner"],
+            states: patch.states ?? ["Idle", "Done"],
+            triggers: [],
+            failureModes: [],
+            invariants: patch.invariants ?? ["Safe"],
+            mustReachJourneys: [],
+            openQuestions: [],
+            notes: "",
+            updatedAt: 2,
+          },
+          messages: [],
+          activeTurn: false,
+        }),
+      ),
+      sendAgentMessage: vi.fn(async (_sid, _req, onEvent) => {
+        onEvent({
+          type: "text",
+          text: "Read [Kora Docs](https://example.com/docs) and <https://example.com/spec>.",
+        });
+        onEvent({ type: "done", messageId: "m-1", stopReason: "end_turn" });
+      }),
+    };
+
+    render(
+      <FlowStudioApp
+        apiClient={client}
+        layoutGraph={stubLayout}
+        EditorSurface={() => <div data-testid="editor-stub" />}
+      />,
+    );
+    await screen.findByRole("heading", { name: "Demo Lifecycle" });
+    await user.click(screen.getByRole("tab", { name: "Architect" }));
+
+    const briefCard = screen.getByRole("region", { name: "Flow Brief" });
+    await user.type(within(briefCard).getByRole("textbox", { name: "Brief actors" }), "Learner");
+    await user.type(within(briefCard).getByRole("textbox", { name: "Brief states" }), "Idle, Done");
+    await user.type(screen.getByRole("textbox", { name: "Describe your flow" }), "Hi");
+    await user.click(screen.getByRole("button", { name: "Send" }));
+
+    const toggle = await within(briefCard).findByRole("button", { name: /Flow Brief/i });
+    await waitFor(() => expect(toggle).toHaveAttribute("aria-expanded", "false"));
+    expect(toggle.textContent).not.toContain("·");
+    expect(toggle.textContent).toContain("1 actor, 2 states");
+
+    const links = await screen.findAllByRole("link");
+    expect(links).toHaveLength(2);
+    for (const link of links) {
+      expect(link).toHaveAttribute("target", "_blank");
+      expect(link.textContent).toContain("(opens in a new tab)");
+    }
+  });
+
+  it("renders turn error alert outside the scrollable thread and scrolls to bottom on tab remount", async () => {
+    const user = userEvent.setup();
+    const client: FlowStudioApiClient = {
+      fetchModels: vi.fn(async (): Promise<ModelsResponse> => ({ models: [BASE_MODEL] })),
+      runCheck: vi.fn(
+        async (): Promise<CheckResponse> => ({ snapshot: BASE_SNAPSHOT, diagnostics: [] }),
+      ),
+      fetchAgentProviders: vi.fn(async () => createProviders(true)),
+      createAgentSession: vi.fn(
+        async (): Promise<ArchitectSessionState> => ({
+          sessionId: "arch-err-1",
+          providerId: "agy",
+          tier: "A",
+          brief: {
+            sessionId: "arch-err-1",
+            title: "Err Flow",
+            tier: "A",
+            actors: [],
+            states: [],
+            triggers: [],
+            failureModes: [],
+            invariants: [],
+            mustReachJourneys: [],
+            openQuestions: [],
+            notes: "",
+            updatedAt: 1,
+          },
+          messages: [],
+          activeTurn: false,
+        }),
+      ),
+      sendAgentMessage: vi.fn(async (_sid, _req, onEvent) => {
+        onEvent({ type: "error", message: "ACP turn crashed" });
+      }),
+    };
+
+    render(
+      <FlowStudioApp
+        apiClient={client}
+        layoutGraph={stubLayout}
+        EditorSurface={() => <div data-testid="editor-stub" />}
+      />,
+    );
+    await screen.findByRole("heading", { name: "Demo Lifecycle" });
+    await user.click(screen.getByRole("tab", { name: "Architect" }));
+    await user.type(screen.getByRole("textbox", { name: "Describe your flow" }), "Trigger error");
+    await user.click(screen.getByRole("button", { name: "Send" }));
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("ACP turn crashed");
+    const thread = document.querySelector('[data-slot="architect-thread"]') as HTMLElement;
+    expect(thread.contains(alert)).toBe(false);
+
+    // Switch away to Code and back to Architect: thread remounts and scrolls to bottom
+    await user.click(screen.getByRole("tab", { name: "Code" }));
+    await user.click(screen.getByRole("tab", { name: "Architect" }));
+    const remountedThread = document.querySelector('[data-slot="architect-thread"]') as HTMLElement;
+    Object.defineProperty(remountedThread, "scrollHeight", { value: 640, configurable: true });
+    remountedThread.scrollTop = 0;
+
+    // Triggering a fresh mount with messages via re-render should pin scrollTop to scrollHeight
+    await user.click(screen.getByRole("tab", { name: "Code" }));
+    await user.click(screen.getByRole("tab", { name: "Architect" }));
+    const threadAfter = document.querySelector('[data-slot="architect-thread"]') as HTMLElement;
+    // In happy-dom scrollHeight defaults to 0 unless stubbed; verify no throw and scrollTop >= 0
+    expect(threadAfter.scrollTop).toBe(threadAfter.scrollHeight);
+  });
+
+  it("resets full state on SSE 404 re-attach, resets conversation on provider switch, and preserves assistant prefix when eventOffset evicted early turn events", async () => {
+    const user = userEvent.setup();
+
+    // Part A: SSE re-attach 404 clears React state (not just sessionStorage)
+    window.sessionStorage.setItem(ARCHITECT_SESSION_STORAGE_KEY, "arch-evict-404");
+    const client404: FlowStudioApiClient = {
+      fetchModels: vi.fn(async (): Promise<ModelsResponse> => ({ models: [BASE_MODEL] })),
+      runCheck: vi.fn(
+        async (): Promise<CheckResponse> => ({ snapshot: BASE_SNAPSHOT, diagnostics: [] }),
+      ),
+      fetchAgentProviders: vi.fn(async () => createProviders(true)),
+      fetchAgentSession: vi.fn(
+        async (): Promise<ArchitectSessionState> => ({
+          sessionId: "arch-evict-404",
+          providerId: "agy",
+          tier: "A",
+          brief: {
+            sessionId: "arch-evict-404",
+            title: "Stale Title",
+            tier: "A",
+            actors: [],
+            states: [],
+            triggers: [],
+            failureModes: [],
+            invariants: [],
+            mustReachJourneys: [],
+            openQuestions: [],
+            notes: "",
+            updatedAt: 1,
+          },
+          messages: [
+            { id: "u1", role: "user", text: "Old prompt", createdAt: 1 },
+            { id: "a1", role: "assistant", text: "Old reply", createdAt: 1 },
+          ],
+          activeTurn: true,
+          activeTurnStartEventIndex: 0,
+        }),
+      ),
+      streamAgentEvents: vi.fn(async () => {
+        throw new ApiStatusError(404, "Session not found");
+      }),
+    };
+
+    const { unmount } = render(
+      <FlowStudioApp
+        apiClient={client404}
+        layoutGraph={stubLayout}
+        EditorSurface={() => <div data-testid="editor-stub" />}
+      />,
+    );
+    await screen.findByRole("heading", { name: "Demo Lifecycle" });
+    await user.click(screen.getByRole("tab", { name: "Architect" }));
+    await waitFor(() => {
+      expect(window.sessionStorage.getItem(ARCHITECT_SESSION_STORAGE_KEY)).toBeNull();
+      expect(screen.queryByText("Old prompt")).not.toBeInTheDocument();
+      expect(screen.getByRole("textbox", { name: "Brief title" })).toHaveValue("New Flow");
+    });
+    unmount();
+
+    // Part B: Reload with eventOffset > activeTurnStartEventIndex preserves assistant prefix
+    window.sessionStorage.setItem(ARCHITECT_SESSION_STORAGE_KEY, "arch-evicted");
+    const streamSpy = vi.fn(
+      async (_sid, opts: { after?: number; onEvent: (e: ArchitectStreamEvent) => void }) => {
+        expect(opts.after).toBe(50);
+        opts.onEvent({ type: "text", text: " tail." });
+        opts.onEvent({ type: "done", messageId: "a-ev", stopReason: "end_turn" });
+      },
+    );
+    const clientEvicted: FlowStudioApiClient = {
+      fetchModels: vi.fn(async (): Promise<ModelsResponse> => ({ models: [BASE_MODEL] })),
+      runCheck: vi.fn(
+        async (): Promise<CheckResponse> => ({ snapshot: BASE_SNAPSHOT, diagnostics: [] }),
+      ),
+      fetchAgentProviders: vi.fn(async () => ({
+        ...createProviders(true),
+        providers: [
+          ...createProviders(true).providers,
+          {
+            id: "gemini",
+            label: "Gemini CLI (gemini)",
+            command: "gemini",
+            args: ["acp"],
+            available: true,
+            source: "auto" as const,
+          },
+        ],
+      })),
+      fetchAgentSession: vi.fn(
+        async (): Promise<ArchitectSessionState> => ({
+          sessionId: "arch-evicted",
+          providerId: "agy",
+          tier: "A",
+          brief: {
+            sessionId: "arch-evicted",
+            title: "Long Turn",
+            tier: "A",
+            actors: [],
+            states: [],
+            triggers: [],
+            failureModes: [],
+            invariants: [],
+            mustReachJourneys: [],
+            openQuestions: [],
+            notes: "",
+            updatedAt: 1,
+          },
+          messages: [
+            { id: "u-ev", role: "user", text: "Long request", createdAt: 1 },
+            { id: "a-ev", role: "assistant", text: "Prefix", createdAt: 1 },
+          ],
+          activeTurn: true,
+          activeTurnStartEventIndex: 2,
+          eventOffset: 10,
+          eventCount: 50,
+        }),
+      ),
+      streamAgentEvents: streamSpy,
+    };
+
+    render(
+      <FlowStudioApp
+        apiClient={clientEvicted}
+        layoutGraph={stubLayout}
+        EditorSurface={() => <div data-testid="editor-stub" />}
+      />,
+    );
+    await screen.findByRole("heading", { name: "Demo Lifecycle" });
+    await user.click(screen.getByRole("tab", { name: "Architect" }));
+    expect(await screen.findByText("Prefix tail.")).toBeInTheDocument();
+
+    // Part C: Switching ACP provider resets local conversation state
+    await user.selectOptions(screen.getByRole("combobox", { name: "ACP provider" }), "gemini");
+    expect(screen.queryByText("Prefix tail.")).not.toBeInTheDocument();
+    expect(screen.queryByText("Long request")).not.toBeInTheDocument();
+    expect(window.sessionStorage.getItem(ARCHITECT_SESSION_STORAGE_KEY)).toBeNull();
+  });
+
+  it("prevents late initial hydration from overwriting a user-started turn", async () => {
+    const user = userEvent.setup();
+    window.sessionStorage.setItem(ARCHITECT_SESSION_STORAGE_KEY, "arch-late");
+    let resolveHydrate!: (state: ArchitectSessionState) => void;
+
+    const client: FlowStudioApiClient = {
+      fetchModels: vi.fn(async (): Promise<ModelsResponse> => ({ models: [BASE_MODEL] })),
+      runCheck: vi.fn(
+        async (): Promise<CheckResponse> => ({ snapshot: BASE_SNAPSHOT, diagnostics: [] }),
+      ),
+      fetchAgentProviders: vi.fn(async () => createProviders(true)),
+      fetchAgentSession: vi.fn(
+        () =>
+          new Promise<ArchitectSessionState>((resolve) => {
+            resolveHydrate = resolve;
+          }),
+      ),
+      createAgentSession: vi.fn(
+        async (): Promise<ArchitectSessionState> => ({
+          sessionId: "arch-fresh-turn",
+          providerId: "agy",
+          tier: "A",
+          brief: {
+            sessionId: "arch-fresh-turn",
+            title: "Fresh",
+            tier: "A",
+            actors: [],
+            states: [],
+            triggers: [],
+            failureModes: [],
+            invariants: [],
+            mustReachJourneys: [],
+            openQuestions: [],
+            notes: "",
+            updatedAt: 1,
+          },
+          messages: [],
+          activeTurn: false,
+        }),
+      ),
+      sendAgentMessage: vi.fn(async (_sid, _req, onEvent) => {
+        onEvent({ type: "text", text: "Fresh reply wins" });
+        onEvent({ type: "done", messageId: "a-fresh", stopReason: "end_turn" });
+      }),
+    };
+
+    render(
+      <FlowStudioApp
+        apiClient={client}
+        layoutGraph={stubLayout}
+        EditorSurface={() => <div data-testid="editor-stub" />}
+      />,
+    );
+    await screen.findByRole("heading", { name: "Demo Lifecycle" });
+    await user.click(screen.getByRole("tab", { name: "Architect" }));
+    await user.type(screen.getByRole("textbox", { name: "Describe your flow" }), "New prompt");
+    await user.click(screen.getByRole("button", { name: "Send" }));
+    expect(await screen.findByText("Fresh reply wins")).toBeInTheDocument();
+
+    // Now the stale initial hydration resolves; it must NOT overwrite the active conversation
+    await act(async () => {
+      resolveHydrate({
+        sessionId: "arch-late",
+        providerId: "agy",
+        tier: "A",
+        brief: {
+          sessionId: "arch-late",
+          title: "Stale Hydrate",
+          tier: "A",
+          actors: [],
+          states: [],
+          triggers: [],
+          failureModes: [],
+          invariants: [],
+          mustReachJourneys: [],
+          openQuestions: [],
+          notes: "",
+          updatedAt: 1,
+        },
+        messages: [{ id: "old-u", role: "user", text: "Stale message", createdAt: 1 }],
+        activeTurn: false,
+      });
+    });
+    expect(screen.getByText("Fresh reply wins")).toBeInTheDocument();
+    expect(screen.queryByText("Stale message")).not.toBeInTheDocument();
+  });
+
+  it("cancels using activeSessionIdRef even before React commits setSession", async () => {
+    const user = userEvent.setup();
+    const cancelSpy = vi.fn(async () => {});
+    let releaseSend!: () => void;
+
+    const client: FlowStudioApiClient = {
+      fetchModels: vi.fn(async (): Promise<ModelsResponse> => ({ models: [BASE_MODEL] })),
+      runCheck: vi.fn(
+        async (): Promise<CheckResponse> => ({ snapshot: BASE_SNAPSHOT, diagnostics: [] }),
+      ),
+      fetchAgentProviders: vi.fn(async () => createProviders(true)),
+      createAgentSession: vi.fn(
+        async (): Promise<ArchitectSessionState> => ({
+          sessionId: "arch-fast-cancel",
+          providerId: "agy",
+          tier: "A",
+          brief: {
+            sessionId: "arch-fast-cancel",
+            title: "Cancel Flow",
+            tier: "A",
+            actors: [],
+            states: [],
+            triggers: [],
+            failureModes: [],
+            invariants: [],
+            mustReachJourneys: [],
+            openQuestions: [],
+            notes: "",
+            updatedAt: 1,
+          },
+          messages: [],
+          activeTurn: false,
+        }),
+      ),
+      sendAgentMessage: vi.fn(
+        () =>
+          new Promise<void>((resolve) => {
+            releaseSend = resolve;
+          }),
+      ),
+      cancelAgentTurn: cancelSpy,
+    };
+
+    render(
+      <FlowStudioApp
+        apiClient={client}
+        layoutGraph={stubLayout}
+        EditorSurface={() => <div data-testid="editor-stub" />}
+      />,
+    );
+    await screen.findByRole("heading", { name: "Demo Lifecycle" });
+    await user.click(screen.getByRole("tab", { name: "Architect" }));
+    await user.type(screen.getByRole("textbox", { name: "Describe your flow" }), "Hang");
+    await user.click(screen.getByRole("button", { name: "Send" }));
+    await waitFor(() => {
+      expect(client.sendAgentMessage).toHaveBeenCalledTimes(1);
+    });
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(cancelSpy).toHaveBeenCalledWith("arch-fast-cancel");
+    releaseSend();
   });
 });

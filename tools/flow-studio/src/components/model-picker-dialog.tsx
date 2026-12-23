@@ -47,6 +47,7 @@ type PickerEntry =
 
 interface PickerGroup {
   label: string;
+  labelId: string;
   entries: PickerEntry[];
 }
 
@@ -65,8 +66,119 @@ function compareGroupLabels(a: string, b: string): number {
   return a.localeCompare(b);
 }
 
-function sanitizeOptionId(key: string): string {
-  return `model-picker-option-${key.replace(/[^a-zA-Z0-9_-]/g, "-")}`;
+function sanitizeIdPart(key: string): string {
+  return key.replace(/[^a-zA-Z0-9_-]/g, "-");
+}
+
+function groupModels(
+  models: DiscoveredModel[],
+  normalizedQuery = "",
+): Array<{ label: string; models: DiscoveredModel[] }> {
+  const groupedMap = new Map<string, DiscoveredModel[]>();
+  for (const model of models) {
+    const label = groupLabelForModel(model.entryPath);
+    if (
+      normalizedQuery.length > 0 &&
+      !model.title.toLowerCase().includes(normalizedQuery) &&
+      !model.entryPath.toLowerCase().includes(normalizedQuery) &&
+      !label.toLowerCase().includes(normalizedQuery)
+    ) {
+      continue;
+    }
+    const list = groupedMap.get(label) ?? [];
+    list.push(model);
+    groupedMap.set(label, list);
+  }
+  return Array.from(groupedMap.keys())
+    .sort(compareGroupLabels)
+    .map((label) => ({ label, models: groupedMap.get(label) ?? [] }));
+}
+
+function getFocusableElements(container: HTMLElement): HTMLElement[] {
+  const candidates = container.querySelectorAll<HTMLElement>(
+    'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])',
+  );
+  return Array.from(candidates).filter((el) => el.tabIndex >= 0);
+}
+
+interface ModelPickerRowProps {
+  entry: Extract<PickerEntry, { kind: "active-scratch" | "model" }>;
+  isHighlighted: boolean;
+  isCurrent: boolean;
+  onRef: (el: HTMLButtonElement | null) => void;
+  onHover: () => void;
+  onCommit: () => void;
+}
+
+function ModelPickerRow({
+  entry,
+  isHighlighted,
+  isCurrent,
+  onRef,
+  onHover,
+  onCommit,
+}: ModelPickerRowProps) {
+  const isScratchEntry = entry.kind === "active-scratch";
+  const title = isScratchEntry ? SCRATCH_TITLE : entry.model.title;
+  const shortPath = isScratchEntry ? SCRATCH_SHORT_PATH : shortPathForModel(entry.model.entryPath);
+  const formatBadge = isScratchEntry
+    ? ".tla.ts"
+    : entry.model.sourceKind === "tla-ts"
+      ? ".tla.ts"
+      : ".tla";
+
+  const surfaceClass = isScratchEntry
+    ? isHighlighted
+      ? "border-accent-border bg-accent-wash text-ink"
+      : "border-accent-border/60 bg-accent-wash/50 text-ink"
+    : isHighlighted
+      ? "border-accent-border bg-accent-wash text-ink"
+      : isCurrent
+        ? "border-rule bg-paper-2 text-ink"
+        : "hover:bg-paper-2 border-transparent text-graphite hover:text-ink";
+
+  return (
+    <button
+      type="button"
+      tabIndex={-1}
+      ref={onRef}
+      id={entry.optionId}
+      role="option"
+      aria-selected={isHighlighted}
+      data-slot="model-picker-item"
+      data-model-id={isScratchEntry ? SCRATCH_MODEL_ID : entry.model.id}
+      data-current={isScratchEntry || isCurrent ? "true" : undefined}
+      onMouseEnter={onHover}
+      onClick={onCommit}
+      className={`flex w-full flex-col gap-1 rounded-md border px-2.5 py-2 text-left transition-[background-color,border-color] duration-150 ease-[var(--ease-out)] motion-reduce:transition-none ${surfaceClass}`}
+    >
+      <div className="flex w-full items-center justify-between gap-2">
+        <span className="flex min-w-0 items-center gap-2">
+          <ModelStatusDot status={entry.summary.status} />
+          <span className="text-ink truncate text-sm font-medium">{title}</span>
+          {isScratchEntry ? (
+            <span className="border-accent-border text-accent shrink-0 rounded-[3px] border px-1 py-0.5 font-mono text-xs leading-none">
+              unsaved
+            </span>
+          ) : null}
+        </span>
+        <span className="border-rule text-pencil shrink-0 rounded-[3px] border px-1 py-0.5 font-mono text-xs leading-none">
+          {formatBadge}
+        </span>
+      </div>
+      <div className="flex w-full items-center justify-between gap-2 text-xs">
+        <span className="text-pencil truncate font-mono">{shortPath}</span>
+        {entry.summary.distinctStates !== undefined ? (
+          <span
+            data-slot="model-state-count"
+            className="text-graphite shrink-0 font-mono tabular-nums"
+          >
+            {entry.summary.distinctStates.toLocaleString()}
+          </span>
+        ) : null}
+      </div>
+    </button>
+  );
 }
 
 export function ModelPickerDialog({
@@ -81,32 +193,22 @@ export function ModelPickerDialog({
 }: ModelPickerDialogProps) {
   const [query, setQuery] = useState("");
   const [activeIndex, setActiveIndex] = useState(0);
+  const dialogRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const restoreFocusRef = useRef<HTMLElement | null>(null);
   const optionRefs = useRef<Record<string, HTMLButtonElement | null>>({});
 
   const normalizedQuery = query.trim().toLowerCase();
 
-  const { groups, flatEntries, showNewScratchOption } = useMemo(() => {
-    const groupedMap = new Map<string, DiscoveredModel[]>();
-
-    for (const model of models) {
-      const groupLabel = groupLabelForModel(model.entryPath);
-      const matches =
-        normalizedQuery.length === 0 ||
-        model.title.toLowerCase().includes(normalizedQuery) ||
-        model.entryPath.toLowerCase().includes(normalizedQuery) ||
-        groupLabel.toLowerCase().includes(normalizedQuery);
-      if (!matches) {
-        continue;
-      }
-      const list = groupedMap.get(groupLabel) ?? [];
-      list.push(model);
-      groupedMap.set(groupLabel, list);
-    }
-
+  const { groups, flatEntries, entryIndexMap, showNewScratchOption } = useMemo(() => {
     const builtGroups: PickerGroup[] = [];
     const ordered: PickerEntry[] = [];
+    const indexMap = new Map<string, number>();
+
+    const pushOrdered = (entry: PickerEntry) => {
+      indexMap.set(entry.key, ordered.length);
+      ordered.push(entry);
+    };
 
     if (isScratch) {
       const scratchMatches =
@@ -118,30 +220,36 @@ export function ModelPickerDialog({
       if (scratchMatches) {
         const scratchEntry: PickerEntry = {
           kind: "active-scratch",
-          optionId: sanitizeOptionId(SCRATCH_MODEL_ID),
+          optionId: `model-picker-option-${sanitizeIdPart(SCRATCH_MODEL_ID)}`,
           key: SCRATCH_MODEL_ID,
           summary: summaries[SCRATCH_MODEL_ID] ?? { status: "idle" },
         };
-        builtGroups.push({ label: "Scratch", entries: [scratchEntry] });
-        ordered.push(scratchEntry);
+        builtGroups.push({
+          label: "Scratch",
+          labelId: "model-picker-group-scratch",
+          entries: [scratchEntry],
+        });
+        pushOrdered(scratchEntry);
       }
     }
 
-    const sortedLabels = Array.from(groupedMap.keys()).sort(compareGroupLabels);
-    for (const label of sortedLabels) {
-      const groupModels = groupedMap.get(label) ?? [];
-      const entries: PickerEntry[] = groupModels.map((model) => {
+    for (const group of groupModels(models, normalizedQuery)) {
+      const entries: PickerEntry[] = group.models.map((model) => {
         const entry: PickerEntry = {
           kind: "model",
-          optionId: sanitizeOptionId(model.id),
+          optionId: `model-picker-option-${sanitizeIdPart(model.id)}`,
           key: model.id,
           model,
           summary: summaries[model.id] ?? { status: "idle" },
         };
-        ordered.push(entry);
+        pushOrdered(entry);
         return entry;
       });
-      builtGroups.push({ label, entries });
+      builtGroups.push({
+        label: group.label,
+        labelId: `model-picker-group-${sanitizeIdPart(group.label)}`,
+        entries,
+      });
     }
 
     const newScratchMatches =
@@ -152,14 +260,24 @@ export function ModelPickerDialog({
     if (newScratchMatches) {
       const newScratchEntry: PickerEntry = {
         kind: "new-scratch",
-        optionId: sanitizeOptionId(NEW_SCRATCH_ACTION_ID),
+        optionId: `model-picker-option-${sanitizeIdPart(NEW_SCRATCH_ACTION_ID)}`,
         key: NEW_SCRATCH_ACTION_ID,
       };
-      ordered.push(newScratchEntry);
-      return { groups: builtGroups, flatEntries: ordered, showNewScratchOption: true };
+      pushOrdered(newScratchEntry);
+      return {
+        groups: builtGroups,
+        flatEntries: ordered,
+        entryIndexMap: indexMap,
+        showNewScratchOption: true,
+      };
     }
 
-    return { groups: builtGroups, flatEntries: ordered, showNewScratchOption: false };
+    return {
+      groups: builtGroups,
+      flatEntries: ordered,
+      entryIndexMap: indexMap,
+      showNewScratchOption: false,
+    };
   }, [models, isScratch, summaries, normalizedQuery]);
 
   const initialSelectionRef = useRef<{
@@ -188,16 +306,9 @@ export function ModelPickerDialog({
     if (snap.isScratch) {
       setActiveIndex(0);
     } else if (snap.selectedModelId) {
-      const grouped = new Map<string, DiscoveredModel[]>();
-      for (const m of snap.models) {
-        const label = groupLabelForModel(m.entryPath);
-        const list = grouped.get(label) ?? [];
-        list.push(m);
-        grouped.set(label, list);
-      }
-      const orderedIds = Array.from(grouped.keys())
-        .sort(compareGroupLabels)
-        .flatMap((label) => (grouped.get(label) ?? []).map((m) => m.id));
+      const orderedIds = groupModels(snap.models).flatMap((group) =>
+        group.models.map((model) => model.id),
+      );
       const foundIdx = orderedIds.indexOf(snap.selectedModelId);
       setActiveIndex(Math.max(foundIdx, 0));
     } else {
@@ -222,20 +333,41 @@ export function ModelPickerDialog({
     el?.scrollIntoView?.({ block: "nearest" });
   }, [open, activeEntry]);
 
-  // Escape dismissal anywhere inside the open dialog
+  // Escape dismissal and Tab/Shift+Tab focus trap while open
   useEffect(() => {
     if (!open) {
       return;
     }
-    const onEscape = (event: KeyboardEvent) => {
+    const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         event.preventDefault();
         event.stopPropagation();
         onClose();
+        return;
+      }
+      if (event.key === "Tab" && dialogRef.current) {
+        const focusable = getFocusableElements(dialogRef.current);
+        if (focusable.length === 0) {
+          event.preventDefault();
+          return;
+        }
+        const first = focusable[0];
+        const last = focusable[focusable.length - 1];
+        const active = document.activeElement as HTMLElement | null;
+        const inside = active !== null && dialogRef.current.contains(active);
+        if (event.shiftKey) {
+          if (!inside || active === first) {
+            event.preventDefault();
+            last.focus();
+          }
+        } else if (!inside || active === last) {
+          event.preventDefault();
+          first.focus();
+        }
       }
     };
-    window.addEventListener("keydown", onEscape);
-    return () => window.removeEventListener("keydown", onEscape);
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
   }, [open, onClose]);
 
   if (!open) {
@@ -292,6 +424,7 @@ export function ModelPickerDialog({
         className="bg-ink/35 fixed inset-0 border-0 p-0"
       />
       <div
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-label="Switch model"
@@ -340,7 +473,7 @@ export function ModelPickerDialog({
             type="button"
             onClick={onClose}
             aria-label="Close model picker"
-            className="border-rule text-pencil hover:border-rule-strong hover:text-ink shrink-0 rounded-[3px] border px-1.5 py-0.5 font-mono text-xs leading-none transition-[border-color,color] duration-150"
+            className="border-rule text-pencil hover:border-rule-strong hover:text-ink shrink-0 rounded-[3px] border px-1.5 py-0.5 font-mono text-xs leading-none transition-[border-color,color] duration-150 ease-[var(--ease-out)] motion-reduce:transition-none"
           >
             Esc
           </button>
@@ -356,127 +489,46 @@ export function ModelPickerDialog({
           {hasMatches ? (
             <div className="flex flex-col gap-3">
               {groups.map((group) => (
-                <fieldset key={group.label} aria-label={group.label} className="m-0 border-0 p-0">
-                  <div className="text-pencil px-2 pb-1 font-mono text-xs font-medium">
+                // biome-ignore lint/a11y/useSemanticElements: WAI-ARIA listbox requires role="group" children rather than <fieldset>
+                <div
+                  key={group.label}
+                  role="group"
+                  aria-label={group.label}
+                  aria-labelledby={group.labelId}
+                  className="m-0 border-0 p-0"
+                >
+                  <div
+                    id={group.labelId}
+                    className="text-pencil px-2 pb-1 font-mono text-xs font-medium"
+                  >
                     {group.label}
                   </div>
                   <div className="flex flex-col gap-1">
                     {group.entries.map((entry) => {
-                      const entryIdx = flatEntries.findIndex((item) => item.key === entry.key);
-                      const isHighlighted = entryIdx === safeActiveIndex;
-
-                      if (entry.kind === "active-scratch") {
-                        return (
-                          <button
-                            key={entry.key}
-                            type="button"
-                            tabIndex={-1}
-                            ref={(el) => {
-                              optionRefs.current[entry.key] = el;
-                            }}
-                            id={entry.optionId}
-                            role="option"
-                            aria-selected={isHighlighted}
-                            data-slot="model-picker-item"
-                            data-model-id={SCRATCH_MODEL_ID}
-                            data-current="true"
-                            onMouseEnter={() => setActiveIndex(entryIdx)}
-                            onClick={() => commitEntry(entry)}
-                            className={`flex w-full flex-col gap-1 rounded-md border px-2.5 py-2 text-left transition-[background-color,border-color] duration-150 ${
-                              isHighlighted
-                                ? "border-accent-border bg-accent-wash text-ink"
-                                : "border-accent-border/60 bg-accent-wash/50 text-ink"
-                            }`}
-                          >
-                            <div className="flex w-full items-center justify-between gap-2">
-                              <span className="flex min-w-0 items-center gap-2">
-                                <ModelStatusDot status={entry.summary.status} />
-                                <span className="text-ink truncate text-sm font-medium">
-                                  {SCRATCH_TITLE}
-                                </span>
-                                <span className="border-accent-border text-accent shrink-0 rounded-[3px] border px-1 py-0.5 font-mono text-xs leading-none">
-                                  unsaved
-                                </span>
-                              </span>
-                              <span className="border-rule text-pencil shrink-0 rounded-[3px] border px-1 py-0.5 font-mono text-xs leading-none">
-                                .tla.ts
-                              </span>
-                            </div>
-                            <div className="flex w-full items-center justify-between gap-2 text-xs">
-                              <span className="text-pencil truncate font-mono">
-                                {SCRATCH_SHORT_PATH}
-                              </span>
-                              {entry.summary.distinctStates !== undefined ? (
-                                <span
-                                  data-slot="model-state-count"
-                                  className="text-graphite shrink-0 font-mono tabular-nums"
-                                >
-                                  {entry.summary.distinctStates.toLocaleString()}
-                                </span>
-                              ) : null}
-                            </div>
-                          </button>
-                        );
-                      }
-
-                      if (entry.kind !== "model") {
+                      if (entry.kind === "new-scratch") {
                         return null;
                       }
-
-                      const isCurrent = !isScratch && entry.model.id === selectedModelId;
-                      const shortPath = shortPathForModel(entry.model.entryPath);
-
+                      const entryIdx = entryIndexMap.get(entry.key) ?? -1;
+                      const isHighlighted = entryIdx === safeActiveIndex;
+                      const isCurrent =
+                        entry.kind === "active-scratch" ||
+                        (!isScratch && entry.model.id === selectedModelId);
                       return (
-                        <button
+                        <ModelPickerRow
                           key={entry.key}
-                          type="button"
-                          tabIndex={-1}
-                          ref={(el) => {
+                          entry={entry}
+                          isHighlighted={isHighlighted}
+                          isCurrent={isCurrent}
+                          onRef={(el) => {
                             optionRefs.current[entry.key] = el;
                           }}
-                          id={entry.optionId}
-                          role="option"
-                          aria-selected={isHighlighted}
-                          data-slot="model-picker-item"
-                          data-model-id={entry.model.id}
-                          data-current={isCurrent ? "true" : undefined}
-                          onMouseEnter={() => setActiveIndex(entryIdx)}
-                          onClick={() => commitEntry(entry)}
-                          className={`flex w-full flex-col gap-1 rounded-md border px-2.5 py-2 text-left transition-[background-color,border-color] duration-150 ${
-                            isHighlighted
-                              ? "border-accent-border bg-accent-wash text-ink"
-                              : isCurrent
-                                ? "border-rule bg-paper-2 text-ink"
-                                : "hover:bg-paper-2 border-transparent text-graphite hover:text-ink"
-                          }`}
-                        >
-                          <div className="flex w-full items-center justify-between gap-2">
-                            <span className="flex min-w-0 items-center gap-2">
-                              <ModelStatusDot status={entry.summary.status} />
-                              <span className="text-ink truncate text-sm font-medium">
-                                {entry.model.title}
-                              </span>
-                            </span>
-                            <span className="border-rule text-pencil shrink-0 rounded-[3px] border px-1 py-0.5 font-mono text-xs leading-none">
-                              {entry.model.sourceKind === "tla-ts" ? ".tla.ts" : ".tla"}
-                            </span>
-                          </div>
-                          <div className="flex w-full items-center justify-between gap-2 text-xs">
-                            <span className="text-pencil truncate font-mono">{shortPath}</span>
-                            {entry.summary.distinctStates !== undefined ? (
-                              <span
-                                data-slot="model-state-count"
-                                className="text-graphite shrink-0 font-mono tabular-nums"
-                              >
-                                {entry.summary.distinctStates.toLocaleString()}
-                              </span>
-                            ) : null}
-                          </div>
-                        </button>
+                          onHover={() => setActiveIndex(entryIdx)}
+                          onCommit={() => commitEntry(entry)}
+                        />
                       );
                     })}
                   </div>
-                </fieldset>
+                </div>
               ))}
             </div>
           ) : (
@@ -500,13 +552,13 @@ export function ModelPickerDialog({
                 aria-selected={activeEntry?.key === newScratchEntry.key}
                 data-slot="model-picker-new-scratch"
                 onMouseEnter={() => {
-                  const idx = flatEntries.findIndex((item) => item.key === newScratchEntry.key);
-                  if (idx >= 0) {
+                  const idx = entryIndexMap.get(newScratchEntry.key);
+                  if (idx !== undefined) {
                     setActiveIndex(idx);
                   }
                 }}
                 onClick={() => commitEntry(newScratchEntry)}
-                className={`flex w-full items-center justify-between gap-2 rounded-md border px-2.5 py-2 text-left text-sm font-medium transition-[background-color,border-color,color] duration-150 ${
+                className={`flex w-full items-center justify-between gap-2 rounded-md border px-2.5 py-2 text-left text-sm font-medium transition-[background-color,border-color,color] duration-150 ease-[var(--ease-out)] motion-reduce:transition-none ${
                   activeEntry?.key === newScratchEntry.key
                     ? "border-accent-border bg-accent-wash text-accent"
                     : "hover:bg-paper-2 border-transparent text-graphite hover:text-ink"
@@ -521,7 +573,11 @@ export function ModelPickerDialog({
 
         {/* Footer keyboard hints + fallback scratch action when filtered out */}
         <div className="border-rule bg-paper-2 flex items-center justify-between gap-2 border-t px-3.5 py-2 text-xs">
-          <span className="text-pencil font-mono">↑↓ navigate · ↵ select · Esc close</span>
+          <div className="text-pencil flex items-center gap-3 font-mono">
+            <span>↑↓ navigate</span>
+            <span>↵ select</span>
+            <span>Esc close</span>
+          </div>
           {!showNewScratchOption ? (
             <button
               type="button"
@@ -529,7 +585,7 @@ export function ModelPickerDialog({
                 onNewScratchFlow();
                 onClose();
               }}
-              className="text-accent hover:text-accent-hover shrink-0 font-medium whitespace-nowrap transition-[color] duration-150"
+              className="text-accent hover:text-accent-hover shrink-0 font-medium whitespace-nowrap transition-[color] duration-150 ease-[var(--ease-out)] motion-reduce:transition-none"
             >
               + New scratch flow
             </button>

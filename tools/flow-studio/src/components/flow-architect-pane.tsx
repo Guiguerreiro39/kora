@@ -32,7 +32,7 @@ function formatBriefCounts(actors: string[], states: string[], invariants: strin
   if (invariants.length > 0) {
     parts.push(`${invariants.length} ${invariants.length === 1 ? "invariant" : "invariants"}`);
   }
-  return parts.join(" · ");
+  return parts.join(", ");
 }
 
 function ChevronIcon({ expanded }: { expanded: boolean }) {
@@ -47,7 +47,7 @@ function ChevronIcon({ expanded }: { expanded: boolean }) {
       strokeWidth={1.6}
       strokeLinecap="round"
       strokeLinejoin="round"
-      className={`shrink-0 transition-transform duration-[var(--t-press)] ease-out motion-reduce:transition-none ${
+      className={`shrink-0 transition-transform duration-[var(--t-press)] ease-[var(--ease-out)] motion-reduce:transition-none ${
         expanded ? "rotate-90" : ""
       }`}
     >
@@ -106,7 +106,7 @@ function TurnActivityCard({
         aria-expanded={expanded}
         aria-controls={panelId}
         onClick={onToggle}
-        className="text-graphite hover:bg-paper-2 hover:text-ink flex w-full items-center justify-between gap-2 px-2.5 py-1.5 text-left transition-[background-color,color] duration-[var(--t-press)] ease-out motion-reduce:transition-none"
+        className="text-graphite hover:bg-paper-2 hover:text-ink flex w-full items-center justify-between gap-2 px-2.5 py-1.5 text-left transition-[background-color,color] duration-[var(--t-press)] ease-[var(--ease-out)] motion-reduce:transition-none"
       >
         <span className="flex min-w-0 items-center gap-1.5">
           <ChevronIcon expanded={expanded} />
@@ -117,8 +117,7 @@ function TurnActivityCard({
             />
           ) : null}
           <span className="text-ink font-medium">Thinking</span>
-          <span className="text-pencil">·</span>
-          <span className="text-pencil font-mono tabular-nums">{updateLabel}</span>
+          <span className="text-pencil font-mono tabular-nums">({updateLabel})</span>
         </span>
         <span className="text-pencil shrink-0 font-mono text-xs">{expanded ? "Hide" : "Show"}</span>
       </button>
@@ -245,7 +244,7 @@ export function FlowArchitectPane({ controller }: FlowArchitectPaneProps) {
   const scrollVersion = lastMessage
     ? `${messages.length}:${lastMessage.id}:${lastMessage.text.length}:${lastMessage.thoughts.length}:${lastMessage.toolEvents.length}:${lastMessage.permissions.length}:${streaming ? 1 : 0}`
     : `${messages.length}:${streaming ? 1 : 0}`;
-  const lastScrolledVersionRef = useRef(scrollVersion);
+  const lastScrolledVersionRef = useRef<string | null>(null);
 
   useEffect(() => {
     const grew = messages.length > prevMessageCountRef.current;
@@ -257,7 +256,11 @@ export function FlowArchitectPane({ controller }: FlowArchitectPaneProps) {
     if (scrollVersion === lastScrolledVersionRef.current && !grew) {
       return;
     }
+    const isInitialMount = lastScrolledVersionRef.current === null;
     lastScrolledVersionRef.current = scrollVersion;
+    if (isInitialMount && messages.length === 0) {
+      return;
+    }
     if (!isPinnedToBottomRef.current) {
       return;
     }
@@ -368,7 +371,7 @@ export function FlowArchitectPane({ controller }: FlowArchitectPaneProps) {
                   type="button"
                   aria-pressed={active}
                   onClick={() => void syncBriefPatch({ tier: option })}
-                  className={`px-2.5 py-1 text-xs font-medium transition-[background-color,color] duration-150 ${
+                  className={`px-2.5 py-1 text-xs font-medium transition-[background-color,color] duration-150 ease-[var(--ease-out)] motion-reduce:transition-none ${
                     active ? "bg-accent text-on-accent" : "text-graphite hover:text-ink"
                   }`}
                 >
@@ -383,7 +386,7 @@ export function FlowArchitectPane({ controller }: FlowArchitectPaneProps) {
             disabled={streaming}
             onClick={startNewSession}
             data-slot="architect-new-session-button"
-            className="border-rule-strong bg-paper text-graphite hover:border-ink hover:text-ink rounded-md border px-2.5 py-1 text-xs font-medium whitespace-nowrap transition-[background-color,border-color,color] duration-150 disabled:opacity-45"
+            className="border-rule-strong bg-paper text-graphite hover:border-ink hover:text-ink rounded-md border px-2.5 py-1 text-xs font-medium whitespace-nowrap transition-[background-color,border-color,color] duration-150 ease-[var(--ease-out)] motion-reduce:transition-none disabled:opacity-45"
           >
             New session
           </button>
@@ -405,15 +408,6 @@ export function FlowArchitectPane({ controller }: FlowArchitectPaneProps) {
             >
               <div className="text-ink font-semibold">No local ACP CLI detected</div>
               <p className="text-graphite mt-1 leading-relaxed">{providersResp.setupHint}</p>
-            </div>
-          ) : null}
-
-          {error ? (
-            <div
-              role="alert"
-              className="border-alarm bg-alarm-wash text-alarm rounded-md border p-2.5 text-xs"
-            >
-              {error}
             </div>
           ) : null}
 
@@ -439,13 +433,14 @@ export function FlowArchitectPane({ controller }: FlowArchitectPaneProps) {
                 aria-controls="flow-brief-fields"
                 onClick={() => setBriefExpanded((prev) => !prev)}
                 data-slot="flow-brief-toggle"
-                className="text-graphite hover:text-ink flex min-w-0 flex-1 items-center gap-1.5 text-left text-xs transition-colors duration-[var(--t-press)] ease-out motion-reduce:transition-none"
+                className="text-graphite hover:text-ink flex min-w-0 flex-1 items-center gap-2 text-left text-xs transition-colors duration-[var(--t-press)] ease-[var(--ease-out)] motion-reduce:transition-none"
               >
                 <ChevronIcon expanded={briefExpanded} />
-                <span className="text-ink shrink-0 font-semibold">Flow Brief</span>
+                <span className="text-ink shrink-0 font-semibold">
+                  Flow Brief{!briefExpanded ? ":" : ""}
+                </span>
                 {!briefExpanded ? (
                   <>
-                    <span className="text-pencil shrink-0">·</span>
                     <span className="text-ink truncate font-medium">
                       {brief.title.trim() || "Untitled Flow"}
                     </span>
@@ -471,7 +466,7 @@ export function FlowArchitectPane({ controller }: FlowArchitectPaneProps) {
                   )
                 }
                 data-slot="generate-draft-now-button"
-                className="bg-accent text-on-accent hover:bg-accent-hover shrink-0 rounded-md px-2.5 py-1 text-xs font-medium whitespace-nowrap transition-[background-color] duration-[var(--t-press)] ease-out motion-reduce:transition-none disabled:opacity-45"
+                className="bg-accent text-on-accent hover:bg-accent-hover shrink-0 rounded-md px-2.5 py-1 text-xs font-medium whitespace-nowrap transition-[background-color] duration-[var(--t-press)] ease-[var(--ease-out)] motion-reduce:transition-none disabled:opacity-45"
               >
                 Generate draft now
               </button>
@@ -635,7 +630,7 @@ export function FlowArchitectPane({ controller }: FlowArchitectPaneProps) {
                   setDiffModalOpen(true);
                 }}
                 data-slot="review-proposal-button"
-                className="bg-accent text-on-accent hover:bg-accent-hover rounded-md px-3 py-1.5 text-xs font-medium transition-[background-color] duration-150 disabled:opacity-45"
+                className="bg-accent text-on-accent hover:bg-accent-hover rounded-md px-3 py-1.5 text-xs font-medium transition-[background-color] duration-150 ease-[var(--ease-out)] motion-reduce:transition-none disabled:opacity-45"
               >
                 Review &amp; Save Proposal
               </button>
@@ -701,12 +696,21 @@ export function FlowArchitectPane({ controller }: FlowArchitectPaneProps) {
             type="button"
             onClick={handleJumpToLatest}
             data-slot="architect-jump-latest"
-            className="border-rule-strong bg-paper text-ink hover:bg-paper-2 absolute right-3 bottom-3 rounded-md border px-2.5 py-1 text-xs font-medium transition-[background-color,border-color] duration-[var(--t-press)] ease-out motion-reduce:transition-none"
+            className="border-rule-strong bg-paper text-ink hover:bg-paper-2 absolute right-3 bottom-3 rounded-md border px-2.5 py-1 text-xs font-medium transition-[background-color,border-color] duration-[var(--t-press)] ease-[var(--ease-out)] motion-reduce:transition-none"
           >
             Jump to latest
           </button>
         ) : null}
       </div>
+
+      {error ? (
+        <div
+          role="alert"
+          className="border-alarm bg-alarm-wash text-alarm mx-2.5 mt-2 shrink-0 rounded-md border p-2.5 text-xs"
+        >
+          {error}
+        </div>
+      ) : null}
 
       {/* Prompt Composer */}
       <form
@@ -745,7 +749,7 @@ export function FlowArchitectPane({ controller }: FlowArchitectPaneProps) {
           <button
             type="submit"
             disabled={!hasAvailableProvider || !promptText.trim()}
-            className="bg-accent text-on-accent hover:bg-accent-hover rounded-md px-3 py-1.5 text-xs font-medium transition-[background-color] duration-150 disabled:opacity-45"
+            className="bg-accent text-on-accent hover:bg-accent-hover rounded-md px-3 py-1.5 text-xs font-medium transition-[background-color] duration-150 ease-[var(--ease-out)] motion-reduce:transition-none disabled:opacity-45"
           >
             Send
           </button>

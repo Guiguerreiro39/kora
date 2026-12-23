@@ -68,7 +68,7 @@ export function estimateNodeHeight(node: QuotientNode): number {
   const labelLines = Math.max(1, Math.ceil(node.label.length / 27));
   const trimmedDesc = node.description?.trim() ?? "";
   const descriptionLines =
-    trimmedDesc.length > 0 ? Math.min(2, Math.max(1, Math.ceil(trimmedDesc.length / 32))) : 0;
+    trimmedDesc.length > 0 ? Math.min(2, Math.max(1, Math.ceil(trimmedDesc.length / 26))) : 0;
   const descriptionHeight =
     descriptionLines > 0 ? DESCRIPTION_MARGIN_TOP + descriptionLines * DESCRIPTION_LINE_HEIGHT : 0;
   return (

@@ -16,10 +16,10 @@ import {
   deriveFallbackActors,
   formatDiffNarration,
 } from "../shared/trace-narration.ts";
+import { PROHIBITED_KEYS, transformViewSource } from "./view-module-transform.mjs";
 
 const VIEW_EVAL_TIMEOUT_MS = 500;
 const MAX_VIEW_STRING_LENGTH = 512;
-const PROHIBITED_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 const VALID_TONES = new Set<PhaseTone>(["neutral", "accent", "alarm", "muted"]);
 const DANGEROUS_VIEW_HTML_RE =
   /<script|<iframe|<img|<svg|<video|<audio|<object|<embed|<style|<link|<meta|<\/|(?:javascript|vbscript)\s*:|data\s*:\s*text\/html|\bon[a-z]+\s*=|<[a-z!/]/i;
@@ -57,68 +57,23 @@ export interface LoadedViewModule {
     signature?: string,
   ) => unknown;
   preview?: (vars: Record<string, unknown>) => unknown;
+  stateDescriptions?:
+    | Record<string, string>
+    | ((bucketLabel: string, vars: Record<string, unknown>) => unknown);
+  actionDescriptions?:
+    | Record<string, string>
+    | ((
+        action: string,
+        fromVars: Record<string, unknown>,
+        toVars: Record<string, unknown>,
+      ) => unknown);
+  invariantDescriptions?: Record<string, string> | ((invariantName: string) => unknown);
 }
 
 export interface ViewPreviewEvalResult {
   hasPreview: boolean;
   value?: unknown;
   error?: string;
-}
-
-function stripJsStringsAndComments(source: string): string {
-  return source
-    .replace(/\/\*[\s\S]*?\*\//g, " ")
-    .replace(/\/\/[^\n]*/g, " ")
-    .replace(/(["'`])(?:\\.|(?!\1)[^\\])*\1/g, '""');
-}
-
-function transformViewSource(viewSource: string): {
-  transformed: string;
-  exportLines: string[];
-} {
-  const scrubbed = stripJsStringsAndComments(viewSource);
-  if (
-    /\bimport\s*(?:[\s{*'"(]|\bfrom\b)/.test(scrubbed) ||
-    /\bexport\s+(?:\*(?:\s+as\s+[A-Za-z_$][\w$]*)?|\{[^}]*\})\s*from\s*["']/.test(scrubbed) ||
-    /\brequire\s*\(/.test(scrubbed)
-  ) {
-    throw new Error("View modules must be pure JavaScript without import/require statements.");
-  }
-
-  const exportNames: string[] = [];
-  let transformed = viewSource.replace(
-    /^\s*export\s+(?:const|let|var)\s+([A-Za-z_$][\w$]*)\b/gm,
-    (_match, name: string) => {
-      exportNames.push(name);
-      return `const ${name}`;
-    },
-  );
-  transformed = transformed.replace(
-    /^\s*export\s+function\s+([A-Za-z_$][\w$]*)\b/gm,
-    (_match, name: string) => {
-      exportNames.push(name);
-      return `function ${name}`;
-    },
-  );
-  let hasDefaultExport = false;
-  transformed = transformed.replace(/^\s*export\s+default\s+/gm, () => {
-    hasDefaultExport = true;
-    return "const __defaultExport = ";
-  });
-
-  const exportLines = exportNames
-    .filter((name) => !PROHIBITED_KEYS.has(name))
-    .map(
-      (name) =>
-        `Object.defineProperty(__exports, ${JSON.stringify(name)}, { value: ${name}, enumerable: true });`,
-    );
-  if (hasDefaultExport) {
-    exportLines.push(
-      `if (__defaultExport && typeof __defaultExport === "object") { for (const [k, v] of Object.entries(__defaultExport)) { if (k !== "__proto__" && k !== "constructor" && k !== "prototype") Object.defineProperty(__exports, k, { value: v, enumerable: true }); } }`,
-    );
-  }
-
-  return { transformed, exportLines };
 }
 
 function createIsolatedViewContext(

@@ -1045,22 +1045,28 @@ export function FlowStudioApp({
     [apiClient, openDiscoveredModel],
   );
 
-  // Global keyboard shortcuts: Cmd/Ctrl+S and Cmd/Ctrl+Enter
+  // Global keyboard shortcuts: Cmd/Ctrl+S, Cmd/Ctrl+Enter, Cmd/Ctrl+K, and Cmd/Ctrl+B
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.altKey || !(event.metaKey || event.ctrlKey)) {
         return;
       }
       const target = event.target as HTMLElement | null;
+      const key = event.key.toLowerCase();
+      if (key === "k" && !event.shiftKey && target?.closest('[data-slot="model-picker-dialog"]')) {
+        event.preventDefault();
+        setModelPickerOpen(false);
+        return;
+      }
       const inNonEditorInput =
         target !== null &&
         (target.tagName === "INPUT" ||
           target.tagName === "SELECT" ||
+          target.isContentEditable ||
           (target.tagName === "TEXTAREA" && !target.closest('[data-slot="editor-surface"]')));
       if (inNonEditorInput) {
         return;
       }
-      const key = event.key.toLowerCase();
       if (key === "s") {
         event.preventDefault();
         void handleSave();
@@ -1288,6 +1294,10 @@ export function FlowStudioApp({
       setNodes(laidOut.nodes);
       setEdges(laidOut.edges);
       setDiagnostics(draft.diagnostics);
+      setSelectedInspection(null);
+      setActiveTraceInvariant(null);
+      setActiveStepIndex(0);
+      setExternalDeckTrace(null);
       if (draft.health) {
         setModelHealth(draft.health);
       }
@@ -1353,12 +1363,17 @@ export function FlowStudioApp({
     setLayoutMode("split");
   }, []);
 
+  const { viewPendingDraft } = architectController;
   const handleViewArchitectDraft = useCallback(() => {
     setPlayActive(false);
     setLeftPaneTab("architect");
     setLayoutMode("split");
-    architectController.viewPendingDraft();
-  }, [architectController]);
+    setSelectedInspection(null);
+    setActiveTraceInvariant(null);
+    setActiveStepIndex(0);
+    setExternalDeckTrace(null);
+    viewPendingDraft();
+  }, [viewPendingDraft]);
 
   const handleRunTlcCrossCheck = useCallback(async () => {
     if (snapshot?.sourceKind !== "tla" || !apiClient.runTlcCrossCheck) {
