@@ -73,6 +73,7 @@ export function QuotientNodeCard({ data, selected }: NodeProps) {
       data-node-id={node.id}
       data-invariant-status={node.invariantStatus}
       data-trace-highlight={traceHighlight ?? "none"}
+      title={node.description || undefined}
       className={`flex h-full w-full cursor-pointer flex-col justify-between rounded-md border px-3 py-2.5 transition-[border-color,background-color,opacity] duration-150 ${frameClass} ${dimClass}`}
     >
       <Handle type="target" position={Position.Left} className="!border-rule-strong !bg-paper" />
@@ -122,6 +123,14 @@ export function QuotientNodeCard({ data, selected }: NodeProps) {
         <div className="text-ink text-sm leading-snug font-semibold tracking-[-0.01em]">
           {node.label}
         </div>
+        {node.description ? (
+          <p
+            data-slot="quotient-node-description"
+            className="text-graphite mt-1 line-clamp-2 text-xs leading-4"
+          >
+            {node.description}
+          </p>
+        ) : null}
       </div>
 
       <div className="mt-2 flex flex-col gap-1.5">
