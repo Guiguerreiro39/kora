@@ -192,4 +192,203 @@ describe("Flow Studio local ACP runner & permission sandbox (#205)", () => {
     });
     expect(cancelRes.status).toBe(200);
   });
+
+  it("decouples turn execution from SSE disconnect, lists sessions, and replays buffered + live events via GET /events", async () => {
+    const { app, workerHost, agentRunner } = createFlowStudioApp({
+      repoRoot: REPO_ROOT,
+      mcpUrl: "http://127.0.0.1:4310/mcp",
+      env: {
+        ...process.env,
+        FLOW_STUDIO_ACP_COMMAND: `"${process.execPath}" "${FIXTURE_AGENT}"`,
+      },
+      whichFn: (bin) => (bin === process.execPath ? bin : null),
+    });
+    disposables.push(workerHost, agentRunner);
+
+    const createRes = await app.request("/api/agent/sessions", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        providerId: "env",
+        tier: "A",
+        brief: { title: "Detached Flow" },
+      }),
+    });
+    expect(createRes.status).toBe(201);
+    const session = (await createRes.json()) as ArchitectSessionState;
+
+    // 404 for unknown session events and 400 for invalid `after` cursor
+    const missingEventsRes = await app.request("/api/agent/sessions/does-not-exist/events");
+    expect(missingEventsRes.status).toBe(404);
+    const badCursorRes = await app.request(
+      `/api/agent/sessions/${session.sessionId}/events?after=-1`,
+    );
+    expect(badCursorRes.status).toBe(400);
+
+    // Start slow turn and immediately disconnect after reading the first chunk
+    const msgRes = await app.request(`/api/agent/sessions/${session.sessionId}/message`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text: "SLOW_DETACH test turn", mode: "chat" }),
+    });
+    expect(msgRes.status).toBe(200);
+    const reader = msgRes.body?.getReader();
+    if (!reader) {
+      throw new Error("Expected SSE response body reader");
+    }
+    const firstChunk = await reader.read();
+    expect(firstChunk.done).toBe(false);
+    await reader.cancel();
+
+    // Session should still be active on the server after disconnect
+    const listRes = await app.request("/api/agent/sessions");
+    expect(listRes.status).toBe(200);
+    const listBody = (await listRes.json()) as {
+      sessions: Array<{
+        sessionId: string;
+        providerId: string;
+        tier: string;
+        brief: { title: string };
+        activeTurn: boolean;
+        hasDraft: boolean;
+        hasProposal: boolean;
+        updatedAt: number;
+      }>;
+    };
+    const listed = listBody.sessions.find((s) => s.sessionId === session.sessionId);
+    expect(listed).toMatchObject({
+      sessionId: session.sessionId,
+      providerId: "env",
+      tier: "A",
+      brief: { title: "Detached Flow" },
+      activeTurn: true,
+      hasDraft: false,
+      hasProposal: false,
+    });
+    expect(typeof listed?.updatedAt).toBe("number");
+
+    // Concurrent message while activeTurn=true returns 409
+    const conflictRes = await app.request(`/api/agent/sessions/${session.sessionId}/message`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text: "Second turn while busy", mode: "chat" }),
+    });
+    expect(conflictRes.status).toBe(409);
+
+    // Re-attach mid-turn via GET /events and receive full replay + live tail until done
+    const eventsRes = await app.request(`/api/agent/sessions/${session.sessionId}/events`);
+    expect(eventsRes.status).toBe(200);
+    expect(eventsRes.headers.get("content-type")).toContain("text/event-stream");
+    const replayed = parseSseEvents(await eventsRes.text());
+    expect(replayed.some((e) => e.type === "thought")).toBe(true);
+    expect(replayed.some((e) => e.type === "tool_call" && e.status === "running")).toBe(true);
+    expect(replayed.some((e) => e.type === "permission" && e.allowed)).toBe(true);
+    expect(replayed.some((e) => e.type === "tool_call" && e.status === "completed")).toBe(true);
+    expect(
+      replayed
+        .filter((e) => e.type === "text")
+        .map((e) => e.text)
+        .join(""),
+    ).toBe("Completed after client disconnect.");
+    expect(replayed.some((e) => e.type === "done" && e.stopReason === "end_turn")).toBe(true);
+
+    // Post-turn replay with `after` cursor skips earlier events and closes cleanly
+    const tailRes = await app.request(
+      `/api/agent/sessions/${session.sessionId}/events?after=${replayed.length - 1}`,
+    );
+    expect(tailRes.status).toBe(200);
+    const tailEvents = parseSseEvents(await tailRes.text());
+    expect(tailEvents).toHaveLength(1);
+    expect(tailEvents[0]?.type).toBe("done");
+
+    // GET session snapshot includes thoughts, toolEvents, permissions, and text
+    const sessionRes = await app.request(`/api/agent/sessions/${session.sessionId}`);
+    const finalSession = (await sessionRes.json()) as ArchitectSessionState & {
+      messages: Array<{ permissions?: Array<{ toolName: string; allowed: boolean }> }>;
+    };
+    expect(finalSession.activeTurn).toBe(false);
+    const assistantMsg = finalSession.messages.find((m) => m.role === "assistant");
+    expect(assistantMsg?.text).toBe("Completed after client disconnect.");
+    expect(assistantMsg?.thoughts?.length).toBeGreaterThan(0);
+    expect(assistantMsg?.toolEvents?.length).toBeGreaterThanOrEqual(2);
+    expect(assistantMsg?.permissions).toEqual([
+      expect.objectContaining({ toolName: "check_draft", allowed: true }),
+    ]);
+  });
+
+  it("cancels a hung turn immediately on POST /cancel and aborts orphaned turns after FLOW_STUDIO_ACP_TURN_TIMEOUT_MS", async () => {
+    const { app, workerHost, agentRunner } = createFlowStudioApp({
+      repoRoot: REPO_ROOT,
+      mcpUrl: "http://127.0.0.1:4310/mcp",
+      env: {
+        ...process.env,
+        FLOW_STUDIO_ACP_COMMAND: `"${process.execPath}" "${FIXTURE_AGENT}"`,
+        FLOW_STUDIO_ACP_TURN_TIMEOUT_MS: "180",
+      },
+      whichFn: (bin) => (bin === process.execPath ? bin : null),
+    });
+    disposables.push(workerHost, agentRunner);
+
+    // 1. Explicit cancel stops hung turn immediately
+    const s1 = (await (
+      await app.request("/api/agent/sessions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ providerId: "env", tier: "A", brief: { title: "Cancel Test" } }),
+      })
+    ).json()) as ArchitectSessionState;
+
+    const msg1 = await app.request(`/api/agent/sessions/${s1.sessionId}/message`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text: "HANG_FOREVER cancel me", mode: "chat" }),
+    });
+    const reader1 = msg1.body?.getReader();
+    if (!reader1) {
+      throw new Error("Expected SSE response body reader");
+    }
+    await reader1.read();
+    await reader1.cancel();
+
+    const t0 = Date.now();
+    const cancelRes = await app.request(`/api/agent/sessions/${s1.sessionId}/cancel`, {
+      method: "POST",
+    });
+    expect(cancelRes.status).toBe(200);
+    const replay1 = parseSseEvents(
+      await (await app.request(`/api/agent/sessions/${s1.sessionId}/events`)).text(),
+    );
+    expect(Date.now() - t0).toBeLessThan(150);
+    expect(replay1.some((e) => e.type === "done" && e.stopReason === "cancelled")).toBe(true);
+
+    // 2. Safety timeout aborts hung turn automatically without client cancel
+    const s2 = (await (
+      await app.request("/api/agent/sessions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ providerId: "env", tier: "A", brief: { title: "Timeout Test" } }),
+      })
+    ).json()) as ArchitectSessionState;
+
+    const msg2 = await app.request(`/api/agent/sessions/${s2.sessionId}/message`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text: "HANG_FOREVER timeout me", mode: "chat" }),
+    });
+    const reader2 = msg2.body?.getReader();
+    if (!reader2) {
+      throw new Error("Expected SSE response body reader");
+    }
+    await reader2.read();
+    await reader2.cancel();
+
+    const replay2 = parseSseEvents(
+      await (await app.request(`/api/agent/sessions/${s2.sessionId}/events`)).text(),
+    );
+    expect(replay2.some((e) => e.type === "error" && /timed out/i.test(e.message))).toBe(true);
+    const afterTimeout = (await (
+      await app.request(`/api/agent/sessions/${s2.sessionId}`)
+    ).json()) as ArchitectSessionState;
+    expect(afterTimeout.activeTurn).toBe(false);
+  });
 });
