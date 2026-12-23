@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type {
@@ -623,6 +623,11 @@ describe("Flow Studio Flow Architect UI (#206)", () => {
       expect(screen.getByText("Partial + finished")).toBeInTheDocument();
     });
     expect(screen.queryByText("PartialPartial + finished")).not.toBeInTheDocument();
+    // Hydrated session with messages starts with Flow Brief collapsed to its summary bar
+    const briefToggle = screen.getByRole("button", { name: /Flow Brief/i });
+    expect(briefToggle).toHaveAttribute("aria-expanded", "false");
+    expect(briefToggle).toHaveTextContent("Hydrated Flow");
+    await user.click(briefToggle);
     expect(screen.getByRole("textbox", { name: "Brief title" })).toHaveValue("Hydrated Flow");
     unmount();
 
@@ -784,5 +789,567 @@ describe("Flow Studio Flow Architect UI (#206)", () => {
       expect(screen.getByRole("heading", { name: "Quiz Submission Draft" })).toBeInTheDocument();
     });
     expect(screen.getByRole("button", { name: /^Play$/ })).toBeInTheDocument();
+  });
+
+  it("renders XSS-safe Markdown on assistant replies (including mailto) while keeping user turns plain text", async () => {
+    const user = userEvent.setup();
+    const userPrompt = "Keep **raw** _user_text_ and [link](https://example.com) literal";
+    const assistantReply = [
+      "## Design review",
+      "",
+      "Check **idempotency**, *retries*, ~~old_path~~, and `ReserveQuota`.",
+      "",
+      "- Guard concurrent submits",
+      "- Release quota on failure",
+      "",
+      "1. Acquire lease",
+      "2. Settle result",
+      "",
+      "> Safety rules must hold in every state.",
+      "",
+      "```ts",
+      "const status = 'idle';",
+      "```",
+      "",
+      "| Rule | Status |",
+      "| :--- | ---: |",
+      "| `NoDoubleCharge` | Holds |",
+      "",
+      "Refs: [Spec](https://example.com/spec), [HTTP](http://localhost:4310/doc), [Email](mailto:team@example.com), [bad js](javascript:alert(1)), [bad data](data:text/html,<script>alert(1)</script>).",
+      "",
+      '<script>window.__xss = true;</script><img src="x" onerror="window.__xss = true" />',
+    ].join("\n");
+
+    const client: FlowStudioApiClient = {
+      fetchModels: vi.fn(async (): Promise<ModelsResponse> => ({ models: [BASE_MODEL] })),
+      runCheck: vi.fn(
+        async (): Promise<CheckResponse> => ({ snapshot: BASE_SNAPSHOT, diagnostics: [] }),
+      ),
+      fetchAgentProviders: vi.fn(async () => createProviders(true)),
+      createAgentSession: vi.fn(
+        async (): Promise<ArchitectSessionState> => ({
+          sessionId: "arch-md-1",
+          providerId: "agy",
+          tier: "A",
+          brief: {
+            sessionId: "arch-md-1",
+            title: "Markdown Flow",
+            tier: "A",
+            actors: [],
+            states: [],
+            triggers: [],
+            failureModes: [],
+            invariants: [],
+            mustReachJourneys: [],
+            openQuestions: [],
+            notes: "",
+            updatedAt: Date.now(),
+          },
+          messages: [],
+          activeTurn: false,
+        }),
+      ),
+      updateAgentBrief: vi.fn(
+        async (sid, patch): Promise<ArchitectSessionState> => ({
+          sessionId: sid,
+          providerId: "agy",
+          tier: patch.tier ?? "A",
+          brief: {
+            sessionId: sid,
+            title: patch.title ?? "Markdown Flow",
+            tier: patch.tier ?? "A",
+            actors: patch.actors ?? [],
+            states: patch.states ?? [],
+            triggers: patch.triggers ?? [],
+            failureModes: patch.failureModes ?? [],
+            invariants: patch.invariants ?? [],
+            mustReachJourneys: patch.mustReachJourneys ?? [],
+            openQuestions: [],
+            notes: "",
+            updatedAt: Date.now(),
+          },
+          messages: [],
+          activeTurn: false,
+        }),
+      ),
+      sendAgentMessage: vi.fn(async (_sid, _req, onEvent) => {
+        onEvent({ type: "text", text: assistantReply });
+        onEvent({ type: "done", messageId: "md-1", stopReason: "end_turn" });
+      }),
+    };
+
+    render(
+      <FlowStudioApp
+        apiClient={client}
+        layoutGraph={stubLayout}
+        EditorSurface={() => <div data-testid="editor-stub" />}
+      />,
+    );
+
+    await screen.findByRole("heading", { name: "Demo Lifecycle" });
+    await user.click(screen.getByRole("tab", { name: "Architect" }));
+    const composer = screen.getByRole("textbox", { name: "Describe your flow" });
+    await user.click(composer);
+    await user.paste(userPrompt);
+    await user.click(screen.getByRole("button", { name: "Send" }));
+
+    const thread = await screen.findByRole("heading", { level: 3, name: "Design review" });
+    expect(thread).toBeInTheDocument();
+
+    const messagesContainer = screen.getByRole("region", { name: "Conversation" });
+    // User turn stays plain text without Markdown parsing
+    expect(within(messagesContainer).getByText(userPrompt)).toBeInTheDocument();
+    expect(messagesContainer.querySelector("strong")?.textContent).toBe("idempotency");
+    expect(messagesContainer.querySelector("em")?.textContent).toBe("retries");
+    expect(messagesContainer.querySelector("del")?.textContent).toBe("old_path");
+    expect(messagesContainer.querySelector("p code")?.textContent).toBe("ReserveQuota");
+    expect(messagesContainer.querySelectorAll("ul li")).toHaveLength(2);
+    expect(messagesContainer.querySelectorAll("ol li")).toHaveLength(2);
+    expect(messagesContainer.querySelector("blockquote")?.textContent).toContain(
+      "Safety rules must hold in every state.",
+    );
+    expect(messagesContainer.querySelector("pre code")?.textContent).toBe("const status = 'idle';");
+    expect(within(messagesContainer).getByRole("table")).toBeInTheDocument();
+    expect(
+      within(messagesContainer).getByRole("columnheader", { name: "Rule" }),
+    ).toBeInTheDocument();
+    expect(within(messagesContainer).getByRole("cell", { name: "Holds" })).toBeInTheDocument();
+
+    // Safe links work
+    const specLink = within(messagesContainer).getByRole("link", { name: "Spec" });
+    expect(specLink).toHaveAttribute("href", "https://example.com/spec");
+    expect(specLink).toHaveAttribute("target", "_blank");
+    expect(specLink).toHaveAttribute("rel", "noopener noreferrer");
+
+    const httpLink = within(messagesContainer).getByRole("link", { name: "HTTP" });
+    expect(httpLink).toHaveAttribute("href", "http://localhost:4310/doc");
+    expect(httpLink).toHaveAttribute("target", "_blank");
+
+    const mailLink = within(messagesContainer).getByRole("link", { name: "Email" });
+    expect(mailLink).toHaveAttribute("href", "mailto:team@example.com");
+    expect(mailLink).not.toHaveAttribute("target");
+
+    // Unsafe URLs and raw HTML are neutralized
+    expect(
+      within(messagesContainer).queryByRole("link", { name: "bad js" }),
+    ).not.toBeInTheDocument();
+    expect(
+      within(messagesContainer).queryByRole("link", { name: "bad data" }),
+    ).not.toBeInTheDocument();
+    expect(within(messagesContainer).getByText(/bad js/)).toBeInTheDocument();
+    expect(messagesContainer.querySelector("script")).toBeNull();
+    expect(messagesContainer.querySelector("img")).toBeNull();
+  });
+
+  it("renders live thoughts, tool calls, and permissions at the bottom of the active assistant turn and auto-collapses on completion or cancel", async () => {
+    const user = userEvent.setup();
+    let emitEvent!: (e: ArchitectStreamEvent) => void;
+    let resolveTurn!: () => void;
+    let turnNumber = 0;
+
+    const client: FlowStudioApiClient = {
+      fetchModels: vi.fn(async (): Promise<ModelsResponse> => ({ models: [BASE_MODEL] })),
+      runCheck: vi.fn(
+        async (): Promise<CheckResponse> => ({ snapshot: BASE_SNAPSHOT, diagnostics: [] }),
+      ),
+      fetchAgentProviders: vi.fn(async () => createProviders(true)),
+      createAgentSession: vi.fn(
+        async (): Promise<ArchitectSessionState> => ({
+          sessionId: "arch-act-1",
+          providerId: "agy",
+          tier: "A",
+          brief: {
+            sessionId: "arch-act-1",
+            title: "Activity Flow",
+            tier: "A",
+            actors: [],
+            states: [],
+            triggers: [],
+            failureModes: [],
+            invariants: [],
+            mustReachJourneys: [],
+            openQuestions: [],
+            notes: "",
+            updatedAt: Date.now(),
+          },
+          messages: [],
+          activeTurn: false,
+        }),
+      ),
+      updateAgentBrief: vi.fn(
+        async (sid, patch): Promise<ArchitectSessionState> => ({
+          sessionId: sid,
+          providerId: "agy",
+          tier: patch.tier ?? "A",
+          brief: {
+            sessionId: sid,
+            title: patch.title ?? "Activity Flow",
+            tier: patch.tier ?? "A",
+            actors: patch.actors ?? [],
+            states: patch.states ?? [],
+            triggers: patch.triggers ?? [],
+            failureModes: patch.failureModes ?? [],
+            invariants: patch.invariants ?? [],
+            mustReachJourneys: patch.mustReachJourneys ?? [],
+            openQuestions: [],
+            notes: "",
+            updatedAt: Date.now(),
+          },
+          messages: [],
+          activeTurn: false,
+        }),
+      ),
+      sendAgentMessage: vi.fn(async (_sid, _req, onEvent) => {
+        turnNumber += 1;
+        emitEvent = onEvent;
+        await new Promise<void>((resolve) => {
+          resolveTurn = resolve;
+        });
+      }),
+      cancelAgentTurn: vi.fn(async () => {}),
+    };
+
+    render(
+      <FlowStudioApp
+        apiClient={client}
+        layoutGraph={stubLayout}
+        EditorSurface={() => <div data-testid="editor-stub" />}
+      />,
+    );
+
+    await screen.findByRole("heading", { name: "Demo Lifecycle" });
+    await user.click(screen.getByRole("tab", { name: "Architect" }));
+
+    const composer = screen.getByRole("textbox", { name: "Describe your flow" });
+    await user.type(composer, "First prompt");
+    await user.click(screen.getByRole("button", { name: "Send" }));
+
+    await waitFor(() => {
+      expect(client.sendAgentMessage).toHaveBeenCalledTimes(1);
+    });
+
+    await act(async () => {
+      emitEvent({ type: "thought", text: "Mapping actors and states" });
+      emitEvent({
+        type: "tool_call",
+        toolName: "read_model",
+        status: "running",
+        detail: "Checking existing transitions",
+      });
+      emitEvent({
+        type: "permission",
+        toolName: "check_draft",
+        allowed: true,
+        reason: "In-memory check allowed",
+      });
+      emitEvent({
+        type: "tool_call",
+        toolName: "read_model",
+        status: "completed",
+        detail: "Loaded 2 states",
+      });
+      emitEvent({ type: "text", text: "First answer ready." });
+    });
+
+    const conversation = screen.getByRole("region", { name: "Conversation" });
+    // Live activity is inside the conversation region (attached to the assistant turn), not above it
+    expect(within(conversation).getByText("Mapping actors and states")).toBeVisible();
+    expect(within(conversation).getByText("Loaded 2 states")).toBeVisible();
+    expect(within(conversation).getByText("Auto-approved")).toBeVisible();
+    expect(within(conversation).getByText("In-memory check allowed")).toBeVisible();
+
+    // Verify order: assistant message text precedes its live activity, which is after the user prompt
+    const userNode = within(conversation).getByText("First prompt");
+    const replyNode = within(conversation).getByText("First answer ready.");
+    const thoughtNode = within(conversation).getByText("Mapping actors and states");
+    expect(
+      userNode.compareDocumentPosition(replyNode) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(
+      replyNode.compareDocumentPosition(thoughtNode) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+
+    // Finish turn 1 -> activity auto-collapses into expandable button showing count (4 updates)
+    await act(async () => {
+      emitEvent({ type: "done", messageId: "a-1", stopReason: "end_turn" });
+      resolveTurn();
+    });
+
+    const disclosure1 = await within(conversation).findByRole("button", {
+      name: /Thinking · 4 updates/i,
+    });
+    expect(disclosure1).toHaveAttribute("aria-expanded", "false");
+    expect(within(conversation).queryByText("Mapping actors and states")).not.toBeInTheDocument();
+
+    // Expanding reveals full history for turn 1
+    await user.click(disclosure1);
+    expect(disclosure1).toHaveAttribute("aria-expanded", "true");
+    expect(within(conversation).getByText("Mapping actors and states")).toBeVisible();
+    expect(within(conversation).getByText("Loaded 2 states")).toBeVisible();
+    expect(within(conversation).getByText("Auto-approved")).toBeVisible();
+
+    // Re-collapse turn 1 and start turn 2, then cancel -> turn 2 also auto-collapses
+    await user.click(disclosure1);
+    await user.type(composer, "Second prompt");
+    await user.click(screen.getByRole("button", { name: "Send" }));
+
+    await waitFor(() => {
+      expect(turnNumber).toBe(2);
+    });
+    await act(async () => {
+      emitEvent({ type: "thought", text: "Drafting retry path" });
+    });
+    expect(await within(conversation).findByText("Drafting retry path")).toBeVisible();
+
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    const disclosure2 = await within(conversation).findByRole("button", {
+      name: /Thinking · 1 update\b/i,
+    });
+    expect(disclosure2).toHaveAttribute("aria-expanded", "false");
+    expect(within(conversation).queryByText("Drafting retry path")).not.toBeInTheDocument();
+
+    // Expand turn 2 reveals its single update
+    await user.click(disclosure2);
+    expect(within(conversation).getByText("Drafting retry path")).toBeVisible();
+  });
+
+  it("auto-scrolls while pinned to bottom and yields when the user scrolls up", async () => {
+    const user = userEvent.setup();
+    let emitEvent!: (e: ArchitectStreamEvent) => void;
+    let resolveTurn!: () => void;
+
+    const client: FlowStudioApiClient = {
+      fetchModels: vi.fn(async (): Promise<ModelsResponse> => ({ models: [BASE_MODEL] })),
+      runCheck: vi.fn(
+        async (): Promise<CheckResponse> => ({ snapshot: BASE_SNAPSHOT, diagnostics: [] }),
+      ),
+      fetchAgentProviders: vi.fn(async () => createProviders(true)),
+      createAgentSession: vi.fn(
+        async (): Promise<ArchitectSessionState> => ({
+          sessionId: "arch-scroll-1",
+          providerId: "agy",
+          tier: "A",
+          brief: {
+            sessionId: "arch-scroll-1",
+            title: "Scroll Flow",
+            tier: "A",
+            actors: [],
+            states: [],
+            triggers: [],
+            failureModes: [],
+            invariants: [],
+            mustReachJourneys: [],
+            openQuestions: [],
+            notes: "",
+            updatedAt: Date.now(),
+          },
+          messages: [],
+          activeTurn: false,
+        }),
+      ),
+      updateAgentBrief: vi.fn(
+        async (sid, patch): Promise<ArchitectSessionState> => ({
+          sessionId: sid,
+          providerId: "agy",
+          tier: patch.tier ?? "A",
+          brief: {
+            sessionId: sid,
+            title: patch.title ?? "Scroll Flow",
+            tier: patch.tier ?? "A",
+            actors: patch.actors ?? [],
+            states: patch.states ?? [],
+            triggers: patch.triggers ?? [],
+            failureModes: patch.failureModes ?? [],
+            invariants: patch.invariants ?? [],
+            mustReachJourneys: patch.mustReachJourneys ?? [],
+            openQuestions: [],
+            notes: "",
+            updatedAt: Date.now(),
+          },
+          messages: [],
+          activeTurn: false,
+        }),
+      ),
+      sendAgentMessage: vi.fn(async (_sid, _req, onEvent) => {
+        emitEvent = onEvent;
+        await new Promise<void>((resolve) => {
+          resolveTurn = resolve;
+        });
+      }),
+    };
+
+    render(
+      <FlowStudioApp
+        apiClient={client}
+        layoutGraph={stubLayout}
+        EditorSurface={() => <div data-testid="editor-stub" />}
+      />,
+    );
+
+    await screen.findByRole("heading", { name: "Demo Lifecycle" });
+    await user.click(screen.getByRole("tab", { name: "Architect" }));
+    await user.type(screen.getByRole("textbox", { name: "Describe your flow" }), "Stream lots");
+    await user.click(screen.getByRole("button", { name: "Send" }));
+
+    const conversation = await screen.findByRole("region", { name: "Conversation" });
+    const scrollContainer = conversation.parentElement;
+    if (!scrollContainer) {
+      throw new Error("Expected scrollable parent container for Conversation");
+    }
+
+    let currentScrollHeight = 1000;
+    Object.defineProperty(scrollContainer, "clientHeight", {
+      configurable: true,
+      get: () => 300,
+    });
+    Object.defineProperty(scrollContainer, "scrollHeight", {
+      configurable: true,
+      get: () => currentScrollHeight,
+    });
+    scrollContainer.scrollTop = 700;
+    scrollContainer.dispatchEvent(new Event("scroll"));
+
+    // Streaming update while pinned -> scrolls to new bottom
+    currentScrollHeight = 1200;
+    await act(async () => {
+      emitEvent({ type: "thought", text: "Streaming update 1" });
+    });
+    expect(scrollContainer.scrollTop).toBe(1200);
+
+    // User scrolls up manually -> subsequent update must NOT force scrollTop back down
+    scrollContainer.scrollTop = 200;
+    scrollContainer.dispatchEvent(new Event("scroll"));
+    currentScrollHeight = 1500;
+    await act(async () => {
+      emitEvent({ type: "text", text: "More streaming content." });
+    });
+    expect(scrollContainer.scrollTop).toBe(200);
+
+    // Clicking "Jump to latest" re-pins to bottom
+    const jumpBtn = await screen.findByRole("button", { name: /Jump to latest/i });
+    await user.click(jumpBtn);
+    expect(scrollContainer.scrollTop).toBe(1500);
+    expect(screen.queryByRole("button", { name: /Jump to latest/i })).not.toBeInTheDocument();
+
+    await act(async () => {
+      emitEvent({ type: "done", messageId: "s-1", stopReason: "end_turn" });
+      resolveTurn();
+    });
+  });
+
+  it("starts Flow Brief expanded on a blank session, auto-collapses after the first message, toggles anytime, and resets on New session", async () => {
+    const user = userEvent.setup();
+
+    const client: FlowStudioApiClient = {
+      fetchModels: vi.fn(async (): Promise<ModelsResponse> => ({ models: [BASE_MODEL] })),
+      runCheck: vi.fn(
+        async (): Promise<CheckResponse> => ({ snapshot: BASE_SNAPSHOT, diagnostics: [] }),
+      ),
+      fetchAgentProviders: vi.fn(async () => createProviders(true)),
+      createAgentSession: vi.fn(
+        async (): Promise<ArchitectSessionState> => ({
+          sessionId: "arch-brief-1",
+          providerId: "agy",
+          tier: "A",
+          brief: {
+            sessionId: "arch-brief-1",
+            title: "Quiz Flow",
+            tier: "A",
+            actors: ["Learner"],
+            states: ["Editing"],
+            triggers: [],
+            failureModes: [],
+            invariants: ["NoDoubleSubmit"],
+            mustReachJourneys: [],
+            openQuestions: [],
+            notes: "",
+            updatedAt: Date.now(),
+          },
+          messages: [],
+          activeTurn: false,
+        }),
+      ),
+      updateAgentBrief: vi.fn(
+        async (sid, patch): Promise<ArchitectSessionState> => ({
+          sessionId: sid,
+          providerId: "agy",
+          tier: patch.tier ?? "A",
+          brief: {
+            sessionId: sid,
+            title: patch.title ?? "Quiz Flow",
+            tier: patch.tier ?? "A",
+            actors: patch.actors ?? [],
+            states: patch.states ?? [],
+            triggers: patch.triggers ?? [],
+            failureModes: patch.failureModes ?? [],
+            invariants: patch.invariants ?? [],
+            mustReachJourneys: patch.mustReachJourneys ?? [],
+            openQuestions: [],
+            notes: "",
+            updatedAt: Date.now(),
+          },
+          messages: [],
+          activeTurn: false,
+        }),
+      ),
+      sendAgentMessage: vi.fn(async (_sid, _req, onEvent) => {
+        onEvent({ type: "text", text: "Let us refine your quiz flow." });
+        onEvent({ type: "done", messageId: "b-1", stopReason: "end_turn" });
+      }),
+    };
+
+    render(
+      <FlowStudioApp
+        apiClient={client}
+        layoutGraph={stubLayout}
+        EditorSurface={() => <div data-testid="editor-stub" />}
+      />,
+    );
+
+    await screen.findByRole("heading", { name: "Demo Lifecycle" });
+    await user.click(screen.getByRole("tab", { name: "Architect" }));
+
+    const briefCard = screen.getByRole("region", { name: "Flow Brief" });
+    // Expanded on blank session
+    const titleInput = within(briefCard).getByRole("textbox", { name: "Brief title" });
+    expect(titleInput).toBeVisible();
+    await user.clear(titleInput);
+    await user.type(titleInput, "Quiz Flow");
+    await user.type(within(briefCard).getByRole("textbox", { name: "Brief actors" }), "Learner");
+
+    // Submit first message -> Flow Brief auto-collapses to compact summary bar with title
+    await user.type(screen.getByRole("textbox", { name: "Describe your flow" }), "Start drafting");
+    await user.click(screen.getByRole("button", { name: "Send" }));
+
+    await waitFor(() => {
+      expect(
+        within(briefCard).queryByRole("textbox", { name: "Brief title" }),
+      ).not.toBeInTheDocument();
+    });
+    const expandBriefBtn = within(briefCard).getByRole("button", { name: /Flow Brief/i });
+    expect(expandBriefBtn).toHaveAttribute("aria-expanded", "false");
+    expect(expandBriefBtn).toHaveTextContent("Quiz Flow");
+    expect(expandBriefBtn).toHaveTextContent(/1 actor/i);
+
+    // Manually expand & re-collapse anytime
+    await user.click(expandBriefBtn);
+    expect(expandBriefBtn).toHaveAttribute("aria-expanded", "true");
+    expect(within(briefCard).getByRole("textbox", { name: "Brief title" })).toHaveValue(
+      "Quiz Flow",
+    );
+
+    await user.click(expandBriefBtn);
+    expect(expandBriefBtn).toHaveAttribute("aria-expanded", "false");
+    expect(
+      within(briefCard).queryByRole("textbox", { name: "Brief title" }),
+    ).not.toBeInTheDocument();
+
+    // Starting a New session resets Flow Brief back to expanded
+    await user.click(screen.getByRole("button", { name: "New session" }));
+    expect(within(briefCard).getByRole("textbox", { name: "Brief title" })).toHaveValue("New Flow");
+    expect(within(briefCard).getByRole("button", { name: /Flow Brief/i })).toHaveAttribute(
+      "aria-expanded",
+      "true",
+    );
   });
 });
