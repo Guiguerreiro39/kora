@@ -24,3 +24,5 @@ Run inside `tools/flow-studio/`:
 ```sh
 pnpm typecheck && pnpm lint && pnpm test && pnpm build && pnpm check:models
 ```
+
+`check:models` verifies all discovered repository models (10 models across `web/src/` and `.agents/skills/*/model/`), emitting non-blocking warnings for stuttering, `bfs-shadow`, missing view descriptions, and actions not exercised by passing scenarios. Formal model files are human-gated by `.agents/hooks.json` and `lefthook.yml`.
