@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import path from "node:path";
 
 const FILE_EDIT_TOOLS = new Set([
   "edit_file",
@@ -26,6 +27,11 @@ function normalizeRelativePath(rawPath, roots) {
       normalized = normalized.slice(cleanRoot.length + 1);
       break;
     }
+  }
+  normalized = normalized.replace(/^\.\//, "");
+  normalized = path.posix.normalize(normalized);
+  if (normalized === ".") {
+    return "";
   }
   normalized = normalized.replace(/^\.\//, "");
   normalized = normalized.replace(/(^|\/)\.worktrees\/[^/]+\//, "$1");
@@ -112,7 +118,11 @@ if (FILE_EDIT_TOOLS.has(toolName)) {
 if (toolName === "run_command") {
   const cmd = String(args.CommandLine ?? args.command ?? "");
 
-  if (/\bALLOW_MODEL_EDIT\s*=|\bLEFTHOOK\s*=\s*0\b|--no-verify\b/.test(cmd)) {
+  if (
+    /\bALLOW_MODEL_EDIT\s*=|\bLEFTHOOK\s*=\s*0\b|--no-verify\b|\bcore\.hooksPath\b|\bgit\s+(?:commit|merge|rebase|cherry-pick)\b[^\n;&|]*\s-[a-zA-Z]*n\b/.test(
+      cmd,
+    )
+  ) {
     emit({
       decision: "force_ask",
       reason:

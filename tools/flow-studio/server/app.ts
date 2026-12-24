@@ -1026,6 +1026,9 @@ export function createFlowStudioApp(options: FlowStudioAppOptions = {}): {
     if (typeof rawBody.title === "string" && rawBody.title.length > 200) {
       return c.json({ error: "`title` must be at most 200 characters." }, 400);
     }
+    if (typeof rawBody.title === "string" && rawBody.title.trim().length === 0) {
+      return c.json({ error: "`title` must not be empty." }, 400);
+    }
 
     let concretePath: WitnessPathStep[] | undefined;
     if (rawBody.concretePath !== undefined) {
@@ -1045,20 +1048,36 @@ export function createFlowStudioApp(options: FlowStudioAppOptions = {}): {
         if (!isPlainObject(item)) {
           return c.json({ error: `\`concretePath[${i}]\` must be an object.` }, 400);
         }
-        if (typeof item.action !== "string" || item.action.length === 0) {
+        if (
+          typeof item.action !== "string" ||
+          item.action.length === 0 ||
+          item.action.length > 256
+        ) {
           return c.json(
-            { error: `\`concretePath[${i}].action\` must be a non-empty string.` },
+            { error: `\`concretePath[${i}].action\` must be a non-empty string (max 256 chars).` },
             400,
           );
         }
-        if (typeof item.concreteStateId !== "string" || item.concreteStateId.length === 0) {
+        if (
+          typeof item.concreteStateId !== "string" ||
+          item.concreteStateId.length === 0 ||
+          item.concreteStateId.length > 256
+        ) {
           return c.json(
-            { error: `\`concretePath[${i}].concreteStateId\` must be a non-empty string.` },
+            {
+              error: `\`concretePath[${i}].concreteStateId\` must be a non-empty string (max 256 chars).`,
+            },
             400,
           );
         }
-        if (item.signature !== undefined && typeof item.signature !== "string") {
-          return c.json({ error: `\`concretePath[${i}].signature\` must be a string.` }, 400);
+        if (
+          item.signature !== undefined &&
+          (typeof item.signature !== "string" || item.signature.length > 256)
+        ) {
+          return c.json(
+            { error: `\`concretePath[${i}].signature\` must be a string (max 256 chars).` },
+            400,
+          );
         }
         concretePath.push({
           action: item.action,

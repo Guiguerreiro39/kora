@@ -457,6 +457,9 @@ export class ConcreteGraphIndex {
     if (!firstState) {
       return notFound(`Initial scenario state "${first.concreteStateId}" is not indexed.`);
     }
+    if (!firstState.isInitial) {
+      return notFound(`Scenario start state "${first.concreteStateId}" is not an initial state.`);
+    }
 
     const steps: PlayableTraceStep[] = [
       {
@@ -481,11 +484,9 @@ export class ConcreteGraphIndex {
         return notFound(`Scenario step ${i} state "${wanted.concreteStateId}" is not indexed.`);
       }
       const outgoing = this.outgoingByStateId.get(prevStateId) ?? [];
-      const exactMatch = wanted.signature
+      const transition = wanted.signature
         ? outgoing.find((tr) => tr.to === nextState.id && tr.signature === wanted.signature)
-        : undefined;
-      const transition =
-        exactMatch ?? outgoing.find((tr) => tr.to === nextState.id && tr.action === wanted.action);
+        : outgoing.find((tr) => tr.to === nextState.id && tr.action === wanted.action);
 
       if (!transition) {
         return notFound(

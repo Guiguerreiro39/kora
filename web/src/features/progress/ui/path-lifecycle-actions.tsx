@@ -106,6 +106,18 @@ export function PathLifecycleActions({ path }: PathLifecycleActionsProps) {
     setDeleteErrorMessage(null);
   }, [path.id]);
 
+  React.useEffect(() => {
+    const nextStatus = path.status === "archived" ? "archived" : "active";
+    if (lifecycleRef.current.busy === "idle" && lifecycleRef.current.pathStatus !== nextStatus) {
+      const updated: PathLifecycleSettingsState = {
+        ...lifecycleRef.current,
+        pathStatus: nextStatus,
+      };
+      lifecycleRef.current = updated;
+      setLifecycleState(updated);
+    }
+  }, [path.status]);
+
   async function navigateAway(removedPathId: string, refreshIds: () => Promise<string[]>) {
     const activeIds = await refreshIds();
     const nextPathId = activeIds.find((id) => id !== removedPathId);
@@ -124,8 +136,10 @@ export function PathLifecycleActions({ path }: PathLifecycleActionsProps) {
     setErrorMessage(null);
     const archivedPathId = path.id;
     dispatchLifecycle({ type: "archivePath" });
+    let archiveCommitted = false;
     try {
       await updateStatus.mutateAsync({ pathId: archivedPathId, status: "archived" });
+      archiveCommitted = true;
       if (isMountedRef.current) {
         dispatchLifecycle({ type: "archiveSucceeded" });
       }
@@ -157,7 +171,7 @@ export function PathLifecycleActions({ path }: PathLifecycleActionsProps) {
       });
       await navigateAway(archivedPathId, updateStatus.refreshActivePathIds);
     } catch (err) {
-      if (isMountedRef.current) {
+      if (isMountedRef.current && !archiveCommitted) {
         dispatchLifecycle({ type: "archiveFailed" });
         const decoded = decodeApiError(err);
         setErrorMessage(decoded.message || "Could not archive Path.");
@@ -167,11 +181,16 @@ export function PathLifecycleActions({ path }: PathLifecycleActionsProps) {
 
   async function handleUnarchive() {
     setErrorMessage(null);
+    dispatchLifecycle({ type: "undoArchivePostUnmount" });
     try {
       await updateStatus.mutateAsync({ pathId: path.id, status: "active" });
+      if (isMountedRef.current) {
+        dispatchLifecycle({ type: "unarchiveSucceeded" });
+      }
       notify({ message: "Path restored" });
     } catch (err) {
       if (isMountedRef.current) {
+        dispatchLifecycle({ type: "unarchiveFailed" });
         const decoded = decodeApiError(err);
         setErrorMessage(decoded.message || "Could not unarchive Path.");
       }

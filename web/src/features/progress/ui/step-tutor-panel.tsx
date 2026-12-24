@@ -131,7 +131,10 @@ function StepTutorPanelInner({
           : "idle",
   };
   const canSend = canSendTutorTurn(machineSnapshot, isLocked);
-  const canReset = canResetTutorThread(machineSnapshot, isLocked);
+  const canReset = canResetTutorThread(
+    machineSnapshot.turn === "error" ? { ...machineSnapshot, turn: "idle" } : machineSnapshot,
+    isLocked,
+  );
 
   const { mutateAsync: resetMutateAsync, isPending: isResetPending } = resetMutation;
 

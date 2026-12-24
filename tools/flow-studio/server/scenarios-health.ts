@@ -960,10 +960,13 @@ export function computeScenarioActionCoverage(
     if (!scenario.passed) {
       continue;
     }
-    for (const step of scenario.witness?.steps ?? []) {
-      if (step.action !== "Init" && step.action !== "Start") {
-        coveredSet.add(step.action);
+    const steps = scenario.witness?.steps ?? [];
+    for (let idx = 0; idx < steps.length; idx += 1) {
+      const step = steps[idx];
+      if (idx === 0 && (step.action === "Init" || step.action === "Start")) {
+        continue;
       }
+      coveredSet.add(step.action);
     }
   }
 

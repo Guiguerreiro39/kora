@@ -447,7 +447,7 @@ export const scenarios = [
     }
   }, 30_000);
 
-  it("computes scenario action coverage excluding Init/Start and failed scenarios", () => {
+  it("computes scenario action coverage excluding initial synthetic Init/Start steps and failed scenarios", () => {
     const coverage = computeScenarioActionCoverage(
       [
         {
@@ -464,6 +464,12 @@ export const scenarios = [
         },
         {
           action: "beta",
+          totalTransitions: 1,
+          nonStutteringTransitions: 1,
+          status: "healthy",
+        },
+        {
+          action: "Start",
           totalTransitions: 1,
           nonStutteringTransitions: 1,
           status: "healthy",
@@ -519,10 +525,54 @@ export const scenarios = [
     );
 
     expect(coverage).toEqual({
-      coveredActions: ["alpha"],
+      coveredActions: ["Start", "alpha"],
       uncoveredActions: ["beta", "zeta"],
-      totalActions: 3,
+      totalActions: 4,
     });
+  });
+
+  it("rejects mismatched signatures and non-initial start states in buildTraceFromConcretePath", () => {
+    const raw: RawWorkerCheckOutput = {
+      modelId: "t",
+      title: "T",
+      sourceKind: "tla-ts",
+      distinctStates: 2,
+      totalTransitions: 1,
+      initialStates: 1,
+      maxDepth: 1,
+      durationMs: 1,
+      truncated: false,
+      declaredInvariants: [],
+      declaredProperties: [],
+      checkDeadlock: false,
+      states: [
+        { id: "s0", vars: { x: 0 }, varsKey: '{"x":0}', isInitial: true, level: 0 },
+        { id: "s1", vars: { x: 1 }, varsKey: '{"x":1}', isInitial: false, level: 1 },
+      ],
+      transitions: [
+        { from: "s0", to: "s1", action: "Step", actionLabel: "Step a", signature: "Step(a)" },
+      ],
+      violations: [],
+      viewMeta: { hasView: false },
+    };
+    const idx = new ConcreteGraphIndex(
+      raw,
+      new Map([
+        ["s0", "B0"],
+        ["s1", "B1"],
+      ]),
+      new Map(),
+    );
+
+    expect(
+      idx.buildTraceFromConcretePath([
+        { action: "Init", concreteStateId: "s0" },
+        { action: "Step", signature: "Step(WRONG)", concreteStateId: "s1" },
+      ]).found,
+    ).toBe(false);
+    expect(
+      idx.buildTraceFromConcretePath([{ action: "SpoofedAction", concreteStateId: "s1" }]).found,
+    ).toBe(false);
   });
 
   it("returns 404 when model is not indexed", async () => {
