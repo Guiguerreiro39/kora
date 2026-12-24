@@ -1,5 +1,21 @@
 # Changelog
 
+## [1.11.0](https://github.com/Guiguerreiro39/kora/compare/api-v1.10.0...api-v1.11.0) (2026-12-24)
+
+
+### Features
+
+* **flow-studio,web:** add Kora Flow Studio and pure Step Note autosave model ([cd63ce3](https://github.com/Guiguerreiro39/kora/commit/cd63ce3b46ffb4f6228e5e391fd1c5fc10ae1cae))
+* **flow-studio:** add check:models CLI, CI workflow gate, and agent docs ([#195](https://github.com/Guiguerreiro39/kora/issues/195)) ([351ccf1](https://github.com/Guiguerreiro39/kora/commit/351ccf197dc61ad30d16c70320680e21d4d778ae))
+
+
+### Bug Fixes
+
+* **api,web:** resolve concurrency, quota, SSE abort, and cache races verified by TLA-ts ([e380331](https://github.com/Guiguerreiro39/kora/commit/e3803310a6a0018a4a687026176123164f464906))
+* **api,web:** resolve concurrency, quota, SSE abort, and cache races verified by TLA-ts ([944f2dd](https://github.com/Guiguerreiro39/kora/commit/944f2dd19281f044c9d738b0c6c4776d10b6efea))
+* **api:** close async draft path generation concurrency races ([3f2f7f3](https://github.com/Guiguerreiro39/kora/commit/3f2f7f38888d9c5a7660490557191cee982e5526))
+* **api:** close async Draft Path generation concurrency races and add formal verification skill ([04f3c05](https://github.com/Guiguerreiro39/kora/commit/04f3c05bed4bc1bbb77a15a50e9c9ef85f072909))
+
 ## [1.10.0](https://github.com/Guiguerreiro39/kora/compare/api-v1.9.0...api-v1.10.0) (2026-12-17)
 
 

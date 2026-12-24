@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.1.13](https://github.com/Guiguerreiro39/kora/compare/web-v0.1.12...web-v0.1.13) (2026-12-24)
+
+
+### Features
+
+* **flow-studio,web:** add Kora Flow Studio and pure Step Note autosave model ([cd63ce3](https://github.com/Guiguerreiro39/kora/commit/cd63ce3b46ffb4f6228e5e391fd1c5fc10ae1cae))
+* **flow-studio:** add interactive simulation, local ACP/MCP architect, TDD kit, and TLC cross-check ([699dff3](https://github.com/Guiguerreiro39/kora/commit/699dff3c25750328d30d0d5178f9045cea506c60))
+* **flow-studio:** add plain-English state, action & invariant descriptions ([#213](https://github.com/Guiguerreiro39/kora/issues/213)) ([9ca8571](https://github.com/Guiguerreiro39/kora/commit/9ca857130abc0bada5174ade781cfd18dc5f4941))
+* **flow-studio:** add Tier B NDJSON runtime trace validation and handoff polish ([#208](https://github.com/Guiguerreiro39/kora/issues/208)) ([0532dfc](https://github.com/Guiguerreiro39/kora/commit/0532dfca4548ed59888f9f630a6c15e1197fe52b))
+* **flow-studio:** add Unified Trace & Play Deck and flagship views ([#200](https://github.com/Guiguerreiro39/kora/issues/200)) ([0eeae2b](https://github.com/Guiguerreiro39/kora/commit/0eeae2b02c7482b70d88a276db833751e96600f7))
+* **flow-studio:** add VisB-lite Domain UI Preview cards and flagship previews ([#203](https://github.com/Guiguerreiro39/kora/issues/203)) ([ff15bbe](https://github.com/Guiguerreiro39/kora/commit/ff15bbe0e6c18b086de19677bf80314f65a6f40e))
+* **flow-studio:** polish Architect Markdown, persistence, sidebar, and plain-English descriptions ([aa9484a](https://github.com/Guiguerreiro39/kora/commit/aa9484a0fd0f96b265e3d069b6e1f29c1608ade0))
+* **web:** extract pure Step Note autosave state machine and tla-ts harness ([#191](https://github.com/Guiguerreiro39/kora/issues/191)) ([203cdfd](https://github.com/Guiguerreiro39/kora/commit/203cdfd4248b5a513068203f54cec3e837aca686))
+
+
+### Bug Fixes
+
+* **api,web:** resolve concurrency, quota, SSE abort, and cache races verified by TLA-ts ([e380331](https://github.com/Guiguerreiro39/kora/commit/e3803310a6a0018a4a687026176123164f464906))
+* **api,web:** resolve concurrency, quota, SSE abort, and cache races verified by TLA-ts ([944f2dd](https://github.com/Guiguerreiro39/kora/commit/944f2dd19281f044c9d738b0c6c4776d10b6efea))
+* **flow-studio,web:** fix web Biome formatting and CI ACP test isolation ([c20a25e](https://github.com/Guiguerreiro39/kora/commit/c20a25e7896ad331a28bc3a96794593bc3442ff7))
+* **flow-studio,web:** sandbox view evaluation, harden API validation, and fix autosave cache revert ([d77696b](https://github.com/Guiguerreiro39/kora/commit/d77696b204d2b236b9cb3324a3184da8a9b0504e))
+
 ## [0.1.12](https://github.com/Guiguerreiro39/kora/compare/web-v0.1.11...web-v0.1.12) (2026-12-17)
 
 
