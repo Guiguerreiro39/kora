@@ -238,7 +238,7 @@ export function useStepQuiz(pathId: string, step: StepView): StepQuizState {
             : "graded_fail"
           : quiz !== null
             ? "answering"
-            : "idle",
+            : "closed",
     hasLoadedQuiz: quiz !== null,
     answeredAll: allQuestionsAnswered,
   };
