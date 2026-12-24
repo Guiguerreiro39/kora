@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type {
@@ -13,7 +13,10 @@ import type {
 import { FlowStudioApp } from "../../src/flow-studio-app.tsx";
 import { ApiStatusError, type FlowStudioApiClient } from "../../src/lib/api-client.ts";
 import type { GraphLayoutFn, QuotientNodeData } from "../../src/lib/elk-layout.ts";
-import { ARCHITECT_SESSION_STORAGE_KEY } from "../../src/lib/use-architect-controller.ts";
+import {
+  ARCHITECT_SESSION_STORAGE_KEY,
+  useArchitectController,
+} from "../../src/lib/use-architect-controller.ts";
 
 const SECOND_MODEL: DiscoveredModel = {
   id: "api/src/features/other/other.tla.ts",
@@ -1801,5 +1804,161 @@ describe("Flow Studio Flow Architect UI (#206)", () => {
     await user.click(screen.getByRole("button", { name: "Cancel" }));
     expect(cancelSpy).toHaveBeenCalledWith("arch-fast-cancel");
     releaseSend();
+  });
+
+  it("does not emit nested anchor elements for nested markdown links", async () => {
+    const user = userEvent.setup();
+    const client: FlowStudioApiClient = {
+      fetchModels: vi.fn(async (): Promise<ModelsResponse> => ({ models: [BASE_MODEL] })),
+      runCheck: vi.fn(
+        async (): Promise<CheckResponse> => ({ snapshot: BASE_SNAPSHOT, diagnostics: [] }),
+      ),
+      fetchAgentProviders: vi.fn(async () => createProviders(true)),
+      createAgentSession: vi.fn(
+        async (): Promise<ArchitectSessionState> => ({
+          sessionId: "arch-nested-link",
+          providerId: "agy",
+          tier: "A",
+          brief: {
+            sessionId: "arch-nested-link",
+            title: "Nested Link Flow",
+            tier: "A",
+            actors: [],
+            states: [],
+            triggers: [],
+            failureModes: [],
+            invariants: [],
+            mustReachJourneys: [],
+            openQuestions: [],
+            notes: "",
+            updatedAt: 1,
+          },
+          messages: [],
+          activeTurn: false,
+        }),
+      ),
+      sendAgentMessage: vi.fn(async (_sid, _req, onEvent) => {
+        onEvent({
+          type: "text",
+          text: "See [outer [inner](https://b.test)](https://a.test) and [wrap **<https://c.test>**](https://d.test).",
+        });
+        onEvent({ type: "done", messageId: "m-1", stopReason: "end_turn" });
+      }),
+    };
+
+    const { container } = render(
+      <FlowStudioApp
+        apiClient={client}
+        layoutGraph={stubLayout}
+        EditorSurface={() => <div data-testid="editor-stub" />}
+      />,
+    );
+    await screen.findByRole("heading", { name: "Demo Lifecycle" });
+    await user.click(screen.getByRole("tab", { name: "Architect" }));
+    await user.type(screen.getByRole("textbox", { name: "Describe your flow" }), "Links");
+    await user.click(screen.getByRole("button", { name: "Send" }));
+
+    await waitFor(() => {
+      expect(screen.getAllByRole("link").length).toBeGreaterThanOrEqual(1);
+    });
+    expect(container.querySelector("a a")).toBeNull();
+  });
+
+  it("cancels an active server turn when switching ACP provider programmatically", async () => {
+    let releaseSend: () => void = () => {};
+    const cancelSpy = vi.fn(async () => {});
+    const twoProviders: AcpProvidersResponse = {
+      providers: [
+        {
+          id: "agy",
+          label: "Antigravity (agy acp)",
+          command: "/usr/local/bin/agy",
+          args: ["acp"],
+          available: true,
+          source: "auto",
+        },
+        {
+          id: "cursor",
+          label: "Cursor (agent acp)",
+          command: "agent",
+          args: ["acp"],
+          available: true,
+          source: "auto",
+        },
+      ],
+      defaultProviderId: "agy",
+      hasAvailableProvider: true,
+      setupHint: "",
+    };
+    const client: FlowStudioApiClient = {
+      fetchModels: vi.fn(async (): Promise<ModelsResponse> => ({ models: [BASE_MODEL] })),
+      runCheck: vi.fn(
+        async (): Promise<CheckResponse> => ({ snapshot: BASE_SNAPSHOT, diagnostics: [] }),
+      ),
+      fetchAgentProviders: vi.fn(async () => twoProviders),
+      createAgentSession: vi.fn(
+        async (): Promise<ArchitectSessionState> => ({
+          sessionId: "arch-switch-provider",
+          providerId: "agy",
+          tier: "A",
+          brief: {
+            sessionId: "arch-switch-provider",
+            title: "Provider Switch Flow",
+            tier: "A",
+            actors: [],
+            states: [],
+            triggers: [],
+            failureModes: [],
+            invariants: [],
+            mustReachJourneys: [],
+            openQuestions: [],
+            notes: "",
+            updatedAt: 1,
+          },
+          messages: [],
+          activeTurn: false,
+        }),
+      ),
+      sendAgentMessage: vi.fn(
+        () =>
+          new Promise<void>((resolve) => {
+            releaseSend = resolve;
+          }),
+      ),
+      cancelAgentTurn: cancelSpy,
+    };
+
+    const { result } = renderHook(() =>
+      useArchitectController({
+        apiClient: client,
+        shouldApplyDraftLive: () => true,
+        currentModelKey: BASE_MODEL.id,
+        onApplyDraft: () => {},
+        onFilesWritten: () => {},
+      }),
+    );
+
+    await waitFor(() => {
+      expect(result.current.selectedProviderId).toBe("agy");
+    });
+
+    let turnPromise: Promise<void> | undefined;
+    act(() => {
+      turnPromise = result.current.runTurn("Hang", "chat");
+    });
+
+    await waitFor(() => {
+      expect(client.sendAgentMessage).toHaveBeenCalledTimes(1);
+    });
+
+    act(() => {
+      result.current.setSelectedProviderId("cursor");
+    });
+
+    expect(cancelSpy).toHaveBeenCalledWith("arch-switch-provider");
+    releaseSend();
+    await act(async () => {
+      await turnPromise;
+    });
   });
 });
