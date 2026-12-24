@@ -151,11 +151,19 @@ export interface PlayStepResponse {
   preview?: DomainPreviewDescriptor | null;
 }
 
+export interface WitnessPathStep {
+  action: string;
+  signature?: string;
+  concreteStateId: string;
+}
+
 export interface WitnessRequest {
   fromStateId?: string;
   targetBucketId?: string;
   targetStateId?: string;
   targetAction?: string;
+  concretePath?: WitnessPathStep[];
+  title?: string;
 }
 
 export interface WitnessResponse {
@@ -233,6 +241,12 @@ export interface TerminalOutcomeItem {
   targetStateId: string;
 }
 
+export interface ScenarioActionCoverage {
+  coveredActions: string[];
+  uncoveredActions: string[];
+  totalActions: number;
+}
+
 export interface ModelHealthReport {
   modelId: string;
   boundedIncomplete: boolean;
@@ -241,6 +255,7 @@ export interface ModelHealthReport {
   hasScenarios: boolean;
   scenarios: ScenarioResult[];
   scenariosError?: string;
+  scenarioCoverage?: ScenarioActionCoverage;
   actions: ActionHealthItem[];
   implicationCoverage: ImplicationCoverageItem[];
   terminalOutcomes: TerminalOutcomeItem[];

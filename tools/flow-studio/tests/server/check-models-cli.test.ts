@@ -255,4 +255,44 @@ describe("check:models CLI seam", () => {
     expect(result.stdout).toContain("Stutter");
     expect(result.stdout).toContain("Shadow");
   }, 30_000);
+
+  it("exits 0 with [WARN] listing actions not exercised by any passing scenario", async () => {
+    const tmp = await makeTempDir();
+    const modelDir = path.join(tmp, "web/src/features/cov/model");
+    await fs.mkdir(modelDir, { recursive: true });
+    await fs.writeFile(
+      path.join(modelDir, "cov.tla.ts"),
+      [
+        `let mode: "idle" | "done" = "idle";`,
+        "export function finish(): void {",
+        `  if (mode === "idle") mode = "done";`,
+        "}",
+        "export function reset(): void {",
+        `  if (mode === "done") mode = "idle";`,
+        "}",
+        "export function ValidMode(): boolean {",
+        `  return mode === "idle" || mode === "done";`,
+        "}",
+      ].join("\n"),
+      "utf8",
+    );
+    await fs.writeFile(
+      path.join(modelDir, "cov.view.mjs"),
+      [
+        `export const title = "Coverage Demo";`,
+        `export const state = (v) => v.mode;`,
+        `export const scenarios = [`,
+        `  { name: "Finish only", steps: ["finish"], expect: (v) => v.mode === "done" },`,
+        `];`,
+      ].join("\n"),
+      "utf8",
+    );
+
+    const result = await invokeCli(["--root", tmp]);
+    expect(result.exitCode).toBe(0);
+    expect(result.stdout).toContain("[PASS]");
+    expect(result.stdout).toContain(
+      "[WARN] Coverage Demo: scenario coverage 1/2 — action(s) not exercised by any scenario: reset.",
+    );
+  }, 30_000);
 });

@@ -7,6 +7,7 @@ import type {
   PlayInitialStatesResponse,
   PlayStepResponse,
   VariableDiffEntry,
+  WitnessPathStep,
   WitnessRequest,
   WitnessResponse,
 } from "../shared/simulation.ts";
@@ -434,6 +435,91 @@ export class ConcreteGraphIndex {
       reason: boundedIncomplete
         ? `No witness found for ${targetDesc} within the truncated exploration (${this.capReason ?? "limit"}). Reachability is bounded/incomplete.`
         : `No reachable witness found for ${targetDesc}.`,
+    };
+  }
+
+  buildTraceFromConcretePath(pathSteps: WitnessPathStep[], title?: string): WitnessResponse {
+    const notFound = (reason: string): WitnessResponse => ({
+      modelId: this.modelId,
+      found: false,
+      boundedIncomplete: this.truncated,
+      truncated: this.truncated,
+      ...(this.capReason ? { capReason: this.capReason } : {}),
+      reason,
+    });
+
+    if (pathSteps.length === 0) {
+      return notFound("Scenario witness path is empty.");
+    }
+
+    const first = pathSteps[0];
+    const firstState = this.statesById.get(first.concreteStateId);
+    if (!firstState) {
+      return notFound(`Initial scenario state "${first.concreteStateId}" is not indexed.`);
+    }
+    if (!firstState.isInitial) {
+      return notFound(`Scenario start state "${first.concreteStateId}" is not an initial state.`);
+    }
+
+    const steps: PlayableTraceStep[] = [
+      {
+        stepIndex: 0,
+        action: firstState.isInitial ? "Init" : first.action,
+        signature: firstState.isInitial ? "Init" : (first.signature ?? first.action),
+        label: firstState.isInitial ? "Initial state" : first.action,
+        quotientNodeId: firstState.bucketId,
+        concreteStateId: firstState.id,
+        vars: firstState.vars,
+        changedVars: [],
+      },
+    ];
+
+    let prevStateId = firstState.id;
+    let endState = firstState;
+
+    for (let i = 1; i < pathSteps.length; i += 1) {
+      const wanted = pathSteps[i];
+      const nextState = this.statesById.get(wanted.concreteStateId);
+      if (!nextState) {
+        return notFound(`Scenario step ${i} state "${wanted.concreteStateId}" is not indexed.`);
+      }
+      const outgoing = this.outgoingByStateId.get(prevStateId) ?? [];
+      const transition = wanted.signature
+        ? outgoing.find((tr) => tr.to === nextState.id && tr.signature === wanted.signature)
+        : outgoing.find((tr) => tr.to === nextState.id && tr.action === wanted.action);
+
+      if (!transition) {
+        return notFound(
+          `Scenario transition "${wanted.signature ?? wanted.action}" at step ${i} is not indexed.`,
+        );
+      }
+
+      steps.push({
+        stepIndex: i,
+        action: transition.action,
+        signature: transition.signature,
+        label: transition.label,
+        quotientNodeId: nextState.bucketId,
+        concreteStateId: nextState.id,
+        vars: nextState.vars,
+        changedVars: transition.changedVars,
+      });
+      prevStateId = nextState.id;
+      endState = nextState;
+    }
+
+    return {
+      modelId: this.modelId,
+      found: true,
+      boundedIncomplete: false,
+      truncated: this.truncated,
+      ...(this.capReason ? { capReason: this.capReason } : {}),
+      trace: {
+        id: `witness:scenario:${endState.id}`,
+        title: title ?? `Path to ${endState.bucketId}`,
+        tone: "witness",
+        steps,
+      },
     };
   }
 

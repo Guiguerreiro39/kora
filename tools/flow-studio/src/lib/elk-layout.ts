@@ -223,6 +223,15 @@ export async function layoutSnapshotGraph(snapshot: FlowModelSnapshot): Promise<
 
   const flowNodes: Node[] = [];
   const groupPositions = new Map<string, ElkPoint>();
+  const nodeDimensions = (width: number, height: number, zIndex: number) => ({
+    width,
+    height,
+    initialWidth: width,
+    initialHeight: height,
+    measured: { width, height },
+    style: { width, height },
+    zIndex,
+  });
 
   for (const child of laidOut.children ?? []) {
     if (child.id.startsWith(groupIdPrefix)) {
@@ -241,14 +250,13 @@ export async function layoutSnapshotGraph(snapshot: FlowModelSnapshot): Promise<
         tone: group.tone,
       };
 
+      const groupWidth = child.width ?? 320;
+      const groupHeight = child.height ?? 180;
       flowNodes.push({
         id: child.id,
         type: "phaseGroup",
         position: { x: gx, y: gy },
-        style: {
-          width: child.width ?? 320,
-          height: child.height ?? 180,
-        },
+        ...nodeDimensions(groupWidth, groupHeight, 0),
         selectable: false,
         draggable: false,
         data: groupData,
@@ -259,6 +267,8 @@ export async function layoutSnapshotGraph(snapshot: FlowModelSnapshot): Promise<
         if (!qNode) {
           continue;
         }
+        const nodeWidth = grandChild.width ?? NODE_WIDTH;
+        const nodeHeight = grandChild.height ?? estimateNodeHeight(qNode);
         const nodeData: QuotientNodeData = { node: qNode };
         flowNodes.push({
           id: qNode.id,
@@ -266,10 +276,7 @@ export async function layoutSnapshotGraph(snapshot: FlowModelSnapshot): Promise<
           parentId: child.id,
           extent: "parent",
           position: { x: grandChild.x ?? 0, y: grandChild.y ?? 0 },
-          style: {
-            width: grandChild.width ?? NODE_WIDTH,
-            height: grandChild.height ?? estimateNodeHeight(qNode),
-          },
+          ...nodeDimensions(nodeWidth, nodeHeight, 10),
           data: nodeData,
         });
       }
@@ -278,15 +285,14 @@ export async function layoutSnapshotGraph(snapshot: FlowModelSnapshot): Promise<
       if (!qNode) {
         continue;
       }
+      const nodeWidth = child.width ?? NODE_WIDTH;
+      const nodeHeight = child.height ?? estimateNodeHeight(qNode);
       const nodeData: QuotientNodeData = { node: qNode };
       flowNodes.push({
         id: qNode.id,
         type: "quotientStage",
         position: { x: child.x ?? 0, y: child.y ?? 0 },
-        style: {
-          width: child.width ?? NODE_WIDTH,
-          height: child.height ?? estimateNodeHeight(qNode),
-        },
+        ...nodeDimensions(nodeWidth, nodeHeight, 10),
         data: nodeData,
       });
     }

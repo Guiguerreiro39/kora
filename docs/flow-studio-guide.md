@@ -88,9 +88,7 @@ Follow these steps whenever you want to understand or review an existing workflo
 ### Step 1. Open a flow
 
 1. Click the active-model switcher at the top of the **Left sidebar** (or press `⌘K` / `Ctrl+K`).
-2. Search or browse by folder and select a flow:
-   - `IntakeGeneration` is the multi-step backend flow for generating Draft Paths.
-   - `step-note-autosave` is the UI flow for saving Learner notes.
+2. Search or browse by folder and select one of the 10 repository flows (including `IntakeGeneration`, `ProgressMutations`, `app-navigation-auth`, `intake-workspace`, `step-note-autosave`, `step-quiz`, `modal-sse-panel`, `step-tutor-sse`, `session-feedback-hud`, and `path-lifecycle-settings`).
 3. Wait for the check to finish. Look at the badge in the top-right header of the Flow Map:
    - Green `<N>/<N> invariants hold` means every safety rule passed.
    - Red `<N>/<N> broken` means at least one safety rule can be violated.
@@ -139,12 +137,13 @@ Scroll down in the **Left sidebar** to review the health summary for the open fl
   - `pass` means the flow completes the journey.
   - `fail` means the journey breaks.
   - `bounded` means exploration stopped early at a safety limit.
-  - Click a scenario to load its step-by-step replay on the map.
-- **Model Health** checks each action and lists every reachable ending:
+  - Click **Show witness trace** on a scenario to replay its exact recorded steps on the map (including round-trip journeys that return to an earlier state).
+- **Model Health** checks each action, scenario action coverage, and every reachable ending:
   - `ok` fires normally and moves the flow forward.
   - `stutter` fires but leaves every variable unchanged.
-  - `bfs-shadow` fires and changes state, though the quick summary badge could not confirm uniqueness on its own (informational warning, not a failure).
+  - `bfs-shadow` fires and changes state, though the quick summary badge could not confirm uniqueness on its own (expected on back/reset/recovery actions; on forward actions, check whether a direct entry path or warm-state transition is missing).
   - `dead` (red) can never happen in any reachable situation. This usually signals a bug or an overly strict rule.
+  - **Scenario coverage** lists how many declared actions are exercised by passing scenarios and highlights uncovered actions so missing entry paths stand out.
   - Under **Terminal outcomes**, click **Show shortest example trace** to watch how a user reaches that ending.
   - Click **Run Vacuity & Fault Audit** to inject a few temporary bugs in memory and verify that the flow's safety rules catch them.
 
@@ -216,11 +215,13 @@ When viewing a `.tla` model (such as `IntakeGeneration.tla`), two extra buttons 
 
 ### Headless CI check
 
-Run every discovered flow, safety rule, scenario, and dead-action check from the command line:
+Run every discovered flow, safety rule, scenario, dead-action, and scenario-coverage check from the command line:
 
 ```sh
 pnpm --dir tools/flow-studio check:models
 ```
+
+Formal model files (`*.tla.ts`, `*.machine.ts`, `*.view.mjs`, `*.tla`, and `*/model/*.cfg`, excluding `tools/flow-studio/tests/` and `node_modules/`) are human-gated. Antigravity's `.agents/hooks.json` prompts before edits to model or guard files, and `lefthook.yml` blocks commits touching them unless `ALLOW_MODEL_EDIT=1` is set after explicit approval.
 
 ### External AI agents (loopback MCP)
 

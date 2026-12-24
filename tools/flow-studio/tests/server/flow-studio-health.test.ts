@@ -5,7 +5,11 @@ import { afterEach, describe, expect, it } from "vitest";
 import { createFlowStudioApp } from "../../server/app.ts";
 import { ConcreteGraphIndex } from "../../server/concrete-graph.ts";
 import type { RawWorkerCheckOutput } from "../../server/projector.ts";
-import { computeActionHealth, evaluateViewScenarios } from "../../server/scenarios-health.ts";
+import {
+  computeActionHealth,
+  computeScenarioActionCoverage,
+  evaluateViewScenarios,
+} from "../../server/scenarios-health.ts";
 import type { CheckResponse, ModelHealthReport, MutantAuditResult } from "../../shared/snapshot.ts";
 
 const REPO_ROOT = path.resolve(import.meta.dirname, "../../../..");
@@ -351,6 +355,225 @@ export const scenarios = [
     expect(tautologyWarning).toBeDefined();
     expect(tautologyWarning?.warning).toMatch(/tautological|redundant/i);
   }, 30_000);
+
+  it("replays full round-trip scenario concretePath on POST /api/models/:id/witness and validates bad payloads", async () => {
+    const { app, workerHost } = createFlowStudioApp({ repoRoot: REPO_ROOT });
+    hostsToDispose.push(workerHost);
+
+    const modelId = "web/src/features/auth/model/app-navigation-auth.tla.ts";
+    const checkRes = await app.request("/api/check", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ modelId }),
+    });
+    expect(checkRes.status).toBe(200);
+
+    const healthRes = await app.request(`/api/models/${encodeURIComponent(modelId)}/health`);
+    expect(healthRes.status).toBe(200);
+    const health = (await healthRes.json()) as ModelHealthReport;
+    expect(health.scenarioCoverage?.totalActions).toBe(health.actions.length);
+    expect(health.scenarioCoverage?.coveredActions).toContain("signInReturning");
+    expect(health.scenarioCoverage?.coveredActions).toContain("openPath");
+    const scenario = health.scenarios.find(
+      (s) => s.name === "Sign in, create path, enter step, sign out",
+    );
+    expect(scenario?.passed).toBe(true);
+    expect(scenario?.witness?.steps.map((s) => s.action)).toEqual([
+      "Init",
+      "openAuthPage",
+      "signIn",
+      "createPath",
+      "openStep",
+      "signOut",
+    ]);
+
+    // Shortest BFS to final state alone collapses to the 1-step shortcut
+    const shortcutRes = await app.request(`/api/models/${encodeURIComponent(modelId)}/witness`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ targetStateId: scenario?.witness?.targetStateId }),
+    });
+    expect(shortcutRes.status).toBe(200);
+    const shortcut = (await shortcutRes.json()) as {
+      found: boolean;
+      trace?: { steps: Array<{ action: string }> };
+    };
+    expect(shortcut.found).toBe(true);
+    expect(shortcut.trace?.steps.map((s) => s.action)).toEqual(["Init", "openAuthPage"]);
+
+    // Passing concretePath replays the exact 6-entry scenario with custom title and view actors
+    const fullRes = await app.request(`/api/models/${encodeURIComponent(modelId)}/witness`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        concretePath: scenario?.witness?.steps.map((s) => ({
+          action: s.action,
+          signature: s.signature,
+          concreteStateId: s.concreteStateId,
+        })),
+        title: `Scenario: ${scenario?.name}`,
+      }),
+    });
+    expect(fullRes.status).toBe(200);
+    const full = (await fullRes.json()) as {
+      found: boolean;
+      trace?: { title: string; actors?: Array<{ id: string }>; steps: Array<{ action: string }> };
+    };
+    expect(full.found).toBe(true);
+    expect(full.trace?.title).toBe("Scenario: Sign in, create path, enter step, sign out");
+    expect(full.trace?.steps.map((s) => s.action)).toEqual([
+      "Init",
+      "openAuthPage",
+      "signIn",
+      "createPath",
+      "openStep",
+      "signOut",
+    ]);
+    expect((full.trace?.actors ?? []).length).toBeGreaterThanOrEqual(1);
+
+    // Invalid concretePath returns 400
+    for (const badBody of [
+      { concretePath: [] },
+      { concretePath: [{ action: "", concreteStateId: "s0" }] },
+      { concretePath: [{ action: "openAuthPage", concreteStateId: "" }] },
+      { title: 123 },
+    ]) {
+      const badRes = await app.request(`/api/models/${encodeURIComponent(modelId)}/witness`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(badBody),
+      });
+      expect(badRes.status).toBe(400);
+    }
+  }, 30_000);
+
+  it("computes scenario action coverage excluding initial synthetic Init/Start steps and failed scenarios", () => {
+    const coverage = computeScenarioActionCoverage(
+      [
+        {
+          action: "zeta",
+          totalTransitions: 1,
+          nonStutteringTransitions: 1,
+          status: "healthy",
+        },
+        {
+          action: "alpha",
+          totalTransitions: 1,
+          nonStutteringTransitions: 1,
+          status: "healthy",
+        },
+        {
+          action: "beta",
+          totalTransitions: 1,
+          nonStutteringTransitions: 1,
+          status: "healthy",
+        },
+        {
+          action: "Start",
+          totalTransitions: 1,
+          nonStutteringTransitions: 1,
+          status: "healthy",
+        },
+      ],
+      [
+        {
+          name: "passing scenario",
+          kind: "steps",
+          status: "pass",
+          passed: true,
+          boundedIncomplete: false,
+          witness: {
+            targetStateId: "s1",
+            targetBucketId: "done",
+            steps: [
+              { action: "Init", signature: "Init", concreteStateId: "s0", quotientNodeId: "idle" },
+              {
+                action: "Start",
+                signature: "Start",
+                concreteStateId: "s0",
+                quotientNodeId: "idle",
+              },
+              {
+                action: "alpha",
+                signature: "alpha",
+                concreteStateId: "s1",
+                quotientNodeId: "done",
+              },
+            ],
+          },
+        },
+        {
+          name: "failed scenario",
+          kind: "steps",
+          status: "fail",
+          passed: false,
+          boundedIncomplete: false,
+          witness: {
+            targetStateId: "s2",
+            targetBucketId: "err",
+            steps: [
+              {
+                action: "beta",
+                signature: "beta",
+                concreteStateId: "s2",
+                quotientNodeId: "err",
+              },
+            ],
+          },
+        },
+      ],
+    );
+
+    expect(coverage).toEqual({
+      coveredActions: ["Start", "alpha"],
+      uncoveredActions: ["beta", "zeta"],
+      totalActions: 4,
+    });
+  });
+
+  it("rejects mismatched signatures and non-initial start states in buildTraceFromConcretePath", () => {
+    const raw: RawWorkerCheckOutput = {
+      modelId: "t",
+      title: "T",
+      sourceKind: "tla-ts",
+      distinctStates: 2,
+      totalTransitions: 1,
+      initialStates: 1,
+      maxDepth: 1,
+      durationMs: 1,
+      truncated: false,
+      declaredInvariants: [],
+      declaredProperties: [],
+      checkDeadlock: false,
+      states: [
+        { id: "s0", vars: { x: 0 }, varsKey: '{"x":0}', isInitial: true, level: 0 },
+        { id: "s1", vars: { x: 1 }, varsKey: '{"x":1}', isInitial: false, level: 1 },
+      ],
+      transitions: [
+        { from: "s0", to: "s1", action: "Step", actionLabel: "Step a", signature: "Step(a)" },
+      ],
+      violations: [],
+      viewMeta: { hasView: false },
+    };
+    const idx = new ConcreteGraphIndex(
+      raw,
+      new Map([
+        ["s0", "B0"],
+        ["s1", "B1"],
+      ]),
+      new Map(),
+    );
+
+    expect(
+      idx.buildTraceFromConcretePath([
+        { action: "Init", concreteStateId: "s0" },
+        { action: "Step", signature: "Step(WRONG)", concreteStateId: "s1" },
+      ]).found,
+    ).toBe(false);
+    expect(
+      idx.buildTraceFromConcretePath([{ action: "SpoofedAction", concreteStateId: "s1" }]).found,
+    ).toBe(false);
+  });
 
   it("returns 404 when model is not indexed", async () => {
     const { app, workerHost } = createFlowStudioApp({ repoRoot: REPO_ROOT });

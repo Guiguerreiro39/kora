@@ -6,6 +6,12 @@ import {
   useResetStepTutor,
   useStepTutorMessages,
 } from "@/features/progress/api/step-tutor";
+import {
+  canResetTutorThread,
+  canSendTutorTurn,
+  createInitialStepTutorSseState,
+  type StepTutorSseState,
+} from "@/features/progress/model/step-tutor-sse.machine";
 import type { StepView } from "@/shared/api/generated/models/stepView";
 import { cn } from "@/shared/lib/utils";
 import { Button } from "@/shared/ui/button";
@@ -112,8 +118,23 @@ function StepTutorPanelInner({
   }, []);
 
   const messages = data?.messages ?? [];
-  const canSend = !isLocked && !isStreaming && draft.trim().length > 0;
-  const canReset = messages.length > 0 && !isLocked && !isStreaming;
+  const machineSnapshot: StepTutorSseState = {
+    ...createInitialStepTutorSseState(),
+    thread: messages.length > 0 ? "populated" : "empty",
+    draft: draft.trim().length > 0 ? "typed" : "empty",
+    turn: resetMutation.isPending
+      ? "resetting"
+      : isStreaming
+        ? "streaming"
+        : errorMessage
+          ? "error"
+          : "idle",
+  };
+  const canSend = canSendTutorTurn(machineSnapshot, isLocked);
+  const canReset = canResetTutorThread(
+    machineSnapshot.turn === "error" ? { ...machineSnapshot, turn: "idle" } : machineSnapshot,
+    isLocked,
+  );
 
   const { mutateAsync: resetMutateAsync, isPending: isResetPending } = resetMutation;
 

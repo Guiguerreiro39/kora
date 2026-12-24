@@ -31,6 +31,13 @@ import {
   PACE_OPTIONS,
   type QuickRevisionChip,
 } from "@/features/intakes/model/intake-presets";
+import {
+  canCommitIntakeStartPath,
+  canFireIntakeAutoOpener,
+  canHydrateIntakeWorkspace,
+  canSendIntakeMessage,
+  canStartIntakeGeneration,
+} from "@/features/intakes/model/intake-workspace.machine";
 import { DraftPathPreview } from "@/features/intakes/ui/draft-path-preview";
 import { IntakeBriefPanel } from "@/features/intakes/ui/intake-brief-panel";
 import { IntakeChatComposer } from "@/features/intakes/ui/intake-chat-composer";
@@ -441,7 +448,11 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
 
   // Hydrate workspace from persisted server Intake when /new?intakeId=... loads
   React.useEffect(() => {
-    if (!intakeId || !loadedIntakeQuery.data || isStreamingRef.current) {
+    if (
+      !intakeId ||
+      !loadedIntakeQuery.data ||
+      !canHydrateIntakeWorkspace(isStreamingRef.current)
+    ) {
       return;
     }
     const fetched = loadedIntakeQuery.data;
@@ -598,12 +609,14 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
       !intakeId ||
       !intake ||
       intake.id !== intakeId ||
-      intake.status !== "in_progress" ||
-      intake.messages.length > 0 ||
-      intake.draftPath !== null ||
-      intake.generationStatus === "generating" ||
-      isStreamingRef.current ||
-      openerAttemptedForIdRef.current.has(intakeId)
+      !canFireIntakeAutoOpener({
+        status: intake.status,
+        messageCount: intake.messages.length,
+        hasDraftPath: intake.draftPath !== null,
+        isGenerating: intake.generationStatus === "generating",
+        alreadyAttempted: openerAttemptedForIdRef.current.has(intakeId),
+        inFlight: isStreamingRef.current,
+      })
     ) {
       return;
     }
@@ -828,7 +841,14 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
 
   async function handleSendReply(e: React.FormEvent) {
     e.preventDefault();
-    if (intake?.status !== "in_progress" || isBusy) {
+    if (
+      !intake ||
+      !canSendIntakeMessage({
+        status: intake.status,
+        isStreaming: isBusy,
+        isGenerating: Boolean(isServerGenerating),
+      })
+    ) {
       return;
     }
 
@@ -912,7 +932,14 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
   }
 
   async function handleGenerateNow() {
-    if (intake?.status !== "in_progress" || isBusy) {
+    if (
+      !intake ||
+      !canStartIntakeGeneration({
+        status: intake.status,
+        isStreaming: isBusy,
+        isGenerating: Boolean(isServerGenerating),
+      })
+    ) {
       return;
     }
     await requestDraftGeneration(
@@ -923,7 +950,14 @@ export function NewPathPage({ intakeId, initialTopic }: NewPathPageProps) {
   }
 
   async function handleStartPath() {
-    if (intake?.status !== "in_progress" || !draftPath || isBusy) {
+    if (
+      !intake ||
+      !canCommitIntakeStartPath({
+        status: intake.status,
+        hasDraftPath: Boolean(draftPath),
+        isBusy,
+      })
+    ) {
       return;
     }
     const targetIntakeId = intake.id;

@@ -27,8 +27,8 @@ import { evaluateViewScenarios } from "./scenarios-health.ts";
 import type { StoredJobContext } from "./state-store.ts";
 import { canonicalJson } from "./tla-value.mjs";
 
-const MAX_EMBEDDED_STATES = 500;
-const MAX_EMBEDDED_TRANSITIONS = 2500;
+const MAX_EMBEDDED_STATES = 2_000;
+const MAX_EMBEDDED_TRANSITIONS = 10_000;
 const MAX_SIGNATURE_TRACES = 40;
 const MAX_LCS_CELLS = 250_000;
 const DIFF_CONTEXT_LINES = 3;
@@ -887,6 +887,7 @@ function generateTierAFiles(
   graphIndex: ConcreteGraphIndex,
   coveringTraces: TddKitCoveringTraceSummary[],
   includePropertyAdapter: boolean,
+  jobContext?: StoredJobContext,
 ): Array<{ relName: string; role: TddKitFileProposal["role"]; label: string; content: string }> {
   const { states, varNames, fieldTypes, actions, invariants } = collectModelMetadata(
     snapshot,
@@ -1169,6 +1170,11 @@ ${actionExports}
 ${invariantExports}
 `;
 
+  const existingView =
+    typeof jobContext?.viewSource === "string" && jobContext.viewSource.trim().length > 0
+      ? jobContext.viewSource
+      : null;
+
   const viewStateExpr =
     varNames.length > 0
       ? `return ${varNames
@@ -1179,7 +1185,9 @@ ${invariantExports}
 
   const starterDescriptions = buildStarterViewDescriptions(snapshot, actions, invariants);
 
-  const viewContent = `export const title = ${JSON.stringify(snapshot.title)};
+  const viewContent =
+    existingView ??
+    `export const title = ${JSON.stringify(snapshot.title)};
 
 export const colors = {
   Initial: "blue",
@@ -1400,7 +1408,7 @@ ${suite4Block}`;
     {
       relName: `${baseName}.view.mjs`,
       role: "view",
-      label: "View module stub (.view.mjs)",
+      label: existingView ? "View module (.view.mjs)" : "View module stub (.view.mjs)",
       content: viewContent,
     },
     {
@@ -1844,6 +1852,7 @@ export async function generateTddKit(options: GenerateTddKitOptions): Promise<Td
           graphIndex,
           coveringTraces,
           includePropertyAdapter,
+          jobContext,
         )
       : generateTierBFiles(baseName, pascal, snapshot, graphIndex, coveringTraces, jobContext);
 

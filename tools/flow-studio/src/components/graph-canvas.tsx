@@ -3,12 +3,13 @@ import {
   type Edge,
   type EdgeTypes,
   type Node,
+  type NodeChange,
   type NodeTypes,
   ReactFlow,
   ReactFlowProvider,
   useReactFlow,
 } from "@xyflow/react";
-import { useCallback, useEffect, useMemo } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type {
   CheckDiagnostic,
   ConcreteActionTransition,
@@ -125,6 +126,48 @@ function GraphCanvasInner({
   onOpenTraceValidate,
 }: GraphCanvasProps) {
   const { fitView } = useReactFlow();
+  const [measuredById, setMeasuredById] = useState<
+    Record<string, { width: number; height: number }>
+  >({});
+  const prevNodesRef = useRef<Node[]>(nodes);
+
+  useEffect(() => {
+    if (prevNodesRef.current !== nodes) {
+      prevNodesRef.current = nodes;
+      setMeasuredById({});
+    }
+  }, [nodes]);
+
+  const handleNodesChange = useCallback((changes: NodeChange[]) => {
+    setMeasuredById((prev) => {
+      let next: Record<string, { width: number; height: number }> | null = null;
+      for (const change of changes) {
+        if (
+          change.type === "dimensions" &&
+          change.dimensions &&
+          change.dimensions.width > 0 &&
+          change.dimensions.height > 0
+        ) {
+          const existing = prev[change.id];
+          if (
+            existing &&
+            existing.width === change.dimensions.width &&
+            existing.height === change.dimensions.height
+          ) {
+            continue;
+          }
+          if (!next) {
+            next = { ...prev };
+          }
+          next[change.id] = {
+            width: change.dimensions.width,
+            height: change.dimensions.height,
+          };
+        }
+      }
+      return next ?? prev;
+    });
+  }, []);
 
   const getFitViewDuration = useCallback(() => {
     if (
@@ -223,8 +266,47 @@ function GraphCanvasInner({
       ? new Set(nonPlayDeck.steps.map((step) => step.quotientNodeId))
       : null;
 
+    const resolveMeasured = (node: Node): { width: number; height: number } | undefined => {
+      const tracked = measuredById[node.id];
+      if (tracked && tracked.width > 0 && tracked.height > 0) {
+        return tracked;
+      }
+      if (
+        node.measured &&
+        typeof node.measured.width === "number" &&
+        node.measured.width > 0 &&
+        typeof node.measured.height === "number" &&
+        node.measured.height > 0
+      ) {
+        return { width: node.measured.width, height: node.measured.height };
+      }
+      const fallbackWidth =
+        typeof node.width === "number"
+          ? node.width
+          : typeof node.style?.width === "number"
+            ? node.style.width
+            : undefined;
+      const fallbackHeight =
+        typeof node.height === "number"
+          ? node.height
+          : typeof node.style?.height === "number"
+            ? node.style.height
+            : undefined;
+      if (fallbackWidth && fallbackWidth > 0 && fallbackHeight && fallbackHeight > 0) {
+        return { width: fallbackWidth, height: fallbackHeight };
+      }
+      return undefined;
+    };
+
     return nodes.map((node) => {
+      const resolvedMeasured = resolveMeasured(node);
       if (node.type !== "quotientStage") {
+        if (!node.measured && resolvedMeasured) {
+          return {
+            ...node,
+            measured: resolvedMeasured,
+          };
+        }
         return node;
       }
       const baseData = node.data as QuotientNodeData;
@@ -266,6 +348,7 @@ function GraphCanvasInner({
 
       return {
         ...node,
+        ...(resolvedMeasured ? { measured: resolvedMeasured } : {}),
         selected: selectedNodeId === node.id,
         data: {
           ...baseData,
@@ -277,6 +360,7 @@ function GraphCanvasInner({
     });
   }, [
     nodes,
+    measuredById,
     selectedInspection,
     activeTrace,
     activeStepIndex,
@@ -576,6 +660,7 @@ function GraphCanvasInner({
               <ReactFlow
                 nodes={decoratedNodes}
                 edges={decoratedEdges}
+                onNodesChange={handleNodesChange}
                 nodeTypes={NODE_TYPES}
                 edgeTypes={EDGE_TYPES}
                 nodesDraggable={false}

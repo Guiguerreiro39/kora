@@ -86,6 +86,11 @@ const HEALTH_REPORT: ModelHealthReport = {
   boundedIncomplete: false,
   truncated: false,
   hasScenarios: true,
+  scenarioCoverage: {
+    coveredActions: ["finish"],
+    uncoveredActions: ["retry"],
+    totalActions: 2,
+  },
   scenarios: [
     {
       name: "Happy path to done",
@@ -281,15 +286,30 @@ describe("Flow Studio Scenarios, Health & Vacuity UI (#201)", () => {
     // Audit must NOT run automatically during initial check
     expect(client.runVacuityAudit).not.toHaveBeenCalled();
 
-    // Scenarios section
+    // Scenarios section: clicking "Show witness trace" replays concretePath with scenario title
     const scenariosSection = await screen.findByRole("region", { name: "Scenarios" });
     expect(within(scenariosSection).getByText("Happy path to done")).toBeInTheDocument();
     expect(within(scenariosSection).getByText("pass")).toBeInTheDocument();
+    await user.click(within(scenariosSection).getByRole("button", { name: "Show witness trace" }));
+    expect(client.findWitness).toHaveBeenCalledWith(MODEL.id, {
+      concretePath: [
+        { action: "Init", signature: "Init", concreteStateId: "s0" },
+        { action: "finish", signature: "finish", concreteStateId: "s1" },
+      ],
+      title: "Scenario: Happy path to done",
+    });
 
     // Model Health section
     const healthSection = await screen.findByRole("region", { name: "Model Health" });
     expect(within(healthSection).getByText("bfs-shadow")).toBeInTheDocument();
     expect(within(healthSection).getByText("1 hits")).toBeInTheDocument();
+
+    // Scenario coverage
+    const coverageBlock = healthSection.querySelector('[data-slot="scenario-coverage"]');
+    expect(coverageBlock).not.toBeNull();
+    expect(within(coverageBlock as HTMLElement).getByText("Scenario coverage")).toBeInTheDocument();
+    expect(within(coverageBlock as HTMLElement).getByText("1/2 actions")).toBeInTheDocument();
+    expect(within(coverageBlock as HTMLElement).getByText("retry")).toBeInTheDocument();
 
     // Run Vacuity & Fault Audit on demand
     const auditBtn = within(healthSection).getByRole("button", {

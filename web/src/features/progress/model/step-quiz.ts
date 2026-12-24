@@ -1,6 +1,11 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import * as React from "react";
 import { useSessionFeedback } from "@/features/progress/model/session-feedback";
+import {
+  canSubmitStepQuiz,
+  createInitialStepQuizState,
+  type StepQuizMachineState,
+} from "@/features/progress/model/step-quiz.machine";
 import { FetchError } from "@/shared/api/fetch";
 import {
   getApiV1PathsPathIdStepsStepIdQuiz,
@@ -151,8 +156,9 @@ export function useStepQuiz(pathId: string, step: StepView): StepQuizState {
       if (variables.token !== loadTokenRef.current) {
         return;
       }
+      const nextError = toQuizError(failure, "load");
       setActiveLoadToken(null);
-      setError(toQuizError(failure, "load"));
+      setError(nextError);
     },
   });
 
@@ -216,12 +222,27 @@ export function useStepQuiz(pathId: string, step: StepView): StepQuizState {
   const isLastQuestion = totalQuestions > 0 && currentIndex === totalQuestions - 1;
   const isLoading = activeLoadToken !== null;
 
-  const canSubmit =
+  const allQuestionsAnswered =
     quiz !== null &&
-    result === null &&
-    !isLoading &&
     answers.length === quiz.questions.length &&
     answers.every((selected) => selected.length > 0);
+  const quizMachineSnapshot: StepQuizMachineState = {
+    ...createInitialStepQuizState(),
+    phase: isLoading
+      ? "loading"
+      : submitMutation.isPending
+        ? "submitting"
+        : result !== null
+          ? result.passed
+            ? "graded_pass"
+            : "graded_fail"
+          : quiz !== null
+            ? "answering"
+            : "closed",
+    hasLoadedQuiz: quiz !== null,
+    answeredAll: allQuestionsAnswered,
+  };
+  const canSubmit = !isLoading && result === null && canSubmitStepQuiz(quizMachineSnapshot);
 
   return {
     quiz,

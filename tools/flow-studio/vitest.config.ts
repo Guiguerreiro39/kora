@@ -11,6 +11,9 @@ export default defineConfig({
           name: "server",
           environment: "node",
           include: ["tests/server/**/*.test.ts"],
+          // Server tests spawn tla worker threads and tsx subprocesses against a 10s check timeout;
+          // running files in parallel oversubscribes CI CPUs and causes spurious timeouts.
+          fileParallelism: false,
           testTimeout: 30_000,
         },
       },

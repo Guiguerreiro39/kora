@@ -4,6 +4,7 @@ import type {
   ModelHealthReport,
   MutantAuditResult,
   SnapshotInvariant,
+  WitnessRequest,
 } from "../../shared/snapshot.ts";
 import { SCRATCH_ENTRY_PATH, SCRATCH_MODEL_ID } from "../lib/scratch-template.ts";
 import { type ModelRunSummary, ModelStatusDot, shortPathForModel } from "./model-status-dot.tsx";
@@ -33,7 +34,7 @@ export interface ModelSidebarProps {
   onSelectInvariant?: (invariant: SnapshotInvariant) => void;
   onToggleVariable?: (variableName: string) => void;
   onResetProjection?: () => void;
-  onShowWitnessTrace?: (target: { targetBucketId?: string; targetStateId?: string }) => void;
+  onShowWitnessTrace?: (target: WitnessRequest) => void;
   onRunVacuityAudit?: () => void;
 }
 

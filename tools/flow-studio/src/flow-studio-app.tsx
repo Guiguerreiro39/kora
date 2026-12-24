@@ -30,6 +30,7 @@ import type {
   SnapshotInvariant,
   TlcCrossCheckResponse,
   ViewActorDefinition,
+  WitnessRequest,
 } from "../shared/snapshot.ts";
 import type { SelectedInspection } from "./components/bucket-inspector-drawer.tsx";
 import {
@@ -1641,7 +1642,7 @@ export function FlowStudioApp({
   }, [snapshot, playSelectedInitialId, startPlayAtInitial]);
 
   const startPlayWithWitness = useCallback(
-    async (request: { targetBucketId?: string; targetStateId?: string }) => {
+    async (request: WitnessRequest) => {
       if (!snapshot || !apiClient.findWitness || !apiClient.fetchPlayStep) {
         return;
       }
@@ -1716,7 +1717,7 @@ export function FlowStudioApp({
   );
 
   const handleShowWitnessTrace = useCallback(
-    (target: { targetBucketId?: string; targetStateId?: string }) => {
+    (target: WitnessRequest) => {
       void startPlayWithWitness(target);
     },
     [startPlayWithWitness],

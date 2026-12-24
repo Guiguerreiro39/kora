@@ -11,6 +11,10 @@ import { AuthenticatedLayout } from "@/app/authenticated-layout";
 import type { AppRuntime } from "@/app/runtime";
 import { authSessionQueryOptions } from "@/features/auth/api/session";
 import {
+  shouldForceDarkForRoute,
+  shouldUseAuthenticatedLayoutForRoute,
+} from "@/features/auth/model/app-navigation-auth.machine";
+import {
   APPEARANCE_INIT_SCRIPT,
   THEME_COLOR_DARK,
   useForceDarkDocument,
@@ -137,32 +141,18 @@ function RootDocument() {
     ...authSessionQueryOptions,
     enabled: false,
   });
-  const shouldUseAuthenticatedLayout = matches.some((match) => {
-    if (match.routeId === "/_app") {
-      return true;
-    }
-    if (match.routeId === "/") {
-      const routeAuthenticated = Boolean(
-        (match.context as { isAuthenticated?: boolean } | undefined)?.isAuthenticated,
-      );
-      return sessionData !== undefined ? Boolean(sessionData?.user) : routeAuthenticated;
-    }
-    return false;
-  });
-  const isDarkOnlyRoute = matches.some((match) => {
-    if (match.routeId === "/login" || match.routeId === "/signup") {
-      return true;
-    }
-    if (match.routeId === "/") {
-      const routeAuthenticated = Boolean(
-        (match.context as { isAuthenticated?: boolean } | undefined)?.isAuthenticated,
-      );
-      const isAuthenticated =
-        sessionData !== undefined ? Boolean(sessionData?.user) : routeAuthenticated;
-      return !isAuthenticated;
-    }
-    return false;
-  });
+  const isMatchAuthenticated = (match: (typeof matches)[number]) => {
+    const routeAuthenticated = Boolean(
+      (match.context as { isAuthenticated?: boolean } | undefined)?.isAuthenticated,
+    );
+    return sessionData !== undefined ? Boolean(sessionData?.user) : routeAuthenticated;
+  };
+  const shouldUseAuthenticatedLayout = matches.some((match) =>
+    shouldUseAuthenticatedLayoutForRoute(match.routeId, isMatchAuthenticated(match)),
+  );
+  const isDarkOnlyRoute = matches.some((match) =>
+    shouldForceDarkForRoute(match.routeId, isMatchAuthenticated(match)),
+  );
 
   useForceDarkDocument(isDarkOnlyRoute);
   useSyncAppearance();

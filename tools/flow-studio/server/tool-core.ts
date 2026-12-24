@@ -501,10 +501,20 @@ export function createFlowStudioToolCore(options: FlowStudioToolCoreOptions) {
         details: [msg],
       });
     } else {
+      const cov = health.scenarioCoverage;
+      const coverageSuffix =
+        cov && cov.totalActions > 0
+          ? ` (${cov.coveredActions.length}/${cov.totalActions} actions covered)`
+          : "";
+      if (cov && cov.totalActions > 0 && cov.uncoveredActions.length > 0) {
+        warnings.push(
+          `Scenario coverage: ${cov.uncoveredActions.length}/${cov.totalActions} action(s) not exercised by any passing scenario: ${cov.uncoveredActions.join(", ")}`,
+        );
+      }
       layers.push({
         layer: "positive_scenarios",
         status: "pass",
-        summary: `All ${health.scenarios.length} positive scenario(s) passed`,
+        summary: `All ${health.scenarios.length} positive scenario(s) passed${coverageSuffix}`,
         details: health.scenarios.map((s) => s.name),
       });
     }
@@ -739,6 +749,7 @@ export function createFlowStudioToolCore(options: FlowStudioToolCoreOptions) {
       snapshot: entry.snapshot,
       graphIndex: entry.graphIndex,
       jobContext: entry.jobContext,
+      ...(entry.lastTlcCrossCheck ? { tlcCrossCheck: entry.lastTlcCrossCheck } : {}),
       request: {
         ...(input.tier ? { tier: input.tier } : {}),
         ...(input.targetDir ? { targetDir: input.targetDir } : {}),

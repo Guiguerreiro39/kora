@@ -2,7 +2,11 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { resolveCheckJob } from "../server/app.ts";
 import { discoverModels } from "../server/discovery.ts";
-import { computeActionHealth, evaluateViewScenarios } from "../server/scenarios-health.ts";
+import {
+  computeActionHealth,
+  computeScenarioActionCoverage,
+  evaluateViewScenarios,
+} from "../server/scenarios-health.ts";
 import { WorkerHost } from "../server/worker-host.ts";
 import type {
   ActionHealthItem,
@@ -151,6 +155,10 @@ export async function runCheckModelsCli(
         ? evaluateViewScenarios(graphIndex, job.viewSource)
         : { hasScenarios: false, scenarios: [] as ScenarioResult[] };
       const actionHealth = graphIndex ? computeActionHealth(graphIndex) : [];
+      const scenarioCoverage =
+        scenarioEval.hasScenarios && scenarioEval.scenarios.length > 0 && actionHealth.length > 0
+          ? computeScenarioActionCoverage(actionHealth, scenarioEval.scenarios)
+          : undefined;
       const evaluation = evaluateModelResult(
         response,
         scenarioEval.scenarios,
@@ -213,6 +221,11 @@ export async function runCheckModelsCli(
       for (const act of evaluation.bfsShadowedActions) {
         out(
           `[WARN] ${snapshot.title}: action "${act.action}" is BFS-shadowed (${act.nonStutteringTransitions} non-stuttering transition(s), coverage.distinct=0, coverage.generated=${act.coverageGenerated ?? "?"}).`,
+        );
+      }
+      if (scenarioCoverage && scenarioCoverage.uncoveredActions.length > 0) {
+        out(
+          `[WARN] ${snapshot.title}: scenario coverage ${scenarioCoverage.coveredActions.length}/${scenarioCoverage.totalActions} — action(s) not exercised by any scenario: ${scenarioCoverage.uncoveredActions.join(", ")}.`,
         );
       }
       if (snapshot.descriptionCoverage?.hasView) {
