@@ -5,6 +5,7 @@ import type {
   MutantAuditResult,
   ScenarioResult,
   TerminalOutcomeItem,
+  WitnessRequest,
 } from "../../shared/snapshot.ts";
 
 export interface ScenariosHealthPanelProps {
@@ -14,7 +15,7 @@ export interface ScenariosHealthPanelProps {
   auditResult?: MutantAuditResult | null;
   auditLoading?: boolean;
   auditError?: string | null;
-  onShowWitnessTrace?: (target: { targetBucketId?: string; targetStateId?: string }) => void;
+  onShowWitnessTrace?: (target: WitnessRequest) => void;
   onRunVacuityAudit?: () => void;
 }
 
@@ -159,12 +160,25 @@ export function ScenariosHealthPanel({
                     {canShowWitness && scenario.witness ? (
                       <button
                         type="button"
-                        onClick={() =>
+                        onClick={() => {
+                          const steps = scenario.witness?.steps ?? [];
+                          if (steps.length > 0) {
+                            onShowWitnessTrace?.({
+                              concretePath: steps.map((step) => ({
+                                action: step.action,
+                                signature: step.signature,
+                                concreteStateId: step.concreteStateId,
+                              })),
+                              title: `Scenario: ${scenario.name}`,
+                            });
+                            return;
+                          }
                           onShowWitnessTrace?.({
                             targetStateId: scenario.witness?.targetStateId,
                             targetBucketId: scenario.witness?.targetBucketId,
-                          })
-                        }
+                            title: `Scenario: ${scenario.name}`,
+                          });
+                        }}
                         className="text-accent hover:text-accent-hover mt-1.5 text-xs font-medium"
                       >
                         Show witness trace
@@ -268,6 +282,45 @@ export function ScenariosHealthPanel({
                     );
                   })}
                 </ul>
+              </div>
+            ) : null}
+
+            {/* Scenario action coverage */}
+            {health?.hasScenarios &&
+            health.scenarioCoverage &&
+            health.scenarioCoverage.totalActions > 0 ? (
+              <div data-slot="scenario-coverage">
+                <div className="mb-1.5 flex items-center justify-between gap-2">
+                  <h3 className="text-pencil font-medium">Scenario coverage</h3>
+                  <span
+                    className={`font-mono text-xs tabular-nums ${
+                      health.scenarioCoverage.uncoveredActions.length === 0
+                        ? "text-accent"
+                        : "text-graphite"
+                    }`}
+                  >
+                    {health.scenarioCoverage.coveredActions.length}/
+                    {health.scenarioCoverage.totalActions} actions
+                  </span>
+                </div>
+                {health.scenarioCoverage.uncoveredActions.length > 0 ? (
+                  <div>
+                    <p className="text-graphite mb-1 text-xs">Not in any scenario:</p>
+                    <div className="flex flex-wrap gap-1">
+                      {health.scenarioCoverage.uncoveredActions.map((action) => (
+                        <span
+                          key={action}
+                          data-slot="scenario-coverage-uncovered"
+                          className="border-rule-strong bg-paper text-graphite rounded-[3px] border px-1.5 py-0.5 font-mono text-xs"
+                        >
+                          {action}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                ) : (
+                  <p className="text-pencil text-xs">All actions exercised by scenarios.</p>
+                )}
               </div>
             ) : null}
 

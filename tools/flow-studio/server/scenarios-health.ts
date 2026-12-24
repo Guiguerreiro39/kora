@@ -4,6 +4,7 @@ import type {
   ActionHealthStatus,
   ImplicationCoverageItem,
   ModelHealthReport,
+  ScenarioActionCoverage,
   ScenarioResult,
   ScenarioWitnessStep,
   TerminalOutcomeItem,
@@ -950,12 +951,49 @@ export function computeTerminalOutcomes(graphIndex: ConcreteGraphIndex): Termina
     }));
 }
 
+export function computeScenarioActionCoverage(
+  actions: ActionHealthItem[],
+  scenarios: ScenarioResult[],
+): ScenarioActionCoverage {
+  const coveredSet = new Set<string>();
+  for (const scenario of scenarios) {
+    if (!scenario.passed) {
+      continue;
+    }
+    for (const step of scenario.witness?.steps ?? []) {
+      if (step.action !== "Init" && step.action !== "Start") {
+        coveredSet.add(step.action);
+      }
+    }
+  }
+
+  const uniqueActions = [...new Set(actions.map((a) => a.action))].sort((a, b) =>
+    a < b ? -1 : a > b ? 1 : 0,
+  );
+  const coveredActions: string[] = [];
+  const uncoveredActions: string[] = [];
+  for (const action of uniqueActions) {
+    if (coveredSet.has(action)) {
+      coveredActions.push(action);
+    } else {
+      uncoveredActions.push(action);
+    }
+  }
+
+  return {
+    coveredActions,
+    uncoveredActions,
+    totalActions: uniqueActions.length,
+  };
+}
+
 export function computeModelHealthReport(
   graphIndex: ConcreteGraphIndex,
   jobContext?: StoredJobContext,
 ): ModelHealthReport {
   const scenarioEval = evaluateViewScenarios(graphIndex, jobContext?.viewSource);
   const actions = computeActionHealth(graphIndex, jobContext?.viewSource);
+  const scenarioCoverage = computeScenarioActionCoverage(actions, scenarioEval.scenarios);
   const implicationCoverage = computeImplicationCoverage(graphIndex, jobContext);
   const terminalOutcomes = computeTerminalOutcomes(graphIndex);
 
@@ -967,6 +1005,7 @@ export function computeModelHealthReport(
     hasScenarios: scenarioEval.hasScenarios,
     scenarios: scenarioEval.scenarios,
     ...(scenarioEval.error ? { scenariosError: scenarioEval.error } : {}),
+    scenarioCoverage,
     actions,
     implicationCoverage,
     terminalOutcomes,

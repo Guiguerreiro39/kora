@@ -203,6 +203,15 @@ describe("TDD Kit Generator API (#202)", () => {
     expect(tlaTs?.content).toContain("stepNoteAutosaveKit");
     expect(tlaTs?.content).toContain('./note-autosave-kit.machine.ts"');
 
+    // Tier A preserves authored .view.mjs verbatim instead of replacing it with an empty starter
+    const viewFile = kit.files.find((f) => f.role === "view");
+    expect(viewFile?.label).toBe("View module (.view.mjs)");
+    expect(viewFile?.content).toContain("export const stateDescriptions =");
+    expect(viewFile?.content).toContain("export const actors =");
+    expect(viewFile?.content).toContain("export const preview =");
+    expect(viewFile?.content).toContain("export const scenarios =");
+    expect(viewFile?.content).not.toContain("export const scenarios = [];");
+
     const testFile = kit.files.find((f) => f.role === "test");
     expect(testFile?.content).toContain(
       "1. Exhaustive bounded invariants via stepNoteAutosaveKit (GREEN)",
@@ -302,6 +311,50 @@ describe("TDD Kit Generator API (#202)", () => {
     expect(kit.handoffMarkdown).toContain("## Source-Binding Checklist");
     expect(kit.handoffMarkdown).toContain("api/src/modules/intakes/intakes.service.ts");
   }, 30_000);
+
+  it("generates a starter .view.mjs stub for Tier A models that have no authored view", async () => {
+    const tmpDir = await makeTempDir("flow-studio-tdd-noview-");
+    const modelDir = path.join(tmpDir, "web/src/features/demo/model");
+    await fs.mkdir(modelDir, { recursive: true });
+    const modelId = "web/src/features/demo/model/toggle.tla.ts";
+    await fs.writeFile(
+      path.join(tmpDir, modelId),
+      [
+        "let open: boolean = false;",
+        "export function toggle(): void {",
+        "  open = !open;",
+        "}",
+        "export function ValidBool(): boolean {",
+        "  return open === true || open === false;",
+        "}",
+      ].join("\n"),
+      "utf8",
+    );
+
+    const { app, workerHost } = createFlowStudioApp({ repoRoot: tmpDir });
+    hostsToDispose.push(workerHost);
+
+    const checkRes = await app.request("/api/check", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ modelId }),
+    });
+    expect(checkRes.status).toBe(200);
+
+    const kitRes = await app.request(`/api/models/${encodeURIComponent(modelId)}/tdd-kit`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ tier: "A" }),
+    });
+    expect(kitRes.status).toBe(200);
+    const kit = (await kitRes.json()) as TddKitResponse;
+    const viewFile = kit.files.find((f) => f.role === "view");
+    expect(viewFile?.label).toBe("View module stub (.view.mjs)");
+    expect(viewFile?.content).toContain("export const stateDescriptions =");
+    expect(viewFile?.content).toContain("export const actionDescriptions =");
+    expect(viewFile?.content).toContain("export const invariantDescriptions =");
+    expect(viewFile?.content).toContain("export const scenarios = [];");
+  });
 
   it("validates modelId existence, JSON body, and Content-Type on POST /api/models/:id/tdd-kit", async () => {
     const { app, workerHost } = createFlowStudioApp({ repoRoot: REPO_ROOT });

@@ -15,6 +15,7 @@ import type {
   TddKitRequest,
   TddKitTier,
   TraceTone,
+  WitnessPathStep,
   WitnessRequest,
 } from "../shared/snapshot.ts";
 import { AcpAgentRunner, type AgentRunner, NoAcpProviderError } from "./acp-runner.ts";
@@ -1011,9 +1012,59 @@ export function createFlowStudioApp(options: FlowStudioAppOptions = {}): {
     if (!isPlainObject(rawBody)) {
       return c.json({ error: "POST /api/models/:id/witness body must be a JSON object." }, 400);
     }
-    for (const key of ["fromStateId", "targetBucketId", "targetStateId", "targetAction"] as const) {
+    for (const key of [
+      "fromStateId",
+      "targetBucketId",
+      "targetStateId",
+      "targetAction",
+      "title",
+    ] as const) {
       if (rawBody[key] !== undefined && typeof rawBody[key] !== "string") {
         return c.json({ error: `\`${key}\` must be a string.` }, 400);
+      }
+    }
+    if (typeof rawBody.title === "string" && rawBody.title.length > 200) {
+      return c.json({ error: "`title` must be at most 200 characters." }, 400);
+    }
+
+    let concretePath: WitnessPathStep[] | undefined;
+    if (rawBody.concretePath !== undefined) {
+      if (
+        !Array.isArray(rawBody.concretePath) ||
+        rawBody.concretePath.length === 0 ||
+        rawBody.concretePath.length > 200
+      ) {
+        return c.json(
+          { error: "`concretePath` must be a non-empty array of at most 200 steps." },
+          400,
+        );
+      }
+      concretePath = [];
+      for (let i = 0; i < rawBody.concretePath.length; i += 1) {
+        const item = rawBody.concretePath[i];
+        if (!isPlainObject(item)) {
+          return c.json({ error: `\`concretePath[${i}]\` must be an object.` }, 400);
+        }
+        if (typeof item.action !== "string" || item.action.length === 0) {
+          return c.json(
+            { error: `\`concretePath[${i}].action\` must be a non-empty string.` },
+            400,
+          );
+        }
+        if (typeof item.concreteStateId !== "string" || item.concreteStateId.length === 0) {
+          return c.json(
+            { error: `\`concretePath[${i}].concreteStateId\` must be a non-empty string.` },
+            400,
+          );
+        }
+        if (item.signature !== undefined && typeof item.signature !== "string") {
+          return c.json({ error: `\`concretePath[${i}].signature\` must be a string.` }, 400);
+        }
+        concretePath.push({
+          action: item.action,
+          concreteStateId: item.concreteStateId,
+          ...(typeof item.signature === "string" ? { signature: item.signature } : {}),
+        });
       }
     }
 
@@ -1023,6 +1074,7 @@ export function createFlowStudioApp(options: FlowStudioAppOptions = {}): {
       return c.json({ error: `No concrete graph indexed for model "${modelId}".` }, 404);
     }
 
+    const title = typeof rawBody.title === "string" ? rawBody.title : undefined;
     const request: WitnessRequest = {
       ...(typeof rawBody.fromStateId === "string" ? { fromStateId: rawBody.fromStateId } : {}),
       ...(typeof rawBody.targetBucketId === "string"
@@ -1032,13 +1084,21 @@ export function createFlowStudioApp(options: FlowStudioAppOptions = {}): {
         ? { targetStateId: rawBody.targetStateId }
         : {}),
       ...(typeof rawBody.targetAction === "string" ? { targetAction: rawBody.targetAction } : {}),
+      ...(concretePath ? { concretePath } : {}),
+      ...(title !== undefined ? { title } : {}),
     };
-    const result = entry.graphIndex.findShortestWitness(request);
-    if (result.found && result.trace && entry.jobContext?.viewSource) {
-      const actors = extractViewActors(entry.jobContext.viewSource);
-      if (actors.length > 0) {
-        return c.json({ ...result, trace: { ...result.trace, actors } });
+    const result = concretePath
+      ? entry.graphIndex.buildTraceFromConcretePath(concretePath, title)
+      : entry.graphIndex.findShortestWitness(request);
+    if (result.found && result.trace) {
+      const resolvedTrace = title !== undefined ? { ...result.trace, title } : result.trace;
+      if (entry.jobContext?.viewSource) {
+        const actors = extractViewActors(entry.jobContext.viewSource);
+        if (actors.length > 0) {
+          return c.json({ ...result, trace: { ...resolvedTrace, actors } });
+        }
       }
+      return c.json({ ...result, trace: resolvedTrace });
     }
     return c.json(result);
   });

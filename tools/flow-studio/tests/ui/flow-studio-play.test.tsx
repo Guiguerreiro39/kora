@@ -420,4 +420,56 @@ describe("Flow Studio Play Mode UI (#198)", () => {
     expect(await within(secondPlay).findByText("Step 2")).toBeInTheDocument();
     expect(client.findWitness).toHaveBeenCalledWith(MODEL.id, { targetStateId: "s2" });
   });
+
+  it("keeps quotientStage React Flow wrappers visible across Play Mode entry, stepping, and reset", async () => {
+    const user = userEvent.setup();
+    const client = createMockClient();
+
+    const styleOnlyLayout: GraphLayoutFn = async (snapshot) => {
+      const base = await stubLayout(snapshot);
+      return {
+        ...base,
+        nodes: base.nodes.map(({ width: _w, height: _h, measured: _m, ...rest }) => rest),
+      };
+    };
+
+    const assertAllQuotientNodesVisible = () => {
+      const cards = Array.from(document.querySelectorAll('[data-slot="quotient-node"]'));
+      expect(cards.length).toBeGreaterThan(0);
+      for (const card of cards) {
+        const wrapper = card.closest(".react-flow__node") as HTMLElement | null;
+        expect(wrapper).not.toBeNull();
+        expect(wrapper?.style.visibility).toBe("visible");
+      }
+    };
+
+    render(
+      <FlowStudioApp
+        apiClient={client}
+        layoutGraph={styleOnlyLayout}
+        EditorSurface={() => <div data-testid="editor-stub" />}
+      />,
+    );
+
+    await screen.findByRole("heading", { name: "Demo Lifecycle" });
+    assertAllQuotientNodesVisible();
+
+    await user.click(screen.getByRole("button", { name: /^Play$/ }));
+    const drawer = await screen.findByRole("complementary", { name: "Interactive Play Mode" });
+    assertAllQuotientNodesVisible();
+
+    const startBtn = await within(drawer).findByRole("button", { name: /start\(1\)/ });
+    await user.click(startBtn);
+    await waitFor(() => {
+      const activeNode = document.querySelector(
+        '[data-slot="quotient-node"][data-node-id="running"]',
+      );
+      expect(activeNode).toHaveAttribute("data-trace-highlight", "active");
+    });
+    assertAllQuotientNodesVisible();
+
+    await user.click(within(drawer).getByRole("button", { name: "Reset" }));
+    expect(within(drawer).getByText("Step 0")).toBeInTheDocument();
+    assertAllQuotientNodesVisible();
+  });
 });
