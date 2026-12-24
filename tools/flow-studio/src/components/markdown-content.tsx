@@ -251,7 +251,12 @@ function parseLink(
   return { label, url, end: urlPos + 1 };
 }
 
-function renderInline(text: string, keyPrefix: string, depth = 0): React.ReactNode[] {
+function renderInline(
+  text: string,
+  keyPrefix: string,
+  depth = 0,
+  insideLink = false,
+): React.ReactNode[] {
   if (depth >= MAX_INLINE_DEPTH || text.length === 0) {
     return text ? [text] : [];
   }
@@ -321,7 +326,7 @@ function renderInline(text: string, keyPrefix: string, depth = 0): React.ReactNo
     }
 
     // Links `[label](url)`
-    if (ch === "[") {
+    if (!insideLink && ch === "[") {
       const parsedLink = parseLink(text, pos);
       if (parsedLink) {
         flushPlain();
@@ -336,7 +341,7 @@ function renderInline(text: string, keyPrefix: string, depth = 0): React.ReactNo
               rel="noopener noreferrer"
               target="_blank"
             >
-              {renderInline(parsedLink.label, `${key}-a`, depth + 1)}
+              {renderInline(parsedLink.label, `${key}-a`, depth + 1, true)}
               <span className="sr-only"> (opens in a new tab)</span>
             </a>,
           );
@@ -347,11 +352,11 @@ function renderInline(text: string, keyPrefix: string, depth = 0): React.ReactNo
               href={parsedLink.url}
               key={key}
             >
-              {renderInline(parsedLink.label, `${key}-mail`, depth + 1)}
+              {renderInline(parsedLink.label, `${key}-mail`, depth + 1, true)}
             </a>,
           );
         } else {
-          nodes.push(...renderInline(parsedLink.label, `${key}-unsafe`, depth + 1));
+          nodes.push(...renderInline(parsedLink.label, `${key}-unsafe`, depth + 1, insideLink));
         }
         pos = parsedLink.end;
         continue;
@@ -359,7 +364,7 @@ function renderInline(text: string, keyPrefix: string, depth = 0): React.ReactNo
     }
 
     // Autolinks `<https://...>`, `<http://...>`, or `<mailto:...>`
-    if (ch === "<") {
+    if (!insideLink && ch === "<") {
       const autoMatch = AUTOLINK_RE.exec(text.slice(pos));
       if (autoMatch?.[1]) {
         const url = autoMatch[1];
@@ -408,7 +413,7 @@ function renderInline(text: string, keyPrefix: string, depth = 0): React.ReactNo
             const inner = text.slice(pos + 3, closeIdx);
             nodes.push(
               <strong className="text-ink font-semibold" key={key}>
-                <em>{renderInline(inner, `${key}-bi`, depth + 1)}</em>
+                <em>{renderInline(inner, `${key}-bi`, depth + 1, insideLink)}</em>
               </strong>,
             );
             pos = closeIdx + 3;
@@ -431,13 +436,13 @@ function renderInline(text: string, keyPrefix: string, depth = 0): React.ReactNo
             if (ch === "~") {
               nodes.push(
                 <del className="text-graphite" key={key}>
-                  {renderInline(inner, `${key}-s`, depth + 1)}
+                  {renderInline(inner, `${key}-s`, depth + 1, insideLink)}
                 </del>,
               );
             } else {
               nodes.push(
                 <strong className="text-ink font-semibold" key={key}>
-                  {renderInline(inner, `${key}-b`, depth + 1)}
+                  {renderInline(inner, `${key}-b`, depth + 1, insideLink)}
                 </strong>,
               );
             }
@@ -458,7 +463,7 @@ function renderInline(text: string, keyPrefix: string, depth = 0): React.ReactNo
             flushPlain();
             const key = nextKey();
             const inner = text.slice(pos + 1, closeIdx);
-            nodes.push(<em key={key}>{renderInline(inner, `${key}-i`, depth + 1)}</em>);
+            nodes.push(<em key={key}>{renderInline(inner, `${key}-i`, depth + 1, insideLink)}</em>);
             pos = closeIdx + 1;
             continue;
           }

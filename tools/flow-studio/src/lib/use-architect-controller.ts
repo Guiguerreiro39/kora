@@ -486,13 +486,18 @@ export function useArchitectController({
 
   const setSelectedProviderId = useCallback(
     (providerId: string) => {
+      const prevSessionId = activeSessionIdRef.current;
+      const hadActiveTurn = Boolean(abortRef.current);
       hydrationSeqRef.current += 1;
       abortRef.current?.abort();
       abortRef.current = null;
+      if (prevSessionId && hadActiveTurn && apiClient.cancelAgentTurn) {
+        void apiClient.cancelAgentTurn(prevSessionId).catch(() => {});
+      }
       setSelectedProviderIdState(providerId);
       resetToBlankSession(tierRef.current);
     },
-    [resetToBlankSession],
+    [apiClient, resetToBlankSession],
   );
 
   const ensureSession = useCallback(async (): Promise<ArchitectSessionState | null> => {
