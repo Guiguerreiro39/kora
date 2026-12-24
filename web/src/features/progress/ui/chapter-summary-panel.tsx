@@ -6,12 +6,6 @@ import {
   streamChapterSummary,
   useChapterSummary,
 } from "@/features/progress/api/chapter-summary";
-import {
-  createInitialModalSsePanelState,
-  type ModalSsePanelEvent,
-  type ModalSsePanelState,
-  transitionModalSsePanel,
-} from "@/features/progress/model/modal-sse-panel.machine";
 import { isChapterReached } from "@/features/progress/model/selectors";
 import {
   getGetApiV1AiQuotasQueryKey,
@@ -83,43 +77,23 @@ function ChapterSummaryPanelInner({
   const abortRef = React.useRef<AbortController | null>(null);
   const mountedRef = React.useRef(true);
 
-  const panelMachineRef = React.useRef<ModalSsePanelState>({
-    ...createInitialModalSsePanelState(),
-    cached: Boolean(chapter.summaryGeneratedAt),
-  });
   const [open, setOpen] = React.useState(false);
   const [queryEnabled, setQueryEnabled] = React.useState(false);
   const [isStreaming, setIsStreaming] = React.useState(false);
   const [streamedMarkdown, setStreamedMarkdown] = React.useState("");
   const [streamError, setStreamError] = React.useState<string | null>(null);
 
-  const dispatchPanel = React.useCallback((event: ModalSsePanelEvent) => {
-    const result = transitionModalSsePanel(panelMachineRef.current, event, {
-      useLazyGetOnOpen: true,
-    });
-    panelMachineRef.current = result.state;
-    return result;
-  }, []);
-
   const reached = isChapterReached(chapter);
   const summaryQuery = useChapterSummary(chapter.id, { enabled: reached && queryEnabled });
 
   React.useEffect(() => {
-    if (queryEnabled && !summaryQuery.isFetching && panelMachineRef.current.lazyGetActive) {
-      dispatchPanel({ type: "lazyGetDone" });
-    }
-  }, [dispatchPanel, queryEnabled, summaryQuery.isFetching]);
-
-  React.useEffect(() => {
     mountedRef.current = true;
-    panelMachineRef.current = { ...panelMachineRef.current, mounted: true };
     return () => {
       mountedRef.current = false;
-      dispatchPanel({ type: "unmountPanel" });
       abortRef.current?.abort();
       abortRef.current = null;
     };
-  }, [dispatchPanel]);
+  }, []);
 
   const cachedData: ChapterSummaryData | undefined = summaryQuery.data;
   const effectiveGeneratedAt = cachedData?.summaryGeneratedAt ?? chapter.summaryGeneratedAt;
@@ -135,8 +109,6 @@ function ChapterSummaryPanelInner({
       const controller = new AbortController();
       abortRef.current = controller;
 
-      dispatchPanel({ type: "openDialog" });
-      dispatchPanel({ type: "startSseGenerate" });
       setOpen(true);
       setIsStreaming(true);
       setStreamedMarkdown("");
@@ -156,7 +128,6 @@ function ChapterSummaryPanelInner({
           },
           onDone: ({ summary }) => {
             if (abortRef.current !== controller || controller.signal.aborted) return;
-            dispatchPanel({ type: "sseComplete" });
             queryClient.setQueryData(
               getGetApiV1ChaptersChapterIdSummaryQueryKey(chapter.id),
               summary,
@@ -173,14 +144,12 @@ function ChapterSummaryPanelInner({
           },
           onStreamError: (error) => {
             if (!mountedRef.current || abortRef.current !== controller) return;
-            dispatchPanel({ type: "sseFail" });
             setStreamedMarkdown("");
             setStreamError(error.message);
           },
         });
       } catch (err) {
         if (mountedRef.current && abortRef.current === controller && !isAbortError(err)) {
-          dispatchPanel({ type: "sseFail" });
           setStreamedMarkdown("");
           setStreamError(extractStreamErrorMessage(err));
         }
@@ -188,15 +157,12 @@ function ChapterSummaryPanelInner({
         if (abortRef.current === controller) {
           abortRef.current = null;
           if (mountedRef.current) {
-            if (panelMachineRef.current.sseActive) {
-              dispatchPanel({ type: "sseComplete" });
-            }
             setIsStreaming(false);
           }
         }
       }
     },
-    [chapter.id, dispatchPanel, pathId, queryClient],
+    [chapter.id, pathId, queryClient],
   );
 
   if (!reached) {
@@ -327,13 +293,7 @@ function ChapterSummaryPanelInner({
         </div>
       ) : null}
 
-      <Dialog
-        onOpenChange={(nextOpen) => {
-          dispatchPanel({ type: nextOpen ? "openDialog" : "closeDialog" });
-          setOpen(nextOpen);
-        }}
-        open={open}
-      >
+      <Dialog onOpenChange={setOpen} open={open}>
         <DialogContent
           onCloseAutoFocus={(event) => {
             if (triggerRef.current) {

@@ -52,7 +52,8 @@ function isGuardConfigPath(relPath) {
   return (
     /(^|\/)\.agents\/hooks\.json$/.test(relPath) ||
     /(^|\/)\.agents\/hooks\/guard-models\.mjs$/.test(relPath) ||
-    /(^|\/)scripts\/check-model-edits\.sh$/.test(relPath)
+    /(^|\/)scripts\/check-model-edits\.sh$/.test(relPath) ||
+    /(^|\/)lefthook\.yml$/.test(relPath)
   );
 }
 
@@ -120,12 +121,18 @@ if (toolName === "run_command") {
     process.exit(0);
   }
 
-  const hasProtectedRef =
-    /\.(tla\.ts|machine\.ts|view\.mjs|tla)\b|\/model\/[^\s'"]+\.cfg\b|\.agents\/hooks\.json\b|guard-models\.mjs\b|check-model-edits\.sh\b/.test(
-      cmd,
-    );
+  const tokens = cmd
+    .split(/[\s;&|()<>'"`]+/)
+    .map((token) => normalizeRelativePath(token, [
+      ...(Array.isArray(payload.workspacePaths) ? payload.workspacePaths : []),
+      payload.cwd,
+    ]))
+    .filter(Boolean);
+  const hasProtectedRef = tokens.some(
+    (token) => isProtectedModelPath(token) || isGuardConfigPath(token),
+  );
   const hasMutationOp =
-    /(?:^|[\s;&|])(?:rm|mv|cp|touch|truncate|tee|chmod|git\s+checkout\s+--|git\s+restore|git\s+rm)\b|\bsed\s+-i|\bperl\s+-[^\s]*i|\bnode\s+-e|\bpython3?\s+-c|>>?/.test(
+    /(?:^|[\s;&|])(?:rm|mv|cp|touch|truncate|tee|chmod|git\s+checkout\s+--|git\s+restore|git\s+rm)\b|\bsed\s+-i|\bperl\s+-[^\s]*i|\bnode\s+-e|\bpython3?\s+-c|(?<![0-9=<])>>?(?![=&])/.test(
       cmd,
     );
 

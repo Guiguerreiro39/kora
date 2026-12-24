@@ -141,22 +141,18 @@ function RootDocument() {
     ...authSessionQueryOptions,
     enabled: false,
   });
-  const shouldUseAuthenticatedLayout = matches.some((match) => {
+  const isMatchAuthenticated = (match: (typeof matches)[number]) => {
     const routeAuthenticated = Boolean(
       (match.context as { isAuthenticated?: boolean } | undefined)?.isAuthenticated,
     );
-    const isAuthenticated =
-      sessionData !== undefined ? Boolean(sessionData?.user) : routeAuthenticated;
-    return shouldUseAuthenticatedLayoutForRoute(match.routeId, isAuthenticated);
-  });
-  const isDarkOnlyRoute = matches.some((match) => {
-    const routeAuthenticated = Boolean(
-      (match.context as { isAuthenticated?: boolean } | undefined)?.isAuthenticated,
-    );
-    const isAuthenticated =
-      sessionData !== undefined ? Boolean(sessionData?.user) : routeAuthenticated;
-    return shouldForceDarkForRoute(match.routeId, isAuthenticated);
-  });
+    return sessionData !== undefined ? Boolean(sessionData?.user) : routeAuthenticated;
+  };
+  const shouldUseAuthenticatedLayout = matches.some((match) =>
+    shouldUseAuthenticatedLayoutForRoute(match.routeId, isMatchAuthenticated(match)),
+  );
+  const isDarkOnlyRoute = matches.some((match) =>
+    shouldForceDarkForRoute(match.routeId, isMatchAuthenticated(match)),
+  );
 
   useForceDarkDocument(isDarkOnlyRoute);
   useSyncAppearance();

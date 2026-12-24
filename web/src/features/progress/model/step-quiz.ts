@@ -4,9 +4,7 @@ import { useSessionFeedback } from "@/features/progress/model/session-feedback";
 import {
   canSubmitStepQuiz,
   createInitialStepQuizState,
-  type StepQuizEvent,
   type StepQuizMachineState,
-  transitionStepQuiz,
 } from "@/features/progress/model/step-quiz.machine";
 import { FetchError } from "@/shared/api/fetch";
 import {
@@ -107,13 +105,6 @@ export function useStepQuiz(pathId: string, step: StepView): StepQuizState {
   const [currentIndex, setCurrentIndex] = React.useState(0);
   const [direction, setDirection] = React.useState<QuizTransitionDirection>(1);
   const [activeLoadToken, setActiveLoadToken] = React.useState<number | null>(null);
-  const quizMachineRef = React.useRef<StepQuizMachineState>(createInitialStepQuizState());
-
-  const dispatchQuizMachine = React.useCallback((event: StepQuizEvent) => {
-    const result = transitionStepQuiz(quizMachineRef.current, event);
-    quizMachineRef.current = result.state;
-    return result;
-  }, []);
 
   const stepIdRef = React.useRef(step.id);
   const loadTokenRef = React.useRef(0);
@@ -132,7 +123,6 @@ export function useStepQuiz(pathId: string, step: StepView): StepQuizState {
       stepIdRef.current = step.id;
       loadTokenRef.current += 1;
       lastLoadFreshRef.current = false;
-      dispatchQuizMachine({ type: "switchStep" });
       setQuiz(null);
       setAnswers([]);
       setResult(null);
@@ -142,7 +132,7 @@ export function useStepQuiz(pathId: string, step: StepView): StepQuizState {
       setDirection(1);
       setActiveLoadToken(null);
     }
-  }, [dispatchQuizMachine, step.id]);
+  }, [step.id]);
 
   const loadMutation = useMutation({
     mutationFn: ({ fresh }: LoadVariables) =>
@@ -151,10 +141,8 @@ export function useStepQuiz(pathId: string, step: StepView): StepQuizState {
         : getApiV1PathsPathIdStepsStepIdQuiz(pathId, step.id),
     onSuccess: (loaded, variables) => {
       if (variables.token !== loadTokenRef.current) {
-        dispatchQuizMachine({ type: "staleLoadArrive" });
         return;
       }
-      dispatchQuizMachine({ type: "loadSuccess" });
       setActiveLoadToken(null);
       setQuiz(loaded);
       setAnswers(loaded.questions.map(() => []));
@@ -166,13 +154,9 @@ export function useStepQuiz(pathId: string, step: StepView): StepQuizState {
     },
     onError: (failure, variables) => {
       if (variables.token !== loadTokenRef.current) {
-        dispatchQuizMachine({ type: "staleLoadArrive" });
         return;
       }
       const nextError = toQuizError(failure, "load");
-      dispatchQuizMachine({
-        type: nextError.kind === "quota" ? "loadQuotaError" : "loadLockedError",
-      });
       setActiveLoadToken(null);
       setError(nextError);
     },
@@ -182,7 +166,6 @@ export function useStepQuiz(pathId: string, step: StepView): StepQuizState {
     mutationFn: (input: { quizId: string; answers: number[][] }) =>
       postApiV1PathsPathIdStepsStepIdQuizAttempts(pathId, step.id, input),
     onSuccess: (graded) => {
-      dispatchQuizMachine({ type: graded.passed ? "gradePass" : "gradeFail" });
       setResult(graded);
       setError(null);
       void queryClient.invalidateQueries({ queryKey: getGetApiV1HomeQueryKey() });
@@ -217,7 +200,6 @@ export function useStepQuiz(pathId: string, step: StepView): StepQuizState {
       });
     },
     onError: (failure) => {
-      dispatchQuizMachine({ type: "gradeFail" });
       setError(toQuizError(failure, "submit"));
     },
   });
@@ -244,14 +226,23 @@ export function useStepQuiz(pathId: string, step: StepView): StepQuizState {
     quiz !== null &&
     answers.length === quiz.questions.length &&
     answers.every((selected) => selected.length > 0);
-  const canSubmit =
-    quiz !== null &&
-    result === null &&
-    !isLoading &&
-    allQuestionsAnswered &&
-    (quizMachineRef.current.phase !== "answering" ||
-      !quizMachineRef.current.answeredAll ||
-      canSubmitStepQuiz(quizMachineRef.current));
+  const quizMachineSnapshot: StepQuizMachineState = {
+    ...createInitialStepQuizState(),
+    phase: isLoading
+      ? "loading"
+      : submitMutation.isPending
+        ? "submitting"
+        : result !== null
+          ? result.passed
+            ? "graded_pass"
+            : "graded_fail"
+          : quiz !== null
+            ? "answering"
+            : "idle",
+    hasLoadedQuiz: quiz !== null,
+    answeredAll: allQuestionsAnswered,
+  };
+  const canSubmit = !isLoading && result === null && canSubmitStepQuiz(quizMachineSnapshot);
 
   return {
     quiz,
@@ -277,22 +268,14 @@ export function useStepQuiz(pathId: string, step: StepView): StepQuizState {
         return;
       }
       if (!quiz) {
-        dispatchQuizMachine({
-          type: step.completedAt ? "openPractice" : "openGraded",
-        });
         startLoad(false);
         return;
       }
       if (result !== null) {
-        dispatchQuizMachine({ type: "retakeQuiz" });
         setAnswers(quiz.questions.map(() => []));
         setResult(null);
         setCurrentIndex(0);
         setDirection(1);
-      } else {
-        dispatchQuizMachine({
-          type: step.completedAt ? "openPractice" : "openGraded",
-        });
       }
     },
     openReview: () => {
@@ -307,14 +290,10 @@ export function useStepQuiz(pathId: string, step: StepView): StepQuizState {
       if (activeLoadToken !== null) {
         loadTokenRef.current += 1;
         setActiveLoadToken(null);
-        dispatchQuizMachine({ type: "cancelLoad" });
-      } else {
-        dispatchQuizMachine({ type: "closeSheet" });
       }
       setIsOpen(false);
     },
     cancelLoad: () => {
-      dispatchQuizMachine({ type: "cancelLoad" });
       loadTokenRef.current += 1;
       setActiveLoadToken(null);
       setError(null);
@@ -328,20 +307,16 @@ export function useStepQuiz(pathId: string, step: StepView): StepQuizState {
       if (!question || result !== null || isLoading || submitMutation.isPending) {
         return;
       }
-      setAnswers((current) => {
-        const next = current.map((selected, index) => {
+      setAnswers((current) =>
+        current.map((selected, index) => {
           if (index !== questionIndex) {
             return selected;
           }
           return question.selectionMode === "single"
             ? [optionIndex]
             : toggleIndex(selected, optionIndex);
-        });
-        if (next.length === quiz.questions.length && next.every((s) => s.length > 0)) {
-          dispatchQuizMachine({ type: "answerAll" });
-        }
-        return next;
-      });
+        }),
+      );
     },
     goNext: () => {
       if (!quiz || result !== null || isLoading || submitMutation.isPending) {
@@ -367,8 +342,6 @@ export function useStepQuiz(pathId: string, step: StepView): StepQuizState {
       if (!quiz || !canSubmit || submitMutation.isPending) {
         return;
       }
-      dispatchQuizMachine({ type: "answerAll" });
-      dispatchQuizMachine({ type: "submitQuiz" });
       setError(null);
       submitMutation.mutate({ quizId: quiz.id, answers });
     },
@@ -376,7 +349,6 @@ export function useStepQuiz(pathId: string, step: StepView): StepQuizState {
       if (!quiz) {
         return;
       }
-      dispatchQuizMachine({ type: "retakeQuiz" });
       setAnswers(quiz.questions.map(() => []));
       setResult(null);
       setError(null);

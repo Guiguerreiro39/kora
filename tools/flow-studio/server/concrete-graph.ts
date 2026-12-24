@@ -439,28 +439,23 @@ export class ConcreteGraphIndex {
   }
 
   buildTraceFromConcretePath(pathSteps: WitnessPathStep[], title?: string): WitnessResponse {
+    const notFound = (reason: string): WitnessResponse => ({
+      modelId: this.modelId,
+      found: false,
+      boundedIncomplete: this.truncated,
+      truncated: this.truncated,
+      ...(this.capReason ? { capReason: this.capReason } : {}),
+      reason,
+    });
+
     if (pathSteps.length === 0) {
-      return {
-        modelId: this.modelId,
-        found: false,
-        boundedIncomplete: this.truncated,
-        truncated: this.truncated,
-        ...(this.capReason ? { capReason: this.capReason } : {}),
-        reason: "Scenario witness path is empty.",
-      };
+      return notFound("Scenario witness path is empty.");
     }
 
     const first = pathSteps[0];
     const firstState = this.statesById.get(first.concreteStateId);
     if (!firstState) {
-      return {
-        modelId: this.modelId,
-        found: false,
-        boundedIncomplete: this.truncated,
-        truncated: this.truncated,
-        ...(this.capReason ? { capReason: this.capReason } : {}),
-        reason: `Initial scenario state "${first.concreteStateId}" is not indexed.`,
-      };
+      return notFound(`Initial scenario state "${first.concreteStateId}" is not indexed.`);
     }
 
     const steps: PlayableTraceStep[] = [
@@ -483,14 +478,7 @@ export class ConcreteGraphIndex {
       const wanted = pathSteps[i];
       const nextState = this.statesById.get(wanted.concreteStateId);
       if (!nextState) {
-        return {
-          modelId: this.modelId,
-          found: false,
-          boundedIncomplete: this.truncated,
-          truncated: this.truncated,
-          ...(this.capReason ? { capReason: this.capReason } : {}),
-          reason: `Scenario step ${i} state "${wanted.concreteStateId}" is not indexed.`,
-        };
+        return notFound(`Scenario step ${i} state "${wanted.concreteStateId}" is not indexed.`);
       }
       const outgoing = this.outgoingByStateId.get(prevStateId) ?? [];
       const exactMatch = wanted.signature
@@ -500,14 +488,9 @@ export class ConcreteGraphIndex {
         exactMatch ?? outgoing.find((tr) => tr.to === nextState.id && tr.action === wanted.action);
 
       if (!transition) {
-        return {
-          modelId: this.modelId,
-          found: false,
-          boundedIncomplete: this.truncated,
-          truncated: this.truncated,
-          ...(this.capReason ? { capReason: this.capReason } : {}),
-          reason: `Scenario transition "${wanted.signature ?? wanted.action}" at step ${i} is not indexed.`,
-        };
+        return notFound(
+          `Scenario transition "${wanted.signature ?? wanted.action}" at step ${i} is not indexed.`,
+        );
       }
 
       steps.push({

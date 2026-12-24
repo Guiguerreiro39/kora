@@ -8,7 +8,7 @@ for raw_path in "$@"; do
     tools/flow-studio/tests/*|*/node_modules/*|node_modules/*)
       continue
       ;;
-    *.tla.ts|*.machine.ts|*.view.mjs|*.tla|*/model/*.cfg)
+    *.tla.ts|*.machine.ts|*.view.mjs|*.tla|*/model/*.cfg|.agents/hooks.json|.agents/hooks/guard-models.mjs|scripts/check-model-edits.sh|lefthook.yml)
       blocked+=("$rel")
       ;;
   esac

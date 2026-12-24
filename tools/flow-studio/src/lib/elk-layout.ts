@@ -223,6 +223,15 @@ export async function layoutSnapshotGraph(snapshot: FlowModelSnapshot): Promise<
 
   const flowNodes: Node[] = [];
   const groupPositions = new Map<string, ElkPoint>();
+  const nodeDimensions = (width: number, height: number, zIndex: number) => ({
+    width,
+    height,
+    initialWidth: width,
+    initialHeight: height,
+    measured: { width, height },
+    style: { width, height },
+    zIndex,
+  });
 
   for (const child of laidOut.children ?? []) {
     if (child.id.startsWith(groupIdPrefix)) {
@@ -247,16 +256,7 @@ export async function layoutSnapshotGraph(snapshot: FlowModelSnapshot): Promise<
         id: child.id,
         type: "phaseGroup",
         position: { x: gx, y: gy },
-        width: groupWidth,
-        height: groupHeight,
-        initialWidth: groupWidth,
-        initialHeight: groupHeight,
-        measured: { width: groupWidth, height: groupHeight },
-        style: {
-          width: groupWidth,
-          height: groupHeight,
-        },
-        zIndex: 0,
+        ...nodeDimensions(groupWidth, groupHeight, 0),
         selectable: false,
         draggable: false,
         data: groupData,
@@ -276,16 +276,7 @@ export async function layoutSnapshotGraph(snapshot: FlowModelSnapshot): Promise<
           parentId: child.id,
           extent: "parent",
           position: { x: grandChild.x ?? 0, y: grandChild.y ?? 0 },
-          width: nodeWidth,
-          height: nodeHeight,
-          initialWidth: nodeWidth,
-          initialHeight: nodeHeight,
-          measured: { width: nodeWidth, height: nodeHeight },
-          style: {
-            width: nodeWidth,
-            height: nodeHeight,
-          },
-          zIndex: 10,
+          ...nodeDimensions(nodeWidth, nodeHeight, 10),
           data: nodeData,
         });
       }
@@ -301,16 +292,7 @@ export async function layoutSnapshotGraph(snapshot: FlowModelSnapshot): Promise<
         id: qNode.id,
         type: "quotientStage",
         position: { x: child.x ?? 0, y: child.y ?? 0 },
-        width: nodeWidth,
-        height: nodeHeight,
-        initialWidth: nodeWidth,
-        initialHeight: nodeHeight,
-        measured: { width: nodeWidth, height: nodeHeight },
-        style: {
-          width: nodeWidth,
-          height: nodeHeight,
-        },
-        zIndex: 10,
+        ...nodeDimensions(nodeWidth, nodeHeight, 10),
         data: nodeData,
       });
     }

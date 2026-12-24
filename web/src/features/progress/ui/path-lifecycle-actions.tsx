@@ -69,8 +69,18 @@ export function PathLifecycleActions({ path }: PathLifecycleActionsProps) {
     pathStatus: path.status === "archived" ? "archived" : "active",
   }));
   const lifecycleRef = React.useRef<PathLifecycleSettingsState>(lifecycleState);
+  const pathStatusRef = React.useRef(path.status);
+  pathStatusRef.current = path.status;
+  const isMountedRef = React.useRef(true);
   const [errorMessage, setErrorMessage] = React.useState<string | null>(null);
   const [deleteErrorMessage, setDeleteErrorMessage] = React.useState<string | null>(null);
+
+  React.useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
 
   const dispatchLifecycle = React.useCallback((event: PathLifecycleSettingsEvent) => {
     const result = transitionPathLifecycleSettings(lifecycleRef.current, event);
@@ -88,13 +98,13 @@ export function PathLifecycleActions({ path }: PathLifecycleActionsProps) {
     void path.id;
     const reset: PathLifecycleSettingsState = {
       ...createInitialPathLifecycleSettingsState(),
-      pathStatus: path.status === "archived" ? "archived" : "active",
+      pathStatus: pathStatusRef.current === "archived" ? "archived" : "active",
     };
     lifecycleRef.current = reset;
     setLifecycleState(reset);
     setErrorMessage(null);
     setDeleteErrorMessage(null);
-  }, [path.id, path.status]);
+  }, [path.id]);
 
   async function navigateAway(removedPathId: string, refreshIds: () => Promise<string[]>) {
     const activeIds = await refreshIds();
@@ -116,22 +126,30 @@ export function PathLifecycleActions({ path }: PathLifecycleActionsProps) {
     dispatchLifecycle({ type: "archivePath" });
     try {
       await updateStatus.mutateAsync({ pathId: archivedPathId, status: "archived" });
-      dispatchLifecycle({ type: "archiveSucceeded" });
+      if (isMountedRef.current) {
+        dispatchLifecycle({ type: "archiveSucceeded" });
+      }
       notify({
         message: "Path archived",
         undoLabel: "Undo",
         onUndo: () => {
           void (async () => {
             try {
-              dispatchLifecycle({ type: "undoArchivePostUnmount" });
+              if (isMountedRef.current) {
+                dispatchLifecycle({ type: "undoArchivePostUnmount" });
+              }
               await restoreArchivedPath(queryClient, archivedPathId);
-              dispatchLifecycle({ type: "unarchiveSucceeded" });
+              if (isMountedRef.current) {
+                dispatchLifecycle({ type: "unarchiveSucceeded" });
+              }
               await router.navigate({
                 params: { pathId: archivedPathId },
                 to: "/paths/$pathId",
               });
             } catch {
-              dispatchLifecycle({ type: "unarchiveFailed" });
+              if (isMountedRef.current) {
+                dispatchLifecycle({ type: "unarchiveFailed" });
+              }
               notify({ message: "Could not restore Path." });
             }
           })();
@@ -139,9 +157,11 @@ export function PathLifecycleActions({ path }: PathLifecycleActionsProps) {
       });
       await navigateAway(archivedPathId, updateStatus.refreshActivePathIds);
     } catch (err) {
-      dispatchLifecycle({ type: "archiveFailed" });
-      const decoded = decodeApiError(err);
-      setErrorMessage(decoded.message || "Could not archive Path.");
+      if (isMountedRef.current) {
+        dispatchLifecycle({ type: "archiveFailed" });
+        const decoded = decodeApiError(err);
+        setErrorMessage(decoded.message || "Could not archive Path.");
+      }
     }
   }
 
@@ -151,8 +171,10 @@ export function PathLifecycleActions({ path }: PathLifecycleActionsProps) {
       await updateStatus.mutateAsync({ pathId: path.id, status: "active" });
       notify({ message: "Path restored" });
     } catch (err) {
-      const decoded = decodeApiError(err);
-      setErrorMessage(decoded.message || "Could not unarchive Path.");
+      if (isMountedRef.current) {
+        const decoded = decodeApiError(err);
+        setErrorMessage(decoded.message || "Could not unarchive Path.");
+      }
     }
   }
 
@@ -162,14 +184,20 @@ export function PathLifecycleActions({ path }: PathLifecycleActionsProps) {
     dispatchLifecycle({ type: "confirmDelete" });
     try {
       await deletePath.mutateAsync(deletedPathId);
-      dispatchLifecycle({ type: "deleteSucceededNavigate" });
+      if (isMountedRef.current) {
+        dispatchLifecycle({ type: "deleteSucceededNavigate" });
+      }
       await navigateAway(deletedPathId, deletePath.refreshActivePathIds);
-      dispatchLifecycle({ type: "cleanupDeletedQueries" });
+      if (isMountedRef.current) {
+        dispatchLifecycle({ type: "cleanupDeletedQueries" });
+      }
       deletePath.removeDeletedPathQueries(deletedPathId);
     } catch (err) {
-      dispatchLifecycle({ type: "deleteFailed" });
-      const decoded = decodeApiError(err);
-      setDeleteErrorMessage(decoded.message || "Could not delete Path.");
+      if (isMountedRef.current) {
+        dispatchLifecycle({ type: "deleteFailed" });
+        const decoded = decodeApiError(err);
+        setDeleteErrorMessage(decoded.message || "Could not delete Path.");
+      }
     }
   }
 

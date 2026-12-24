@@ -1075,21 +1075,21 @@ export function createFlowStudioApp(options: FlowStudioAppOptions = {}): {
     }
 
     const title = typeof rawBody.title === "string" ? rawBody.title : undefined;
-    const request: WitnessRequest = {
-      ...(typeof rawBody.fromStateId === "string" ? { fromStateId: rawBody.fromStateId } : {}),
-      ...(typeof rawBody.targetBucketId === "string"
-        ? { targetBucketId: rawBody.targetBucketId }
-        : {}),
-      ...(typeof rawBody.targetStateId === "string"
-        ? { targetStateId: rawBody.targetStateId }
-        : {}),
-      ...(typeof rawBody.targetAction === "string" ? { targetAction: rawBody.targetAction } : {}),
-      ...(concretePath ? { concretePath } : {}),
-      ...(title !== undefined ? { title } : {}),
-    };
     const result = concretePath
       ? entry.graphIndex.buildTraceFromConcretePath(concretePath, title)
-      : entry.graphIndex.findShortestWitness(request);
+      : entry.graphIndex.findShortestWitness({
+          ...(typeof rawBody.fromStateId === "string" ? { fromStateId: rawBody.fromStateId } : {}),
+          ...(typeof rawBody.targetBucketId === "string"
+            ? { targetBucketId: rawBody.targetBucketId }
+            : {}),
+          ...(typeof rawBody.targetStateId === "string"
+            ? { targetStateId: rawBody.targetStateId }
+            : {}),
+          ...(typeof rawBody.targetAction === "string"
+            ? { targetAction: rawBody.targetAction }
+            : {}),
+          ...(title !== undefined ? { title } : {}),
+        } satisfies WitnessRequest);
     if (result.found && result.trace) {
       const resolvedTrace = title !== undefined ? { ...result.trace, title } : result.trace;
       if (entry.jobContext?.viewSource) {
