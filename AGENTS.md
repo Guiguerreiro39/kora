@@ -22,6 +22,12 @@ Single-context layout (`GLOSSARY.md` at repo root; cross-cutting ADRs in `docs/a
 - Each project's own `AGENTS.md` (`api/AGENTS.md`, `web/AGENTS.md`) holds its engineering guardrails.
 - Create or remove isolated ticket and `/interrogate` worktrees with `scripts/worktree.sh` (`add <branch> [base]`, `detach <slug> [base]`, `rm <slug>...`), which creates `.worktrees/<slug>` and symlinks `api/`, `web/`, `e2e/`, and `tools/flow-studio/` `node_modules`.
 
+## Formal models (human-gated)
+
+- Formal model files (`*.tla.ts`, `*.machine.ts`, `*.view.mjs`, `*.tla`, and `*/model/*.cfg`, excluding `tools/flow-studio/tests/` and `node_modules/`) are **human-gated**.
+- Feature-work agents must **not** edit them without first asking the user in chat and explaining why a model change is needed.
+- Antigravity's `.agents/hooks.json` enforces `force_ask` on edits to these files (and guard scripts/configs), and `lefthook.yml` blocks commits touching them unless `ALLOW_MODEL_EDIT=1` is set after explicit user approval.
+
 ## Verification gates
 
 - `api/`: `pnpm typecheck && pnpm lint && pnpm test && pnpm build` (use `--maxWorkers=3` when running parallel worktrees; prepend `DATABASE_URL=:memory:` for `drizzle-kit generate` if local `api/.env` has a stale DB URL)
