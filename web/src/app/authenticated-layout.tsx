@@ -2,6 +2,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useRouterState } from "@tanstack/react-router";
 import * as React from "react";
 import { type IntakeSummaryData, useActiveIntakes } from "@/features/intakes/api/intakes";
+import { shouldShowBackgroundDraftToast } from "@/features/intakes/model/intake-workspace.machine";
 import {
   SessionFeedbackProvider,
   useSessionFeedback,
@@ -79,7 +80,7 @@ function AuthenticatedLayoutContent({ children }: { children: React.ReactNode })
         continue;
       }
 
-      if (pathname === "/new" && activeIntakeId === intake.id) {
+      if (pathname === "/new" && !shouldShowBackgroundDraftToast(activeIntakeId, intake.id)) {
         continue;
       }
 

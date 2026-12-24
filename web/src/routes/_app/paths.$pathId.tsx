@@ -1,4 +1,5 @@
 import { createFileRoute, Outlet, useMatch } from "@tanstack/react-router";
+import { shouldShowPathTabsForRoute } from "@/features/auth/model/app-navigation-auth.machine";
 import { PathTabs } from "@/features/progress/ui/path-tabs";
 import { getGetApiV1PathsPathIdQueryOptions } from "@/shared/api/generated/endpoints";
 
@@ -17,9 +18,11 @@ function PathLayoutRoute() {
     useMatch({ from: "/_app/paths/$pathId/steps/$stepId", shouldThrow: false }),
   );
 
+  const showPathTabs = shouldShowPathTabsForRoute(isStepRoute);
+
   return (
     <div className="min-w-0" data-slot="path-layout">
-      {isStepRoute ? null : <PathTabs pathId={pathId} />}
+      {showPathTabs ? <PathTabs pathId={pathId} /> : null}
       <Outlet />
     </div>
   );

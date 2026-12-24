@@ -6,6 +6,13 @@ import {
   useDeletePath,
   useUpdatePathStatus,
 } from "@/features/progress/model/path-lifecycle-mutations";
+import {
+  canDismissDeleteDialog,
+  createInitialPathLifecycleSettingsState,
+  type PathLifecycleSettingsEvent,
+  type PathLifecycleSettingsState,
+  transitionPathLifecycleSettings,
+} from "@/features/progress/model/path-lifecycle-settings.machine";
 import { useSessionFeedback } from "@/features/progress/model/session-feedback";
 import { decodeApiError } from "@/shared/api/contracts";
 import type { PathMetadataView } from "@/shared/api/generated/models/pathMetadataView";
@@ -57,19 +64,37 @@ export function PathLifecycleActions({ path }: PathLifecycleActionsProps) {
   const updateStatus = useUpdatePathStatus();
   const deletePath = useDeletePath();
 
-  const [deleteDialogOpen, setDeleteDialogOpen] = React.useState(false);
+  const [lifecycleState, setLifecycleState] = React.useState<PathLifecycleSettingsState>(() => ({
+    ...createInitialPathLifecycleSettingsState(),
+    pathStatus: path.status === "archived" ? "archived" : "active",
+  }));
+  const lifecycleRef = React.useRef<PathLifecycleSettingsState>(lifecycleState);
   const [errorMessage, setErrorMessage] = React.useState<string | null>(null);
   const [deleteErrorMessage, setDeleteErrorMessage] = React.useState<string | null>(null);
 
-  const isBusy = updateStatus.isPending || deletePath.isPending;
+  const dispatchLifecycle = React.useCallback((event: PathLifecycleSettingsEvent) => {
+    const result = transitionPathLifecycleSettings(lifecycleRef.current, event);
+    lifecycleRef.current = result.state;
+    setLifecycleState(result.state);
+    return result;
+  }, []);
+
+  const isBusy = lifecycleState.busy !== "idle" || updateStatus.isPending || deletePath.isPending;
   const isArchived = path.status === "archived";
+  const deleteDialogOpen = lifecycleState.deleteDialogOpen;
+  const allowDismissDeleteDialog = canDismissDeleteDialog(lifecycleState) && !deletePath.isPending;
 
   React.useEffect(() => {
     void path.id;
-    setDeleteDialogOpen(false);
+    const reset: PathLifecycleSettingsState = {
+      ...createInitialPathLifecycleSettingsState(),
+      pathStatus: path.status === "archived" ? "archived" : "active",
+    };
+    lifecycleRef.current = reset;
+    setLifecycleState(reset);
     setErrorMessage(null);
     setDeleteErrorMessage(null);
-  }, [path.id]);
+  }, [path.id, path.status]);
 
   async function navigateAway(removedPathId: string, refreshIds: () => Promise<string[]>) {
     const activeIds = await refreshIds();
@@ -88,20 +113,25 @@ export function PathLifecycleActions({ path }: PathLifecycleActionsProps) {
   async function handleArchive() {
     setErrorMessage(null);
     const archivedPathId = path.id;
+    dispatchLifecycle({ type: "archivePath" });
     try {
       await updateStatus.mutateAsync({ pathId: archivedPathId, status: "archived" });
+      dispatchLifecycle({ type: "archiveSucceeded" });
       notify({
         message: "Path archived",
         undoLabel: "Undo",
         onUndo: () => {
           void (async () => {
             try {
+              dispatchLifecycle({ type: "undoArchivePostUnmount" });
               await restoreArchivedPath(queryClient, archivedPathId);
+              dispatchLifecycle({ type: "unarchiveSucceeded" });
               await router.navigate({
                 params: { pathId: archivedPathId },
                 to: "/paths/$pathId",
               });
             } catch {
+              dispatchLifecycle({ type: "unarchiveFailed" });
               notify({ message: "Could not restore Path." });
             }
           })();
@@ -109,6 +139,7 @@ export function PathLifecycleActions({ path }: PathLifecycleActionsProps) {
       });
       await navigateAway(archivedPathId, updateStatus.refreshActivePathIds);
     } catch (err) {
+      dispatchLifecycle({ type: "archiveFailed" });
       const decoded = decodeApiError(err);
       setErrorMessage(decoded.message || "Could not archive Path.");
     }
@@ -128,12 +159,15 @@ export function PathLifecycleActions({ path }: PathLifecycleActionsProps) {
   async function handleConfirmDelete() {
     setDeleteErrorMessage(null);
     const deletedPathId = path.id;
+    dispatchLifecycle({ type: "confirmDelete" });
     try {
       await deletePath.mutateAsync(deletedPathId);
-      setDeleteDialogOpen(false);
+      dispatchLifecycle({ type: "deleteSucceededNavigate" });
       await navigateAway(deletedPathId, deletePath.refreshActivePathIds);
+      dispatchLifecycle({ type: "cleanupDeletedQueries" });
       deletePath.removeDeletedPathQueries(deletedPathId);
     } catch (err) {
+      dispatchLifecycle({ type: "deleteFailed" });
       const decoded = decodeApiError(err);
       setDeleteErrorMessage(decoded.message || "Could not delete Path.");
     }
@@ -187,7 +221,7 @@ export function PathLifecycleActions({ path }: PathLifecycleActionsProps) {
               disabled={isBusy}
               onSelect={() => {
                 setDeleteErrorMessage(null);
-                setDeleteDialogOpen(true);
+                dispatchLifecycle({ type: "openDeleteDialog" });
               }}
               tone="alarm"
             >
@@ -205,9 +239,11 @@ export function PathLifecycleActions({ path }: PathLifecycleActionsProps) {
 
       <AlertDialog
         onOpenChange={(nextOpen) => {
-          if (!deletePath.isPending) {
-            setDeleteDialogOpen(nextOpen);
-            if (!nextOpen) {
+          if (allowDismissDeleteDialog) {
+            if (nextOpen) {
+              dispatchLifecycle({ type: "openDeleteDialog" });
+            } else {
+              dispatchLifecycle({ type: "cancelDeleteDialog" });
               setDeleteErrorMessage(null);
             }
           }

@@ -1,6 +1,12 @@
 import { useQueryClient } from "@tanstack/react-query";
 import * as React from "react";
 import { applyStudyGuideToStepCache, streamStudyGuide } from "@/features/progress/api/study-guide";
+import {
+  createInitialModalSsePanelState,
+  type ModalSsePanelEvent,
+  type ModalSsePanelState,
+  transitionModalSsePanel,
+} from "@/features/progress/model/modal-sse-panel.machine";
 import { splitStudyGuideForRendering } from "@/features/progress/model/study-guide";
 import type { StepView } from "@/shared/api/generated/models/stepView";
 import { DEFAULT_TIME_ZONE, formatShortDate } from "@/shared/lib/format";
@@ -68,19 +74,33 @@ function StepStudyGuideSectionInner({
   const suppressCloseAutoFocusRef = React.useRef(false);
   const mountedRef = React.useRef(true);
 
+  const panelMachineRef = React.useRef<ModalSsePanelState>({
+    ...createInitialModalSsePanelState(),
+    cached: Boolean(studyGuideMarkdown && studyGuideMarkdown.trim().length > 0),
+  });
   const [open, setOpen] = React.useState(false);
   const [isStreaming, setIsStreaming] = React.useState(false);
   const [streamedDraft, setStreamedDraft] = React.useState("");
   const [errorMessage, setErrorMessage] = React.useState<string | null>(null);
 
+  const dispatchPanel = React.useCallback((event: ModalSsePanelEvent) => {
+    const result = transitionModalSsePanel(panelMachineRef.current, event, {
+      useLazyGetOnOpen: false,
+    });
+    panelMachineRef.current = result.state;
+    return result;
+  }, []);
+
   React.useEffect(() => {
     mountedRef.current = true;
+    panelMachineRef.current = { ...panelMachineRef.current, mounted: true };
     return () => {
       mountedRef.current = false;
+      dispatchPanel({ type: "unmountPanel" });
       abortRef.current?.abort();
       abortRef.current = null;
     };
-  }, []);
+  }, [dispatchPanel]);
 
   const handleGenerate = async () => {
     if (isLocked || isStreaming) {
@@ -91,6 +111,8 @@ function StepStudyGuideSectionInner({
     const controller = new AbortController();
     abortRef.current = controller;
 
+    dispatchPanel({ type: "openDialog" });
+    dispatchPanel({ type: "startSseGenerate" });
     setIsStreaming(true);
     setStreamedDraft("");
     setErrorMessage(null);
@@ -113,6 +135,7 @@ function StepStudyGuideSectionInner({
           if (!mountedRef.current || controller.signal.aborted) {
             return;
           }
+          dispatchPanel({ type: "sseComplete" });
           setStreamedDraft("");
           setIsStreaming(false);
         },
@@ -121,6 +144,7 @@ function StepStudyGuideSectionInner({
           if (!mountedRef.current || controller.signal.aborted) {
             return;
           }
+          dispatchPanel({ type: "sseFail" });
           setStreamedDraft("");
           setErrorMessage(err.message);
           setIsStreaming(false);
@@ -131,6 +155,7 @@ function StepStudyGuideSectionInner({
         return;
       }
       sawError = true;
+      dispatchPanel({ type: "sseFail" });
       const message =
         err && typeof err === "object" && "message" in err && typeof err.message === "string"
           ? err.message
@@ -142,6 +167,7 @@ function StepStudyGuideSectionInner({
         abortRef.current = null;
       }
       if (mountedRef.current && !controller.signal.aborted && !sawError) {
+        dispatchPanel({ type: "sseComplete" });
         setIsStreaming(false);
       }
     }
@@ -195,6 +221,7 @@ function StepStudyGuideSectionInner({
         <Button
           disabled={isLocked && !hasCachedGuide}
           onClick={() => {
+            dispatchPanel({ type: "openDialog" });
             setOpen(true);
             if (!showOpenAction) {
               void handleGenerate();
@@ -214,7 +241,13 @@ function StepStudyGuideSectionInner({
         </p>
       ) : null}
 
-      <Dialog onOpenChange={setOpen} open={open}>
+      <Dialog
+        onOpenChange={(nextOpen) => {
+          dispatchPanel({ type: nextOpen ? "openDialog" : "closeDialog" });
+          setOpen(nextOpen);
+        }}
+        open={open}
+      >
         <DialogContent
           onCloseAutoFocus={(event) => {
             if (suppressCloseAutoFocusRef.current) {

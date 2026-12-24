@@ -1,4 +1,10 @@
 import * as React from "react";
+import {
+  createInitialSessionFeedbackHudState,
+  type SessionFeedbackHudEvent,
+  type SessionFeedbackHudState,
+  transitionSessionFeedbackHud,
+} from "@/features/progress/model/session-feedback-hud.machine";
 import type { HudItem } from "@/shared/ui/hud";
 
 const GAIN_DURATION_MS = 3000;
@@ -230,10 +236,35 @@ export function SessionFeedbackProvider({ children }: SessionFeedbackProviderPro
   const [state, dispatch] = React.useReducer(reducer, INITIAL_STATE);
   const pendingCommitRef = React.useRef<(() => void) | null>(null);
   const hudRef = React.useRef<SessionHudItem | null>(state.hud);
+  const hudMachineRef = React.useRef<SessionFeedbackHudState>(
+    createInitialSessionFeedbackHudState(),
+  );
 
   React.useEffect(() => {
     hudRef.current = state.hud;
   }, [state.hud]);
+
+  const executeHudMachine = React.useCallback(
+    (event: SessionFeedbackHudEvent, nextCommit?: (() => void) | null) => {
+      const { state: nextState, effects } = transitionSessionFeedbackHud(
+        hudMachineRef.current,
+        event,
+      );
+      hudMachineRef.current = nextState;
+      for (const effect of effects) {
+        if (effect.type === "flushPendingCommit") {
+          const commit = pendingCommitRef.current;
+          pendingCommitRef.current = null;
+          commit?.();
+        } else if (effect.type === "cancelPendingCommit") {
+          pendingCommitRef.current = null;
+        } else if (effect.type === "armPendingCommit") {
+          pendingCommitRef.current = nextCommit ?? null;
+        }
+      }
+    },
+    [],
+  );
 
   const flushPendingCommit = React.useCallback(() => {
     const commit = pendingCommitRef.current;
@@ -243,11 +274,12 @@ export function SessionFeedbackProvider({ children }: SessionFeedbackProviderPro
 
   React.useEffect(() => {
     return () => {
+      executeHudMachine({ type: "unmountShell" });
       const commit = pendingCommitRef.current;
       pendingCommitRef.current = null;
       commit?.();
     };
-  }, []);
+  }, [executeHudMachine]);
 
   React.useEffect(() => {
     if (state.gain === null) {
@@ -265,55 +297,76 @@ export function SessionFeedbackProvider({ children }: SessionFeedbackProviderPro
 
   const ticked = React.useCallback(
     (input: TickedInput) => {
+      executeHudMachine({ type: "tickStep1" });
       flushPendingCommit();
       dispatch({ type: "ticked", input });
     },
-    [flushPendingCommit],
+    [executeHudMachine, flushPendingCommit],
   );
 
   const unticked = React.useCallback(
     (input: UntickedInput) => {
+      executeHudMachine({ type: "postNotice" });
       flushPendingCommit();
       dispatch({ type: "unticked", input });
     },
-    [flushPendingCommit],
+    [executeHudMachine, flushPendingCommit],
   );
 
   const notify = React.useCallback(
     (input: NotifyInput) => {
-      flushPendingCommit();
-      pendingCommitRef.current = input.onCommit ?? null;
+      if (input.onCommit) {
+        flushPendingCommit();
+        if (hudMachineRef.current.resourceState !== "present") {
+          executeHudMachine({ type: "clearQueryCache" });
+        }
+        executeHudMachine({ type: "requestRemoveResource" }, input.onCommit);
+        pendingCommitRef.current = input.onCommit;
+      } else {
+        executeHudMachine({ type: "postNotice" });
+        flushPendingCommit();
+        pendingCommitRef.current = null;
+      }
       dispatch({ type: "notify", input });
     },
-    [flushPendingCommit],
+    [executeHudMachine, flushPendingCommit],
   );
 
   const undoHud = React.useCallback(() => {
     const currentHud = hudRef.current;
+    executeHudMachine({ type: "undoHud" });
     pendingCommitRef.current = null;
     dispatch({ type: "dismissHud" });
     if (currentHud?.undo?.action === "custom") {
       currentHud.undo.onUndo();
     }
-  }, []);
+  }, [executeHudMachine]);
 
   const triggerHudAction = React.useCallback(() => {
     const currentHud = hudRef.current;
+    executeHudMachine({ type: "dismissHud" });
     pendingCommitRef.current = null;
     dispatch({ type: "dismissHud" });
     currentHud?.hudAction?.onAction();
-  }, []);
+  }, [executeHudMachine]);
 
-  const badgesUnlocked = React.useCallback((input: BadgesUnlockedInput) => {
-    dispatch({ type: "badgesUnlocked", input });
-  }, []);
+  const badgesUnlocked = React.useCallback(
+    (input: BadgesUnlockedInput) => {
+      if (input.badgeIds.length > 0) {
+        executeHudMachine({ type: "unlockBadgeForStep1" });
+      }
+      dispatch({ type: "badgesUnlocked", input });
+    },
+    [executeHudMachine],
+  );
 
   const failed = React.useCallback(
     (failure: CompletionFailure) => {
+      executeHudMachine({ type: "dismissHud" });
       flushPendingCommit();
       dispatch({ type: "failed", failure });
     },
-    [flushPendingCommit],
+    [executeHudMachine, flushPendingCommit],
   );
 
   const clearFailure = React.useCallback(() => {
@@ -321,13 +374,15 @@ export function SessionFeedbackProvider({ children }: SessionFeedbackProviderPro
   }, []);
 
   const dismissHud = React.useCallback(() => {
+    executeHudMachine({ type: "dismissHud" });
     flushPendingCommit();
     dispatch({ type: "dismissHud" });
-  }, [flushPendingCommit]);
+  }, [executeHudMachine, flushPendingCommit]);
 
   const clearJust = React.useCallback(() => {
+    executeHudMachine({ type: "clearJust" });
     dispatch({ type: "clearJust" });
-  }, []);
+  }, [executeHudMachine]);
 
   const gain = state.gain?.amount ?? null;
 

@@ -6,6 +6,14 @@ import {
   useResetStepTutor,
   useStepTutorMessages,
 } from "@/features/progress/api/step-tutor";
+import {
+  canResetTutorThread,
+  canSendTutorTurn,
+  createInitialStepTutorSseState,
+  type StepTutorSseEvent,
+  type StepTutorSseState,
+  transitionStepTutorSse,
+} from "@/features/progress/model/step-tutor-sse.machine";
 import type { StepView } from "@/shared/api/generated/models/stepView";
 import { cn } from "@/shared/lib/utils";
 import { Button } from "@/shared/ui/button";
@@ -88,6 +96,13 @@ function StepTutorPanelInner({
 
   const isStreamingRef = React.useRef(isStreaming);
   isStreamingRef.current = isStreaming;
+  const tutorMachineRef = React.useRef<StepTutorSseState>(createInitialStepTutorSseState());
+
+  const dispatchTutorMachine = React.useCallback((event: StepTutorSseEvent) => {
+    const result = transitionStepTutorSse(tutorMachineRef.current, event);
+    tutorMachineRef.current = result.state;
+    return result;
+  }, []);
 
   React.useEffect(() => {
     const el = textareaRef.current;
@@ -101,7 +116,9 @@ function StepTutorPanelInner({
   }, [draft]);
 
   React.useEffect(() => {
+    tutorMachineRef.current = { ...tutorMachineRef.current, mounted: true };
     return () => {
+      dispatchTutorMachine({ type: "unmountTutor" });
       abortRef.current?.abort();
       abortRef.current = null;
       if (appendTimerRef.current) {
@@ -109,11 +126,23 @@ function StepTutorPanelInner({
         appendTimerRef.current = null;
       }
     };
-  }, []);
+  }, [dispatchTutorMachine]);
 
   const messages = data?.messages ?? [];
-  const canSend = !isLocked && !isStreaming && draft.trim().length > 0;
-  const canReset = messages.length > 0 && !isLocked && !isStreaming;
+  const machineSnapshot: StepTutorSseState = {
+    ...tutorMachineRef.current,
+    thread: messages.length > 0 ? "populated" : "empty",
+    draft: draft.trim().length > 0 ? "typed" : "empty",
+    turn: resetMutation.isPending
+      ? "resetting"
+      : isStreaming
+        ? "streaming"
+        : tutorMachineRef.current.turn === "error"
+          ? "error"
+          : "idle",
+  };
+  const canSend = canSendTutorTurn(machineSnapshot, isLocked);
+  const canReset = canResetTutorThread(machineSnapshot, isLocked);
 
   const { mutateAsync: resetMutateAsync, isPending: isResetPending } = resetMutation;
 
@@ -121,15 +150,25 @@ function StepTutorPanelInner({
     if (!canReset || isResetPending) {
       return;
     }
+    tutorMachineRef.current = {
+      ...tutorMachineRef.current,
+      thread: messages.length > 0 ? "populated" : "empty",
+    };
+    dispatchTutorMachine({ type: "startReset" });
     setErrorMessage(null);
-    void resetMutateAsync().catch((err: unknown) => {
-      const msg =
-        err && typeof err === "object" && "message" in err && typeof err.message === "string"
-          ? err.message
-          : "Could not reset Tutor thread. Please try again.";
-      setErrorMessage(msg);
-    });
-  }, [canReset, isResetPending, resetMutateAsync]);
+    void resetMutateAsync()
+      .then(() => {
+        dispatchTutorMachine({ type: "resetDone" });
+      })
+      .catch((err: unknown) => {
+        dispatchTutorMachine({ type: "resetFailed" });
+        const msg =
+          err && typeof err === "object" && "message" in err && typeof err.message === "string"
+            ? err.message
+            : "Could not reset Tutor thread. Please try again.";
+        setErrorMessage(msg);
+      });
+  }, [canReset, dispatchTutorMachine, isResetPending, messages.length, resetMutateAsync]);
 
   React.useEffect(() => {
     onResetStateChange?.({
@@ -150,6 +189,8 @@ function StepTutorPanelInner({
       const controller = new AbortController();
       abortRef.current = controller;
 
+      dispatchTutorMachine({ type: "typeDraft" });
+      dispatchTutorMachine({ type: "sendTurn" });
       setIsStreaming(true);
       isStreamingRef.current = true;
       setStreamingUserText(trimmed);
@@ -171,6 +212,7 @@ function StepTutorPanelInner({
           },
           onDone: (payload) => {
             applyStepTutorTurnToCache(queryClient, pathId, stepId, payload);
+            dispatchTutorMachine({ type: "turnDone" });
             setStreamingUserText(null);
             setStreamingAssistantText("");
             setIsStreaming(false);
@@ -178,6 +220,7 @@ function StepTutorPanelInner({
           },
           onStreamError: (err) => {
             sawError = true;
+            dispatchTutorMachine({ type: "turnFailRestoreDraft" });
             setStreamingUserText(null);
             setStreamingAssistantText("");
             setErrorMessage(err.message);
@@ -193,6 +236,7 @@ function StepTutorPanelInner({
           return;
         }
         sawError = true;
+        dispatchTutorMachine({ type: "turnFailRestoreDraft" });
         const msg =
           err && typeof err === "object" && "message" in err && typeof err.message === "string"
             ? err.message
@@ -208,6 +252,7 @@ function StepTutorPanelInner({
           abortRef.current = null;
         }
         if (!controller.signal.aborted && !sawError) {
+          dispatchTutorMachine({ type: "turnDone" });
           setStreamingUserText(null);
           setStreamingAssistantText("");
           setIsStreaming(false);
@@ -215,7 +260,7 @@ function StepTutorPanelInner({
         }
       }
     },
-    [isLocked, pathId, queryClient, stepId],
+    [dispatchTutorMachine, isLocked, pathId, queryClient, stepId],
   );
 
   React.useEffect(() => {
@@ -229,11 +274,12 @@ function StepTutorPanelInner({
       return;
     }
     if (isStreamingRef.current) {
+      dispatchTutorMachine({ type: "receiveStudyGuidePrompt" });
       setDraft(pendingPrompt.text);
       return;
     }
     void sendMessage(pendingPrompt.text);
-  }, [isLocked, onPendingPromptConsumed, pendingPrompt, sendMessage]);
+  }, [dispatchTutorMachine, isLocked, onPendingPromptConsumed, pendingPrompt, sendMessage]);
 
   const handleAppend = (messageId: string, content: string) => {
     onAppendToNotes(content);
